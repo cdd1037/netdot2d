@@ -15,6 +15,11 @@ internal sealed unsafe partial class PlayerHost
     }
     private void MouseButtonEvent(MouseButton button,bool down,Vector2 point,int mods,double factor=1,bool doubleClick=false)
     {
+        if(down&&button==MouseButton.Left&&ActiveTextEdit() is {HasPreedit:true} edit)
+        {
+            Gpu.s2_text_reset(_gpu);
+            edit.SetPreedit("",0,0);
+        }
         _input.Mouse((int)button,down);
         DispatchMouse(new InputEventMouseButton {ButtonIndex=button,Pressed=down,DoubleClick=down&&doubleClick,Factor=factor},point,mods);
     }

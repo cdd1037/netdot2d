@@ -104,6 +104,7 @@ Host *s2_open(int w,int h,int live){
     if(!a){SDL_OutOfMemory();return NULL;}
     a->width=w;a->height=h;
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE,"0");
+    SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI,"composition");
     if(!SDL_Init(SDL_INIT_VIDEO))goto error;
     if(live && !(a->window=SDL_CreateWindow("Slim2D SDL3 GPU",w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)))goto error;
     a->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,false,"vulkan");
@@ -477,13 +478,24 @@ int s2_clipboard_set(const char *text){return SDL_SetClipboardText(text);}
 int s2_text_session(Host *h,int enabled){
     return h->window&&(enabled?SDL_StartTextInput(h->window):SDL_StopTextInput(h->window));
 }
-int s2_poll_v6(Host *h,float *xy,int *codes,const char **text){
+void s2_text_reset(Host *h){if(h->window)SDL_ClearComposition(h->window);}
+int s2_text_area(Host *h,int x,int y,int height){
+    int w,ht,pw,ph;
+    if(!h->window||!SDL_GetWindowSize(h->window,&w,&ht)||!SDL_GetWindowSizeInPixels(h->window,&pw,&ph)
+       ||w<=0||ht<=0||pw<=0||ph<=0)return 0;
+    SDL_Rect rect={(int)((int64_t)x*w/pw),(int)((int64_t)y*ht/ph),1,SDL_max(1,(int)((int64_t)height*ht/ph))};
+    return SDL_SetTextInputArea(h->window,&rect,0);
+}
+int s2_poll_v7(Host *h,float *xy,int *codes,const char **text){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_EVENT_QUIT)return 1;
         if(e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)return 17;
         if(e.type==SDL_EVENT_WINDOW_FOCUS_GAINED)return 18;
         if(e.type==SDL_EVENT_TEXT_INPUT){*text=e.text.text;return 19;}
+        if(e.type==SDL_EVENT_TEXT_EDITING){
+            *text=e.edit.text;codes[0]=e.edit.start;codes[1]=e.edit.length;return 20;
+        }
         if(e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED){
             int w,ht;s2_pixel_size(h,&w,&ht);xy[0]=w;xy[1]=ht;return 4;
         }

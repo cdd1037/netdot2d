@@ -211,16 +211,6 @@ public partial class Control:CanvasItem
         float x=MathF.Min(MathF.Min(a.X,b.X),MathF.Min(c.X,d.X)),y=MathF.Min(MathF.Min(a.Y,b.Y),MathF.Min(c.Y,d.Y));
         return new(x,y,MathF.Max(MathF.Max(a.X,b.X),MathF.Max(c.X,d.X))-x,MathF.Max(MathF.Max(a.Y,b.Y),MathF.Max(c.Y,d.Y))-y);
     }
-    public UiRect? AncestorClip()
-    {
-        UiRect? clip=null;
-        for(var p=Parent as Control;p is not null;p=p.Parent as Control)if(p.ClipContents)
-        {
-            UiRect rect=p.CanvasBounds(p is ScrollContainer scroll?scroll.ViewSize:p.Size);
-            clip=clip?.Intersect(rect)??rect;
-        }
-        return clip;
-    }
     public bool HasVisiblePoint(float x,float y)=>HasPoint(x,y)&&(AncestorClip()?.Contains(x,y)??true);
     public Rect2 GetRect()=>new(Position,Size);
     public virtual bool _HasPoint(Vector2 point)=>new Rect2(Vector2.Zero,Size).HasPoint(point);

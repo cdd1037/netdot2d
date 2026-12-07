@@ -442,11 +442,17 @@ namespace Slim2D.Runner
 #endif
                 int e;
                 RefreshTextInput();
-                while((e=Gpu.s2_poll_v6(_gpu,xy,code,out var utf8))!=0)
+                while((e=Gpu.s2_poll_v7(_gpu,xy,code,out var utf8))!=0)
                 {
-                    if(e==19)
+                    if(e is 19 or 20)
                     {
-                        if(ActiveTextEdit() is {} edit&&utf8!=0)edit.CommitText(Gpu.String(utf8));
+                        if(ActiveTextEdit() is {} edit)
+                        {
+                            string text=utf8!=0?Gpu.String(utf8):"";
+                            if(e==19)edit.CommitText(text);
+                            else edit.SetPreedit(text,code[0],code[1]);
+                        }
+                        RefreshTextInput();
                         continue;
                     }
                     if(e==1)return;
@@ -562,8 +568,7 @@ namespace Slim2D.Runner
                     }
                     continue;
                 }
-                SetClip(null,ref activeClip);
-                if(n is CanvasItem hidden&&!hidden.IsVisibleInTree())continue;
+                if(n is not CanvasItem item||!item.IsVisibleInTree()||!SetClip(item.AncestorClip(),ref activeClip))continue;
                 if(n is Node2D canvas)
                 {
                     PaintDrawList(canvas,surface*canvas.GetGlobalTransformWithCanvas(),rect,paint,affine);
@@ -600,7 +605,7 @@ namespace Slim2D.Runner
                 else continue;
                 affine[0]=transform.X.X;affine[1]=transform.X.Y;affine[2]=transform.Y.X;affine[3]=transform.Y.Y;
                 affine[4]=transform.Origin.X;affine[5]=transform.Origin.Y;
-                if(n is CanvasItem item&&drawTexture is {} viewTexture)
+                if(drawTexture is {} viewTexture)
                 {
                     var pipeline=CanvasPipeline(item,paint);
                     SetTint(paint,item.ResolveModulation());

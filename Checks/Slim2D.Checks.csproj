@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../Compatibility/Slim2D.Compatibility.csproj"/></ItemGroup>
+  <ItemGroup>
+    <Compile Remove="San9TitleFixture/**/*.cs"/>
+    <ProjectReference Include="../Compatibility/Slim2D.Compatibility.csproj"/>
+  </ItemGroup>
 </Project>

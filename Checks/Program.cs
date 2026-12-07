@@ -130,6 +130,15 @@ using(var tree=new SceneTree(_=>null))
     scroll.ScrollVertical=65;
     Check(content.Position.Y==-65&&button.AncestorClip()==new UiRect(20,15,40,40),"composed clipping follows scroll");
     Check(!button.HasVisiblePoint(18,25)&&button.HasVisiblePoint(25,25),"clipped input geometry");
+    var preview=new Node2D();
+    var sprite=new Sprite2D();
+    inner.AddChild(preview);preview.AddChild(sprite);
+    Check(preview.AncestorClip()==new UiRect(20,15,40,40)&&sprite.AncestorClip()==preview.AncestorClip(),
+        "Node2D and Sprite2D inherit the clipped bounds across mixed canvas ancestry");
+    var layer=new CanvasLayer();
+    var overlay=new Node2D();
+    preview.AddChild(layer);layer.AddChild(overlay);
+    Check(overlay.AncestorClip() is null,"a new canvas layer does not inherit the preceding clip");
     scroll.ScrollVertical=int.MaxValue;Check(scroll.ScrollVertical==90,"vertical scroll clamps to content");
 }
 Console.WriteLine("PASS hidden scrollbar, bounds clamping and nested input/render clip");

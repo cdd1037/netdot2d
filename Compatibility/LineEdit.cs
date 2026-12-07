@@ -7,15 +7,32 @@ public class LineEdit:Control,ITextInputControl
 {
     private string _text="",_placeholder="";
     private int _caret,_anchor,_scroll;
+    private TextPreedit _preedit;
+    public bool HasPreedit=>_preedit.Active;
+    public void SetPreedit(string text,int start,int length)
+    {
+        var next=TextPreedit.Create(text,start,length);
+        if(next!=_preedit){_preedit=next;QueueRedraw();}
+    }
+    public Rect2 PreeditCaret()
+    {
+        if(FindThemeFont() is not {} font)return new(6,0,1,Math.Max(1,Size.Y));
+        var view=DisplayLine(font);
+        var at=HasPreedit?Math.Min(_caret,_anchor):_caret;
+        float x=view.X+Width(font,_text[Offset(_text,view.Start)..Offset(_text,Math.Clamp(at,view.Start,view.End))]);
+        if(HasPreedit)x+=_preedit.CursorWidth(font,FontSize);
+        float height=font.GetHeight(FontSize);
+        return new(Math.Clamp(x,0,Size.X),Math.Max(0,(Size.Y-height)/2),1,height);
+    }
     private int FontSize=>GetThemeFontSize("font_size");
     private bool _queued,_preserveFocusSelection,_editable=true,_clearButton;
     public LineEdit()
     {
         FocusMode=FocusModeEnum.All;
         FocusEntered+=()=>{_preserveFocusSelection=SelectAllOnFocus;if(SelectAllOnFocus)SelectAll();QueueRedraw();};
-        FocusExited+=()=>{_preserveFocusSelection=false;Deselect();QueueRedraw();};
+        FocusExited+=()=>{_preserveFocusSelection=false;_preedit=default;Deselect();QueueRedraw();};
     }
-    public string Text {get=>_text;set{_text=Limit(SingleLine(value),MaxLength);_caret=_anchor=_scroll=0;QueueRedraw();}}
+    public string Text {get=>_text;set{_preedit=default;_text=Limit(SingleLine(value),MaxLength);_caret=_anchor=_scroll=0;QueueRedraw();}}
     public string PlaceholderText {get=>_placeholder;set{_placeholder=SingleLine(value);QueueRedraw();}}
     public bool Editable {get=>_editable;set{_editable=value;QueueRedraw();}}
     public bool SelectAllOnFocus {get;set;}
@@ -29,6 +46,8 @@ public class LineEdit:Control,ITextInputControl
     public bool HasSelection()=>_anchor!=_caret;
     public int GetSelectionFromColumn()=>HasSelection()?Math.Min(_anchor,_caret):-1;
     public int GetSelectionToColumn()=>HasSelection()?Math.Max(_anchor,_caret):-1;
+    public string GetSelectedText()=>HasSelection()?
+        _text[Offset(_text,GetSelectionFromColumn())..Offset(_text,GetSelectionToColumn())]:"";
     public void SelectAll(){_anchor=0;_caret=Length(_text);QueueRedraw();}
     public void Deselect(){_anchor=_caret;QueueRedraw();}
     public void Select(int from=0,int to=-1)
@@ -68,11 +87,16 @@ public class LineEdit:Control,ITextInputControl
     public void CommitText(string value)
     {
         if(!Editable)return;
+        if(HasPreedit){_preedit=default;QueueRedraw();}
         string line=SingleLine(value);
         if(line.Length==0)return;
         string prev=_text;
-        if(HasSelection())DeleteText(GetSelectionFromColumn(),GetSelectionToColumn());
-        InsertTextAtCaret(line);
+        int from=Math.Min(_anchor,_caret),to=Math.Max(_anchor,_caret);
+        if(MaxLength>0)line=Limit(line,Math.Max(0,MaxLength-(Length(prev)-(to-from))),true);
+        int start=Offset(prev,from),end=Offset(prev,to);
+        _text=prev[..start]+line+prev[end..];
+        _anchor=_caret=from+Length(line);
+        QueueRedraw();
         EmitTextChange(prev);
     }
     private void EmitTextChange(string prev)
@@ -81,8 +105,30 @@ public class LineEdit:Control,ITextInputControl
     {
         if(!key.Pressed)return false;
         bool command=key.CtrlPressed||key.MetaPressed;
-        if(command&&key.Keycode==Key.A){SelectAll();return true;}
-        if(key.AltPressed||command)return false;
+        if(key.AltPressed)return false;
+        if(command)
+        {
+            switch(key.Keycode)
+            {
+                case Key.A: SelectAll();return true;
+                case Key.C:
+                    if(HasSelection())DisplayServer.ClipboardSet(GetSelectedText());
+                    return true;
+                case Key.X:
+                    if(Editable&&HasSelection())
+                    {
+                        DisplayServer.ClipboardSet(GetSelectedText());
+                        string previous=_text;
+                        DeleteText(GetSelectionFromColumn(),GetSelectionToColumn());
+                        EmitTextChange(previous);
+                    }
+                    return true;
+                case Key.V:
+                    if(Editable)CommitText(DisplayServer.ClipboardGet());
+                    return true;
+                default:return false;
+            }
+        }
         if(key.Keycode is Key.Enter or Key.KpEnter)
         {TextSubmitted?.Invoke(_text);return true;}
         if(key.Keycode is Key.Left or Key.Right or Key.Home or Key.End)
@@ -161,15 +207,31 @@ public class LineEdit:Control,ITextInputControl
         int start=Offset(_text,view.Start);
         float X(int column)=>view.X+Width(font,_text[start..Offset(_text,Math.Clamp(column,view.Start,view.End))]);
         float ascent=font.GetAscent(FontSize),height=ascent+font.GetDescent(FontSize),top=Math.Max(0,(Size.Y-height)/2);
-        if(HasFocus()&&HasSelection())
+        bool composing=HasFocus()&&Editable&&HasPreedit;
+        if(HasFocus()&&HasSelection()&&!composing)
         {
             float left=X(GetSelectionFromColumn()),right=X(GetSelectionToColumn());
             DrawRect(new(left,top,right-left,height),FindThemeColor("selection_color")??new Color(.24f,.38f,.55f));
         }
-        string show=_text.Length==0?_placeholder:_text[start..Offset(_text,view.End)];
-        if(show.Length>0)DrawString(font,new(view.X,top+ascent),show,width:Math.Max(1,Size.X-view.X-6),
-            fontSize:FontSize,modulate:_text.Length==0?new Color(.6f,.6f,.6f):GetThemeColor(Editable?"font_color":"font_uneditable_color"));
-        if(HasFocus()&&Editable)DrawRect(new(X(_caret),top,1,height),GetThemeColor("caret_color"));
+        var paint=GetThemeColor(Editable?"font_color":"font_uneditable_color");
+        if(composing)
+        {
+            int from=Math.Clamp(Math.Min(_anchor,_caret),view.Start,view.End);
+            int through=Math.Clamp(Math.Max(_anchor,_caret),from,view.End);
+            float x=X(from),limit=Size.X-6-(ClearButtonEnabled&&_text.Length>0?16:0);
+            if(from>view.Start)DrawString(font,new(view.X,top+ascent),_text[start..Offset(_text,from)],fontSize:FontSize,modulate:paint);
+            _preedit.Paint(this,font,FontSize,new(x,top),height,limit-x);
+            float end=x+Width(font,_preedit.Value);
+            if(end<limit&&through<view.End)DrawString(font,new(end,top+ascent),_text[Offset(_text,through)..Offset(_text,view.End)],
+                width:limit-end,fontSize:FontSize,modulate:paint);
+        }
+        else
+        {
+            string show=_text.Length==0?_placeholder:_text[start..Offset(_text,view.End)];
+            if(show.Length>0)DrawString(font,new(view.X,top+ascent),show,width:Math.Max(1,Size.X-view.X-6),
+                fontSize:FontSize,modulate:_text.Length==0?new Color(.6f,.6f,.6f):paint);
+            if(HasFocus()&&Editable)DrawRect(new(X(_caret),top,1,height),GetThemeColor("caret_color"));
+        }
         if(ClearButtonEnabled&&Editable&&_text.Length>0)
             DrawString(font,new(Math.Max(0,Size.X-17),top+ascent),"×",fontSize:FontSize);
     }

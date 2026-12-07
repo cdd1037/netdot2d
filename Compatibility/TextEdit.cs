@@ -3,11 +3,14 @@ using System.Text;
 
 namespace Godot;
 
-/// <summary>Opt-in connection to the host's committed text input.</summary>
+/// <summary>Opt-in connection to the host's text input.</summary>
 public interface ITextInputControl
 {
     bool Editable {get;}
     void CommitText(string text);
+    bool HasPreedit {get;}
+    void SetPreedit(string text,int start,int length);
+    Rect2 PreeditCaret();
 }
 
 public class TextEdit:Control,ITextInputControl
@@ -18,6 +21,23 @@ public class TextEdit:Control,ITextInputControl
     private float _horizontal,_goalX=float.NaN;
     private bool _editable=true,_dragging,_signalPending;
     private LineWrappingMode _wrap;
+    private TextPreedit _preedit;
+    public bool HasPreedit=>_preedit.Active;
+    public void SetPreedit(string text,int start,int length)
+    {
+        var next=TextPreedit.Create(text,start,length);
+        if(next!=_preedit){_preedit=next;QueueRedraw();}
+    }
+    public Rect2 PreeditCaret()
+    {
+        var font=FindThemeFont();var rows=Rows(font);
+        int at=HasPreedit?Math.Min(_caret,_anchor):_caret;
+        int row=Locate(rows,at);
+        float h=RowHeight(font);
+        float x=Padding+Width(font,rows[row].Start,at)-_horizontal;
+        if(HasPreedit&&font is not null)x+=_preedit.CursorWidth(font,FontSize);
+        return new(Math.Clamp(x,0,Size.X),Math.Clamp(Padding+(row-_top)*h,0,Size.Y),1,h);
+    }
     private record struct Span(int Start,int End);
     private record struct Edit(int Start,string Removed,string Added,int Caret,int Anchor);
     private readonly Stack<Edit> _undo=[],_redo=[];
@@ -30,7 +50,7 @@ public class TextEdit:Control,ITextInputControl
     public TextEdit()
     {
         FocusMode=FocusModeEnum.All;
-        FocusEntered+=QueueRedraw;FocusExited+=()=>{_dragging=false;QueueRedraw();};
+        FocusEntered+=QueueRedraw;FocusExited+=()=>{_preedit=default;_dragging=false;QueueRedraw();};
         VisibilityChanged+=()=>{if(!IsVisibleInTree())_dragging=false;};
     }
     public string Text
@@ -38,7 +58,7 @@ public class TextEdit:Control,ITextInputControl
         get=>_text;
         set
         {
-            _text=Normalize(value);_caret=_anchor=_top=0;_horizontal=0;_goalX=float.NaN;
+            _preedit=default;_text=Normalize(value);_caret=_anchor=_top=0;_horizontal=0;_goalX=float.NaN;
             _undo.Clear();_redo.Clear();_historyChars=0;InvalidateRows();TextSet?.Invoke();
         }
     }
@@ -70,7 +90,9 @@ public class TextEdit:Control,ITextInputControl
     public void InsertTextAtCaret(string text,int caretIndex=-1)=>ReplaceSelection(Normalize(text));
     public void CommitText(string text)
     {
-        if(Editable&&text.Length>0)ReplaceSelection(Normalize(text));
+        if(!Editable)return;
+        if(HasPreedit){_preedit=default;QueueRedraw();}
+        if(text.Length>0)ReplaceSelection(Normalize(text));
     }
     private int FontSize=>Math.Clamp(GetThemeFontSize("font_size"),6,128);
     private float ContentWidth=>MathF.Max(1,Size.X-12);
@@ -342,6 +364,16 @@ public class TextEdit:Control,ITextInputControl
             int end=OffsetAt(font,new Span(start,row.End),ContentWidth+Math.Max(0,Padding-x));
             if(end<row.End)end=Next(end,row.End);
             end=Math.Min(end,start+768);if(end<row.End&&char.IsLowSurrogate(_text[end]))end--;
+            if(HasFocus()&&Editable&&HasPreedit&&n==Locate(rows,selectStart)&&selectStart>=start&&selectStart<=end)
+            {
+                float before=x+Width(font,start,selectStart),limit=Size.X-Padding;
+                if(start<selectStart)DrawString(font,new(x,y+font.GetAscent(point)),_text[start..selectStart].Replace("\t","    "),fontSize:point,modulate:paint);
+                _preedit.Paint(this,font,point,new(before,y),h,limit-before);
+                int suffix=Math.Clamp(selectEnd,selectStart,end);
+                float after=before+font.GetStringSize(_preedit.Value,fontSize:point).X;
+                if(after<limit&&suffix<end)DrawString(font,new(after,y+font.GetAscent(point)),_text[suffix..end].Replace("\t","    "),width:limit-after,fontSize:point,modulate:paint);
+                continue;
+            }
             if(HasFocus()&&selectEnd>selectStart&&(selectEnd>start&&selectStart<=end))
             {
                 float a=x+Width(font,start,Math.Clamp(selectStart,start,end)),b=x+Width(font,start,Math.Clamp(selectEnd,start,end));
@@ -349,10 +381,10 @@ public class TextEdit:Control,ITextInputControl
                 DrawRect(new(a,y,b-a,h),FindThemeColor("selection_color")??new Color(.24f,.38f,.55f));
             }
             if(start<end)DrawString(font,new(x,y+font.GetAscent(point)),_text[start..end].Replace("\t","    "),fontSize:point,modulate:paint);
-            if(HasFocus()&&Editable&&n==caretRow&&_caret>=start&&_caret<=end)
+            if(HasFocus()&&Editable&&!HasPreedit&&n==caretRow&&_caret>=start&&_caret<=end)
                 DrawRect(new(x+Width(font,start,_caret),y,1,h),GetThemeColor("caret_color"));
         }
-        if(_text.Length==0&&_placeholder.Length>0)
+        if(!HasPreedit&&_text.Length==0&&_placeholder.Length>0)
             DrawString(font,new(Padding,Padding+font.GetAscent(point)),_placeholder.Split('\n')[0],width:ContentWidth,fontSize:point,
                 modulate:FindThemeColor("font_placeholder_color")??new Color(.6f,.6f,.6f));
     }

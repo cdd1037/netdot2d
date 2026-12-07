@@ -80,6 +80,17 @@ public partial class CanvasItem:Node
     public Transform2D GetGlobalTransform()=>ParentCanvasItemTransform*LocalCanvasTransform;
     public Transform2D GetCanvasTransform()=>HasCanvasLayer()?Transform2D.Identity:Tree?.CanvasTransform??Transform2D.Identity;
     public Transform2D GetGlobalTransformWithCanvas()=>GetCanvasTransform()*GetGlobalTransform();
+    public UiRect? AncestorClip()
+    {
+        UiRect? clip=null;
+        for(var item=Parent as CanvasItem;item is not null;item=item.Parent as CanvasItem)
+            if(item is Control {ClipContents:true} control)
+            {
+                UiRect bounds=control.CanvasBounds(control is ScrollContainer scroll?scroll.ViewSize:control.Size);
+                clip=clip?.Intersect(bounds)??bounds;
+            }
+        return clip;
+    }
     public Vector2 CanvasToLocal(Vector2 point)=>GetGlobalTransformWithCanvas().AffineInverse()*point;
     public Vector2 GetGlobalMousePosition()=>GetCanvasTransform().AffineInverse()*(GetViewport()?.GetMousePosition()??default);
     public Vector2 GetLocalMousePosition()=>CanvasToLocal(GetViewport()?.GetMousePosition()??default);

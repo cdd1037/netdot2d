@@ -4,7 +4,7 @@ namespace Slim2D.Runner;
 
 internal sealed unsafe partial class PlayerHost
 {
-    private readonly HashSet<(int Logical,int Physical)> _pressedKeys=[];
+    private readonly HashSet<(int Logical,int Physical)> _pressedKeys=[],_imeKeys=[];
     private void ResetDevices()
     {
         ResetPointer();
@@ -14,15 +14,19 @@ internal sealed unsafe partial class PlayerHost
             view.BeginInput();
             DispatchNodeInput(new InputEventKey {Keycode=(Godot.Key)key,PhysicalKeycode=(Godot.Key)physical},InputPhase.Raw);
         }
-        _pressedKeys.Clear();
+        _pressedKeys.Clear();_imeKeys.Clear();
     }
     private void DispatchKey(int key,int physical,int flags,uint unicode,bool down)
     {
+        var identity=(key,physical);
+        _input.SetModifiers(flags);
+        if(down&&(_imeKeys.Contains(identity)||ActiveTextEdit() is {HasPreedit:true}&&!_pressedKeys.Contains(identity)))
+        {_imeKeys.Add(identity);return;}
+        if(!down&&_imeKeys.RemoveWhere(k=>physical!=0?k.Physical==physical:k.Logical==key)>0)return;
         bool echo=(flags&16)!=0;
         if(down)_pressedKeys.Add((key,physical));else
             _pressedKeys.RemoveWhere(k=>physical!=0?k.Physical==physical:k.Logical==key);
         _input.Key(key,physical,down);
-        _input.SetModifiers(flags);
         var @event=new InputEventKey
         {
             Keycode=(Godot.Key)key,PhysicalKeycode=(Godot.Key)physical,Pressed=down,Echo=echo,Unicode=unicode,
@@ -52,15 +56,31 @@ internal sealed unsafe partial class PlayerHost
         DispatchNodeInput(@event,InputPhase.Unhandled);
     }
     private static bool IsUiAcceptKey(Godot.Key code)=>code is Godot.Key.Enter or Godot.Key.KpEnter or Godot.Key.Space;
-    private bool _textInput;
+    private ITextInputControl? _textInput;
+    private (int X,int Y,int Height)? _lastTextArea;
     private ITextInputControl? ActiveTextEdit()=>_focus?.Focused is { } control&&control is ITextInputControl {Editable:true} edit&&
-        control.IsInsideTree()&&control.IsVisibleInTree()&&control.CanProcess()&&_tree?.Root.HasFocus()==true?edit:null;
+        control.IsInsideTree()&&control.IsVisibleInTree()&&control.CanProcess()&&
+        _tree?.Root.HasFocus()==true&&_tree.AllowsModalInput(control)?edit:null;
     private void RefreshTextInput()
     {
-        bool active=ActiveTextEdit() is not null;
-        if(active==_textInput)return;
-        if(Gpu.s2_text_session(_gpu,active?1:0)==0)throw Gpu.Fail("text input session");
-        _textInput=active;
+        var active=ActiveTextEdit();
+        if(!ReferenceEquals(active,_textInput))
+        {
+            if(_textInput is {} previous)
+            {
+                previous.SetPreedit("",0,0);
+                if(Gpu.s2_text_session(_gpu,0)==0)throw Gpu.Fail("stop text input");
+            }
+            if(active is not null&&Gpu.s2_text_session(_gpu,1)==0)throw Gpu.Fail("start text input");
+            _textInput=active;
+            _lastTextArea=null;
+        }
+        if(active is not Control control)return;
+        var area=active.PreeditCaret();
+        var transform=_surface.Transform*control.GetGlobalTransformWithCanvas();
+        var top=transform*area.Position;var bottom=transform*(area.Position+new Vector2(0,area.Size.Y));
+        var location=((int)MathF.Round(top.X),(int)MathF.Floor(MathF.Min(top.Y,bottom.Y)),Math.Max(1,(int)MathF.Ceiling(MathF.Abs(bottom.Y-top.Y))));
+        if(_lastTextArea!=location&&Gpu.s2_text_area(_gpu,location.Item1,location.Item2,location.Item3)!=0)_lastTextArea=location;
     }
     private bool BuiltInKey(InputEventKey key)
     {
