@@ -7,7 +7,7 @@ namespace Slim2D.Runner;
 internal sealed unsafe partial class TextHost
 {
     private readonly Dictionary<Label,StyledLayout> _styled=[];
-    private sealed record StyledLayout(string Text,Font Font,int Size,int Width,TextServer.AutowrapMode Wrap,
+    private sealed record StyledLayout(string Text,Font Font,nint Face,int Size,int Width,TextServer.AutowrapMode Wrap,
         List<string> Lines,int[] Widths)
     {
         public (float Width,int Count,TextServer.OverrunBehavior Mode)? DrawKey;
@@ -73,12 +73,13 @@ internal sealed unsafe partial class TextHost
             !float.IsFinite(styled.ShadowOffset.X)||!float.IsFinite(styled.ShadowOffset.Y))
             throw new InvalidDataException("styled Label exceeds the text profile");
         if(label.AutowrapMode==TextServer.AutowrapMode.Off)width=0;
-        if(_styled.TryGetValue(label,out var cached)&&cached.Font==font&&cached.Text==label.Text&&
+        nint face=GetNativeFace(font);
+        if(_styled.TryGetValue(label,out var cached)&&cached.Font==font&&cached.Face==face&&cached.Text==label.Text&&
             cached.Size==size&&cached.Width==width&&cached.Wrap==label.AutowrapMode)return cached;
-        nint face=GetNativeFace(font);Size(face,size);
+        Size(face,size);
         var lines=Wrap(label.Text,width,(int)label.AutowrapMode,face);
         var widths=lines.Select(line=>(Measure(face,line)+63)/64).ToArray();
-        return _styled[label]=new(label.Text,font,size,width,label.AutowrapMode,lines,widths);
+        return _styled[label]=new(label.Text,font,face,size,width,label.AutowrapMode,lines,widths);
     }
     public void DrawStyled(Label label,Transform2D transform,Action<Rect2,Color,nint> draw)
     {

@@ -108,6 +108,9 @@ public static class OS
         catch(System.ComponentModel.Win32Exception){return Error.CantOpen;}
         catch(InvalidOperationException){return Error.CantOpen;}
     }
+    public static string[] GetSystemFonts()=>SystemFontCatalog.Families();
+    public static string GetSystemFontPath(string fontName,bool bold=false,bool italic=false,int weight=400,int stretch=100)=>
+        SystemFontCatalog.Find(fontName,bold,italic,weight,stretch)?.Path??"";
     public enum SystemDir { Documents }
     private static string[] _engine=[],_user=[];
     public static void ConfigureArgs(string[] engine,string[] user){_engine=engine;_user=user;}

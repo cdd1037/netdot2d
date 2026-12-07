@@ -40,6 +40,8 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
         // Godot loads the theme font bypassing the path cache, but both share the same TTF bytes.
         _projectFont=record.Variation?new FontVariation(record.ResourcePath,_projectFace):CreateFace(record.BasePath,native,Metrics);
         _projectResource=record.Variation?new FontVariation(record.ResourcePath,_projectFace):_projectFace;
+        _systemResolver=ResolveSystem;
+        SystemFont.ResolveBackend=_systemResolver;
         return (_projectFont,_projectResource);
     }
     private Font BoundFont(string key,string path,nint font,bool projectDefault)
@@ -137,13 +139,15 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
     {
         if(FontNative.s2_font_size(font,height)==0)throw new InvalidDataException($"invalid font pixel size: {height}");
     }
-    private static void EnsureLayout(Control l,LabelState state)
+    private void EnsureLayout(Control l,LabelState state)
     {
         var label=l as Label;
         var layout=(Text:state.Content(),Width:(int)MathF.Ceiling(l.Size.X),Height:(int)MathF.Ceiling(l.Size.Y),
             Wrap:state.Wrap(),Horizontal:state.Horizontal(),Vertical:state.Vertical(),Clip:label?.ClipText??false,
             Overrun:label?.TextOverrunBehavior??default,MaxLines:label?.MaxLinesVisible??-1);
-        if(state.Layout==layout)return;
+        var native=l.CaptionFont is {} caption?GetNativeFace(caption):state.Font;
+        if(state.Layout==layout&&state.Font==native)return;
+        state.Font=native;
         if(layout.Text.Length>4096 || layout.Width is <0 or >4096 || layout.Height is <0 or >4096 ||
             (long)layout.Width*layout.Height>4194304)throw new InvalidDataException("Label exceeds text profile");
         Size(state.Font,state.Record.Size);
@@ -254,6 +258,8 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
     {
         ClearRuns();
         foreach(var s in _labels.Values)if(s.Texture!=0)Gpu.s2_free_texture(gpu,s.Texture);
+        if(SystemFont.ResolveBackend==_systemResolver)SystemFont.ResolveBackend=null;
+        for(int i=_systemHandles.Count-1;i>=0;i--)FontNative.s2_font_close(_systemHandles[i]);
         foreach(nint f in _fonts.Values)FontNative.s2_font_close(f);
     }
 }

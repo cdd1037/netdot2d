@@ -153,10 +153,10 @@ public sealed class SceneTree : GodotObject,IDisposable
     }
     internal PackedScene? GetScene(string path)=>_loader(path);
     public Font? ProjectFont {get;private set;}
-    private Font? _projectFontResource;
+    private Font? _projectFontResource,_projectFontBase;
     public void BindProjectFont(Font font,Font resource)
     {
-        ProjectFont=font;_projectFontResource=resource;
+        ProjectFont=font;_projectFontResource=resource;_projectFontBase=resource is FontVariation wrapper?wrapper.BaseFont:resource;
     }
     private readonly Dictionary<string,WeakReference<Texture2D>> _namedManagedTextures=new(StringComparer.Ordinal);
     internal void NameTexture(Texture2D texture,string oldPath,string path)
@@ -178,7 +178,7 @@ public sealed class SceneTree : GodotObject,IDisposable
             _namedManagedTextures.Remove(path);
         }
         if(_projectFontResource is { } font&&font.ResourcePath==path)return font;
-        if(_projectFontResource is FontVariation variation&&variation.BaseFont.ResourcePath==path)return variation.BaseFont;
+        if(_projectFontBase is {} baseFont&&baseFont.ResourcePath==path)return baseFont;
         return (object?)GetScene(path)??(object?)_loadTexture?.Invoke(path)??_loadShader?.Invoke(path);
     }
     internal void Defer(Action a)=>_deferred.Enqueue(a);

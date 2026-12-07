@@ -96,7 +96,22 @@ public sealed class FontFile(string path,Func<int,(float Ascent,float Descent)> 
 }
 public sealed class FontVariation(string path,Font baseFont):Font(path)
 {
-    public Font BaseFont {get;}=baseFont;
+    private Font _baseFont=baseFont;
+    public Font BaseFont
+    {
+        get=>_baseFont;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            for(Font check=value;;)
+            {
+                if(ReferenceEquals(check,this))throw new ArgumentException("A font variation cannot wrap itself.",nameof(value));
+                if(check is not FontVariation wrapper)break;
+                check=wrapper.BaseFont;
+            }
+            _baseFont=value;
+        }
+    }
     public override float GetAscent(int fontSize=16)=>BaseFont.GetAscent(fontSize);
     public override float GetDescent(int fontSize=16)=>BaseFont.GetDescent(fontSize);
     protected override float Measure(string text,int fontSize,float width)=>BaseFont.GetStringSize(text,width:width,fontSize:fontSize).X;

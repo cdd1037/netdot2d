@@ -39,6 +39,7 @@ internal sealed unsafe partial class TextHost
     private nint GetNativeFace(Font face)
     {
         while(face is FontVariation wrapper)face=wrapper.BaseFont;
+        if(face is SystemFont system)face=ResolveSystem(system)??_projectFace??throw new InvalidDataException("no available font");
         if(face is not FontFile f||!_nativeFaces.TryGetValue(f,out var native))
             throw new InvalidDataException("text requires a font in this pack");
         return native;
