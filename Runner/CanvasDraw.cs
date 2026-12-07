@@ -79,7 +79,9 @@ internal sealed unsafe partial class PlayerHost
             if(cmd.Texture is {} texture)
             {
                 rect[0]=p.X;rect[1]=p.Y;rect[2]=s.X;rect[3]=s.Y;
-                SubmitTexture(program,item,texture,cmd.Source,cmd.FilterClip,rect,paint,affine);
+                if(cmd.TextureMask is {} mask)
+                    DrawMaskedQuad(item,texture,mask,rect,cmd.Color*modulation,affine);
+                else SubmitTexture(program,item,texture,cmd.Source,cmd.FilterClip,rect,paint,affine);
             }
             else if(cmd.Filled)Draw(p.X,p.Y,s.X,s.Y);
             else
@@ -101,6 +103,22 @@ internal sealed unsafe partial class PlayerHost
             DrawAffine(program,item,texture==0?_white:texture,rect,paint,affine);
         }
     }
+    private void DrawMaskedQuad(CanvasItem item,Texture2D texture,Vector2[] fan,float* rect,Color color,float* affine)
+    {
+        var material=item.ResolveMaterial();
+        if(material is ShaderMaterial)throw new NotSupportedException("external shader on a radial TextureProgressBar");
+        var paint=stackalloc float[PaintLength];
+        SetTint(paint,color);
+        paint[4]=fan.Length;paint[5]=paint[6]=paint[7]=0;
+        new Span<float>(paint+8,24).Clear();
+        for(int i=0;i<fan.Length;i++){paint[8+2*i]=fan[i].X;paint[9+2*i]=fan[i].Y;}
+        // Keep the untrimmed destination for local UVs even if an AtlasTexture
+        // margin causes SubmitTexture to clip and relocate the actual quad.
+        new ReadOnlySpan<float>(rect,4).CopyTo(new Span<float>(paint+24,4));
+        paint[PaintFlags]=VectorUniforms;
+        SubmitTexture(_assets.Program("radial",Blend(material)).Handle,item,texture,null,false,rect,paint,affine);
+    }
+
     private void DrawAffine(nint program,CanvasItem item,nint texture,float* rect,float* paint,float* affine)
     {
         if(paint[PaintFlags]==0)Gpu.s2_draw_affine(_gpu,program,texture,rect,paint,affine);

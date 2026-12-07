@@ -213,6 +213,31 @@ class Compiler:
 def run(root):
     # Parse every external shader before writing the manifest.
     collected=[(key,"builtin "+key,([],[],[],[],[],{},[],0,[],[])) for key in ("default","solid")]
+    # Internal texture-mask pipeline; external canvas shaders retain their
+    # existing language/profile and do not inherit the mask's discard logic.
+    radial_names=["mask01","mask23","mask45","mask67","mask_rect"]
+    radial_parts={
+        "vertex":("s2_local=(VERTEX-mask_rect.xy)/mask_rect.zw;",1),
+        "fragment":("""
+bool inside=false;
+for (int i=1; i<7 && i+1<int(s2_values.x); ++i) {
+    vec2 a=mask01.xy;
+    vec2 b=s2_point(i);
+    vec2 c=s2_point(i+1);
+    if (s2_cross(b-a,c-a)>0.0 && s2_cross(b-a,s2_local-a)>=0.0
+        && s2_cross(c-b,s2_local-b)>=0.0 && s2_cross(a-c,s2_local-c)>=0.0) inside=true;
+}
+if (!inside) discard;
+""",1)}
+    radial_helpers=["""
+vec2 s2_point(int i) {
+    vec4 pair=s2_vectors[i/2];
+    return i%2==0?pair.xy:pair.zw;
+}
+float s2_cross(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
+"""]
+    collected.append(("radial","builtin radial",([],[],radial_names,["vec4"]*5,[0.0]*20,
+                      radial_parts,radial_helpers,0,[],[("s2_local","vec2")])))
     scene=json.loads((root/"scene.json").read_text())
     node_lists=[scene["Nodes"],*(scene.get("Scenes") or {}).values()]
     if any(n.get("Tiles") and n["Tiles"]["Cells"] for nodes in node_lists for n in nodes):

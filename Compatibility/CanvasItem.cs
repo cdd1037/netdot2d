@@ -35,7 +35,7 @@ public partial class CanvasItem:Node
 {
     public sealed record CanvasText(Font Font,Vector2 Baseline,string Line,HorizontalAlignment Alignment,float Width,int Size,int Outline);
     public readonly record struct Rectangle(Rect2 Rect,Color Color,bool Filled,float Width,Texture2D? Texture=null,Rect2? Source=null,
-        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null);
+        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null);
     private Transform2D? _drawTransform;
     private bool _dirty=true,_drawing;
     private long _themeStamp=-1;
@@ -226,6 +226,12 @@ public partial class CanvasItem:Node
         var direction=d/length;
         var transform=(_drawTransform??Transform2D.Identity)*new Transform2D(direction,new(-direction.Y,direction.X),from);
         (_rectangles??=[]).Add(new(new(0,-stroke/2,length,stroke),color,true,0,LocalTransform:transform));
+    }
+    internal void DrawMaskedTexture(Texture2D texture,Rect2 rect,Color tint,Vector2[] fan)
+    {
+        RequireDraw();
+        if(rect.HasArea()&&tint.A>0)
+            (_rectangles??=[]).Add(new(rect,tint,true,0,Texture:texture,LocalTransform:_drawTransform,TextureMask:fan));
     }
     public void DrawTexture(Texture2D texture,Vector2 position,Color? modulate=null)=>
         DrawTextureRect(texture,new Rect2(position,texture.GetSize()),false,modulate);

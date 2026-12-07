@@ -16,8 +16,9 @@ public sealed class TreeItem:GodotObject
     private readonly int _generation;
     internal Tree Owner {get;}
     private TreeItem? Parent {get;}
+    internal int SiblingIndex {get;}
     internal TreeItem(Tree owner,TreeItem? parent,int generation)
-        {Owner=owner;Parent=parent;_generation=generation;parent?._children.Add(this);}
+        {Owner=owner;Parent=parent;_generation=generation;SiblingIndex=parent?._children.Count??0;parent?._children.Add(this);}
     internal bool Current=>_generation==Owner.Generation&&!Owner.IsFreed;
     internal IReadOnlyList<TreeItem> Children=>_children;
     internal Cell? GetCell(int column)=>_cells.GetValueOrDefault(column);
@@ -43,17 +44,20 @@ public sealed class TreeItem:GodotObject
     public Variant GetMetadata(int column)=>GetCell(column)?.Metadata??default;
     public void SetSelectable(int column,bool selectable)
     {
+        bool clear=!selectable&&Owner.SelectMode!=Tree.SelectModeEnum.Multi&&IsSelected(column);
         At(column).Selectable=selectable;
-        if(!selectable&&IsSelected(column))Owner.DeselectAll();
+        if(clear)Owner.DeselectAll();else Owner.QueueRedraw();
     }
     public bool IsSelectable(int column)=>column>=0&&column<Owner.Columns&&GetCell(column)?.Selectable!=false;
     public void SetTextAlignment(int column,HorizontalAlignment align){At(column).Align=align;Owner.QueueRedraw();}
     public void SetCustomColor(int column,Color color){At(column).Tint=color;Owner.QueueRedraw();}
     public void ClearCustomColor(int column){At(column).Tint=null;Owner.QueueRedraw();}
-    public void Select(int column)=>Owner.SelectCell(this,column);
-    public void Deselect(int column){if(IsSelected(column))Owner.DeselectAll();}
-    public bool IsSelected(int column)=>Current&&Owner.GetSelected()==this&&
-        (Owner.SelectMode==Tree.SelectModeEnum.Row||Owner.GetSelectedColumn()==column);
+    public void Select(int column)=>Select(column,true);
+    public void Select(int column,bool setAsCursor)=>Owner.SelectCell(this,column,setAsCursor);
+    public void Deselect(int column)=>Owner.DeselectCell(this,column);
+    public bool IsSelected(int column)=>Owner.IsCellSelected(this,column);
+    internal bool IsAnyColumnSelected()=>Enumerable.Range(0,Owner.Columns).Any(IsSelected);
+
 }
 
 public class Tree:Control
@@ -72,7 +76,10 @@ public class Tree:Control
     private int _columnCount=1,_selectedColumn=-1;
     private bool _hideRoot,_titles;
     private SelectModeEnum _mode;
-    private TreeItem? _root,_selected;
+    // In Multi the cursor and selected cells are independent.
+    private TreeItem? _root,_selected,_shiftAnchor,_deferredSelection;
+    private int _deferredColumn;
+    private readonly HashSet<(TreeItem Item,int Column)> _multiSelection=[];
     private List<Row>? _rows;
     private float _scrollX,_scrollY;
     private int _dragAxis;
@@ -81,7 +88,7 @@ public class Tree:Control
     public Tree()
     {
         FocusMode=FocusModeEnum.All;
-        FocusEntered+=QueueRedraw;FocusExited+=()=>{_dragAxis=0;QueueRedraw();};
+        FocusEntered+=QueueRedraw;FocusExited+=()=>{_dragAxis=0;_shiftAnchor=_deferredSelection=null;QueueRedraw();};
         VisibilityChanged+=()=>{if(!IsVisibleInTree())_dragAxis=0;};
     }
     public int Columns
@@ -90,7 +97,8 @@ public class Tree:Control
         set
         {
             if(value is <1 or >512)throw new ArgumentOutOfRangeException(nameof(value));
-            if(_columnCount!=value){_columnCount=value;if(_selectedColumn>=value)DeselectAll();InvalidateLayout();QueueRedraw();}
+            if(_columnCount!=value){_columnCount=value;_multiSelection.RemoveWhere(c=>c.Column>=value);
+                if(_selectedColumn>=value){_selected=null;_selectedColumn=-1;}InvalidateLayout();QueueRedraw();}
         }
     }
     public bool HideRoot {get=>_hideRoot;set{if(_hideRoot!=value){_hideRoot=value;ItemVisibilityChanged();}}}
@@ -98,10 +106,19 @@ public class Tree:Control
     public SelectModeEnum SelectMode
     {
         get=>_mode;
-        set{if(value==SelectModeEnum.Multi)throw new NotSupportedException("Tree multi-selection is outside this profile");_mode=value;QueueRedraw();}
+        set
+        {
+            if(_mode==value)return;
+            if(value==SelectModeEnum.Multi&&_selected is {} item)
+                for(int i=0;i<Columns;i++)if(IsCellSelected(item,i))_multiSelection.Add((item,i));
+            if(value!=SelectModeEnum.Multi)_multiSelection.Clear();
+            _shiftAnchor=_deferredSelection=null;
+            _mode=value;QueueRedraw();
+        }
     }
     public event Action? ItemSelected,CellSelected,ItemActivated,NothingSelected;
     public event Action<TreeItem>? ItemCollapsed;
+    public event Action<TreeItem,long,bool>? MultiSelected;
     private Column At(int index)
     {
         if((uint)index>=(uint)Columns)throw new ArgumentOutOfRangeException(nameof(index));
@@ -130,15 +147,104 @@ public class Tree:Control
     }
     public TreeItem? GetSelected()=>_selected;
     public int GetSelectedColumn()=>_selectedColumn;
-    public void DeselectAll(){_selected=null;_selectedColumn=-1;QueueRedraw();}
-    public void SetSelected(TreeItem item,int column)=>SelectCell(item,column);
-    internal void SelectCell(TreeItem item,int column)
+    public TreeItem? GetNextSelected(TreeItem? from)
     {
-        if(!item.Current||item.Owner!=this||!item.IsSelectable(column))return;
+        if(from is not null&&!Owns(from))return null;
+        for(var next=from is null?_root:NextItem(from);next is not null;next=NextItem(next))
+        {
+            if(_mode==SelectModeEnum.Multi
+                ? Enumerable.Range(0,Columns).Any(c=>_multiSelection.Contains((next,c)))
+                : next.IsAnyColumnSelected())return next;
+        }
+        return null;
+    }
+    private static TreeItem? NextItem(TreeItem item)
+    {
+        if(item.GetFirstChild() is {} child)return child;
+        while(item.GetParent() is {} parent)
+        {
+            var siblings=parent.Children;
+            if(item.SiblingIndex+1<siblings.Count)return siblings[item.SiblingIndex+1];
+            item=parent;
+        }
+        return null;
+    }
+    public void DeselectAll()
+    {
+        _multiSelection.Clear();_selected=_shiftAnchor=_deferredSelection=null;_selectedColumn=-1;QueueRedraw();
+    }
+    private bool Owns(TreeItem item)=>item.Current&&item.Owner==this;
+    internal bool IsCellSelected(TreeItem item,int column)=>Owns(item)&&item.IsSelectable(column)&&
+        (_mode==SelectModeEnum.Multi?_multiSelection.Contains((item,column)):
+        _selected==item&&(_mode==SelectModeEnum.Row||_selectedColumn==column));
+    private void SetCursor(TreeItem item,int column)
+    {
+        if(_mode!=SelectModeEnum.Multi||!Owns(item)||(uint)column>=(uint)Columns)return;
+        _selected=item;_selectedColumn=column;QueueRedraw();
+    }
+    internal void DeselectCell(TreeItem item,int column)
+    {
+        if(!Owns(item)||(uint)column>=(uint)Columns)return;
+        if(_mode==SelectModeEnum.Multi)
+        {_multiSelection.Remove((item,column));SetCursor(item,column);}
+        else if(_selected==item&&(_mode==SelectModeEnum.Row||_selectedColumn==column))DeselectAll();
+    }
+    public void SetSelected(TreeItem item,int column)
+    {
+        if(_mode!=SelectModeEnum.Multi)SelectCell(item,column);
+        else if(Owns(item)&&item.IsSelectable(column))MultiSelectOnly(item,column);
+    }
+    internal void SelectCell(TreeItem item,int column,bool setAsCursor=true)
+    {
+        if(!Owns(item)||!item.IsSelectable(column))return;
+        if(_mode==SelectModeEnum.Multi)
+        {
+            _multiSelection.Add((item,column));
+            if(setAsCursor)SetCursor(item,column);else QueueRedraw();
+            return;
+        }
         if(_selected==item&&(_mode==SelectModeEnum.Row||_selectedColumn==column))return;
         _selected=item;_selectedColumn=column;QueueRedraw();
         if(_mode==SelectModeEnum.Row)ItemSelected?.Invoke();else CellSelected?.Invoke();
     }
+    private void ChangeMultiSelection(TreeItem item,int column,bool selected)
+    {
+        bool changed=selected?_multiSelection.Add((item,column)):_multiSelection.Remove((item,column));
+        if(changed)MultiSelected?.Invoke(item,column,selected);
+    }
+    private void MultiSelectOnly(TreeItem item,int column)
+    {
+        // Godot emits cell/multi events in depth-first cell order for exclusive selection.
+        for(var node=_root;node is not null;node=NextItem(node))
+        {
+            if(!node.Visible||!AncestorsVisible(node))continue;
+            for(int c=0;c<Columns;c++)
+            {
+                if(!node.IsSelectable(c))continue;
+                if(node==item&&c==column)
+                {
+                    bool changed=!_multiSelection.Contains((item,column));
+                    if(changed)_multiSelection.Add((item,column));
+                    if(changed||_selected!=item||_selectedColumn!=column)
+                    {SetCursor(item,column);CellSelected?.Invoke();}
+                    if(changed)MultiSelected?.Invoke(item,column,true);
+                }
+                else ChangeMultiSelection(node,c,false);
+            }
+        }
+        QueueRedraw();
+    }
+    private static bool AncestorsVisible(TreeItem item)
+    {
+        for(var p=item.GetParent();p is not null;p=p.GetParent())if(!p.Visible)return false;
+        return true;
+    }
+    private void MoveMultiCursor(TreeItem item,int column)
+    {
+        _selected=item;_selectedColumn=column;
+        ScrollToItem(item);CellSelected?.Invoke();QueueRedraw();
+    }
+    private static bool Command(InputEventWithModifiers input)=>OperatingSystem.IsMacOS()?input.MetaPressed:input.CtrlPressed;
     private List<Row> Rows()
     {
         if(_rows is {} existing)return existing;
@@ -211,6 +317,7 @@ public class Tree:Control
     public override void _GuiInput(InputEvent input)
     {
         var g=Measure();
+        if(input is InputEventKey {Pressed:false,Keycode:Key.Shift})_shiftAnchor=null;
         if(input is InputEventMouseMotion mm&&_dragAxis!=0)
         {
             if((mm.ButtonMask&MouseButtonMask.Left)==0){_dragAxis=0;return;}
@@ -219,7 +326,16 @@ public class Tree:Control
         }
         if(input is InputEventMouseButton b)
         {
-            if(!b.Pressed){if(b.ButtonIndex==MouseButton.Left&&_dragAxis!=0){_dragAxis=0;AcceptEvent();}return;}
+            if(!b.Pressed)
+            {
+                if(b.ButtonIndex==MouseButton.Left)
+                {
+                    if(_dragAxis!=0){_dragAxis=0;AcceptEvent();}
+                    if(_deferredSelection is {} deferred)
+                    {_deferredSelection=null;SetSelected(deferred,_deferredColumn);AcceptEvent();}
+                }
+                return;
+            }
             if(b.ButtonIndex is MouseButton.WheelDown or MouseButton.WheelUp)
             {
                 float old=_scrollY;
@@ -234,10 +350,32 @@ public class Tree:Control
             {StartDrag(g,2,p.X);AcceptEvent();return;}
             if(p.Y<g.Header)return;
             var rows=Rows();int row=(int)((p.Y-g.Header+_scrollY)/g.Step),col=ColAt(g,p.X+_scrollX);
-            if((uint)row>=(uint)rows.Count||col<0){DeselectAll();NothingSelected?.Invoke();return;}
+            if((uint)row>=(uint)rows.Count||col<0)
+            {
+                if(_mode!=SelectModeEnum.Multi){DeselectAll();NothingSelected?.Invoke();}
+                else if(!b.ShiftPressed&&!Command(b))NothingSelected?.Invoke();
+                return;
+            }
             var item=rows[row];float x=p.X+_scrollX;
             if(col==0&&item.Item.GetChildCount()>0&&x>=item.Depth*Indent&&x<(item.Depth+1)*Indent)
                 Toggle(item.Item);
+            else if(_mode==SelectModeEnum.Multi)
+            {
+                if(b.DoubleClick)ItemActivated?.Invoke();
+                else if(item.Item.IsSelectable(col))
+                {
+                    if(Command(b))
+                    {
+                        SetCursor(item.Item,col);
+                        ChangeMultiSelection(item.Item,col,!item.Item.IsSelected(col));
+                    }
+                    else if(b.ShiftPressed&&_selected is {} anchor&&anchor!=item.Item)
+                        ClickRange(item.Item,anchor);
+                    else if(item.Item.IsSelected(col)&&_multiSelection.Where(c=>c.Item.IsSelectable(c.Column)).Skip(1).Any())
+                    {_deferredSelection=item.Item;_deferredColumn=col;}
+                    else MultiSelectOnly(item.Item,col);
+                }
+            }
             else
             {
                 bool same=_selected==item.Item&&(_mode==SelectModeEnum.Row||_selectedColumn==col);
@@ -247,6 +385,23 @@ public class Tree:Control
             AcceptEvent();return;
         }
         if(input is InputEventKey {Pressed:true} key&&EditKey(key))AcceptEvent();
+    }
+    private void ClickRange(TreeItem item,TreeItem anchor)
+    {
+        // Mouse ranges add all selectable columns in the inclusive visible row range.
+        bool inRange=false;
+        for(var node=_root;node is not null;node=NextItem(node))
+        {
+            if(!node.Visible||!AncestorsVisible(node))continue;
+            bool edge=node==item||node==anchor;
+            if(edge)inRange=!inRange;
+            bool collapsedAncestor=false;
+            for(var p=node.GetParent();p is not null;p=p.GetParent())
+                if(p.Collapsed){collapsedAncestor=true;break;}
+            if(inRange||edge||collapsedAncestor)
+                for(int c=0;c<Columns;c++)if(node.IsSelectable(c))ChangeMultiSelection(node,c,!collapsedAncestor);
+        }
+        QueueRedraw();
     }
     private void StartDrag(Geometry g,int axis,float point)
     {
@@ -267,6 +422,8 @@ public class Tree:Control
     private bool EditKey(InputEventKey key)
     {
         if(key.CtrlPressed||key.AltPressed||key.MetaPressed)return false;
+        if(_mode==SelectModeEnum.Multi)return EditMultiKey(key);
+
         var rows=Rows();if(rows.Count==0)return false;
         int row=rows.FindIndex(r=>r.Item==_selected),col=Math.Max(0,_selectedColumn);
         if(key.Keycode is Key.Enter or Key.KpEnter)
@@ -299,6 +456,78 @@ public class Tree:Control
         return true;
     }
 
+    private bool EditMultiKey(InputEventKey key)
+    {
+        var rows=Rows();
+        if(rows.Count==0)return false;
+        int row=rows.FindIndex(r=>r.Item==_selected),col=Math.Max(0,_selectedColumn);
+        if(!key.ShiftPressed)_shiftAnchor=null;
+        if(key.Keycode is Key.Enter or Key.KpEnter)
+        {if(_selected is null)return false;ItemActivated?.Invoke();return true;}
+        if(key.Keycode==Key.Space)
+        {
+            if(_selected is {} item&&item.IsSelectable(_selectedColumn))
+                ChangeMultiSelection(item,_selectedColumn,!item.IsSelected(_selectedColumn));
+            QueueRedraw();return true;
+        }
+        if(key.Keycode is Key.Left or Key.Right)
+        {
+            if(row<0)return false;
+            var item=rows[row].Item;bool right=key.Keycode==Key.Right;
+            if(key.ShiftPressed)
+            {
+                for(var node=item;node is not null;node=NextItem(node))
+                {
+                    bool beneath=false;
+                    for(var p=node.GetParent();p is not null;p=p.GetParent())if(p==item){beneath=true;break;}
+                    if(node!=item&&!beneath)break;
+                    if(node.GetChildCount()>0&&node.Collapsed==right)Toggle(node);
+                }
+                return true;
+            }
+            int nextCol=col+(right?1:-1);
+            if(nextCol>=0&&nextCol<Columns){MoveMultiCursor(item,nextCol);return true;}
+            if(item.GetChildCount()>0&&item.Collapsed==right){Toggle(item);return true;}
+            if(!right&&Columns==1)
+            {
+                if(item.GetParent() is {} parent&&rows.Any(r=>r.Item==parent)&&parent.IsSelectable(col))
+                {MultiSelectOnly(parent,col);ScrollToItem(parent);}
+                return true;
+            }
+            int nextRow=row+(right?1:-1);
+            if(nextRow>=0&&nextRow<rows.Count)MoveMultiCursor(rows[nextRow].Item,right?0:Columns-1);
+            return true;
+        }
+        if(key.Keycode is not (Key.Up or Key.Down or Key.Home or Key.End or Key.Pageup or Key.Pagedown))return false;
+        int target=key.Keycode switch
+        {
+            Key.Home=>0,Key.End=>rows.Count-1,
+            Key.Pageup when row>=0=>Math.Max(0,row-10),
+            Key.Pagedown when row>=0=>Math.Min(rows.Count-1,row+10),
+            Key.Up=>row<0?rows.Count-1:Math.Max(0,row-1),
+            Key.Down=>row<0?0:Math.Min(rows.Count-1,row+1),
+            _=>row
+        };
+        if(target<0)return true;
+        if(key.ShiftPressed&&row>=0&&key.Keycode is Key.Up or Key.Down)
+        {
+            _shiftAnchor??=_selected;
+            int anchor=rows.FindIndex(r=>r.Item==_shiftAnchor);
+            if(anchor<0)anchor=row;
+            for(int i=0;i<rows.Count;i++)
+                if(rows[i].Item.IsSelectable(col))
+                    ChangeMultiSelection(rows[i].Item,col,i>=Math.Min(anchor,target)&&i<=Math.Max(anchor,target));
+            SetCursor(rows[target].Item,col);ScrollToItem(rows[target].Item);
+        }
+        else if(target!=row)
+        {
+            // Home/End can place the Godot cursor before any column is established.
+            int targetColumn=key.Keycode is Key.Home or Key.End?_selectedColumn:col;
+            MoveMultiCursor(rows[target].Item,targetColumn);
+        }
+        return true;
+    }
+
     internal override Vector2 Intrinsic=>new(48,RowHeight+Header);
     internal override void DrawBuiltIn()
     {
@@ -324,12 +553,12 @@ public class Tree:Control
             var (item,depth)=rows[i];
             float y=g.Header+i*g.Step-_scrollY;if(y>=g.Header+g.BodyHeight)break;
             if(y<g.Header)continue;  // avoid drawing the partial top row over the fixed header
-            bool selected=item==_selected;
             float x=-_scrollX;
             for(int c=0;c<Columns;c++)
             {
                 float w=g.Widths[c],indent=c==0?(depth+1)*Indent:0;
-                if(selected&&(_mode==SelectModeEnum.Row||c==_selectedColumn))
+                bool selected=item.IsSelected(c);
+                if(selected)
                     DrawRect(new(x,y,w,g.Step),FindThemeColor("selection_color")??new Color(.23f,.36f,.51f));
                 if(c==0&&item.GetChildCount()>0)
                 {
@@ -341,6 +570,8 @@ public class Tree:Control
                 var cell=item.GetCell(c);
                 if(cell is not null)Text(cell.Text,x+5+indent,y,w-10-indent,g.Step,cell.Align,
                     cell.Tint??GetThemeColor(selected?"font_selected_color":"font_color"));
+                if(_mode==SelectModeEnum.Multi&&item==_selected&&c==_selectedColumn&&HasFocus())
+                    DrawRect(new(x,y,w,g.Step),FindThemeColor("font_color")??Colors.White,false,1);
                 x+=w;
             }
         }

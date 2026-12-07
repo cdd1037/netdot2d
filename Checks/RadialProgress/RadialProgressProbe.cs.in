@@ -1,0 +1,46 @@
+using Godot;
+
+public partial class RadialProgressProbe:Control
+{
+    public override void _Ready()
+    {
+        TextureFilter=TextureFilterEnum.Nearest;
+        var under=Texture(80,48,false);
+        var progress=Texture(80,48,true);
+        var atlas=new AtlasTexture {Atlas=Texture(100,64,true),Region=new(10,6,80,48),FilterClip=true};
+        var cases=new (int Mode,float Angle,float Degrees,int Value,Vector2 Center,Texture2D Art)[]
+        {
+            (4,0,360,25,Vector2.Zero,progress), (5,0,360,25,Vector2.Zero,progress),
+            (8,0,360,50,Vector2.Zero,progress),
+            (4,-35,215,72,new(14,-8),progress), (5,35,280,88,new(-13,8),progress),
+            (8,270,280,100,new(-200,13),progress),
+            (4,355,360,100,Vector2.Zero,progress), (5,77,180,0,Vector2.Zero,progress),
+            (8,58,320,79,new(2,-6),atlas)
+        };
+        for(int i=0;i<cases.Length;i++)
+        {
+            var (mode,angle,degrees,value,center,art)=cases[i];
+            AddChild(new TextureProgressBar
+            {
+                Position=new(7+(i%3)*105,7+(i/3)*63), Size=new(80,48), MaxValue=100,Step=1,Value=value,
+                TextureUnder=under, TextureProgress=art, TextureProgressOffset=new(3,2),FillMode=mode,
+                RadialInitialAngle=angle, RadialFillDegrees=degrees, RadialCenterOffset=center
+            });
+        }
+    }
+
+    private static ImageTexture Texture(int w,int h,bool progress)
+    {
+        byte[] rgba=new byte[w*h*4];
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++)
+        {
+            int i=(y*w+x)*4;
+            rgba[i]=progress?(byte)(130+x):(byte)20;
+            rgba[i+1]=progress?(byte)(90+y):(byte)33;
+            rgba[i+2]=progress?(byte)0xee:(byte)58;
+            rgba[i+3]=255;
+        }
+        using var image=Image.CreateFromData(w,h,false,Image.Format.Rgba8,rgba);
+        return ImageTexture.CreateFromImage(image);
+    }
+}

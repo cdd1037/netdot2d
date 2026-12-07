@@ -465,6 +465,32 @@ Console.WriteLine("PASS internal children, order, node lifecycle, nested pointer
 }
 Console.WriteLine("PASS texture progress crop, bounds change, offset and silent clearing");
 {
+    var texture=new Texture2D("radial-progress",80,48);
+    var bar=new TextureProgressBar
+    {
+        TextureUnder=texture,TextureProgress=texture,TextureOver=texture,
+        FillMode=(int)TextureProgressBar.FillModeEnum.Clockwise,Value=25,
+        RadialInitialAngle=360,TextureProgressOffset=new(3,2)
+    };
+    var commands=bar.DrawList();
+    var mask=commands[1].TextureMask!;
+    Check(commands.Count==3&&commands[0].TextureMask==null&&commands[2].TextureMask==null&&
+        commands[1].Rect==new Rect2(3,2,80,48),"radial progress clips only its middle texture");
+    Check(mask.Length==4&&mask[0]==new Vector2(.5f,.5f)&&
+        mask[1].DistanceSquaredTo(new(.5f,0))<1e-8f&&
+        mask[2].DistanceSquaredTo(new(1,0))<1e-8f&&
+        mask[3].DistanceSquaredTo(new(1,.5f))<1e-8f,"clockwise quarter fan");
+    bar.RadialInitialAngle=-30;
+    bar.RadialCenterOffset=new(200,-100);
+    Check(bar.RadialInitialAngle==330&&bar.DrawList()[1].TextureMask![0]==new Vector2(1,0),
+        "angle wraps and center clips to the texture boundary");
+    bar.RadialFillDegrees=500;bar.Value=100;
+    Check(bar.RadialFillDegrees==360&&bar.DrawList()[1].TextureMask is null,"full turn becomes the whole texture");
+    bar.RadialFillDegrees=-1;
+    Check(bar.RadialFillDegrees==0&&bar.DrawList().Count==2,"zero angle leaves background and overlay");
+}
+Console.WriteLine("PASS radial texture progress fan, properties, layer order, full and empty fills");
+{
     var button=new Button{ToggleMode=true};
     button.NotifyMouseOver(true);
     Check(button.GetDrawMode()==BaseButton.DrawMode.Hover,"hovered toggle before pressing");

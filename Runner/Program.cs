@@ -88,14 +88,14 @@ namespace Slim2D.Runner
 
         public (nint Handle,ShaderDescriptor Desc) Program(string key,int? blend=null)
         {
-            if(key is not ("default" or "tiles" or "solid") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
+            if(key is not ("default" or "tiles" or "solid" or "radial") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
             if(_programs.TryGetValue((key,blend),out var p))return p;
             string file=Path.Combine(directory,"programs",key);
             var desc=JsonSerializer.Deserialize(File.ReadAllBytes(file+".json"),PackJson.Default.ShaderDescriptor)
                 ??throw new InvalidDataException("missing shader metadata");
             int samplers=desc.SamplerNames?.Length??0;
             if(desc.Blend is <0 or >2||desc.Names.Length>4||desc.Defaults.Length!=desc.Names.Length||
-                samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid")))
+                samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid" or "radial")))
                 throw new InvalidDataException("invalid shader metadata");
             var vertex=File.ReadAllBytes(file+".vert.spv");var fragment=File.ReadAllBytes(file+".frag.spv");
             if(!IsSpirv(vertex)||!IsSpirv(fragment))throw new InvalidDataException("invalid SPIR-V header");
