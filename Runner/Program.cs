@@ -17,7 +17,8 @@ try
     if(pack.Version!=7 || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
         throw new InvalidDataException("unsupported pack or viewport");
     string? capture=args.Length>=2?Path.GetFullPath(args[1]):null;
-    using var run=new PlayerHost(pack,dir,capture is null);
+    using var frames=new FrameContext();
+    using var run=new PlayerHost(pack,dir,capture is null,frames);
     string? mode=args.Length>=3?args[2]:null;
     if(mode?.StartsWith("--size=",StringComparison.Ordinal)==true)
     {
@@ -169,8 +170,10 @@ namespace Slim2D.Runner
 #if SLIM2D_AUDIO
         private AudioHost? _audio;
 #endif
-        public PlayerHost(ScenePack pack,string directory,bool live)
+        private readonly FrameContext _frames;
+        public PlayerHost(ScenePack pack,string directory,bool live,FrameContext frames)
         {
+            _frames=frames;
             ProjectSettings.ConfigurePaths(directory,pack.UserData);
             if(pack.Shaders?.Any(entry=>!PackResourcePath.IsShader(entry.Key)||entry.Value is not {Length:64}||!entry.Value.All(char.IsAsciiHexDigitLower))==true)
                 throw new InvalidDataException("invalid named shader index");
@@ -212,6 +215,14 @@ namespace Slim2D.Runner
                     var (theme,resource)=_text!.BindProjectFont(font);
                     _tree.BindProjectFont(theme,resource);
                 }
+#endif
+#if SLIM2D_AUDIO
+                _tree.AudioHostFactory=()=>
+                {
+                    _audio??=new AudioHost(directory);
+                    if(live)_audio.Start();
+                    return _audio;
+                };
 #endif
                 if(live)_tree.Root.Backend=new SdlWindow(_gpu);
                 _tree.Root.FocusOwner=()=>_focus?.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
@@ -358,7 +369,7 @@ namespace Slim2D.Runner
                 {
                     for(int i=0;i<30&&!_tree!.QuitRequested;i++)
                     {
-                        _loop.Tick(_tree.Root,_input,1.0/60);_tree.Flush();RefreshTree();
+                        _frames.Drain();_loop.Tick(_tree.Root,_input,1.0/60);_frames.Drain();_tree.Flush();RefreshTree();
                     }
                     if(!_tree!.QuitRequested)throw new InvalidDataException("scene check did not finish");
                 }
@@ -428,8 +439,10 @@ namespace Slim2D.Runner
                     RefreshTextInput();
                 }
                 if(_tree.QuitRequested)break;
+                _frames.Drain();
                 long now=System.Diagnostics.Stopwatch.GetTimestamp();
                 _loop.Tick(_tree.Root,_input,(now-last)/(double)System.Diagnostics.Stopwatch.Frequency);
+                _frames.Drain();
                 _tree.Flush();RefreshTree();
                 if(_tree.Root.GuiIsDragging()&&!DragSourceIsAvailable())FinishGuiDrag();
                 last=now;
@@ -485,7 +498,7 @@ namespace Slim2D.Runner
             }
         }
         private static int CanvasZ(Node n)=>n is CanvasItem c?c.ZIndex+(c.ZAsRelative&&n.Parent is CanvasItem p?CanvasZ(p):0):0;
-        private static int Layer(Node n)=>n is CanvasLayer l?l.Layer:n.Parent is {} p?Layer(p):0;
+        private static int Layer(Node n)=>n is AcceptDialog dialog?dialog.OverlayLayer:n is CanvasLayer l?l.Layer:n.Parent is {} p?Layer(p):0;
         private void Paint(byte* capture)
         {
 #if SLIM2D_TEXT
@@ -501,6 +514,7 @@ namespace Slim2D.Runner
             var view=surface*_tree!.CanvasTransform;
             foreach(var n in _ordered)
             {
+                if(!n.IsDialogBranchVisible())continue;
                 Texture2D? drawTexture=null;
                 var transform=surface;
                 if(n is Control control)

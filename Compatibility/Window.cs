@@ -32,17 +32,17 @@ public class Window:Viewport
     public enum ModeEnum { Windowed,Minimized,Maximized,Fullscreen,ExclusiveFullscreen }
     public IWindowBackend? Backend {get;set;}
     public event Action? MouseEntered,MouseExited,FocusEntered,FocusExited,CloseRequested;
-    public Vector2I Size
+    public virtual Vector2I Size
     {
         get=>Backend?.Size??new((int)(Tree?.ViewportSize.X??0),(int)(Tree?.ViewportSize.Y??0));
         set{if(Backend is {} b)b.Size=value;}
     }
-    public Vector2I Position {get=>Backend?.Position??default;set{if(Backend is {} b)b.Position=value;}}
-    public string Title {get=>Backend?.Title??"";set{if(Backend is {} b)b.Title=value;}}
+    public virtual Vector2I Position {get=>Backend?.Position??default;set{if(Backend is {} b)b.Position=value;}}
+    public virtual string Title {get=>Backend?.Title??"";set{if(Backend is {} b)b.Title=value;}}
     public ModeEnum Mode {get=>Backend?.Mode??ModeEnum.Windowed;set{if(Backend is {} b)b.Mode=value;}}
     public int CurrentScreen=>Backend?.Screen??0;
     public int GetWindowId()=>Backend?.Id??0;
-    public bool IsEmbedded()=>false;
+    public virtual bool IsEmbedded()=>false;
     public bool HasFocus()=>Backend?.Focused==true;
     public Input.MouseModeEnum MouseMode {get;private set;}
     public void SetMouseMode(Input.MouseModeEnum mode)
@@ -57,9 +57,10 @@ public class Window:Viewport
     {
         if(entered)FocusEntered?.Invoke();else FocusExited?.Invoke();
     }
-    public void RequestClose()
+    protected void NotifyCloseRequested()=>CloseRequested?.Invoke();
+    public virtual void RequestClose()
     {
-        CloseRequested?.Invoke();
+        NotifyCloseRequested();
         if(Tree?.AutoAcceptQuit==true&&!Tree.QuitRequested)Tree.Quit();
     }
 }

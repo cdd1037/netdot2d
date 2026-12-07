@@ -81,7 +81,7 @@ public partial class Control:CanvasItem
         if(IsFreed)return;
         if(hovered)MouseEntered?.Invoke();else MouseExited?.Invoke();
     }
-    public bool IsVisibleInTree()=>Visible&&(Tree is null?(Parent is not Control c||c.IsVisibleInTree()):_parentVisible);
+    public bool IsVisibleInTree()=>Visible&&IsDialogBranchVisible()&&(Tree is null?(Parent is not Control c||c.IsVisibleInTree()):_parentVisible);
     public int HorizontalFlags {get;set;}=1;
     public int VerticalFlags {get;set;}=1;
     public float Stretch {get;set;}=1;
@@ -224,7 +224,7 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
     }
     public void Set(Control c,bool allowDisabled=false)
     {
-        if(c.FocusMode==Control.FocusModeEnum.None||c==Focused||!c.IsVisibleInTree()||!c.CanProcess()||
+        if(c.FocusMode==Control.FocusModeEnum.None||c==Focused||!c.IsVisibleInTree()||!c.CanProcess()||c.GetTree()?.AllowsModalInput(c)==false||
             !allowDisabled&&c is BaseButton {Disabled:true})return;
         var old=Focused;Focused=c;old?._Focus(false);c._Focus(true);
         if(Focused==c)c.GetViewport()?.NotifyGuiFocusChanged(c);
@@ -233,7 +233,7 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
     }
     public void Tab(bool reverse)
     {
-        var candidates=controls.Where(c=>c.FocusMode==Control.FocusModeEnum.All&&c.IsVisibleInTree()&&c.CanProcess()&&c is not BaseButton {Disabled:true}).ToArray();
+        var candidates=controls.Where(c=>c.FocusMode==Control.FocusModeEnum.All&&c.IsVisibleInTree()&&c.CanProcess()&&c.GetTree()?.AllowsModalInput(c)!=false&&c is not BaseButton {Disabled:true}).ToArray();
         if(candidates.Length==0)return;
         int i=Array.IndexOf(candidates,Focused);
         Set(candidates[i<0?(reverse?candidates.Length-1:0):
@@ -255,6 +255,14 @@ public static partial class Layout2D
     }
     private static void Walk(Node node,Vector2 space,bool boxManaged)
     {
+        if(node is AcceptDialog dialog)
+        {
+            dialog.ArrangeEmbedded(dialog.GetTree()?.ViewportSize??space,Measure,(control,at,size)=>
+            {
+                control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true);
+            });
+            return;
+        }
         if(node is Control c)
         {
             if(!boxManaged)

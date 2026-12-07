@@ -27,7 +27,7 @@ cd ./dist/full && ./Slim2D.Runner ./pack
 
 - 场景树、节点生命周期、精灵、CanvasLayer、锚点、HBox/VBox、按钮焦点与激活。UI 用简化主题；不宣称像素级复刻。
 - 外部 canvas_item .gdshader 子集：顶点位置、片元、UV、COLOR、主纹理与四个 float uniform。导出为 Vulkan SPIR-V，运行时可改 shader 参数。尚无多纹理、屏幕读取、灯光或 C# 内联 Shader.Code。
-- PCM16 WAV 与 Ogg Vorbis，48 kHz 混音、动态音量、停止、完成和循环；无总线、特效和 2D 定位。
+- PCM16 WAV 与 Ogg Vorbis，48 kHz 混音、动态音量、停止、完成和循环。支持动态本地文件，以及 AudioStreamPlayer2D 的位置与距离音量；暂无声像和总线特效。
 - Label 支持动态文本、单一显式 TTF 或官方固定版本的默认字体、基础 CJK 换行和横纵对齐。FreeType/HarfBuzz 负责栅格化与 shaping，当前缓存整块文字纹理。换行是基础标点规则，未实现完整 Unicode 分行、字体回退、富文本、IME 或双向文本。样例字体只有示例字形，正常项目需给自己的字体。
 - 不做 GDScript、2D 物理、3D、XR、原生插件和官方程序集二进制兼容。独立端当前验证 Linux x64 / Vulkan 软件驱动；未验证 Windows、macOS 或 Wayland。
 
@@ -42,6 +42,12 @@ cd ./dist/full && ./Slim2D.Runner ./pack
 已导出 project.godot 中声明的 InputMap，支持常用逻辑键、物理键、左/右/中鼠标键；实现按住、按下/松开边沿、GetAxis/GetVector、窗口失焦清理。固定步长独立于显示帧，可运行无物理引擎的 _PhysicsProcess；限制积压，过载时不追完历史步长。手柄、触摸、组合修饰键和默认未声明的 ui_* 动作尚未同步。Checks 项目验证细粒度语义，input_x11.py 用隔离 X11 窗口测试官方与独立 JIT 实际键鼠。
 
 场景基础已补：导出命令可在入口场景和输出目录后附加需要动态加载的 res://*.tscn，运行端可用 GD.Load<PackedScene>()、Instantiate、AddChild、QueueFree、Callable.CallDeferred 和 SceneTree.ChangeSceneToFile。入口场景自动可重载；其余未显式打包的场景不在运行端解析。测试以同一份 C# 跑标题页、独立对象实例、延迟删除、连续覆盖待切换场景、关卡重开。Node 是小范围兼容，不支持任意资源动态解析、反射方法名调用或完整通知系统。
+
+### 音频：运行时目录资源与地图音效
+
+
+### 游戏基础：启动异步与帧等待
+
 
 ### 游戏基础：Node2D 与 Camera2D
 
@@ -62,6 +68,9 @@ GPU 几何接口已更新，旧资源包需用新版导出器重导，GPU shim �
 
 
 ### UI：富文本和三行翻页
+
+
+### UI：内嵌确认框
 
 
 ### UI：嵌套模态交互

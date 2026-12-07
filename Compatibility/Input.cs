@@ -146,6 +146,7 @@ public sealed class FrameLoop
         try
         {
             var tree=root.Tree;
+            tree?.EmitFrame(physics);
             Walk(root,tree,delta,physics);
             tree?.AdvanceScheduled(delta,physics);
         }

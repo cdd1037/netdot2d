@@ -74,12 +74,12 @@ internal sealed unsafe partial class PlayerHost
     private enum InputPhase { Raw,Shortcut,UnhandledKey,Unhandled }
     private void DispatchNodeInput(InputEvent @event,InputPhase phase)
     {
-        var nodes=_nodes;var view=_tree!.Root;var popup=_tree.ActivePopup;
+        var nodes=_nodes;var view=_tree!.Root;
         for(int i=nodes.Length-1;i>=0&&!view.IsInputHandled();i--)
         {
             var node=nodes[i];
             if(node.GetTree()!=_tree||!node.CanProcess())continue;
-            if(popup is not null&&!InsidePopup(node,popup))continue;
+            if(!_tree.AllowsModalInput(node))continue;
             switch(phase)
             {
                 case InputPhase.Raw when node.IsProcessingInput():node._Input(@event);break;
@@ -89,11 +89,6 @@ internal sealed unsafe partial class PlayerHost
             }
         }
     }
-    private static bool InsidePopup(Node node,PopupMenu popup)
-    {
-        for(Node? p=node;p is not null;p=p.Parent)if(p==popup)return true;
-        return false;
-    }
     private Control? HitMouse(Vector2 point)
     {
         if(!_tree!.Root.GetVisibleRect().HasPoint(point))return null;
@@ -102,7 +97,7 @@ internal sealed unsafe partial class PlayerHost
         for(int i=_nodes.Length-1;i>=0;i--)
             if(_nodes[i] is Control c&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
                 c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer&&
-                (_tree.ActivePopup is not {} popup||InsidePopup(c,popup)))
+                _tree.AllowsModalInput(c))
             {best=c;layer=Layer(c);}
         return best;
     }

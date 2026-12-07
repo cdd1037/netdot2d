@@ -15,12 +15,12 @@ public readonly record struct Callable(Action Handler)
     public static Callable From(Action a)=>new(a);
     public void CallDeferred()=>(SceneTree.Active??throw new InvalidOperationException("no active tree")).Defer(Handler);
 }
-public sealed class SceneTree : IDisposable
+public sealed class SceneTree : GodotObject,IDisposable
 {
     private readonly Func<string,PackedScene?> _loader;
     private readonly Func<string,Texture2D?>? _loadTexture;
     private readonly Func<string,Shader?>? _loadShader;
-    private readonly Queue<Action> _deferred=[];
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _deferred=new();
     private readonly Queue<Node> _free=[];
     private Node? _pending;
     private readonly List<Tween> _tweens=[];
@@ -67,14 +67,66 @@ public sealed class SceneTree : IDisposable
     public static SceneTree? Active {get;private set;}
     public Window Root {get;}
     public PopupMenu? ActivePopup {get;internal set;}
+    private readonly List<AcceptDialog> _dialogs=[];
+    public AcceptDialog? TopDialog=>_dialogs.Count==0?null:_dialogs[^1];
+    public AcceptDialog? ActiveDialog
+    {
+        get{for(int i=_dialogs.Count-1;i>=0;i--)if(_dialogs[i].Exclusive)return _dialogs[i];return null;}
+    }
+    internal void PushDialog(AcceptDialog dialog)
+    {
+        ActivePopup?.ClosePopup(false);
+        _dialogs.Remove(dialog);_dialogs.Add(dialog);OrderDialogs();
+    }
+    internal void RemoveDialog(AcceptDialog dialog)
+    {if(_dialogs.Remove(dialog))OrderDialogs();}
+    private void OrderDialogs()
+    {
+        for(int i=0;i<_dialogs.Count;i++)_dialogs[i].OverlayLayer=5_000+Math.Min(i,4_900);
+        Changed();Control.InvalidateLayout();
+    }
+    public bool AllowsModalInput(Node node)
+    {
+        if(ActivePopup is {} menu)return node==menu||menu.IsAncestorOf(node);
+        if(ActiveDialog is not {} dialog)return true;
+        for(Node? parent=node;parent is not null;parent=parent.Parent)
+            if(parent is AcceptDialog {Visible:true} window)return window.OverlayLayer>=dialog.OverlayLayer;
+        return false;
+    }
     public bool AutoAcceptQuit {get;set;}=true;
     public Node? CurrentScene{get;private set;}
     public long Revision{get;private set;}
-    public event Action? SceneChanged;
+    public bool IsDisposed {get;private set;}
+    public static class SignalName
+    {
+        public const string ProcessFrame="process_frame",PhysicsFrame="physics_frame";
+    }
+    public event Action? SceneChanged,ProcessFrame,PhysicsFrame;
+    private readonly HashSet<TaskCompletionSource> _frameWaiters=[];
+    internal void EmitFrame(bool physics)
+    {
+        if(physics)PhysicsFrame?.Invoke();else ProcessFrame?.Invoke();
+    }
+    internal Task WaitFrame(string signal)
+    {
+        if(IsDisposed)return Task.FromCanceled(new CancellationToken(true));
+        bool physics=signal==SignalName.PhysicsFrame;
+        if(!physics&&signal!=SignalName.ProcessFrame)throw new NotSupportedException($"scene signal {signal}");
+        var result=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _frameWaiters.Add(result);
+        void Resume()
+        {
+            if(physics)PhysicsFrame-=Resume;else ProcessFrame-=Resume;
+            _frameWaiters.Remove(result);result.TrySetResult();
+        }
+        if(physics)PhysicsFrame+=Resume;else ProcessFrame+=Resume;
+        return result.Task;
+    }
     public event Action<Node>? NodeAdded,NodeRemoved;
     internal void NotifyNodeAdded(Node node)=>NodeAdded?.Invoke(node);
     internal void NotifyNodeRemoved(Node node)=>NodeRemoved?.Invoke(node);
     public Action<Node>? PrepareAttach{get;set;}
+    public Func<IAudioHost>? AudioHostFactory {get;set;}
     public bool QuitRequested{get;private set;}
     public int ExitCode{get;private set;}
     public SceneTree(Func<string,PackedScene?> loader,Func<string,Texture2D?>? loadTexture=null,Func<string,Shader?>? loadShader=null)
@@ -174,7 +226,11 @@ public sealed class SceneTree : IDisposable
     }
     public void Dispose()
     {
+        if(IsDisposed)return;
         Root.Release();_pending?.Release();
+        IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;
+        foreach(var wait in _frameWaiters)wait.TrySetCanceled();
+        _frameWaiters.Clear();
         while(_free.TryDequeue(out var node))node.Release();
         _deferred.Clear();_namedManagedTextures.Clear();
         foreach(var tween in _tweens)tween.Kill();

@@ -533,6 +533,34 @@ using(var dragTree=new SceneTree(_=>null))
     Check(stroke.Rect.Size==new Vector2(5,2)&&stroke.LocalTransform is {} transform&&transform*new Vector2(5,0)==new Vector2(5,7),"oriented line records exact geometry");
 }
 Console.WriteLine("PASS drag payload lifecycle and oriented insertion stroke geometry");
+{
+    var frameTree=new SceneTree(_=>null);var n=new Node();frameTree.Start(n);
+    var clock=new FrameLoop(60);var states=new ActionState([]);
+    var process=n.ToSignal(frameTree,SceneTree.SignalName.ProcessFrame);
+    var physics=n.ToSignal(frameTree,SceneTree.SignalName.PhysicsFrame);
+    clock.Tick(frameTree.Root,states,1.0/120);
+    Check(process.IsCompletedSuccessfully&&!physics.IsCompleted,"process is independent of fixed frame");
+    clock.Tick(frameTree.Root,states,1.0/120);Check(physics.IsCompletedSuccessfully,"physics wait emitted on fixed frame");
+    var pending=n.ToSignal(frameTree,SceneTree.SignalName.ProcessFrame);
+    frameTree.Dispose();
+    Check(pending.IsCanceled&&!GodotObject.IsInstanceValid(frameTree),"disposing tree cancels frame awaiters");
+}
+Console.WriteLine("PASS process/physics frame waiters and cancellation");
+using(var dialogTree=new SceneTree(_=>null){ViewportSize=new(640,360)})
+{
+    var owner=new Control();var back=new Button();owner.AddChild(back);dialogTree.Start(owner);
+    var dialog=new ConfirmationDialog {DialogHideOnOk=false,DialogText="Confirm"};
+    owner.AddChild(dialog);
+    Check(!dialog.Visible&&!dialog.GetOkButton().IsVisibleInTree(),"unshown dialog controls hidden");
+    int confirmed=0,canceled=0;dialog.Confirmed+=()=>confirmed++;dialog.Canceled+=()=>canceled++;
+    dialog.PopupCentered(new(240,140));
+    Check(dialog.Visible&&dialog.GetOkButton().IsVisibleInTree()&&!dialogTree.AllowsModalInput(back),"embedded modal isolates background");
+    dialog.GetOkButton().Press();
+    Check(confirmed==1&&dialog.Visible,"hold modal on confirm");
+    dialog.GetCancelButton().Press();dialogTree.Flush();
+    Check(canceled==1&&!dialog.Visible&&dialogTree.AllowsModalInput(back),"cancel hides and restores modal domain");
+}
+Console.WriteLine("PASS dialog visibility, modal isolation and hide-on-ok policy");
 var launchPack=Path.Combine(Path.GetTempPath(),"slim pack","fixture");
 ProjectSettings.ConfigurePaths(launchPack,"custom/project");
 Check(ProjectSettings.GlobalizePath("res://")==launchPack&&

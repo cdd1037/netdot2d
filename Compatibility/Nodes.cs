@@ -16,6 +16,8 @@ public readonly record struct Vector2(float X, float Y)
 public static partial class Mathf
 {
     public const float Pi=MathF.PI;
+    public static float LinearToDb(float linear)=>20*MathF.Log10(linear);
+    public static float DbToLinear(float db)=>MathF.Pow(10,db/20);
     public static float DegToRad(float degrees)=>degrees*(MathF.PI/180);
     public static int CeilToInt(float value)=>(int)MathF.Ceiling(value);
     public static int FloorToInt(float value)=>(int)MathF.Floor(value);
@@ -33,7 +35,7 @@ public class GodotObject
     private static long _nextId;
     private readonly ulong _instanceId=(ulong)Interlocked.Increment(ref _nextId);
     public ulong GetInstanceId()=>_instanceId;
-    public static bool IsInstanceValid(GodotObject? item)=>item is not (null or Node {IsFreed:true} or ImageTexture {Disposed:true} or TreeItem {Current:false});
+    public static bool IsInstanceValid(GodotObject? item)=>item is not (null or Node {IsFreed:true} or ImageTexture {Disposed:true} or TreeItem {Current:false} or SceneTree {IsDisposed:true});
 }
 
 public class Node:GodotObject
@@ -48,7 +50,7 @@ public class Node:GodotObject
     public ProcessModeEnum ProcessMode {get;set;}
     public bool CanProcess()
     {
-        if(Tree is not {} tree)return false;
+        if(Tree is not {} tree||!IsDialogBranchVisible())return false;
         var mode=ProcessMode;
         for(var p=Parent;mode==ProcessModeEnum.Inherit&&p is not null;p=p.Parent)mode=p.ProcessMode;
         return mode switch
@@ -61,10 +63,17 @@ public class Node:GodotObject
     }
     internal bool Freed,Queued;
     public SceneTree? GetTree()=>Tree;
+    public Task ToSignal(GodotObject? source,string signal)=>source is SceneTree scene?scene.WaitFrame(signal):
+        throw new NotSupportedException($"signal {signal} is not in the frame profile");
     public Viewport? GetViewport()=>Tree?.Root;
     public Window? GetWindow()=>Tree?.Root;
     public Tween CreateTween()=>(Tree??throw new InvalidOperationException("CreateTween requires a node in the tree")).CreateTween().BindNode(this);
     public bool IsInsideTree()=>Tree is not null;
+    public bool IsDialogBranchVisible()
+    {
+        for(Node? p=this;p is not null;p=p.Parent)if(p is AcceptDialog {Visible:false})return false;
+        return true;
+    }
     public bool IsQueuedForDeletion()=>Queued;
     public bool IsFreed=>Freed;
     public event Action? TreeExiting;

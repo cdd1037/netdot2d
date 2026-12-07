@@ -36,7 +36,7 @@ internal sealed unsafe partial class PlayerHost
         if(!view.IsInputHandled())
         {
             SyncInputLayout();
-            if(view.GuiGetFocusOwner() is {} focus&&focus.CanProcess())
+            if(view.GuiGetFocusOwner() is {} focus&&focus.CanProcess()&&_tree.AllowsModalInput(focus))
                 focus.ReceiveGuiInput(@event);
             if(!view.IsInputHandled()&&BuiltInKey(@event))view.SetInputAsHandled();
         }

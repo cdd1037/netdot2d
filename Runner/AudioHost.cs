@@ -58,7 +58,8 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     }
     public void Play(AudioStreamPlayer node,AudioStream stream,float position,int generation)
     {
-        if(!_bytes.TryGetValue(stream.Asset,out byte[]? bytes))throw new InvalidDataException("audio resource not exported");
+        var bytes=stream.GetRuntimePayload();
+        if(bytes is null&&!_bytes.TryGetValue(stream.Asset,out bytes))throw new InvalidDataException("audio resource not exported");
         lock(_gate)
         {
             Stop(node);
@@ -79,6 +80,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     }
     public void Start()
     {
+        if(_thread is not null)return;
         _running=true;
         _thread=new Thread(Work){IsBackground=true,Name="Slim2D Audio"};_thread.Start();
     }
