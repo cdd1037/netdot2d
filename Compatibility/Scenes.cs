@@ -1,6 +1,6 @@
 namespace Godot;
 
-public enum Error { Ok,Failed,Unavailable,CantOpen=19 }
+public enum Error { Ok,Failed,Unavailable,FileNotFound=7,FileUnrecognized=15,FileCorrupt=16,CantOpen=19 }
 public sealed class PackedScene(Func<Node> instantiate)
 {
     public Node Instantiate()=>instantiate();

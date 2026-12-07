@@ -520,7 +520,7 @@ namespace Slim2D.Runner
                 if(n is Control control)
                 {
                     var clipping=control.AncestorClip();
-                    if(control is ItemList or RichTextLabel or TextEdit or Tree)clipping=clipping?.Intersect(control.Bounds)??control.Bounds;
+                    if(control is ItemList or RichTextLabel or TextEdit or Tree or Label {ClipText:true})clipping=clipping?.Intersect(control.Bounds)??control.Bounds;
                     if(control.IsVisibleInTree()&&SetClip(clipping,ref activeClip))
                     {
                         PaintControl(control,surface,rect,paint,affine);
@@ -529,7 +529,8 @@ namespace Slim2D.Runner
                     continue;
                 }
                 SetClip(null,ref activeClip);
-                if(n is Node2D canvas and not Sprite2D {Visible:false} and not AnimatedSprite2D {Visible:false} and not TileMapLayer {Visible:false})
+                if(n is CanvasItem hidden&&!hidden.IsVisibleInTree())continue;
+                if(n is Node2D canvas)
                 {
                     PaintDrawList(canvas,(canvas.HasCanvasLayer()?surface:view)*canvas.GlobalTransform,rect,paint,affine);
                 }

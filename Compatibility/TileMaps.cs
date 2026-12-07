@@ -14,7 +14,6 @@ public readonly record struct Vector2I(int X,int Y)
 public class TileMapLayer : Node2D
 {
     public bool Enabled {get;set;}=true;
-    public bool Visible {get;set;}=true;
     private IReadOnlyDictionary<Vector2I,Cell> _cells=new Dictionary<Vector2I,Cell>();
     private Vector2I _size;
     public readonly record struct Cell(int Source,Vector2I Atlas,int Alternate);

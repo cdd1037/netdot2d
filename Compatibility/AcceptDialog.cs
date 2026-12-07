@@ -94,7 +94,7 @@ public class AcceptDialog:Window
     {
         foreach(var child in node.Children)
         {
-            if(child is Control control)control.PrepareVisibility();
+            if(child is CanvasItem item)item.PrepareVisibility();
             RefreshChildVisibility(child);
         }
     }

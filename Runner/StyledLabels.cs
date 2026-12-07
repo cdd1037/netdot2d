@@ -1,5 +1,6 @@
 #if SLIM2D_TEXT
 using Godot;
+using System.Globalization;
 
 namespace Slim2D.Runner;
 
@@ -7,7 +8,12 @@ internal sealed unsafe partial class TextHost
 {
     private readonly Dictionary<Label,StyledLayout> _styled=[];
     private sealed record StyledLayout(string Text,Font Font,int Size,int Width,TextServer.AutowrapMode Wrap,
-        List<string> Lines,int[] Widths);
+        List<string> Lines,int[] Widths)
+    {
+        public (float Width,int Count,TextServer.OverrunBehavior Mode)? DrawKey;
+        public List<string>? DrawLines;
+        public int[]? DrawWidths;
+    }
     private readonly record struct LabelLook(Font Font,int FontSize,float LineSpacing,Color FontColor,int OutlineSize,
         Color OutlineColor,int ShadowSize,Vector2 ShadowOffset,Color ShadowColor);
     private static LabelLook Look(Label label)
@@ -35,11 +41,26 @@ internal sealed unsafe partial class TextHost
         };
         label.TextMinimum=()=>
         {
-            if(label.LabelSettings is null&&!label.UsesThemedText)return default;
+            bool wraps=label.AutowrapMode!=TextServer.AutowrapMode.Off;
+            bool trims=label.TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming;
+            bool narrow=wraps||label.ClipText||trims;
+            if(label.LabelSettings is null&&!label.UsesThemedText)
+            {
+                if(!label.ClipText&&!trims)return default;
+                var state=_labels[label];EnsureLayout(label,state);
+                int lineHeight=state.Ascender+state.Descender;
+                return Minimum(lineHeight,lineHeight+state.Record.Spacing,state.Lines.Count,state.Widths.Max());
+            }
             var styled=Look(label);var l=StyledLines(label,styled);
-            float span=l.Font.GetHeight(l.Size),step=Math.Max(0,span+styled.LineSpacing);
-            return new(label.AutowrapMode==TextServer.AutowrapMode.Off?l.Widths.Max():1,
-                MathF.Ceiling(span+step*Math.Max(0,l.Lines.Count-1)));
+            float span=l.Font.GetHeight(l.Size);
+            return Minimum(span,Math.Max(0,span+styled.LineSpacing),l.Lines.Count,l.Widths.Max());
+            Vector2 Minimum(float height,float step,int count,int width)
+            {
+                float minHeight=height+step*Math.Max(0,count-1);
+                if(wraps&&(label.ClipText||trims))
+                    minHeight=!label.ClipText&&label.MaxLinesVisible>0?Math.Min(minHeight,step*label.MaxLinesVisible):1;
+                return new(narrow?1:width,MathF.Ceiling(minHeight));
+            }
         };
     }
     private StyledLayout StyledLines(Label label,LabelLook styled)
@@ -65,7 +86,23 @@ internal sealed unsafe partial class TextHost
         var layout=StyledLines(label,s);
         float height=layout.Font.GetHeight(layout.Size);
         float step=Math.Max(0,height+s.LineSpacing);
-        float total=height+step*Math.Max(0,layout.Lines.Count-1);
+        int count=DisplayCount(label,layout.Lines.Count,height,step);
+        if(count==0)return;
+        List<string> lines=layout.Lines;
+        int[] widths=layout.Widths;
+        if(label.TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)
+        {
+            var key=(label.Size.X,count,label.TextOverrunBehavior);
+            if(layout.DrawKey!=key)
+            {
+                nint face=GetNativeFace(layout.Font);Size(face,layout.Size);
+                layout.DrawLines=DisplayLines(label,layout.Lines,count,face);
+                layout.DrawWidths=layout.DrawLines.Select(line=>(Measure(face,line)+63)/64).ToArray();
+                layout.DrawKey=key;
+            }
+            lines=layout.DrawLines!;widths=layout.DrawWidths!;
+        }
+        float total=height+step*Math.Max(0,count-1);
         float spare=Math.Max(0,label.Size.Y-total);
         float y=layout.Font.GetAscent(layout.Size)+(label.VerticalAlignment switch
         {
@@ -73,10 +110,10 @@ internal sealed unsafe partial class TextHost
             VerticalAlignment.Bottom=>spare,
             _=>0
         });
-        for(int i=0;i<layout.Lines.Count;i++,y+=step)
+        for(int i=0;i<count;i++,y+=step)
         {
-            string line=layout.Lines[i];if(line.Length==0)continue;
-            float gap=Math.Max(0,label.Size.X-layout.Widths[i]);
+            string line=lines[i];if(line.Length==0)continue;
+            float gap=Math.Max(0,label.Size.X-widths[i]);
             float x=label.HorizontalAlignment switch
             {
                 HorizontalAlignment.Center=>MathF.Floor(gap/2),
@@ -95,5 +132,60 @@ internal sealed unsafe partial class TextHost
             }
         }
     }
+    private static int DisplayCount(Label label,int count,float fontHeight,float step)
+    {
+        if(label.MaxLinesVisible>=0)count=Math.Min(count,label.MaxLinesVisible);
+        if(label.ClipText||label.TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)
+        {
+            float room=MathF.Ceiling(label.Size.Y)-fontHeight;
+            if(room<0)return 0;
+            if(step>0)count=Math.Min(count,1+(int)MathF.Floor(room/step));
+        }
+        return count;
+    }
+    private static List<string> DisplayLines(Label label,List<string> lines,int count,nint face)
+    {
+        bool wrapped=label.AutowrapMode!=TextServer.AutowrapMode.Off;
+        int width=(int)MathF.Ceiling(label.Size.X)*64;
+        List<string> result=new(count);
+        for(int i=0;i<count;i++)
+        {
+            bool hiddenBelow=wrapped&&i==count-1&&count<lines.Count;
+            result.Add(!wrapped||hiddenBelow?FitLine(lines[i],width,label.TextOverrunBehavior,hiddenBelow,face):lines[i]);
+        }
+        return result;
+    }
+    private static string FitLine(string text,int width,TextServer.OverrunBehavior behavior,bool hiddenBelow,nint face)
+    {
+        if(!hiddenBelow&&Measure(face,text)<=width||text.Length==0)return text;
+        if(width<=0)return "";
+        bool suffixWanted=behavior>=TextServer.OverrunBehavior.TrimEllipsis;
+        bool always=hiddenBelow||behavior>=TextServer.OverrunBehavior.TrimEllipsisForce;
+        bool wholeWords=behavior is TextServer.OverrunBehavior.TrimWord or TextServer.OverrunBehavior.TrimWordEllipsis or TextServer.OverrunBehavior.TrimWordEllipsisForce;
+        int[] starts=StringInfo.ParseCombiningCharacters(text);
+        int Fit(string suffix)
+        {
+            int low=0,high=starts.Length;
+            while(low<high)
+            {
+                int mid=(low+high+1)/2;
+                string head=text[..(mid==starts.Length?text.Length:starts[mid])];
+                if(Measure(face,head+suffix)<=width)low=mid;else high=mid-1;
+            }
+            return low;
+        }
+        string suffix=suffixWanted&&Measure(face,"…")<=width?"…":"";
+        int count=Fit(suffix);
+        if(suffix.Length>0&&!always&&count<6){suffix="";count=Fit(suffix);}
+        var prefix=text[..(count==starts.Length?text.Length:starts[count])];
+        if(wholeWords&&count<starts.Length&&prefix.Length>0)
+        {
+            int boundary=prefix.Length;
+            while(boundary>0&&!char.IsWhiteSpace(prefix[boundary-1]))boundary--;
+            if(boundary>0)prefix=prefix[..boundary].TrimEnd();
+        }
+        return prefix+suffix;
+    }
+
 }
 #endif

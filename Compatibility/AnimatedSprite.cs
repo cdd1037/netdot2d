@@ -73,7 +73,6 @@ public class AnimatedSprite2D : Node2D
     public Vector2 Offset {get;set;}
     public bool FlipH {get;set;}
     public bool FlipV {get;set;}
-    public bool Visible {get;set;}=true;
     public event Action? SpriteFramesChanged,AnimationChanged,FrameChanged,AnimationFinished,AnimationLooped;
     public Texture2D? CurrentTexture=>SpriteFrames?.GetFrameTexture(_animation,_frame);
     public bool IsPlaying()=>_playing;

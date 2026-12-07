@@ -1,12 +1,33 @@
 namespace Godot;
 
-public readonly record struct Rect2(Vector2 Position,Vector2 Size)
+public record struct Rect2(Vector2 Position,Vector2 Size)
 {
     public Rect2(float x,float y,float width,float height):this(new(x,y),new(width,height)){}
-    public Vector2 End=>Position+Size;
-    public Vector2 GetCenter()=>Position+Size/2;
-    public bool HasPoint(Vector2 point)=>point.X>=Position.X&&point.Y>=Position.Y&&point.X<End.X&&point.Y<End.Y;
-    public bool HasArea()=>Size.X>0&&Size.Y>0;
+    public Vector2 End { readonly get=>Position+Size;set=>Size=value-Position; }
+    public readonly Vector2 GetCenter()=>Position+Size/2;
+    public readonly bool HasPoint(Vector2 point)=>point.X>=Position.X&&point.Y>=Position.Y&&point.X<End.X&&point.Y<End.Y;
+    public readonly bool HasArea()=>Size.X>0&&Size.Y>0;
+    public readonly Rect2 Abs()=>new(new Vector2(MathF.Min(Position.X,End.X),MathF.Min(Position.Y,End.Y)),Size.Abs());
+    public readonly Rect2 Intersection(Rect2 b)
+    {
+        if(!Intersects(b))return default;
+        var begin=new Vector2(MathF.Max(Position.X,b.Position.X),MathF.Max(Position.Y,b.Position.Y));
+        return new(begin,new Vector2(MathF.Min(End.X,b.End.X),MathF.Min(End.Y,b.End.Y))-begin);
+    }
+    public readonly Rect2 Grow(float by)=>new(Position-new Vector2(by,by),Size+new Vector2(2*by,2*by));
+    public readonly Rect2 Expand(Vector2 to)
+    {
+        var end=End;
+        var begin=new Vector2(MathF.Min(Position.X,to.X),MathF.Min(Position.Y,to.Y));
+        return new(begin,new Vector2(MathF.Max(end.X,to.X),MathF.Max(end.Y,to.Y))-begin);
+    }
+    public readonly bool Intersects(Rect2 b,bool includeBorders=false)
+    {
+        var end=End;var otherEnd=b.End;
+        return includeBorders?
+            Position.X<=otherEnd.X&&end.X>=b.Position.X&&Position.Y<=otherEnd.Y&&end.Y>=b.Position.Y:
+            Position.X<otherEnd.X&&end.X>b.Position.X&&Position.Y<otherEnd.Y&&end.Y>b.Position.Y;
+    }
 }
 
 public class CanvasItem:Node
@@ -55,6 +76,50 @@ public class CanvasItem:Node
             if(n is CanvasLayer)return true;
         return false;
     }
+    public const int NotificationVisibilityChanged=31;
+    private bool _visible=true,_parentVisible=true;
+    public bool Visible
+    {
+        get=>_visible;
+        set
+        {
+            if(_visible==value)return;
+            _visible=value;
+            ChangeVisibility(_parentVisible);
+        }
+    }
+    public event Action? VisibilityChanged;
+    public void Show()=>Visible=true;
+    public void Hide()=>Visible=false;
+    private bool ParentVisible=>Parent switch
+    {
+        CanvasItem item=>item.IsVisibleInTree(),
+        CanvasLayer layer=>layer.Visible,
+        _=>true
+    };
+    public bool IsVisibleInTree()=>Visible&&IsDialogBranchVisible()&&(Tree is null?ParentVisible:_parentVisible);
+    internal void PrepareVisibility()=>_parentVisible=ParentVisible;
+    internal void SetParentVisible(bool visible)
+    {
+        if(_parentVisible==visible)return;
+        _parentVisible=visible;
+        if(Visible)ChangeVisibility(true);
+    }
+    private void ChangeVisibility(bool propagate)
+    {
+        OnCanvasVisibilityChanged();
+        if(Tree is null)return;
+        _Notification(NotificationVisibilityChanged);
+        VisibilityChanged?.Invoke();
+        if(!propagate)return;
+        bool visible=IsVisibleInTree();
+        if(visible)QueueRedraw();
+        foreach(var child in Children)
+            if(child is CanvasItem item&&item.Parent==this&&item.IsInsideTree())item.SetParentVisible(visible);
+    }
+    protected virtual void OnCanvasVisibilityChanged(){}
+    public const int NotificationDraw=30;
+    public event Action? Draw;
     public virtual void _Draw(){}
     internal virtual void DrawBuiltIn(){}
     public void QueueRedraw()=>_dirty=true;
@@ -62,7 +127,7 @@ public class CanvasItem:Node
         DrawSetTransformMatrix(new(rotation,scale??Vector2.One,0,position));
     public void DrawSetTransformMatrix(Transform2D transform)
     {
-        if(!_drawing)throw new InvalidOperationException("DrawSetTransform is only available from _Draw");
+        if(!_drawing)throw new InvalidOperationException("DrawSetTransform is only available during the canvas draw callbacks");
         _drawTransform=transform==Transform2D.Identity?null:transform;
     }
     public void DrawString(Font font,Vector2 pos,string text,HorizontalAlignment alignment=HorizontalAlignment.Left,
@@ -75,7 +140,7 @@ public class CanvasItem:Node
     }
     private void RecordText(Font font,Vector2 pos,string text,HorizontalAlignment alignment,float maxWidth,int size,int outline,Color? modulate)
     {
-        if(!_drawing)throw new InvalidOperationException("DrawString is only available from _Draw");
+        if(!_drawing)throw new InvalidOperationException("DrawString is only available during the canvas draw callbacks");
         ArgumentNullException.ThrowIfNull(font);
         Font.ValidateLine(text,alignment,maxWidth,size);
         if(text.Length>0&&maxWidth!=0)
@@ -84,7 +149,7 @@ public class CanvasItem:Node
     }
     public void DrawStyleBox(StyleBox styleBox,Rect2 rect)
     {
-        if(!_drawing)throw new InvalidOperationException("DrawStyleBox is only available from _Draw");
+        if(!_drawing)throw new InvalidOperationException("DrawStyleBox is only available during the canvas draw callbacks");
         ArgumentNullException.ThrowIfNull(styleBox);
         switch(styleBox)
         {
@@ -107,13 +172,13 @@ public class CanvasItem:Node
     }
     public void DrawRect(Rect2 rect,Color color,bool filled=true,float width=-1,bool antialiased=false)
     {
-        if(!_drawing)throw new InvalidOperationException("DrawRect is only available from _Draw");
+        if(!_drawing)throw new InvalidOperationException("DrawRect is only available during the canvas draw callbacks");
         if(antialiased||!filled&&width< -1)throw new NotSupportedException("antialiased/custom-width outside the canvas profile");
         if(rect.HasArea())(_rectangles??=[]).Add(new(rect,color,filled,width<0?1:width,LocalTransform:_drawTransform));
     }
     public void DrawLine(Vector2 from,Vector2 to,Color color,float width=-1,bool antialiased=false)
     {
-        if(!_drawing)throw new InvalidOperationException("DrawLine is only available from _Draw");
+        if(!_drawing)throw new InvalidOperationException("DrawLine is only available during the canvas draw callbacks");
         if(antialiased)throw new NotSupportedException("antialiased canvas line");
         var d=to-from;float length=MathF.Sqrt(d.X*d.X+d.Y*d.Y);
         if(!float.IsFinite(length)||length<=0||!float.IsFinite(width)||width==0)return;
@@ -126,13 +191,13 @@ public class CanvasItem:Node
         DrawTextureRect(texture,new Rect2(position,texture.GetSize()),false,modulate);
     public void DrawTextureRect(Texture2D texture,Rect2 rect,bool tile,Color? modulate=null,bool transpose=false)
     {
-        if(!_drawing)throw new InvalidOperationException("DrawTextureRect is only available from _Draw");
+        if(!_drawing)throw new InvalidOperationException("DrawTextureRect is only available during the canvas draw callbacks");
         if(tile||transpose)throw new NotSupportedException("tiled or transposed DrawTextureRect");
         RecordTexture(texture,rect,null,modulate,false);
     }
     public void DrawTextureRectRegion(Texture2D texture,Rect2 rect,Rect2 srcRect,Color? modulate=null,bool transpose=false,bool clipUv=true)
     {
-        if(!_drawing)throw new InvalidOperationException("DrawTextureRectRegion is only available from _Draw");
+        if(!_drawing)throw new InvalidOperationException("DrawTextureRectRegion is only available during the canvas draw callbacks");
         if(transpose)throw new NotSupportedException("transposed DrawTextureRectRegion");
         RecordTexture(texture,rect,srcRect,modulate,clipUv);
     }
@@ -147,7 +212,7 @@ public class CanvasItem:Node
         if(!_dirty&&_themeStamp==Theme.VisualRevision)return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
         _themeStamp=Theme.VisualRevision;
         _dirty=false;_rectangles?.Clear();_drawTransform=null;_drawing=true;
-        try{DrawBuiltIn();_Draw();}finally{_drawing=false;}
+        try{DrawBuiltIn();_Notification(NotificationDraw);Draw?.Invoke();_Draw();}finally{_drawing=false;}
         return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
     }
 }

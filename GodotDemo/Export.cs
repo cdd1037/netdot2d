@@ -175,6 +175,7 @@ public partial class Export : Node
                         CommonUiProperty((Control)node,n,s.GetNodePropertyValue(i,j)) ||
                         (node is BoxContainer && n is "theme_override_constants/separation" or "alignment") ||
                         (node is Label && n is "text" or "horizontal_alignment" or "vertical_alignment" or "autowrap_mode" or
+                          "clip_text" or "text_overrun_behavior" or "max_lines_visible" or
                           "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or
                           "theme_override_constants/line_spacing" or "theme_override_colors/font_color"),
                     _=>false
@@ -428,7 +429,8 @@ public partial class Export : Node
         if((int)l.VerticalAlignment is <0 or >2)
             throw new InvalidDataException($"{here}: unsupported vertical alignment");
         return Caption(l,here,l.Text,(int)l.HorizontalAlignment) with {
-            Spacing=l.GetThemeConstant("line_spacing"),Wrap=(int)l.AutowrapMode,Vertical=(int)l.VerticalAlignment
+            Spacing=l.GetThemeConstant("line_spacing"),Wrap=(int)l.AutowrapMode,Vertical=(int)l.VerticalAlignment,
+            ClipText=l.ClipText,Overrun=(int)l.TextOverrunBehavior,MaxLines=l.MaxLinesVisible
         };
     }
     private static bool CommonUiProperty(Control c,string key,Variant value) =>

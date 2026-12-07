@@ -1,15 +1,17 @@
 namespace Godot;
 
-// The San9 client already decodes PNG in its own asset pipeline. This layer only accepts raw pixels.
-public sealed class Image:IDisposable
+public sealed partial class Image:IDisposable
 {
     public enum Format { L8=0,Rgb8=4,Rgba8=5 }
-    private readonly int _width,_height,_channels;
-    private byte[] _data;
+    private int _width,_height,_channels;
+    private byte[] _data=[];
+    public Image(){}
+    private static int Channels(Format format)=>format switch
+    {Format.L8=>1,Format.Rgb8=>3,Format.Rgba8=>4,_=>throw new NotSupportedException($"Image format {format}")};
     private Image(int width,int height,Format format,byte[] data,bool allocate)
     {
         _width=width;_height=height;
-        _channels=format switch {Format.L8=>1,Format.Rgb8=>3,Format.Rgba8=>4,_=>throw new NotSupportedException($"Image format {format}")};
+        _channels=Channels(format);
         if(width is <1 or >4096||height is <1 or >4096)throw new ArgumentOutOfRangeException(nameof(width),"1–4096 pixels per axis");
         int bytes=width*height*_channels;
         if(!allocate&&data.Length!=bytes)throw new ArgumentException("Incorrect Image pixel count");
@@ -24,6 +26,23 @@ public sealed class Image:IDisposable
     {
         if(useMipmaps)throw new NotSupportedException("Image mipmaps");
         return new(width,height,format,[],true);
+    }
+    public void Convert(Format format)
+    {
+        int channels=Channels(format);
+        if(IsEmpty()||channels==_channels)return;
+        byte[] converted=new byte[_width*_height*channels];
+        for(int i=0,j=0;i<_data.Length;i+=_channels,j+=channels)
+        {
+            byte r=_data[i],g=_channels==1?r:_data[i+1],b=_channels==1?r:_data[i+2];
+            if(channels==1)converted[j]=(byte)((13938*r+46869*g+4729*b+32768)>>16);
+            else
+            {
+                converted[j]=r;converted[j+1]=g;converted[j+2]=b;
+                if(channels==4)converted[j+3]=_channels==4?_data[i+3]:(byte)255;
+            }
+        }
+        _data=converted;_channels=channels;
     }
     public int GetWidth()=>_width;
     public int GetHeight()=>_height;

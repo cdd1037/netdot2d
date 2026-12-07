@@ -50,7 +50,7 @@ public sealed record RangeUiRecord(double Min,double Max,double Step,double Page
     bool AllowLesser,bool Editable=true,bool Scrollable=true,int Ticks=0,bool TicksOnBorders=false,bool CenterGrabber=false,
     int Grabber=12,bool Percentage=true,int Fill=0);
 
-public sealed record LabelRecord(string Text,string Font,int Size,int Spacing,int Wrap,int Horizontal,int Vertical,float[] Color,string? ResourcePath=null,bool ProjectDefault=false);
+public sealed record LabelRecord(string Text,string Font,int Size,int Spacing,int Wrap,int Horizontal,int Vertical,float[] Color,string? ResourcePath=null,bool ProjectDefault=false,bool ClipText=false,int Overrun=0,int MaxLines=-1);
 
 public sealed record ActionRecord(string Name,float Deadzone,InputBinding[] Bindings);
 public sealed record InputBinding(int Kind,int Code);

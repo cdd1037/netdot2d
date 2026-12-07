@@ -3,10 +3,21 @@ namespace Godot;
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
 public sealed class ExportAttribute : Attribute;
 
-public readonly record struct Vector2(float X, float Y)
+public record struct Vector2(float X, float Y)
 {
     public static Vector2 Zero => default;
     public static Vector2 One => new(1,1);
+    public readonly Vector2 Floor()=>new(MathF.Floor(X),MathF.Floor(Y));
+    public readonly Vector2 Ceil()=>new(MathF.Ceiling(X),MathF.Ceiling(Y));
+    public readonly Vector2 Abs()=>new(MathF.Abs(X),MathF.Abs(Y));
+    public static Vector2 operator *(Vector2 a,Vector2 b)=>new(a.X*b.X,a.Y*b.Y);
+    public static Vector2 operator /(Vector2 a,Vector2 b)=>new(a.X/b.X,a.Y/b.Y);
+    public readonly float DistanceSquaredTo(Vector2 to)
+    {
+        var d=to-this;
+        return d.X*d.X+d.Y*d.Y;
+    }
+    public readonly float DistanceTo(Vector2 to)=>MathF.Sqrt(DistanceSquaredTo(to));
     public static Vector2 operator -(Vector2 a, Vector2 b)=>new(a.X-b.X,a.Y-b.Y);
     public static Vector2 operator *(Vector2 a,float b)=>new(a.X*b,a.Y*b);
     public static Vector2 operator /(Vector2 a,float b)=>new(a.X/b,a.Y/b);
@@ -236,7 +247,7 @@ internal static class SceneLifecycle
     {
         if(node.Tree==tree)return;
         node.Tree=tree;
-        if(node is Control control)control.PrepareVisibility();
+        if(node is CanvasItem item)item.PrepareVisibility();
         if(node is Camera2D camera)tree.AddCamera(camera);
         if(node is CanvasItem canvas)canvas.QueueRedraw();
         node._EnterTree();
@@ -272,7 +283,25 @@ internal static class SceneLifecycle
     }
 }
 
-public class CanvasLayer : Node { public int Layer {get;set;} }
+public class CanvasLayer : Node
+{
+    private bool _visible=true;
+    public int Layer {get;set;}
+    public bool Visible
+    {
+        get=>_visible;
+        set
+        {
+            if(_visible==value)return;
+            _visible=value;VisibilityChanged?.Invoke();
+            foreach(var child in Children)
+                if(child is CanvasItem item&&item.Parent==this&&item.IsInsideTree())item.SetParentVisible(Visible);
+        }
+    }
+    public event Action? VisibilityChanged;
+    public void Show()=>Visible=true;
+    public void Hide()=>Visible=false;
+}
 public class Texture2D(string asset,int width,int height,string resourcePath=""):GodotObject,IDisposable
 {
     public string Asset {get;}=asset;
@@ -299,6 +328,5 @@ public class Texture2D(string asset,int width,int height,string resourcePath="")
 public class Sprite2D : Node2D
 {
     public Texture2D? Texture {get;set;}
-    public bool Visible {get;set;}=true;
     public bool Centered {get;set;}=true;
 }

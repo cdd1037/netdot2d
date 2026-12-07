@@ -12,6 +12,13 @@ public class Label : Control
     private string _text="";
     private LabelSettings? _settings;
     private TextServer.AutowrapMode _wrap;
+    private bool _clipText;
+    private TextServer.OverrunBehavior _overrun;
+    private int _maxLines=-1;
+    public bool ClipText {get=>_clipText;set{if(_clipText!=value){_clipText=value;InvalidateLayout();}}}
+    public TextServer.OverrunBehavior TextOverrunBehavior {get=>_overrun;set{if(_overrun!=value){_overrun=value;InvalidateLayout();}}}
+    public int MaxLinesVisible {get=>_maxLines;set{if(_maxLines!=value){_maxLines=value;InvalidateLayout();}}}
+    public Vector2 GetMinimumSize()=>Intrinsic;
     public string Text {get=>_text;set{if(_text!=value){_text=value;InvalidateLayout();}}}
     [System.Diagnostics.CodeAnalysis.AllowNull]
     public LabelSettings LabelSettings {get=>_settings!;set{if(_settings!=value){_settings=value;InvalidateLayout();}}}

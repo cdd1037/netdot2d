@@ -66,7 +66,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
         public Func<string> Content=content;
         public Func<int> Wrap=wrap,Horizontal=horizontal,Vertical=vertical,Inset=inset;
         public nint Font=font,Texture;
-        public (string Text,int Width,int Height,int Wrap,int Horizontal,int Vertical)? Layout;
+        public (string Text,int Width,int Height,int Wrap,int Horizontal,int Vertical,bool Clip,TextServer.OverrunBehavior Overrun,int MaxLines)? Layout;
         public List<string> Lines=[];
         public int[] Widths=[];
         public int Ascender,Descender,RasterSize;
@@ -76,6 +76,8 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
         label.Text=record.Text;label.AutowrapMode=(TextServer.AutowrapMode)record.Wrap;
         label.HorizontalAlignment=(HorizontalAlignment)record.Horizontal;
         label.VerticalAlignment=(VerticalAlignment)record.Vertical;
+        if(record.Overrun is <0 or >6)throw new InvalidDataException("invalid Label overrun behavior");
+        label.ClipText=record.ClipText;label.TextOverrunBehavior=(TextServer.OverrunBehavior)record.Overrun;label.MaxLinesVisible=record.MaxLines;
         BindText(label,record,()=>label.Text,()=>(int)label.AutowrapMode,()=>(int)label.HorizontalAlignment,()=>(int)label.VerticalAlignment,()=>0);
         ConfigureLabel(label);
     }
@@ -137,8 +139,10 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
     }
     private static void EnsureLayout(Control l,LabelState state)
     {
+        var label=l as Label;
         var layout=(Text:state.Content(),Width:(int)MathF.Ceiling(l.Size.X),Height:(int)MathF.Ceiling(l.Size.Y),
-            Wrap:state.Wrap(),Horizontal:state.Horizontal(),Vertical:state.Vertical());
+            Wrap:state.Wrap(),Horizontal:state.Horizontal(),Vertical:state.Vertical(),Clip:label?.ClipText??false,
+            Overrun:label?.TextOverrunBehavior??default,MaxLines:label?.MaxLinesVisible??-1);
         if(state.Layout==layout)return;
         if(layout.Text.Length>4096 || layout.Width is <0 or >4096 || layout.Height is <0 or >4096 ||
             (long)layout.Width*layout.Height>4194304)throw new InvalidDataException("Label exceeds text profile");
@@ -162,21 +166,33 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
         }
         if(state.RasterSize==raster)return;
         if(state.Texture!=0){Gpu.s2_free_texture(gpu,state.Texture);state.Texture=0;}
-        if(width>0&&height>0&&layout.Text.Length>0)
+        int count=state.Lines.Count;
+        int lineHeight=state.Ascender+state.Descender;
+        int step=lineHeight+state.Record.Spacing;
+        if(l is Label label)count=DisplayCount(label,count,lineHeight,step);
+        if(width>0&&height>0&&layout.Text.Length>0&&count>0)
         {
-            int step=state.Ascender+state.Descender+state.Record.Spacing,total=step*state.Lines.Count-state.Record.Spacing;
+            List<string> lines=state.Lines;
+            var widths=state.Widths;
+            if(l is Label display&&layout.Overrun!=TextServer.OverrunBehavior.NoTrimming)
+            {
+                Size(state.Font,point);
+                lines=DisplayLines(display,state.Lines,count,state.Font);
+                widths=lines.Select(line=>(Measure(state.Font,line)+63)/64).ToArray();
+            }
+            int total=step*count-state.Record.Spacing;
             int spare=Math.Max(0,layout.Height-total);
             int y=state.Ascender+(layout.Vertical==1?spare/2:layout.Vertical==2?spare:0);
             Size(state.Font,raster);
             byte[] rgba=new byte[4*width*height];int missing=0;
             fixed(byte* pixels=rgba)
-            for(int i=0;i<state.Lines.Count;i++)
+            for(int i=0;i<count;i++)
             {
                 int inset=state.Inset();
                 int right=l is CheckButton?30:inset;
-                int gap=Math.Max(0,layout.Width-state.Widths[i]-inset-right);
+                int gap=Math.Max(0,layout.Width-widths[i]-inset-right);
                 int x=inset+(layout.Horizontal==1?gap/2:layout.Horizontal==2?gap:0);
-                byte[] text=Encoding.UTF8.GetBytes(state.Lines[i]);
+                byte[] text=Encoding.UTF8.GetBytes(lines[i]);
                 fixed(byte* p=text)
                     missing+=FontNative.s2_font_paint(state.Font,p,text.Length,Physical(x,raster,point),Physical(y,raster,point),width,height,pixels);
                 y+=step;

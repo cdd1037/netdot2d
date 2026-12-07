@@ -10,40 +10,57 @@ public partial class Control:CanvasItem
     public enum FocusModeEnum { None,Click,All }
     public float[] Anchors {get;set;}=[0,0,0,0];
     public float[] Offsets {get;set;}=[0,0,0,0];
+    public enum LayoutPreset { FullRect=15 }
+    public enum LayoutPresetMode { Minsize,KeepWidth,KeepHeight,KeepSize }
+    public float AnchorLeft {get=>Anchors[0];set=>SetAnchor(0,value);}
+    public float AnchorTop {get=>Anchors[1];set=>SetAnchor(1,value);}
+    public float AnchorRight {get=>Anchors[2];set=>SetAnchor(2,value);}
+    public float AnchorBottom {get=>Anchors[3];set=>SetAnchor(3,value);}
+    public float OffsetLeft {get=>Offsets[0];set=>SetOffset(0,value);}
+    public float OffsetTop {get=>Offsets[1];set=>SetOffset(1,value);}
+    public float OffsetRight {get=>Offsets[2];set=>SetOffset(2,value);}
+    public float OffsetBottom {get=>Offsets[3];set=>SetOffset(3,value);}
+    private void SetAnchor(int edge,float value)
+    {
+        int opposite=(edge+2)%4;
+        if(Anchors[edge]==value)return;
+        Anchors[edge]=value;
+        if(edge<2?value>Anchors[opposite]:value<Anchors[opposite])Anchors[opposite]=value;
+        if(Tree is not null)UpdateAnchoredGeometry();
+        else InvalidateLayout();
+    }
+    private void SetOffset(int edge,float value)
+    {
+        if(Offsets[edge]==value)return;
+        Offsets[edge]=value;
+        UpdateAnchoredGeometry();
+    }
+    public void SetAnchorsAndOffsetsPreset(LayoutPreset preset,LayoutPresetMode resizeMode=LayoutPresetMode.Minsize,int margin=0)
+    {
+        if(preset!=LayoutPreset.FullRect)throw new NotSupportedException($"Control layout preset {preset}");
+        if(!Enum.IsDefined(resizeMode))throw new ArgumentOutOfRangeException(nameof(resizeMode));
+        // FullRect stretches both dimensions regardless of the resize mode.
+        Anchors=[0,0,1,1];
+        Offsets=[margin,margin,-(float)margin,-(float)margin];
+        UpdateAnchoredGeometry();
+    }
+    private void UpdateAnchoredGeometry()
+    {
+        if(Parent is not Container)
+            Layout2D.ArrangeAnchored(this,Tree is null?default:AnchorSpace);
+        InvalidateLayout();
+    }
     public static long LayoutRevision {get;private set;}
     internal static void InvalidateLayout()=>LayoutRevision++;
     private Vector2 _minimum;
     public Vector2 Minimum {get=>_minimum;set{if(_minimum!=value){_minimum=value;InvalidateLayout();}}}
     internal virtual Vector2 Intrinsic=>default;
     public Vector2 CustomMinimumSize {get=>Minimum;set=>Minimum=value;}
-    private bool _visible=true,_parentVisible=true;
-    public bool Visible
+    protected override void OnCanvasVisibilityChanged()
     {
-        get=>_visible;
-        set
-        {
-            if(_visible==value)return;
-            _visible=value;InvalidateLayout();
-            if(Tree is not null)NotifyVisibility(_parentVisible);
-        }
+        InvalidateLayout();
+        if(!IsVisibleInTree())ReleaseFocus();
     }
-    public event Action? VisibilityChanged;
-    internal void PrepareVisibility()=>_parentVisible=Parent is not Control parent||parent.IsVisibleInTree();
-    private void NotifyVisibility(bool propagate)
-    {
-        bool visible=IsVisibleInTree();
-        if(!visible)ReleaseFocus();
-        VisibilityChanged?.Invoke();
-        if(propagate)
-            foreach(var child in Children.OfType<Control>())
-            {
-                if(child.Parent!=this||!child.IsInsideTree()||child._parentVisible==visible)continue;
-                child._parentVisible=visible;
-                if(child.Visible)child.NotifyVisibility(true);
-            }
-    }
-    public void Show()=>Visible=true;
-    public void Hide()=>Visible=false;
     public event Action<InputEvent>? GuiInput;
     public virtual void _GuiInput(InputEvent @event){}
     public void ReceiveGuiInput(InputEvent @event)
@@ -81,7 +98,6 @@ public partial class Control:CanvasItem
         if(IsFreed)return;
         if(hovered)MouseEntered?.Invoke();else MouseExited?.Invoke();
     }
-    public bool IsVisibleInTree()=>Visible&&IsDialogBranchVisible()&&(Tree is null?(Parent is not Control c||c.IsVisibleInTree()):_parentVisible);
     public int HorizontalFlags {get;set;}=1;
     public int VerticalFlags {get;set;}=1;
     public float Stretch {get;set;}=1;
@@ -117,7 +133,11 @@ public partial class Control:CanvasItem
     public enum GrowDirection { Begin,End,Both }
     public GrowDirection GrowHorizontal {get;set;}=GrowDirection.End;
     public GrowDirection GrowVertical {get;set;}=GrowDirection.End;
-    public Vector2 GlobalPosition=>Parent is Control c?c.GlobalPosition+Position:Position;
+    public Vector2 GlobalPosition
+    {
+        get=>Parent is Control c?c.GlobalPosition+Position:Position;
+        set=>Position=Parent is Control c?value-c.GlobalPosition:value;
+    }
     private FocusModeEnum _focusMode;
     public FocusModeEnum FocusMode
     {get=>_focusMode;set{if(_focusMode!=value){_focusMode=value;if(value==FocusModeEnum.None)ReleaseFocus();}}}
@@ -265,16 +285,7 @@ public static partial class Layout2D
         }
         if(node is Control c)
         {
-            if(!boxManaged)
-            {
-                var a=c.Anchors;var o=c.Offsets;var min=Measure(c);
-                var left=a[0]*space.X+o[0];var top=a[1]*space.Y+o[1];
-                float rawW=a[2]*space.X+o[2]-left,rawH=a[3]*space.Y+o[3]-top;
-                float w=Math.Max(min.X,rawW),h=Math.Max(min.Y,rawH);
-                static float Shift(Control.GrowDirection dir,float added)=>dir==Control.GrowDirection.Begin?added:dir==Control.GrowDirection.Both?added/2:0;
-                c.SetLayoutPosition(new(left-Shift(c.GrowHorizontal,w-rawW),top-Shift(c.GrowVertical,h-rawH)));
-                c.SetLayoutSize(new(w,h));
-            }
+            if(!boxManaged)ArrangeAnchored(c,space);
             space=c.Size;
             if(node is ScrollContainer scroll){SortScroll(scroll);return;}
             if(node is HSplitContainer split){SortSplit(split);return;}
@@ -297,6 +308,16 @@ public static partial class Layout2D
             if(node is MarginContainer or CenterContainer or GridContainer or PanelContainer){SortCommon(c);return;}
         }
         foreach(var child in node.Children)Walk(child,space,false);
+    }
+    internal static void ArrangeAnchored(Control c,Vector2 space)
+    {
+        var a=c.Anchors;var o=c.Offsets;var min=Measure(c);
+        var left=a[0]*space.X+o[0];var top=a[1]*space.Y+o[1];
+        float rawW=a[2]*space.X+o[2]-left,rawH=a[3]*space.Y+o[3]-top;
+        float w=Math.Max(min.X,rawW),h=Math.Max(min.Y,rawH);
+        static float Shift(Control.GrowDirection dir,float added)=>dir==Control.GrowDirection.Begin?added:dir==Control.GrowDirection.Both?added/2:0;
+        c.SetLayoutPosition(new(left-Shift(c.GrowHorizontal,w-rawW),top-Shift(c.GrowVertical,h-rawH)));
+        c.SetLayoutSize(new(w,h));
     }
     private static Vector2 Measure(Control node)
     {
