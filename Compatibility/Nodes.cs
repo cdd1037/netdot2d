@@ -7,6 +7,13 @@ public record struct Vector2(float X, float Y)
 {
     public static Vector2 Zero => default;
     public static Vector2 One => new(1,1);
+    public static Vector2 Up=>new(0,-1);
+    public static Vector2 Down=>new(0,1);
+    public static Vector2 Left=>new(-1,0);
+    public static Vector2 Right=>new(1,0);
+    public static Vector2 operator -(Vector2 a)=>new(-a.X,-a.Y);
+    public static explicit operator Vector2I(Vector2 a)=>new((int)a.X,(int)a.Y);
+    public readonly Vector2 Max(Vector2 other)=>new(MathF.Max(X,other.X),MathF.Max(Y,other.Y));
     public readonly Vector2 Floor()=>new(MathF.Floor(X),MathF.Floor(Y));
     public readonly Vector2 Ceil()=>new(MathF.Ceiling(X),MathF.Ceiling(Y));
     public readonly Vector2 Abs()=>new(MathF.Abs(X),MathF.Abs(Y));
@@ -27,6 +34,7 @@ public record struct Vector2(float X, float Y)
 public static partial class Mathf
 {
     public const float Pi=MathF.PI,Tau=MathF.Tau;
+    public static float Lerp(float from,float to,float weight)=>from+(to-from)*weight;
     public static float LinearToDb(float linear)=>20*MathF.Log10(linear);
     public static float DbToLinear(float db)=>MathF.Pow(10,db/20);
     public static float DegToRad(float degrees)=>degrees*(MathF.PI/180);
@@ -53,6 +61,7 @@ public class GodotObject
 public class Node:GodotObject
 {
     public const int NotificationApplicationFocusIn=2016,NotificationApplicationFocusOut=2017;
+    public const int NotificationWMWindowFocusIn=1004,NotificationWMWindowFocusOut=1005;
     public virtual void _Notification(int what){}
     public string Name {get;set;}="";
     public Node? Owner {get;set;}
@@ -253,6 +262,8 @@ public class Node:GodotObject
     private bool _processInput=true,_processUnhandledInput=true;
     public void SetProcessInput(bool enable)=>_processInput=enable;
     public void SetProcessUnhandledInput(bool enable)=>_processUnhandledInput=enable;
+    private int _processPriority;
+    public int ProcessPriority {get=>_processPriority;set{if(value!=_processPriority){_processPriority=value;Tree?.Changed();}}}
     internal bool WantsProcess {get;private set;}=true;
     internal bool WantsPhysics {get;private set;}=true;
     public void SetProcess(bool enabled)=>WantsProcess=enabled;
@@ -353,4 +364,14 @@ public class Sprite2D : Node2D
 {
     public Texture2D? Texture {get;set;}
     public bool Centered {get;set;}=true;
+    private int _horizontal=1,_vertical=1,_frame;
+    public int Hframes {get=>_horizontal;set{_horizontal=Math.Clamp(value,1,1024);_frame=Math.Min(_frame,_horizontal*_vertical-1);}}
+    public int Vframes {get=>_vertical;set{_vertical=Math.Clamp(value,1,1024);_frame=Math.Min(_frame,_horizontal*_vertical-1);}}
+    public int Frame {get=>_frame;set=>_frame=Math.Clamp(value,0,_horizontal*_vertical-1);}
+    public Rect2? GetFrameRegion()
+    {
+        if(Texture is not {} asset||_horizontal==1&&_vertical==1)return null;
+        var size=asset.GetSize()/new Vector2(_horizontal,_vertical);
+        return new(new Vector2(_frame%_horizontal,_frame/_horizontal)*size,size);
+    }
 }

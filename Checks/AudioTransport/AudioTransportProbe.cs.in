@@ -1,0 +1,29 @@
+using Godot;
+
+public partial class AudioTransportProbe : Node
+{
+    private static AudioStreamWav Tone(string key)=>AudioStreamWav.LoadFromFile(Path.Combine(OS.GetCmdlineUserArgs()[0],key+".wav"));
+    public override void _Ready()
+    {
+        var held=new AudioStreamPlayer {Stream=Tone("held"),StreamPaused=true,MaxPolyphony=3};
+        var clock=new AudioStreamPlayer {Stream=Tone("clock")};
+        AddChild(held);AddChild(clock);
+        int finishes=0;
+        held.Finished+=()=>
+        {
+            finishes++;
+            if(held.Playing!=(finishes<3))throw new InvalidOperationException("polyphony playing state");
+            GD.Print("AUDIO_TRANSPORT finished "+finishes);
+        };
+        held.Play();
+        clock.Finished+=()=>
+        {
+            if(!held.Playing||!held.StreamPaused)throw new InvalidOperationException("paused voice lost");
+            held.StreamPaused=false;
+            held.Stream=Tone("middle");held.Play();
+            held.Stream=Tone("short");held.Play();
+            GD.Print("AUDIO_TRANSPORT resume plus two concurrent instances");
+        };
+        clock.Play();
+    }
+}

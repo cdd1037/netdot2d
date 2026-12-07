@@ -137,9 +137,10 @@ public sealed class SceneTree : GodotObject,IDisposable
     public void Quit(int exitCode=0){QuitRequested=true;ExitCode=exitCode;}
     public Func<FileDialogRequest,Action<FileDialogResult>,bool>? ShowNativeFileDialog {get;set;}
     internal void Changed()=>Revision++;
-    public void NotifyApplicationFocus(bool focused)
+    public void NotifyWindowFocus(bool focused)=>NotifyNodes(focused?Node.NotificationWMWindowFocusIn:Node.NotificationWMWindowFocusOut);
+    public void NotifyApplicationFocus(bool focused)=>NotifyNodes(focused?Node.NotificationApplicationFocusIn:Node.NotificationApplicationFocusOut);
+    private void NotifyNodes(int what)
     {
-        int what=focused?Node.NotificationApplicationFocusIn:Node.NotificationApplicationFocusOut;
         Visit(Root);
         void Visit(Node node)
         {

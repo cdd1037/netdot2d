@@ -55,6 +55,26 @@ public class ScrollContainer:Container
     private int _beforeX,_beforeY;
     private bool _laidOut,_arranging;
     private int _requestedX,_requestedY;
+    private int? _deferredX,_deferredY;
+    public static class PropertyName
+    {
+        public const string ScrollHorizontal="scroll_horizontal",ScrollVertical="scroll_vertical";
+    }
+    public void SetDeferred(StringName property,Variant value)
+    {
+        bool horizontal=property.Value==PropertyName.ScrollHorizontal;
+        if(!horizontal&&property.Value!=PropertyName.ScrollVertical)throw new NotSupportedException("not a scroll position property");
+        if(value.VariantType!=Variant.Type.Int||value.AsInt64() is <int.MinValue or >int.MaxValue)
+            throw new ArgumentException("scroll position must be representable as an integer",nameof(value));
+        var owner=Tree??SceneTree.Active??throw new InvalidOperationException("no active scene tree");
+        int offset=value.AsInt32();
+        owner.Defer(()=>
+        {
+            if(IsFreed||IsQueuedForDeletion()||Tree!=owner)return;
+            if(horizontal)_deferredX=offset;else _deferredY=offset;
+            InvalidateLayout();
+        });
+    }
     public ScrollContainer()
     {
         ClipContents=true;
@@ -87,7 +107,8 @@ public class ScrollContainer:Container
         (mode is ScrollMode.Auto or ScrollMode.Reserve or ScrollMode.MaximizeFirst)&&content>viewport;
     internal void SetExtents(Vector2 content)
     {
-        int targetX=ScrollHorizontal,targetY=ScrollVertical;
+        int targetX=_deferredX??ScrollHorizontal,targetY=_deferredY??ScrollVertical;
+        _deferredX=_deferredY=null;
         _arranging=true;
         _h.Visible=Shows(_horizontal,content.X,Size.X);
         _v.Visible=Shows(_vertical,content.Y,Size.Y);

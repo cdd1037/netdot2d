@@ -346,12 +346,15 @@ internal sealed unsafe partial class PlayerHost
                 var box=button.StyleOverride(state)??button.StyleOverride("normal");
                 var offset=box?.GetOffset()??new Vector2(3,3);
                 var available=size-(box?.GetMinimumSize()??new Vector2(6,6));
+                var reserve=button.CaptionIndicatorReserve;
+                offset.X+=reserve.X;available.X-=reserve.X+reserve.Y;
                 int px=button.GetThemeFontSize("font_size");
                 string caption=button.Text.Replace('\n',' ').Replace('\r',' ');
                 float baseline=offset.Y+MathF.Max(0,(available.Y-font.GetHeight(px))/2)+font.GetAscent(px);
                 var tint=button.FindThemeColor(state=="normal"?"font_color":"font_"+state+"_color")??button.GetThemeColor("font_color");
                 if(available.X>0)
                 {
+                    caption=CaptionFit.Trim(font,caption,px,available.X,button.TextOverrunBehavior);
                     var (handle,bounds)=text.GetRun(new(font,new(offset.X,baseline),caption,button.Alignment,available.X,px,0),surface);
                     if(handle!=0)Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle);
                 }

@@ -4,6 +4,7 @@
  <PropertyGroup Condition="'$(Slim2DText)' == 'true'"><DefineConstants>$(DefineConstants);SLIM2D_TEXT</DefineConstants></PropertyGroup>
  <ItemGroup>
    <ProjectReference Include="../Compatibility/Slim2D.Compatibility.csproj" />
+   <ProjectReference Include="$(Slim2DGameProject)" Condition="'$(Slim2DGameProject)' != ''" />
    <Compile Include="../Contract/Pack.cs" Link="Pack.cs" />
    <Compile Include="../GodotDemo/**/*.cs" Exclude="../GodotDemo/Export.cs;../GodotDemo/Verify.cs;../GodotDemo/AudioVerify.cs;../GodotDemo/UiVerify.cs;../GodotDemo/TextVerify.cs;../GodotDemo/CameraVerify.cs;../GodotDemo/CanvasFontVerify.cs;../GodotDemo/.godot/**;../GodotDemo/obj/**;../GodotDemo/bin/**" />
    <Compile Include="$(Slim2DPack)/Bindings.g.cs" />

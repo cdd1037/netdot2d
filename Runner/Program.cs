@@ -262,7 +262,7 @@ namespace Slim2D.Runner
                     "Node"=>new Node(),"Timer"=>new Godot.Timer(),"Node2D"=>new Node2D(),"Camera2D"=>new Camera2D(),"TileMapLayer"=>new TileMapLayer(),"CanvasLayer"=>new CanvasLayer(),"Sprite2D"=>new Sprite2D(),"AnimatedSprite2D"=>new AnimatedSprite2D(),"AnimationPlayer"=>new AnimationPlayer(),"Button"=>new Button(),"Control"=>new Control(),"HBoxContainer"=>new HBoxContainer(),"VBoxContainer"=>new VBoxContainer(),
                     "TextureRect"=>new TextureRect(),"ColorRect"=>new ColorRect(),"Panel"=>new Panel(),"PanelContainer"=>new PanelContainer(),
                     "MarginContainer"=>new MarginContainer(),"CenterContainer"=>new CenterContainer(),"GridContainer"=>new GridContainer(),"ScrollContainer"=>new ScrollContainer(),
-                    "CheckButton"=>new CheckButton(),"CheckBox"=>new CheckBox(),"HSlider"=>new HSlider(),"VSlider"=>new VSlider(),"ProgressBar"=>new ProgressBar(),
+                    "CheckButton"=>new CheckButton(),"CheckBox"=>new CheckBox(),"HSlider"=>new HSlider(),"VSlider"=>new VSlider(),"ProgressBar"=>new ProgressBar(),"HSeparator"=>new HSeparator(),
 #if SLIM2D_TEXT
                     "Label"=>new Label(),
 #endif
@@ -277,7 +277,7 @@ namespace Slim2D.Runner
                 if(r.Owner>=i||r.Owner< -1)throw new InvalidDataException("invalid scene owner");
                 if(r.Owner>=0)n.Owner=nodes[r.Owner];
                 n.UniqueNameInOwner=r.Unique;
-                if(n is CanvasItem item){item.ZIndex=r.Z;item.TextureFilter=(CanvasItem.TextureFilterEnum)r.TextureFilter;}
+                if(n is CanvasItem item){item.ZIndex=r.Z;item.TextureFilter=(CanvasItem.TextureFilterEnum)r.TextureFilter;item.ShowBehindParent=r.BehindParent;item.ZAsRelative=r.ZRelative;}
                 if(n is Node2D d)
                 {
                     d.Position=new(r.X,r.Y);
@@ -307,7 +307,7 @@ namespace Slim2D.Runner
                     _assets.BindAnimation(animated,animation);
                 if(n is Sprite2D s)
                 {
-                    s.Texture=_assets.Load(r.Texture);s.Centered=r.Centered;
+                    s.Texture=_assets.Load(r.Texture);s.Centered=r.Centered;s.Hframes=r.Hframes;s.Vframes=r.Vframes;s.Frame=r.Frame;
                     if(r.Material is {} meta)s.Material=_assets.Material(meta);
                 }
                 if(n is CanvasLayer l)l.Layer=r.Layer;
@@ -445,7 +445,7 @@ namespace Slim2D.Runner
                     }
                     if(e==1)return;
                     if(e==17){_tree.Root.RequestClose();if(_tree.QuitRequested)break;continue;}
-                    if(e==18){_tree.Root.NotifyFocus(true);_tree.NotifyApplicationFocus(true);RefreshTextInput();continue;}
+                    if(e==18){_tree.Root.NotifyFocus(true);_tree.NotifyWindowFocus(true);_tree.NotifyApplicationFocus(true);RefreshTextInput();continue;}
                     if(e is 2 or 3)
                         MouseButtonEvent((MouseButton)code[0],e==2,_surface.ToLogical(new(xy[0],xy[1])),code[2],doubleClick:code[1]==2);
                     else if(e==4)Resize((int)xy[0],(int)xy[1]);
@@ -459,7 +459,7 @@ namespace Slim2D.Runner
                     }
                     else if(e==15){TrackHover(_surface.ToLogical(new(xy[0],xy[1])));_tree.Root.NotifyMouse(true);}
                     else if(e==16){ClearHover();_tree.Root.NotifyMouse(false);}
-                    else if(e==11){ResetDevices();_tree.Root.NotifyFocus(false);_tree.NotifyApplicationFocus(false);}
+                    else if(e==11){ResetDevices();_tree.Root.NotifyFocus(false);_tree.NotifyWindowFocus(false);_tree.NotifyApplicationFocus(false);}
                     else if(e is 9 or 10)DispatchKey(code[0],code[1],code[2],(uint)code[3],e==9);
                     RefreshTextInput();
                 }
@@ -542,6 +542,7 @@ namespace Slim2D.Runner
                 if(n is CanvasItem notification)notification.FlushCanvasTransformNotification();
                 if(!n.IsDialogBranchVisible())continue;
                 Texture2D? drawTexture=null;
+                Rect2? sourceRegion=null;
                 var transform=surface;
                 if(n is Control control)
                 {
@@ -573,9 +574,10 @@ namespace Slim2D.Runner
                 if(n is Sprite2D {Visible:true,Texture:{} a} s)
                 {
                     transform=surface*s.GetGlobalTransformWithCanvas();
-                    rect[0]=s.Centered?-a.GetWidth()/2f:0;
-                    rect[1]=s.Centered?-a.GetHeight()/2f:0;
-                    rect[2]=a.GetWidth();rect[3]=a.GetHeight();drawTexture=a;
+                    sourceRegion=s.GetFrameRegion();
+                    var size=sourceRegion?.Size??a.GetSize();
+                    rect[0]=s.Centered?-size.X/2:0;rect[1]=s.Centered?-size.Y/2:0;
+                    rect[2]=size.X;rect[3]=size.Y;drawTexture=a;
                 }
                 else if(n is AnimatedSprite2D {Visible:true,CurrentTexture:{} frame} animated)
                 {
@@ -596,7 +598,7 @@ namespace Slim2D.Runner
                 {
                     var pipeline=CanvasPipeline(item,paint);
                     SetTint(paint,item.ResolveModulation());
-                    SubmitTexture(pipeline,item,viewTexture,null,false,rect,paint,affine);
+                    SubmitTexture(pipeline,item,viewTexture,sourceRegion,sourceRegion is not null,rect,paint,affine);
                 }
             }
             if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");

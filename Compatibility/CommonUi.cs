@@ -6,6 +6,21 @@ public record struct Color(float R,float G,float B,float A=1)
     public Color(Color color,float alpha):this(color.R,color.G,color.B,alpha){}
     public Color(string html):this(ParseHex(html),true){}
     private Color(uint rgba,bool _):this((rgba>>24)/255f,((rgba>>16)&255)/255f,((rgba>>8)&255)/255f,(rgba&255)/255f){}
+    public readonly int R8=>Channel(R);
+    public readonly int G8=>Channel(G);
+    public readonly int B8=>Channel(B);
+    public readonly int A8=>Channel(A);
+    private static int Channel(float v)=>Math.Clamp((int)MathF.Floor(v*255+.5f),0,255);
+    public static Color FromHtml(ReadOnlySpan<char> rgba)=>new(rgba.ToString());
+    public static Color FromHsv(float hue,float saturation,float value,float alpha=1)
+    {
+        if(saturation==0)return new(value,value,value,alpha);
+        float h=(hue-MathF.Floor(hue))*6;
+        int i=(int)h;
+        float f=h-i,p=value*(1-saturation),q=value*(1-saturation*f),t=value*(1-saturation*(1-f));
+        return i switch{0=>new(value,t,p,alpha),1=>new(q,value,p,alpha),2=>new(p,value,t,alpha),
+            3=>new(p,q,value,alpha),4=>new(t,p,value,alpha),_=>new(value,p,q,alpha)};
+    }
     private static uint ParseHex(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -31,6 +46,9 @@ public static class Colors
     public static Color Red=>new(1,0,0);
     public static Color Green=>new(0,1,0);
     public static Color Blue=>new(0,0,1);
+    public static Color LightGray=>new("d3d3d3");
+    public static Color OrangeRed=>new("ff4500");
+    public static Color LightGreen=>new("90ee90");
 }
 
 public class ColorRect:Control { public Color Color {get;set;}=Colors.White; }
@@ -140,8 +158,8 @@ public class BaseButton:Control
     }
 }
 
-public class CheckButton:Button { public CheckButton()=>ToggleMode=true; }
-public class CheckBox:Button { public CheckBox()=>ToggleMode=true; }
+public class CheckButton:Button { public CheckButton(){ToggleMode=true;Alignment=HorizontalAlignment.Left;} }
+public class CheckBox:Button { public CheckBox(){ToggleMode=true;Alignment=HorizontalAlignment.Left;} }
 
 public class Range:Control
 {
@@ -161,8 +179,11 @@ public class Range:Control
     }
     private double Upper=>Math.Max(_min,_max-_page);
     public event Action<double>? ValueChanged;
+    private bool _blockSignals;
+    public bool IsBlockingSignals()=>_blockSignals;
+    public void SetBlockSignals(bool enable)=>_blockSignals=enable;
     protected virtual void OnValueStored(){}
-    protected void NotifyValueChanged()=>ValueChanged?.Invoke(Value);
+    protected void NotifyValueChanged(){if(!_blockSignals)ValueChanged?.Invoke(Value);}
     public void SetValueNoSignal(double value)=>Store(value,false);
     private void Store(double value,bool signal)
     {
@@ -172,7 +193,7 @@ public class Range:Control
         if(!AllowGreater)value=Math.Min(value,Upper);
         if(!AllowLesser)value=Math.Max(value,_min);
         if(Math.Abs(value-_value)<=1e-9)return;
-        _value=value;OnValueStored();if(signal)ValueChanged?.Invoke(value);
+        _value=value;OnValueStored();if(signal)NotifyValueChanged();
     }
 }
 public class Slider(bool vertical=false):Range

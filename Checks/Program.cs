@@ -31,6 +31,23 @@ root.SetProcess(false);root.SetPhysicsProcess(false);
 loop.Tick(root,state,1.0/60);
 Check(root.FixedSteps==6 && root.Frames==6,"processing disabled");
 Console.WriteLine("PASS input edges, multiple bindings, focus reset, short mouse tap and fixed cadence");
+using(var priorities=new SceneTree(_=>null))
+{
+    List<string> order=[];
+    var parent=new ProcessOrderProbe("parent",order);
+    var later=new ProcessOrderProbe("later",order);
+    var textureService=new ProcessOrderProbe("texture",order){ProcessPriority=-100};
+    parent.AddChild(later);parent.AddChild(textureService);
+    priorities.Start(parent);
+    var frames=new FrameLoop(60);
+    frames.Tick(priorities.Root,state,1d/60);
+    Check(order.SequenceEqual(new[]{"texture","parent","later"}),"resource service processes before scene consumers");
+    order.Clear();
+    textureService.ProcessPriority=1;
+    frames.Tick(priorities.Root,state,1d/60);
+    Check(order.SequenceEqual(new[]{"parent","later","texture"}),"priority changes affect next frame");
+}
+Console.WriteLine("PASS scene process priority and stable tree order");
 var affine=new Transform2D(.8f,new Vector2(-2,3),.25f,new Vector2(12,14));
 var pivot=new Node2D{Transform=affine};
 var child=new Node2D{Position=new(4,-3),Rotation=-.5f};
@@ -116,6 +133,20 @@ using(var tree=new SceneTree(_=>null))
     scroll.ScrollVertical=int.MaxValue;Check(scroll.ScrollVertical==90,"vertical scroll clamps to content");
 }
 Console.WriteLine("PASS hidden scrollbar, bounds clamping and nested input/render clip");
+using(var img=Image.CreateFromData(3,2,false,Image.Format.Rgba8,[40,50,60,200,40,50,60,200,40,50,60,200,
+    40,50,60,200,40,50,60,200,40,50,60,200]))
+{
+    img.Resize(13,17,Image.Interpolation.Lanczos);
+    Check(img.GetData().Chunk(4).All(p=>p.SequenceEqual(new byte[]{40,50,60,200})),"Lanczos preserves constant color and alpha");
+    img.Resize(1,1,Image.Interpolation.Lanczos);
+    Check(img.GetData().SequenceEqual(new byte[]{40,50,60,200}),"downscale maintains pixel layout");
+}
+using(var spriteSheet=new Texture2D("sheet",96,44))
+{
+    var sheet=new Sprite2D {Texture=spriteSheet,Hframes=3,Vframes=2,Frame=4};
+    Check(sheet.GetFrameRegion()==new Rect2(32,22,32,22),"sprite sheet frame uses correct row and column");
+}
+Console.WriteLine("PASS scoped image resize and sprite sheet rectangles");
 var cachedCanvas=new RedrawProbe();
 Check(cachedCanvas.DrawList().Count==1&&cachedCanvas.DrawList().Count==1&&cachedCanvas.Draws==1,"retained draw tape is reused");
 cachedCanvas.QueueRedraw();
@@ -317,6 +348,23 @@ using(var optionTree=new SceneTree(_=>null){ViewportSize=new(300,180)})
     Check(a1.Selected==0&&selected==1&&!a1.GetPopup().IsPopupVisible,"popup pick updates owner once");
     a1.ShowPopup();panel.RemoveChild(a1);
     Check(!a1.GetPopup().IsPopupVisible&&optionTree.Root.GetChildCount()==1,"removing owner closes popup");
+}
+using(var checksTree=new SceneTree(_=>null){ViewportSize=new(320,200)})
+{
+    var menuOwner=new MenuButton {Size=new(100,30)};
+    checksTree.Start(menuOwner);
+    var popup=menuOwner.GetPopup();
+    popup.HideOnCheckableItemSelection=false;
+    int about=0;long activated=-1;
+    popup.AboutToPopup+=()=>{about++;popup.AddCheckItem("force",19);popup.SetItemChecked(0,true);};
+    popup.IdPressed+=id=>activated=id;
+    menuOwner.EmitDown();menuOwner.EmitUp(true);
+    Check(about==1&&popup.IsPopupVisible&&popup.IsItemChecked(0),"popup refreshes checks before opening");
+    popup._GuiInput(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Pressed=true,Position=new(9,10)});
+    Check(activated==19&&popup.IsPopupVisible,"checkable menu stays open");
+    bool input=false;popup.WindowInput+=_=>{input=true;popup.SetInputAsHandled();};
+    checksTree.Root.BeginInput();popup._Input(new InputEventKey{Pressed=true,Keycode=Key.Escape});
+    Check(input&&popup.IsPopupVisible,"popup input callback may consume escape");
 }
 Console.WriteLine("PASS option programmatic selection, modal popup ownership, and cleanup");
 {
@@ -697,4 +745,9 @@ sealed class DragSourceProbe:Control
         return new Godot.Collections.Dictionary {["source"]=this,["id"]=120};
     }
     public override void _Draw()=>DrawLine(new(2,3),new(5,7),Colors.White,2);
+}
+
+sealed class ProcessOrderProbe(string label,List<string> order):Node
+{
+    public override void _Process(double delta)=>order.Add(label);
 }

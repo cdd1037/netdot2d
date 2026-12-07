@@ -96,6 +96,18 @@ public static class DisplayServer
 
 public static class OS
 {
+    public static Error ShellOpen(string path)
+    {
+        if(Uri.TryCreate(path,UriKind.Absolute,out var uri)&&uri.IsFile)path=uri.LocalPath;
+        if(!Path.IsPathFullyQualified(path)||(!Directory.Exists(path)&&!File.Exists(path)))return Error.FileNotFound;
+        try
+        {
+            using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=true});
+            return Error.Ok;
+        }
+        catch(System.ComponentModel.Win32Exception){return Error.CantOpen;}
+        catch(InvalidOperationException){return Error.CantOpen;}
+    }
     public enum SystemDir { Documents }
     private static string[] _engine=[],_user=[];
     public static void ConfigureArgs(string[] engine,string[] user){_engine=engine;_user=user;}

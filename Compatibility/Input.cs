@@ -150,19 +150,45 @@ public sealed class FrameLoop
         if(count==8&&_accumulator>=_step)_accumulator%=_step;
         Dispatch(root,input,elapsed,false);
     }
-    private static void Dispatch(Node root,ActionState input,double delta,bool physics)
+    private Node? _priorityRoot;
+    private long _priorityRevision=-1;
+    private Node[]? _priorityOrder;
+    private Node[]? GetPriorityOrder(Node root,SceneTree tree)
+    {
+        if(_priorityRoot==root&&_priorityRevision==tree.Revision)return _priorityOrder;
+        _priorityRoot=root;_priorityRevision=tree.Revision;
+        List<Node> nodes=[];
+        static void Collect(Node node,List<Node> into)
+        {
+            into.Add(node);
+            foreach(var child in node.Children)if(child.Parent==node)Collect(child,into);
+        }
+        Collect(root,nodes);
+        return _priorityOrder=nodes.Any(n=>n.ProcessPriority!=0)?nodes.OrderBy(n=>n.ProcessPriority).ToArray():null;
+    }
+    private void Dispatch(Node root,ActionState input,double delta,bool physics)
     {
         input.Enter(physics);
         try
         {
             var tree=root.Tree;
             tree?.EmitFrame(physics);
-            Walk(root,tree,delta,physics);
+            if(!physics&&tree is not null&&GetPriorityOrder(root,tree) is {} ordered)
+            {
+                foreach(var node in ordered)
+                    if(node.Tree==tree)DispatchSingle(node,tree,delta,false);
+            }
+            else Walk(root,tree,delta,physics);
             tree?.AdvanceScheduled(delta,physics);
         }
         finally{input.Leave();}
     }
     private static void Walk(Node n,SceneTree? tree,double delta,bool physics)
+    {
+        DispatchSingle(n,tree,delta,physics);
+        if(n.Tree==tree)foreach(var child in n.Children)if(child.Parent==n&&child.Tree==tree)Walk(child,tree,delta,physics);
+    }
+    private static void DispatchSingle(Node n,SceneTree? tree,double delta,bool physics)
     {
         if(tree is null||n.CanProcess())
         {
@@ -179,6 +205,5 @@ public sealed class FrameLoop
             if(physics) {if(n.WantsPhysics)n._PhysicsProcess(delta);}
             else if(n.WantsProcess)n._Process(delta);
         }
-        if(n.Tree==tree)foreach(var child in n.Children)if(child.Parent==n&&child.Tree==tree)Walk(child,tree,delta,physics);
     }
 }

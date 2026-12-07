@@ -54,6 +54,26 @@ public partial class Control:CanvasItem
     internal static void InvalidateLayout()=>LayoutRevision++;
     private Vector2 _minimum;
     public Vector2 Minimum {get=>_minimum;set{if(_minimum!=value){_minimum=value;InvalidateLayout();}}}
+    private Vector2 _measuredMinimum,_signaledMinimum;
+    private SceneTree? _minimumScheduleOwner;
+    public event Action? MinimumSizeChanged;
+    public virtual Vector2 GetMinimumSize()=>Intrinsic;
+    public Vector2 GetCombinedMinimumSize()=>Layout2D.Measure(this);
+    internal void TrackMinimum(Vector2 value)
+    {
+        _measuredMinimum=value;
+        if(MinimumSizeChanged is null){_signaledMinimum=value;return;}
+        if(_signaledMinimum==value||Tree is not {} tree||_minimumScheduleOwner==tree)return;
+        _minimumScheduleOwner=tree;
+        tree.Defer(()=>
+        {
+            if(_minimumScheduleOwner!=tree)return;
+            _minimumScheduleOwner=null;
+            if(Tree!=tree||_signaledMinimum==_measuredMinimum)return;
+            _signaledMinimum=_measuredMinimum;
+            MinimumSizeChanged?.Invoke();
+        });
+    }
     internal virtual Vector2 Intrinsic=>default;
     public Vector2 CustomMinimumSize {get=>Minimum;set=>Minimum=value;}
     protected override void OnCanvasVisibilityChanged()
@@ -210,7 +230,11 @@ public class Button:BaseButton
 {
     private string _text="";
     private static readonly string[] ButtonStates=["normal","hover","pressed","hover_pressed","disabled"];
-    public bool HasThemeCaption=>UsesThemedText&&this is not (OptionButton or MenuButton);
+    private bool _clipText;
+    private TextServer.OverrunBehavior _overrun;
+    public bool ClipText {get=>_clipText;set{if(value!=_clipText){_clipText=value;InvalidateLayout();QueueRedraw();}}}
+    public TextServer.OverrunBehavior TextOverrunBehavior {get=>_overrun;set{if(value!=_overrun){_overrun=value;InvalidateLayout();QueueRedraw();}}}
+    public bool HasThemeCaption=>(UsesThemedText||ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)&&this is not (OptionButton or MenuButton);
     public string Text {get=>_text;set{if(_text!=value){_text=value;InvalidateLayout();QueueRedraw();}}}
     public HorizontalAlignment Alignment {get;set;}=HorizontalAlignment.Center;
     public bool Flat {get;set;}
@@ -219,6 +243,7 @@ public class Button:BaseButton
     public Texture2D? Icon {get=>_icon;set{if(_icon!=value){_icon=value;InvalidateLayout();}}}
     public bool ExpandIcon {get=>_expandIcon;set{if(_expandIcon!=value){_expandIcon=value;InvalidateLayout();}}}
     public HorizontalAlignment IconAlignment {get;set;}
+    public Vector2 CaptionIndicatorReserve=>this switch{CheckBox=>new(18,0),CheckButton=>new(0,30),_=>default};
     public StyleBox? StyleOverride(string state)=>FindStyleBox(state);
     public Vector2 FitIcon(Vector2 available)
     {
@@ -247,7 +272,9 @@ public class Button:BaseButton
                 }
             var text=HasThemeCaption&&FindThemeFont() is {} font&&Text.Length>0?
                 font.GetStringSize(Text.Replace('\n',' ').Replace('\r',' '),fontSize:GetThemeFontSize("font_size")):default;
-            return margins+(!_expandIcon?FitIcon(default):default)+text;
+            if(ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)text.X=0;
+            var reserve=CaptionIndicatorReserve;
+            return margins+(!_expandIcon?FitIcon(default):default)+text+new Vector2(reserve.X+reserve.Y,0);
         }
     }
 }
@@ -358,7 +385,13 @@ public static partial class Layout2D
         c.SetLayoutPosition(new(left-Shift(c.GrowHorizontal,w-rawW),top-Shift(c.GrowVertical,h-rawH)));
         c.SetLayoutSize(new(w,h));
     }
-    private static Vector2 Measure(Control node)
+    internal static Vector2 Measure(Control node)
+    {
+        var size=MeasureCore(node);
+        node.TrackMinimum(size);
+        return size;
+    }
+    private static Vector2 MeasureCore(Control node)
     {
         if(node is ScrollContainer scroll)return Max(node.Minimum,MeasureScroll(scroll));
         if(node is HSplitContainer split)

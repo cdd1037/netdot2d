@@ -17,12 +17,14 @@ public class OptionButton:Button
     }
     public event Action<long>? ItemSelected;
     public bool AllowReselect {get;set;}
+    private bool _fit=true;
+    public bool FitToLongestItem {get=>_fit;set{if(_fit!=value){_fit=value;InvalidateLayout();}}}
     public int Selected {get=>_selected;set=>Select(value);}
     public int ItemCount=>_menu.ItemCount;
     public PopupMenu GetPopup()=>_menu;
     public void AddItem(string label,int id=-1)
     {
-        _menu.AddItem(label,id);
+        _menu.AddItem(label,id);InvalidateLayout();
         if(_selected<0&&ItemCount==1)Select(0);
     }
     public void Clear(){_menu.ClosePopup(false);_menu.Clear();Select(-1);}
@@ -50,7 +52,15 @@ public class OptionButton:Button
         if(!Disabled&&IsVisibleInTree())_menu.Open(this,_selected,PressedByPointer);
     }
     public override void _ExitTree()=>_menu.ClosePopup(false);
-    internal override Vector2 Intrinsic=>new(52,28);
+    internal override Vector2 Intrinsic
+    {
+        get
+        {
+            if(!FitToLongestItem||FindThemeFont() is not {} font||ItemCount==0)return new(52,28);
+            int size=GetThemeFontSize("font_size");
+            return new(MathF.Max(52,24+Enumerable.Range(0,ItemCount).Max(i=>font.GetStringSize(GetItemText(i).Replace('\n',' ').Replace('\r',' '),fontSize:size).X)),28);
+        }
+    }
     internal override void DrawBuiltIn()
     {
         float center=Size.Y/2;
@@ -58,7 +68,9 @@ public class OptionButton:Button
         if(Text.Length==0||FindThemeFont() is not {} font)return;
         int px=GetThemeFontSize("font_size");
         float y=(Size.Y-font.GetHeight(px))/2+font.GetAscent(px);
-        DrawString(font,new(6,y),Text.Replace("\n"," ").Replace("\r"," "),width:Math.Max(1,Size.X-24),fontSize:px,
+        float width=Math.Max(1,Size.X-24);
+        string caption=CaptionFit.Trim(font,Text.Replace('\n',' ').Replace('\r',' '),px,width,TextOverrunBehavior);
+        DrawString(font,new(6,y),caption,width:width,fontSize:px,
             modulate:Disabled?FindThemeColor("font_disabled_color")??new Color(.6f,.6f,.6f):GetThemeColor("font_color"));
     }
 }

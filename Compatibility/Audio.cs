@@ -90,9 +90,16 @@ public class AudioStreamPlayer:Node
             Volatile.Write(ref LinearVolume,float.IsNegativeInfinity(value)?0:MathF.Pow(10,Math.Clamp(value,-120,24)/20));}
     }
     public float Gain=>Volatile.Read(ref LinearVolume)*Volatile.Read(ref DistanceGain);
-    private volatile bool _playing;
-    private int _generation;
-    public bool Playing=>_playing;
+    private readonly HashSet<int> _voices=[];
+    private volatile bool _streamPaused;
+    private int _generation,_maxPolyphony=1;
+    public bool Playing=>_voices.Count!=0;
+    public bool StreamPaused {get=>_streamPaused;set=>_streamPaused=value;}
+    public int MaxPolyphony
+    {
+        get=>_maxPolyphony;
+        set{if(value is <1 or >64)throw new ArgumentOutOfRangeException(nameof(value));_maxPolyphony=value;}
+    }
     public event Action? Finished;
     public IAudioHost? Host {get;set;}
     public void Play(float fromPosition=0)
@@ -103,10 +110,11 @@ public class AudioStreamPlayer:Node
         if(!float.IsFinite(fromPosition))throw new ArgumentOutOfRangeException(nameof(fromPosition));
         int generation=++_generation;
         (Host??=GetTree()?.AudioHostFactory?.Invoke()??throw new InvalidOperationException("Audio module unavailable")).Play(this,Stream,fromPosition,generation);
-        _playing=true;
+        _voices.Add(generation);
     }
-    public void Stop(){++_generation;_playing=false;Host?.Stop(this);}
-    public void Complete(int generation){if(_generation==generation){_playing=false;Finished?.Invoke();}}
+    public void Stop(){++_generation;_voices.Clear();Host?.Stop(this);}
+    public void ForgetVoice(int generation)=>_voices.Remove(generation);
+    public void Complete(int generation){if(_voices.Remove(generation))Finished?.Invoke();}
     public override void _ExitTree()=>Stop();
 }
 

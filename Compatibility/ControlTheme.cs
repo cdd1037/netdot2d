@@ -77,6 +77,13 @@ public partial class Control
             if(p is Control {Theme.DefaultFont:{} fallback})return fallback;
         return CaptionFont??Tree?.ProjectFont??SceneTree.Active?.ProjectFont;
     }
+    public Font GetThemeDefaultFont()
+    {
+        for(Node? p=this;p is not null;p=p.Parent)
+            if(p is Control {Theme.DefaultFont:{} fallback})return fallback;
+        return Tree?.ProjectFont??SceneTree.Active?.ProjectFont??CaptionFont??
+            throw new InvalidOperationException("No default theme font is bound");
+    }
     public Font GetThemeFont(StringName name,StringName type=default)=>FindThemeFont(name.Value,type)
         ??throw new InvalidOperationException("No theme font is bound");
 }

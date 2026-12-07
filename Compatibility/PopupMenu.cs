@@ -7,7 +7,20 @@ public class PopupMenu:ItemList
     private Control? _anchor;
     private readonly List<int> _ids=[];
     private readonly List<int> _separators=[];
+    private readonly HashSet<int> _checkable=[],_checked=[];
     public event Action<long>? IdPressed,IndexPressed;
+    public event Action? AboutToPopup;
+    public event Action<InputEvent>? WindowInput;
+    public bool HideOnCheckableItemSelection {get;set;}=true;
+    public void SetInputAsHandled()=>GetViewport()?.SetInputAsHandled();
+    public void AddCheckItem(string caption,int id=-1){AddItem(caption,id);_checkable.Add(ItemCount-1);}
+    public bool IsItemChecked(int i)=>_checked.Contains(i);
+    public void SetItemChecked(int i,bool value)
+    {
+        if(!_checkable.Contains(i))return;
+        if(value)_checked.Add(i);else _checked.Remove(i);
+        QueueRedraw();
+    }
     public bool IsPopupVisible=>_overlay is not null;
     public PopupMenu()
     {
@@ -25,10 +38,18 @@ public class PopupMenu:ItemList
         int index=base.AddItem(label,null,false);
         _ids.Add(id<0?index:id);_separators.Add(index);
     }
-    public new void Clear(){base.Clear();_ids.Clear();_separators.Clear();}
+    public new void Clear(){base.Clear();_ids.Clear();_separators.Clear();_checkable.Clear();_checked.Clear();}
     internal override void DrawBuiltIn()
     {
         base.DrawBuiltIn();
+        foreach(int index in _checkable)
+        {
+            var row=GetItemRect(index);
+            float x=Size.X-(GetVScrollBar().Visible?27:15),y=row.GetCenter().Y-(float)GetVScrollBar().Value;
+            if(y<6||y>=Size.Y-6)continue;
+            DrawRect(new(x,y-4,8,8),new(.55f,.62f,.7f),false,1);
+            if(_checked.Contains(index))DrawRect(new(x+2,y-2,4,4),Colors.White);
+        }
         foreach(int index in _separators)
         {
             float y=GetItemRect(index).Position.Y+GetItemRect(index).Size.Y/2-(float)GetVScrollBar().Value;
@@ -39,6 +60,12 @@ public class PopupMenu:ItemList
     {
         if(index<0||index>=_ids.Count)return;
         base.RemoveItem(index);_ids.RemoveAt(index);_separators.Remove(index);
+        static void Shift(HashSet<int> set,int index)
+        {
+            var old=set.Where(n=>n!=index).Select(n=>n>index?n-1:n).ToArray();
+            set.Clear();set.UnionWith(old);
+        }
+        Shift(_checkable,index);Shift(_checked,index);
         for(int i=0;i<_separators.Count;i++)if(_separators[i]>index)_separators[i]--;
     }
     public int GetItemId(int index)=>_ids[index];
@@ -47,7 +74,9 @@ public class PopupMenu:ItemList
 
     internal void Open(Control owner,int current,bool mouse)
     {
-        if(ItemCount==0||owner.GetTree() is not {} tree||IsPopupVisible)return;
+        if(owner.GetTree() is not {} tree||IsPopupVisible)return;
+        AboutToPopup?.Invoke();
+        if(ItemCount==0||owner.GetTree()!=tree)return;
         tree.ActivePopup?.ClosePopup(false);
         tree.ActivePopup=this;_anchor=owner;Theme=owner.NearestTheme();
         var anchor=owner.GetGlobalRect();
@@ -84,12 +113,14 @@ public class PopupMenu:ItemList
     {
         if(index<0||index>=_ids.Count||IsItemDisabled(index)||!IsItemSelectable(index))return;
         int id=_ids[index];
-        ClosePopup();
+        if(!_checkable.Contains(index)||HideOnCheckableItemSelection)ClosePopup();
         IndexPressed?.Invoke(index);IdPressed?.Invoke(id);
     }
     public override void _Input(InputEvent input)
     {
         if(!IsPopupVisible)return;
+        WindowInput?.Invoke(input);
+        if(!IsPopupVisible||GetViewport()?.IsInputHandled()==true)return;
         if(input is InputEventKey {Pressed:true,Keycode:Key.Escape}||
            input is InputEventMouseButton {Pressed:true} b&&!GetGlobalRect().HasPoint(b.Position))
         {GetViewport()?.SetInputAsHandled();ClosePopup();}

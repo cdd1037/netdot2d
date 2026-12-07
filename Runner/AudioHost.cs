@@ -62,9 +62,16 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         if(bytes is null&&!_bytes.TryGetValue(stream.Asset,out bytes))throw new InvalidDataException("audio resource not exported");
         lock(_gate)
         {
-            Stop(node);
-            if(_voices.Count>=64)throw new InvalidOperationException("voice budget exceeded");
-            _voices.Add(new Voice(node,stream,bytes,position,generation));
+            int existing=_voices.Count(v=>ReferenceEquals(v.Node,node));
+            if(_voices.Count>=64&&existing<node.MaxPolyphony)throw new InvalidOperationException("voice budget exceeded");
+            var voice=new Voice(node,stream,bytes,position,generation);
+            while(existing>=node.MaxPolyphony)
+            {
+                int oldest=_voices.FindIndex(v=>ReferenceEquals(v.Node,node));
+                node.ForgetVoice(_voices[oldest].Generation);
+                Remove(oldest);existing--;
+            }
+            _voices.Add(voice);
         }
     }
     public void Stop(AudioStreamPlayer node)
@@ -106,6 +113,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             for(int j=_voices.Count-1;j>=0;j--)
             {
                 var v=_voices[j];
+                if(v.Node.StreamPaused&&!v.Done)continue;
                 float gain=v.Node.Gain;
                 for(int i=0;i<Frames;i++)
                 {

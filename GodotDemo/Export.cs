@@ -154,14 +154,14 @@ public partial class Export : Node
             for(int j=0;j<s.GetNodePropertyCount(i);j++)
             {
                 string n=s.GetNodePropertyName(i,j);
-                bool known=n is "script" or "process_mode" or "unique_name_in_owner" || node is CanvasItem&&n is "z_index" or "texture_filter" || node switch
+                bool known=n is "script" or "process_mode" or "unique_name_in_owner" || node is CanvasItem&&n is "z_index" or "texture_filter" or "z_as_relative" or "show_behind_parent" || node switch
                 {
                     TileMapLayer => NodeTransformProperty(n)||n is "tile_set" or "tile_map_data" or "enabled" or "visible" or "rendering_quadrant_size" ||
                         (n is "collision_enabled" or "navigation_enabled" or "occlusion_enabled" && !s.GetNodePropertyValue(i,j).AsBool()),
                     Camera2D => NodeTransformProperty(n)||n is "enabled" or "zoom" or "offset" or "anchor_mode" or "ignore_rotation",
                     AnimatedSprite2D => NodeTransformProperty(n)||n is "sprite_frames" or "animation" or "autoplay" or "frame" or
                         "frame_progress" or "speed_scale" or "centered" or "offset" or "flip_h" or "flip_v" or "visible",
-                    Sprite2D => NodeTransformProperty(n)||n is "texture" or "centered" or "material",
+                    Sprite2D => NodeTransformProperty(n)||n is "texture" or "centered" or "material" or "hframes" or "vframes" or "frame",
                     Node2D => NodeTransformProperty(n),
                     CanvasLayer => n=="layer",
                     AnimationPlayer => n is "root_node" or "libraries" or "autoplay" or "speed_scale" or "callback_mode_process",
@@ -190,7 +190,7 @@ public partial class Export : Node
     {
         string here=$"{path}/{n.Name}";
         string kind=n.GetClass();
-        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "Label" or "AudioStreamPlayer" or "Timer"))
+        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "HSeparator" or "Label" or "AudioStreamPlayer" or "Timer"))
             throw new InvalidDataException($"{here}: unsupported node {kind}");
         if(n is Control && parent>=0 && n.GetParent() is not (CanvasLayer or Control))
             throw new InvalidDataException($"{here}: Control requires a Control or CanvasLayer parent");
@@ -218,6 +218,10 @@ public partial class Export : Node
                 {
                     fields.Add(prop.Name,new("int",(int)v!,null));map.Add(prop.Name,"Number");
                 }
+                else if(prop.PropertyType==typeof(string))
+                {
+                    fields.Add(prop.Name,new("string",0,null,(string?)v));map.Add(prop.Name,"String");
+                }
                 else if(prop.PropertyType==typeof(Texture2D))
                 {
                     fields.Add(prop.Name,new("texture",0,Asset((Texture2D?)v,here)));map.Add(prop.Name,"Texture");
@@ -237,7 +241,8 @@ public partial class Export : Node
             n is Godot.Timer timer?new(timer.WaitTime,(int)timer.ProcessCallback,timer.OneShot,timer.Autostart,timer.IgnoreTimeScale):null,
             n is AnimatedSprite2D animated?ReadAnimation(animated,here):null,
             n is AnimationPlayer animationPlayer?ReadAnimationPlayer(animationPlayer,here):null,(int)n.ProcessMode,
-            n.Owner is {} owner&&_indices.TryGetValue(owner,out int ownerIndex)?ownerIndex:-1,n.UniqueNameInOwner,n is CanvasItem item?item.ZIndex:0,n is CanvasItem filter?(int)filter.TextureFilter:0));
+            n.Owner is {} owner&&_indices.TryGetValue(owner,out int ownerIndex)?ownerIndex:-1,n.UniqueNameInOwner,n is CanvasItem item?item.ZIndex:0,n is CanvasItem filter?(int)filter.TextureFilter:0,n is CanvasItem {ShowBehindParent:true},n is not CanvasItem {ZAsRelative:false},
+            n is Sprite2D hs?hs.Hframes:1,n is Sprite2D vs?vs.Vframes:1,n is Sprite2D fs?fs.Frame:0));
         foreach(var child in n.GetChildren())Visit(child,index,here);
     }
     private TileMapRecord ReadTiles(TileMapLayer layer,string path)
@@ -692,9 +697,12 @@ public partial class Export : Node
         {
             writer.WriteLine($"case \"{script}\": {{ var n=new global::{string.Join('.',script.Split('.').Select(s=>"@"+s))}();");
             foreach(var (property,kind) in fields)
-                writer.WriteLine(kind=="Number"
-                    ? $" n.@{property}=r.Fields[\"{property}\"].Number;"
-                    : $" n.@{property}=a.Load(r.Fields[\"{property}\"].Asset);");
+                writer.WriteLine(kind switch
+                {
+                    "Number"=>$" n.@{property}=r.Fields[\"{property}\"].Number;",
+                    "String"=>$" n.@{property}=r.Fields[\"{property}\"].Text ?? string.Empty;",
+                    _=>$" n.@{property}=a.Load(r.Fields[\"{property}\"].Asset);"
+                });
             writer.WriteLine(" return n; }");
         }
         writer.WriteLine("default: throw new InvalidDataException(r.Name+\": unknown script \"+r.Script);\n }\n }\n}");
