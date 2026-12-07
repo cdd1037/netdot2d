@@ -9,6 +9,18 @@ internal sealed unsafe partial class PlayerHost
     private long _layoutRevision=-1;
     private void BindCommon(Control control,CommonUiRecord record)
     {
+        if(record.Panel is {} panelStyle&&control is PanelContainer container)
+        {
+            if(panelStyle.Color.Length!=4||panelStyle.Color.Any(x=>!float.IsFinite(x))||
+                panelStyle.Margins.Length!=4||panelStyle.Margins.Any(x=>!float.IsFinite(x)||x<0))
+                throw new InvalidDataException("invalid panel stylebox");
+            container.AddThemeStyleboxOverride("panel",new StyleBoxFlat
+            {
+                BgColor=new(panelStyle.Color[0],panelStyle.Color[1],panelStyle.Color[2],panelStyle.Color[3]),
+                ContentMarginLeft=panelStyle.Margins[0],ContentMarginTop=panelStyle.Margins[1],
+                ContentMarginRight=panelStyle.Margins[2],ContentMarginBottom=panelStyle.Margins[3],
+            });
+        }
         if(record.Scroll is {} scroll&&control is ScrollContainer sc)
         {
             if(scroll.Horizontal is <0 or >5||scroll.Vertical is <0 or >5||
@@ -86,19 +98,20 @@ internal sealed unsafe partial class PlayerHost
         if(slider is {Editable:true})slider.EndDrag();
         return owned;
     }
-    private void SliderKey(int key)
+    private bool SliderKey(int key)
     {
-        if(_focus.Focused is not Slider {Editable:true} s||!s.IsVisibleInTree()||!s.CanProcess())return;
+        if(_focus.Focused is not Slider {Editable:true} s||!s.IsVisibleInTree()||!s.CanProcess())return false;
         const int special=1<<22;
         int move=s.Vertical?(key==special+16?1:key==special+18?-1:0):(key==special+17?1:key==special+15?-1:0);
-        if(move!=0)s.Value+=move*s.Step;
+        if(move==0)return false;
+        s.Value+=move*s.Step;return true;
     }
     private static Color Grey(float v)=>new(v,v,v);
     private void PaintControl(Control control,Transform2D surface,float* rect,float* paint,float* affine)
     {
         var global=control.GlobalPosition;var size=control.Size;
         var p=_assets.Program("default").Handle;
-        void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null)
+        void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null)
         {
             if(w==0||h==0)return;
             rect[0]=global.X+x;rect[1]=global.Y+y;rect[2]=w;rect[3]=h;
@@ -106,7 +119,7 @@ internal sealed unsafe partial class PlayerHost
             affine[0]=surface.X.X;affine[1]=surface.X.Y;affine[2]=surface.Y.X;affine[3]=surface.Y.Y;
             affine[4]=surface.Origin.X;affine[5]=surface.Origin.Y;
             if(viewTexture is null)Gpu.s2_draw_affine(_gpu,p,texture==0?_white:texture,rect,paint,affine);
-            else SubmitTexture(p,control,viewTexture,null,false,rect,paint,affine);
+            else SubmitTexture(p,control,viewTexture,source,false,rect,paint,affine);
         }
         switch(control)
         {
@@ -123,6 +136,15 @@ internal sealed unsafe partial class PlayerHost
                 }
                 break;
             case ColorRect color:Rect(0,0,size.X,size.Y,color.Color);break;
+            case PanelContainer container when container.Style is StyleBoxTexture textured:
+                var (panelImage,regions)=textured.SliceRegions(new(Vector2.Zero,size));
+                if(panelImage is not null)
+                    foreach(var slice in regions)
+                        Rect(slice.Target.Position.X,slice.Target.Position.Y,slice.Target.Size.X,slice.Target.Size.Y,
+                            textured.ModulateColor,viewTexture:panelImage,source:slice.Source);
+                break;
+            case PanelContainer container when container.Style is StyleBoxFlat flat:
+                Rect(0,0,size.X,size.Y,flat.BgColor);break;
             case Panel panel:Rect(0,0,size.X,size.Y,panel.Background);break;
             case TextureRect {Texture:{} tex} image:
                 float w=size.X,h=size.Y,x=0,y=0;
@@ -184,8 +206,13 @@ internal sealed unsafe partial class PlayerHost
 #if SLIM2D_TEXT
         if(_text is {} text)
         {
-            var (handle,tint)=text.Get(control);
-            if(handle!=0&&tint is {} c)Rect(0,0,MathF.Ceiling(size.X),MathF.Ceiling(size.Y),new(c[0],c[1],c[2],c[3]),handle);
+            if(control is Label {LabelSettings:not null} styled)
+                text.DrawStyled(styled,surface,(bounds,tint,handle)=>Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle));
+            else
+            {
+                var (handle,tint)=text.Get(control);
+                if(handle!=0&&tint is {} c)Rect(0,0,MathF.Ceiling(size.X),MathF.Ceiling(size.Y),new(c[0],c[1],c[2],c[3]),handle);
+            }
         }
 #endif
     }

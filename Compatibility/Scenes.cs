@@ -8,7 +8,7 @@ public sealed class PackedScene(Func<Node> instantiate)
 }
 public static class ResourceLoader
 {
-    public static T? Load<T>(string path) where T:class=>SceneTree.Active?.GetScene(path) as T;
+    public static T? Load<T>(string path) where T:class=>SceneTree.Active?.GetResource(path) as T;
 }
 public readonly record struct Callable(Action Handler)
 {
@@ -72,6 +72,18 @@ public sealed class SceneTree : IDisposable
     public void Quit(int exitCode=0){QuitRequested=true;ExitCode=exitCode;}
     internal void Changed()=>Revision++;
     internal PackedScene? GetScene(string path)=>_loader(path);
+    public Font? ProjectFont {get;private set;}
+    private Font? _projectFontResource;
+    public void BindProjectFont(Font font,Font resource)
+    {
+        ProjectFont=font;_projectFontResource=resource;
+    }
+    internal object? GetResource(string path)
+    {
+        if(_projectFontResource is { } font&&font.ResourcePath==path)return font;
+        if(_projectFontResource is FontVariation variation&&variation.BaseFont.ResourcePath==path)return variation.BaseFont;
+        return GetScene(path);
+    }
     internal void Defer(Action a)=>_deferred.Enqueue(a);
     internal void Queue(Node n)=>_free.Enqueue(n);
     public void Start(Node scene)

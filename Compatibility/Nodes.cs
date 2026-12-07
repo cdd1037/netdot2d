@@ -13,6 +13,12 @@ public readonly record struct Vector2(float X, float Y)
     public static Vector2 operator +(Vector2 a,Vector2 b)=>new(a.X+b.X,a.Y+b.Y);
 }
 
+public static partial class Mathf
+{
+    public static int CeilToInt(float value)=>(int)MathF.Ceiling(value);
+    public static int FloorToInt(float value)=>(int)MathF.Floor(value);
+}
+
 public static class GD
 {
     public static void Print(string message)=>Console.WriteLine(message);
@@ -132,7 +138,14 @@ public class Node:GodotObject
     public virtual void _Process(double delta){}
     public virtual void _PhysicsProcess(double delta){}
     public virtual void _Input(InputEvent @event){}
+    public virtual void _ShortcutInput(InputEvent @event){}
+    public virtual void _UnhandledKeyInput(InputEvent @event){}
     public virtual void _UnhandledInput(InputEvent @event){}
+    private bool _processShortcuts=true,_processUnhandledKeys=true;
+    public void SetProcessShortcutInput(bool enable)=>_processShortcuts=enable;
+    public void SetProcessUnhandledKeyInput(bool enable)=>_processUnhandledKeys=enable;
+    public bool IsProcessingShortcutInput()=>_processShortcuts;
+    public bool IsProcessingUnhandledKeyInput()=>_processUnhandledKeys;
     public bool IsProcessingInput(){return _processInput;}
     public bool IsProcessingUnhandledInput(){return _processUnhandledInput;}
     private bool _processInput=true,_processUnhandledInput=true;

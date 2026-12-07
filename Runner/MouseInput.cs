@@ -49,7 +49,7 @@ internal sealed unsafe partial class PlayerHost
         @event.ShiftPressed=(mods&1)!=0;@event.CtrlPressed=(mods&2)!=0;
         @event.AltPressed=(mods&4)!=0;@event.MetaPressed=(mods&8)!=0;
         view.BeginInput();
-        DispatchNodeInput(@event,false);
+        DispatchNodeInput(@event,InputPhase.Raw);
         if(globalOnly)return;
         if(!view.IsInputHandled())
         {
@@ -65,21 +65,24 @@ internal sealed unsafe partial class PlayerHost
         if(!view.IsInputHandled())
         {
             RefreshTree();
-            DispatchNodeInput(@event,true);
+            DispatchNodeInput(@event,InputPhase.Unhandled);
         }
     }
-    private void DispatchNodeInput(InputEvent @event,bool unhandled)
+    private enum InputPhase { Raw,Shortcut,UnhandledKey,Unhandled }
+    private void DispatchNodeInput(InputEvent @event,InputPhase phase)
     {
         var nodes=_nodes;var view=_tree!.Root;
         for(int i=nodes.Length-1;i>=0&&!view.IsInputHandled();i--)
         {
             var node=nodes[i];
             if(node.GetTree()!=_tree||!node.CanProcess())continue;
-            if(unhandled)
+            switch(phase)
             {
-                if(node.IsProcessingUnhandledInput())node._UnhandledInput(@event);
+                case InputPhase.Raw when node.IsProcessingInput():node._Input(@event);break;
+                case InputPhase.Shortcut when node.IsProcessingShortcutInput():node._ShortcutInput(@event);break;
+                case InputPhase.UnhandledKey when node.IsProcessingUnhandledKeyInput():node._UnhandledKeyInput(@event);break;
+                case InputPhase.Unhandled when node.IsProcessingUnhandledInput():node._UnhandledInput(@event);break;
             }
-            else if(node.IsProcessingInput())node._Input(@event);
         }
     }
     private Control? HitMouse(Vector2 point)

@@ -7,7 +7,7 @@ public static partial class Layout2D
     private static Vector2 MeasureCommon(Control node)
     {
         if(node is CenterContainer {UseTopLeft:true})return default;
-        if(node is not (MarginContainer or CenterContainer or GridContainer))return node.Intrinsic;
+        if(node is not (MarginContainer or CenterContainer or GridContainer or PanelContainer))return node.Intrinsic;
         var children=ChildrenOf(node);
         if(node is GridContainer g)
         {
@@ -17,6 +17,7 @@ public static partial class Layout2D
         Vector2 max=default;
         foreach(var child in children)max=Max(max,Measure(child));
         if(node is MarginContainer m)max+=new Vector2(m.MarginLeft+m.MarginRight,m.MarginTop+m.MarginBottom);
+        if(node is PanelContainer panel)max+=panel.Style.GetMinimumSize();
         return max;
     }
     private static (float[] Col,float[] Row,bool[] X,bool[] Y) Grid(GridContainer grid,Control[] children,bool full=false)
@@ -56,8 +57,8 @@ public static partial class Layout2D
         var min=Measure(child);
         var x=Fit(room.X,min.X,child.HorizontalFlags);
         var y=Fit(room.Y,min.Y,child.VerticalFlags);
-        child.Position=at+new Vector2(x.Offset,y.Offset);
-        child.Size=new(x.Size,y.Size);
+        child.SetLayoutPosition(at+new Vector2(x.Offset,y.Offset));
+        child.SetLayoutSize(new(x.Size,y.Size));
         Walk(child,child.Size,true);
     }
     private static void SortCommon(Control parent)
@@ -67,6 +68,12 @@ public static partial class Layout2D
         {
             var room=parent.Size-new Vector2(m.MarginLeft+m.MarginRight,m.MarginTop+m.MarginBottom);
             foreach(var child in children)Place(child,new(m.MarginLeft,m.MarginTop),room);
+        }
+        else if(parent is PanelContainer panel)
+        {
+            var style=panel.Style;
+            var room=parent.Size-style.GetMinimumSize();
+            foreach(var child in children)Place(child,style.GetOffset(),room);
         }
         else if(parent is CenterContainer c)
         {

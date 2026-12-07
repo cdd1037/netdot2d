@@ -1,5 +1,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_GLYPH_H
+#include FT_STROKER_H
 #include <hb.h>
 #include <hb-ft.h>
 #include <stdint.h>
@@ -62,37 +64,78 @@ int s2_font_measure(TextFont *f,const char *utf8,int n){
     int width=0;for(unsigned i=0;i<len;i++)width+=p[i].x_advance;
     return width;
 }
-static int round26(int x){return x>=0?(x+32)/64:-((-x+32)/64);}
-int s2_font_paint(TextFont *f,const char *utf8,int n,int start,int base,
-      int width,int height,uint8_t *rgba){
-    shape(f,utf8,n);
-    unsigned len;const hb_glyph_info_t *g=hb_buffer_get_glyph_infos(f->buffer,&len);
+/* Trim at HarfBuzz cluster boundaries, never through half a ligature or combining sequence. */
+static unsigned fit(TextFont *f,int limit,int *width){
+    unsigned len; const hb_glyph_info_t *g=hb_buffer_get_glyph_infos(f->buffer,&len);
     const hb_glyph_position_t *p=hb_buffer_get_glyph_positions(f->buffer,NULL);
+    unsigned i=0;*width=0;
+    while(i<len){
+        unsigned end=i+1;int advance=p[i].x_advance;
+        while(end<len&&g[end].cluster==g[i].cluster)advance+=p[end++].x_advance;
+        if(limit>=0&&*width+advance>limit)break;
+        *width+=advance;i=end;
+    }
+    return i;
+}
+int s2_font_measure_fit(TextFont *f,const char *utf8,int n,int limit){
+    shape(f,utf8,n);int width;fit(f,limit,&width);return width;
+}
+static int round26(int x){return x>=0?(x+32)/64:-((-x+32)/64);}
+static void merge(const FT_Bitmap *b,int x,int y,int width,int height,uint8_t *rgba){
+    if(b->pixel_mode!=FT_PIXEL_MODE_GRAY)return;
+    for(unsigned j=0;j<b->rows;j++){
+        int yy=y+(int)j;if(yy<0||yy>=height)continue;
+        const unsigned char *row=b->pitch>=0?b->buffer+j*b->pitch:
+            b->buffer+((int)b->rows-1-(int)j)*(-b->pitch);
+        for(unsigned k=0;k<b->width;k++){
+            int xx=x+(int)k;if(xx<0||xx>=width)continue;
+            unsigned a=row[k];
+            uint8_t *pixel=&rgba[4*(yy*width+xx)];
+            pixel[0]=pixel[1]=pixel[2]=255;
+            pixel[3]=(uint8_t)(a+(pixel[3]*(255-a)+127)/255);
+        }
+    }
+}
+static int paint(TextFont *f,const char *utf8,int n,int start,int base,
+      int width,int height,uint8_t *rgba,int limit,int radius){
+    shape(f,utf8,n);
+    int run_width;
+    unsigned len=fit(f,limit,&run_width);
+    const hb_glyph_info_t *g=hb_buffer_get_glyph_infos(f->buffer,NULL);
+    const hb_glyph_position_t *p=hb_buffer_get_glyph_positions(f->buffer,NULL);
+    FT_Stroker stroker=NULL;
+    if(radius){
+        if(FT_Stroker_New(f->lib,&stroker))return -1;
+        FT_Stroker_Set(stroker,radius,FT_STROKER_LINECAP_BUTT,FT_STROKER_LINEJOIN_ROUND,0);
+    }
     int cx=start*64,cy=base*64,missing=0;
     for(unsigned i=0;i<len;i++){
         if(g[i].codepoint==0)missing++;
-        if(!FT_Load_Glyph(f->face,g[i].codepoint,FT_LOAD_DEFAULT)&&
-           !FT_Render_Glyph(f->face->glyph,FT_RENDER_MODE_NORMAL)){
+        if(!FT_Load_Glyph(f->face,g[i].codepoint,radius?FT_LOAD_NO_BITMAP:FT_LOAD_DEFAULT)){
             FT_GlyphSlot glyph=f->face->glyph;
-            FT_Bitmap *b=&glyph->bitmap;
-            if(b->pixel_mode==FT_PIXEL_MODE_GRAY){
-                int x=round26(cx+p[i].x_offset)+glyph->bitmap_left;
-                int y=round26(cy-p[i].y_offset)-glyph->bitmap_top;
-                for(unsigned j=0;j<b->rows;j++){
-                    int yy=y+(int)j;if(yy<0||yy>=height)continue;
-                    const unsigned char *row=b->pitch>=0?b->buffer+j*b->pitch:
-                        b->buffer+((int)b->rows-1-(int)j)*(-b->pitch);
-                    for(unsigned k=0;k<b->width;k++){
-                        int xx=x+(int)k;if(xx<0||xx>=width)continue;
-                        unsigned a=row[k];
-                        uint8_t *pixel=&rgba[4*(yy*width+xx)];
-                        pixel[0]=pixel[1]=pixel[2]=255;
-                        pixel[3]=(uint8_t)(a+(pixel[3]*(255-a)+127)/255);
+            int x=round26(cx+p[i].x_offset),y=round26(cy-p[i].y_offset);
+            if(stroker){
+                FT_Glyph stroked;
+                if(!FT_Get_Glyph(glyph,&stroked)){
+                    if(!FT_Glyph_Stroke(&stroked,stroker,1)&&!FT_Glyph_To_Bitmap(&stroked,FT_RENDER_MODE_NORMAL,NULL,1)){
+                        FT_BitmapGlyph b=(FT_BitmapGlyph)stroked;
+                        merge(&b->bitmap,x+b->left,y-b->top,width,height,rgba);
                     }
+                    FT_Done_Glyph(stroked);
                 }
-            }
+            }else if(!FT_Render_Glyph(glyph,FT_RENDER_MODE_NORMAL))
+                merge(&glyph->bitmap,x+glyph->bitmap_left,y-glyph->bitmap_top,width,height,rgba);
         }
         cx+=p[i].x_advance;cy-=p[i].y_advance;
     }
+    if(stroker)FT_Stroker_Done(stroker);
     return missing;
+}
+int s2_font_paint(TextFont *f,const char *utf8,int n,int start,int base,
+      int width,int height,uint8_t *rgba){
+    return paint(f,utf8,n,start,base,width,height,rgba,-1,0);
+}
+int s2_font_canvas_paint(TextFont *f,const char *utf8,int n,int start,int base,
+      int width,int height,uint8_t *rgba,int limit,int radius){
+    return paint(f,utf8,n,start,base,width,height,rgba,limit,radius);
 }

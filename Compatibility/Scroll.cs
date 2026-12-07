@@ -82,7 +82,7 @@ public class ScrollContainer:Container
         if(!_laidOut||_arranging)return;
         int x=ScrollHorizontal,y=ScrollVertical;
         foreach(var node in Children)if(node is Control c&&c.Visible)
-            c.Position-=new Vector2(x-_beforeX,y-_beforeY);
+            c.SetLayoutPosition(c.Position-new Vector2(x-_beforeX,y-_beforeY));
         _beforeX=x;_beforeY=y;
     }
     public bool ScrollWheel(double horizontal,double vertical,bool shift)

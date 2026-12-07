@@ -9,13 +9,26 @@ internal sealed unsafe partial class PlayerHost
         var commands=item.DrawList();
         if(commands.Count==0)return;
         var program=_assets.Program("default").Handle;
-        affine[0]=transform.X.X;affine[1]=transform.X.Y;affine[2]=transform.Y.X;affine[3]=transform.Y.Y;
-        affine[4]=transform.Origin.X;affine[5]=transform.Origin.Y;
+        var previous=transform;
+        ApplyTransform(transform);
         for(int i=0;i<commands.Count;i++)
         {
             var cmd=commands[i];
+            var current=cmd.LocalTransform is {} local?transform*local:transform;
+            if(current!=previous){ApplyTransform(current);previous=current;}
             paint[0]=cmd.Color.R;paint[1]=cmd.Color.G;paint[2]=cmd.Color.B;paint[3]=cmd.Color.A;
             var (p,s)=cmd.Rect;
+            if(cmd.Text is {} text)
+            {
+#if SLIM2D_TEXT
+                var host=_text??throw new InvalidDataException("Canvas text requires a packed font");
+                var (handle,box)=host.GetRun(text,current);
+                if(handle!=0)Draw(box.Position.X,box.Position.Y,box.Size.X,box.Size.Y,handle);
+                continue;
+#else
+                throw new InvalidDataException("Canvas text requires the text build");
+#endif
+            }
             if(cmd.Texture is {} texture)
             {
                 rect[0]=p.X;rect[1]=p.Y;rect[2]=s.X;rect[3]=s.Y;
@@ -28,6 +41,11 @@ internal sealed unsafe partial class PlayerHost
                 Draw(p.X,p.Y,s.X,w);Draw(p.X,p.Y+s.Y-w,s.X,w);
                 Draw(p.X,p.Y+w,w,s.Y-2*w);Draw(p.X+s.X-w,p.Y+w,w,s.Y-2*w);
             }
+        }
+        void ApplyTransform(Transform2D t)
+        {
+            affine[0]=t.X.X;affine[1]=t.X.Y;affine[2]=t.Y.X;affine[3]=t.Y.Y;
+            affine[4]=t.Origin.X;affine[5]=t.Origin.Y;
         }
         void Draw(float x,float y,float w,float h,nint texture=0)
         {

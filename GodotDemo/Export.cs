@@ -21,6 +21,7 @@ public partial class Export : Node
             if(Directory.Exists(_out) && Directory.EnumerateFileSystemEntries(_out).Any())
                 throw new IOException("Output directory must be empty");
             Directory.CreateDirectory(_out);
+            var projectFont=ReadProjectFont();
             var nodes=ExportScene(args[0]);
             var extra=new SortedDictionary<string,NodeRecord[]>(StringComparer.Ordinal);
             foreach(string path in args.Skip(2))
@@ -28,7 +29,7 @@ public partial class Export : Node
             var scenes=extra.ToDictionary(c=>c.Key,c=>c.Value,StringComparer.Ordinal);
             var pack=new ScenePack(7,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
                 (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),nodes,ReadActions(),
-                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0]);
+                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0],projectFont);
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
             WriteBindings();
             GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count}");
@@ -151,7 +152,7 @@ public partial class Export : Node
                         "size_flags_horizontal" or "size_flags_vertical" or "size_flags_stretch_ratio" ||
                         n is "mouse_filter" or "visible" ||
                         CommonUiProperty((Control)node,n,s.GetNodePropertyValue(i,j)) ||
-                        (node is BoxContainer && n=="theme_override_constants/separation") ||
+                        (node is BoxContainer && n is "theme_override_constants/separation" or "alignment") ||
                         (node is Label && n is "text" or "horizontal_alignment" or "vertical_alignment" or "autowrap_mode" or
                           "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or
                           "theme_override_constants/line_spacing" or "theme_override_colors/font_color"),
@@ -167,7 +168,7 @@ public partial class Export : Node
     {
         string here=$"{path}/{n.Name}";
         string kind=n.GetClass();
-        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "Label" or "AudioStreamPlayer" or "Timer"))
+        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "Label" or "AudioStreamPlayer" or "Timer"))
             throw new InvalidDataException($"{here}: unsupported node {kind}");
         if(n is Control && parent>=0 && n.GetParent() is not (CanvasLayer or Control))
             throw new InvalidDataException($"{here}: Control requires a Control or CanvasLayer parent");
@@ -385,7 +386,7 @@ public partial class Export : Node
     private static bool CommonUiProperty(Control c,string key,Variant value) =>
         (c is ColorRect&&key=="color") ||
         (c is TextureRect&&key is "texture" or "expand_mode" or "stretch_mode" or "flip_h" or "flip_v") ||
-        (c is Panel&&key=="theme_override_styles/panel") ||
+        (c is Panel or PanelContainer&&key=="theme_override_styles/panel") ||
         (c is MarginContainer&&key is "theme_override_constants/margin_left" or "theme_override_constants/margin_top" or
             "theme_override_constants/margin_right" or "theme_override_constants/margin_bottom") ||
         (c is CenterContainer&&key=="use_top_left") ||
@@ -401,15 +402,37 @@ public partial class Export : Node
         key=="mouse_force_pass_scroll_events" ||
         (key=="clip_contents"&&(c is not ScrollContainer||value.AsBool()));
     private static float[] Rgba(Color c)=>[c.R,c.G,c.B,c.A];
-    private LabelRecord Caption(Control c,string here,string text,int alignment)
+    private ProjectFontRecord? ReadProjectFont()
     {
-        Font font=c.GetThemeFont("font");
-        string path=font.ResourcePath;
+        const string here="project.godot:gui/theme/custom_font";
+        string path=ProjectSettings.GetSetting("gui/theme/custom_font").AsString();
+        if(path.Length==0)return null;
+        if(!path.StartsWith("res://",StringComparison.Ordinal))
+            throw new InvalidDataException($"{here}: expected a project resource");
+        var font=ResourceLoader.Load<Font>(path)??throw new InvalidDataException($"{here}: cannot load {path}");
+        string key=SaveFontAsset(font,here,out string basePath);
+        // Preserve the official logical metrics even when the raster backend scales to a different pixel density.
+        return new(path,basePath,key,font is FontVariation,
+            Enumerable.Range(6,123).Select(font.GetAscent).ToArray(),
+            Enumerable.Range(6,123).Select(font.GetDescent).ToArray());
+    }
+    private static Font PlainFont(Font font,string here)
+    {
+        if(font is not FontVariation v)return font;
+        if(v.BaseFont is not FontFile||v.Fallbacks.Count!=0||v.VariationOpentype.Count!=0||
+            v.VariationFaceIndex!=0||v.VariationEmbolden!=0||v.VariationTransform!=Transform2D.Identity||
+            v.OpentypeFeatures.Count!=0||v.SpacingGlyph!=0||v.SpacingSpace!=0||v.SpacingTop!=0||
+            v.SpacingBottom!=0||v.BaselineOffset!=0||v.PaletteIndex!=0||v.PaletteCustomColors.Length!=0)
+            throw new InvalidDataException($"{here}: only an unmodified FontVariation over a FontFile is supported");
+        return v.BaseFont;
+    }
+    private string SaveFontAsset(Font source,string here,out string path)
+    {
+        Font font=PlainFont(source,here);
+        path=font.ResourcePath;
         byte[] bytes=path.StartsWith("res://",StringComparison.Ordinal)&&path.EndsWith(".ttf",StringComparison.OrdinalIgnoreCase)
             ?Godot.FileAccess.GetFileAsBytes(path):font is FontFile raw?raw.Data:[];
-        int px=c.GetThemeFontSize("font_size");
-        if(bytes.Length==0||px is <6 or >128||alignment is <0 or >2)
-            throw new InvalidDataException($"{here}: caption needs a TTF font at 6–128 px");
+        if(bytes.Length==0)throw new InvalidDataException($"{here}: expected a TTF font");
         string sha=Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         string dir=Path.Combine(_out,"fonts"); Directory.CreateDirectory(dir);
         bool builtIn=path.Length==0;
@@ -432,11 +455,21 @@ public partial class Export : Node
         string key=sha+(builtIn?".woff2":".ttf");
         string output=Path.Combine(dir,key);
         if(!File.Exists(output))File.WriteAllBytes(output,bytes);
-        return new(text,key,px,0,0,alignment,1,Rgba(c.GetThemeColor("font_color")));
+        return key;
+    }
+    private LabelRecord Caption(Control c,string here,string text,int alignment)
+    {
+        Font font=c.GetThemeFont("font");
+        int px=c.GetThemeFontSize("font_size");
+        if(px is <6 or >128||alignment is <0 or >2)
+            throw new InvalidDataException($"{here}: caption needs a TTF font at 6–128 px");
+        string key=SaveFontAsset(font,here,out _);
+        return new(text,key,px,0,0,alignment,1,Rgba(c.GetThemeColor("font_color")),font.ResourcePath,
+            font.GetInstanceId()==ThemeDB.GetDefaultTheme().DefaultFont.GetInstanceId());
     }
     private UiRecord ReadUi(Control c,string here)
     {
-        Vector2 minimum=c is BoxContainer or MarginContainer or CenterContainer or GridContainer or ScrollContainer or TextureRect
+        Vector2 minimum=c is BoxContainer or PanelContainer or MarginContainer or CenterContainer or GridContainer or ScrollContainer or TextureRect
             ?c.CustomMinimumSize:c.GetCombinedMinimumSize();
         CommonUiRecord? common=null;
         switch(c)
@@ -449,6 +482,17 @@ public partial class Export : Node
                     scroll.GetHScrollBar().GetCombinedMinimumSize().Y,scroll.GetVScrollBar().GetCombinedMinimumSize().X,
                     scroll.GetThemeConstant("scrollbar_h_separation"),scroll.GetThemeConstant("scrollbar_v_separation"),
                     scroll.ScrollHorizontalCustomStep,scroll.ScrollVerticalCustomStep));break;
+            case PanelContainer panelContainer:
+                var style=panelContainer.GetThemeStylebox("panel");
+                if(style is not (StyleBoxFlat or StyleBoxEmpty))
+                    throw new InvalidDataException($"{here}: PanelContainer needs a flat or empty stylebox");
+                if(panelContainer.HasThemeStyleboxOverride("panel")&&style is StyleBoxFlat custom&&
+                    (custom.BorderWidthTop!=0||custom.BorderWidthBottom!=0||custom.BorderWidthLeft!=0||custom.BorderWidthRight!=0||
+                    custom.CornerRadiusTopLeft!=0||custom.CornerRadiusTopRight!=0||custom.CornerRadiusBottomLeft!=0||custom.CornerRadiusBottomRight!=0||
+                    custom.ShadowSize!=0||!custom.DrawCenter))
+                    throw new InvalidDataException($"{here}: PanelContainer explicit override needs a plain flat background");
+                common=new(Panel:new(Rgba(style is StyleBoxFlat panelStyle?panelStyle.BgColor:Colors.Transparent),
+                    new[]{Side.Left,Side.Top,Side.Right,Side.Bottom}.Select(style.GetMargin).ToArray()));break;
             case Panel panel:
                 if(panel.GetThemeStylebox("panel") is not StyleBoxFlat flat||
                    (panel.HasThemeStyleboxOverride("panel")&&
@@ -484,7 +528,7 @@ public partial class Export : Node
         return new([c.AnchorLeft,c.AnchorTop,c.AnchorRight,c.AnchorBottom],
             [c.OffsetLeft,c.OffsetTop,c.OffsetRight,c.OffsetBottom],minimum.X,minimum.Y,
             (int)c.SizeFlagsHorizontal,(int)c.SizeFlagsVertical,c.SizeFlagsStretchRatio,(int)c.FocusMode,
-            c is BoxContainer b ? b.GetThemeConstant("separation") : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents,(int)c.GrowHorizontal,(int)c.GrowVertical);
+            c is BoxContainer b ? b.GetThemeConstant("separation") : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents,(int)c.GrowHorizontal,(int)c.GrowVertical,c is BoxContainer box?(int)box.Alignment:0);
     }
     private static RangeUiRecord ReadRange(Godot.Range r)=>new(r.MinValue,r.MaxValue,r.Step,r.Page,r.Value,r.Rounded,r.AllowGreater,r.AllowLesser);
     private AudioRecord ReadAudio(AudioStreamPlayer a,string here)

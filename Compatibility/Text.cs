@@ -7,10 +7,53 @@ public static class TextServer
 }
 public class Label : Control
 {
-    public string Text {get;set;}="";
+    private string _text="";
+    private LabelSettings? _settings;
+    private TextServer.AutowrapMode _wrap;
+    public string Text {get=>_text;set{if(_text!=value){_text=value;InvalidateLayout();}}}
+    [System.Diagnostics.CodeAnalysis.AllowNull]
+    public LabelSettings LabelSettings {get=>_settings!;set{if(_settings!=value){_settings=value;InvalidateLayout();}}}
+    public Func<Vector2>? TextMinimum {get;set;}
+    internal override Vector2 Intrinsic=>TextMinimum?.Invoke()??default;
     public HorizontalAlignment HorizontalAlignment {get;set;}
     public VerticalAlignment VerticalAlignment {get;set;}
-    public TextServer.AutowrapMode AutowrapMode {get;set;}
+    public TextServer.AutowrapMode AutowrapMode {get=>_wrap;set{if(_wrap!=value){_wrap=value;InvalidateLayout();}}}
     public Func<int>? LineCount {get;set;}
     public int GetLineCount()=>LineCount?.Invoke()??1;
+}
+
+
+public abstract class Font(string path):GodotObject
+{
+    public string ResourcePath {get;}=path;
+    public abstract float GetAscent(int fontSize=16);
+    public abstract float GetDescent(int fontSize=16);
+    public float GetHeight(int fontSize=16)=>GetAscent(fontSize)+GetDescent(fontSize);
+    protected abstract float Measure(string text,int fontSize,float width);
+    public Vector2 GetStringSize(string text,HorizontalAlignment alignment=HorizontalAlignment.Left,float width=-1,int fontSize=16)
+    {
+        ValidateLine(text,alignment,width,fontSize);
+        return text.Length==0?Vector2.Zero:new(MathF.Ceiling(Measure(text,fontSize,width)),MathF.Ceiling(GetHeight(fontSize)));
+    }
+    internal static void ValidateLine(string text,HorizontalAlignment alignment,float width,int size)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if(size is <6 or >128||!float.IsFinite(width)||width>8192||text.Length>4096)
+            throw new ArgumentOutOfRangeException(nameof(text),"text exceeds the canvas font profile");
+        if(alignment is <HorizontalAlignment.Left or >HorizontalAlignment.Right||text.Contains('\n')||text.Contains('\r'))
+            throw new NotSupportedException("only one horizontal line, with left/center/right alignment, is supported");
+    }
+}
+public sealed class FontFile(string path,Func<int,(float Ascent,float Descent)> metrics,Func<string,int,float,float> measure):Font(path)
+{
+    public override float GetAscent(int fontSize=16)=>metrics(fontSize).Ascent;
+    public override float GetDescent(int fontSize=16)=>metrics(fontSize).Descent;
+    protected override float Measure(string text,int fontSize,float width)=>measure(text,fontSize,width);
+}
+public sealed class FontVariation(string path,Font baseFont):Font(path)
+{
+    public Font BaseFont {get;}=baseFont;
+    public override float GetAscent(int fontSize=16)=>BaseFont.GetAscent(fontSize);
+    public override float GetDescent(int fontSize=16)=>BaseFont.GetDescent(fontSize);
+    protected override float Measure(string text,int fontSize,float width)=>BaseFont.GetStringSize(text,width:width,fontSize:fontSize).X;
 }

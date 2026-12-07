@@ -129,6 +129,22 @@ using(var tex=ImageTexture.CreateFromImage(l8))
     Check(tex.Revision==1&&tex.Pixels.SequenceEqual(new byte[]{80,45,60,255}),"RGB8 update");
 }
 Console.WriteLine("PASS retained draw invalidation and raw texture formats");
+using(var positioned=new SceneTree(_=>null){ViewportSize=new(160,100)})
+{
+    var area=new Control{Offsets=[10,10,150,90]};
+    var label=new Label{Anchors=[.5f,0,.5f,0],Offsets=[4,5,44,25]};
+    area.AddChild(label);positioned.Start(area);
+    Layout2D.Arrange(positioned.Root,positioned.ViewportSize);
+    label.Position=new(18,19);label.Size=new(60,27);
+    var settings=new LabelSettings{FontSize=16};
+    label.LabelSettings=settings;
+    long revision=Control.LayoutRevision;
+    settings.FontSize=24;
+    Check(Control.LayoutRevision>revision,"mutating shared LabelSettings invalidates layout");
+    Layout2D.Arrange(positioned.Root,positioned.ViewportSize);
+    Check(label.Position==new Vector2(18,19)&&label.Size==new Vector2(60,27),"script geometry survives layout");
+}
+Console.WriteLine("PASS script-authored Control geometry and invalidation of shared LabelSettings");
 var atlasOwner=new Node();
 var atlasNode=new Node();
 using(var scene=new SceneTree(_=>null))
@@ -146,6 +162,18 @@ using(var view=new AtlasTexture{Atlas=atlas,Region=new(2,0,4,10)})
         &&img==physical&&dst==new Rect2(10,0,40,10)&&src==new Rect2(7,0,4,10)&&clip,"nested partial source and retained clip");
 }
 Console.WriteLine("PASS tree-exiting/free and nested atlas geometry");
+using(var sheet=new Texture2D("nine-slice",20,10))
+using(var style=new StyleBoxTexture{Texture=sheet,TextureMarginLeft=2,TextureMarginRight=2,
+    AxisStretchHorizontal=StyleBoxTexture.AxisStretchMode.Tile})
+{
+    Check(style.GetMinimumSize()==new Vector2(4,0),"implicit margins follow decorative texture");
+    style.ContentMarginLeft=1;
+    Check(style.GetOffset()==new Vector2(1,0)&&style.GetMinimumSize()==new Vector2(3,0),"content margins independent of decoration");
+    var (image,tile)=style.SliceRegions(new(0,0,21,10));
+    Check(image==sheet&&tile.Count==4&&tile[2].Target==new Rect2(18,0,1,10)&&tile[2].Source==new Rect2(2,0,1,10),
+        "partial tile keeps its source density");
+}
+Console.WriteLine("PASS nine-patch margin fallback and partial tile");
 static void Near(Vector2 actual,Vector2 expected,string what)=>
     Check(MathF.Abs(actual.X-expected.X)<.0001f&&MathF.Abs(actual.Y-expected.Y)<.0001f,what);
 static void Check(bool ok,string what){if(!ok)throw new InvalidOperationException(what);}

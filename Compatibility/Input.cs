@@ -17,6 +17,8 @@ public static class Input
 {
     internal static ActionState State {get;private set;}=new([]);
     public static void UseState(ActionState state)=>State=state;
+    public static bool IsKeyPressed(Key key)=>State.KeyPressed((int)key);
+    public static bool IsPhysicalKeyPressed(Key key)=>State.PhysicalKeyPressed((int)key);
     public static bool IsMouseButtonPressed(MouseButton button)=>State.MousePressed((int)button);
     public static MouseButtonMask GetMouseButtonMask()=>State.MouseMask;
     public static bool IsActionPressed(StringName action,bool exactMatch=false)=>GetActionStrength(action,exactMatch)>0;
@@ -57,8 +59,11 @@ public sealed class ActionState
     public long PhysicsFrames {get;private set;}
     public long ProcessFrames {get;private set;}
     public ActionState(IEnumerable<InputAction> source)=>_entries=source.ToDictionary(a=>a.Name,a=>new Entry(a),StringComparer.Ordinal);
-    public bool HasKey(int logical,int physical)=>_entries.Values.Any(e=>e.Spec.Bindings.Any(b=>
-        b.Kind==0&&b.Code==logical||b.Kind==1&&b.Code==physical));
+    private int _modifiers;
+    public void SetModifiers(int value)=>_modifiers=value&15;
+    private int Modifier(int key)=>((Godot.Key)key) switch {Godot.Key.Shift=>1,Godot.Key.Ctrl=>2,Godot.Key.Alt=>4,Godot.Key.Meta=>8,_=>0};
+    public bool KeyPressed(int key)=>Modifier(key) is >0 and var bit?(_modifiers&bit)!=0:_held.Contains(new(0,key));
+    public bool PhysicalKeyPressed(int key)=>Modifier(key) is >0 and var bit?(_modifiers&bit)!=0:_held.Contains(new(1,key));
     public bool Has(string? name)=>name is not null&&_entries.ContainsKey(name);
     public float Deadzone(string? name)=>name is not null&&_entries.TryGetValue(name,out var e)?e.Spec.Deadzone:0;
     public float Strength(string? name)=>name is not null&&_entries.TryGetValue(name,out var e)?e.Strength:0;
@@ -79,7 +84,7 @@ public sealed class ActionState
         MouseMask=down?MouseMask|mask:MouseMask&~mask;
         Set(new(2,index),down);Recompute();
     }
-    public void Reset(){_held.Clear();MouseMask=0;Recompute();}
+    public void Reset(){_held.Clear();_modifiers=0;MouseMask=0;Recompute();}
     private void Set(ActionBinding code,bool down){if(down)_held.Add(code);else _held.Remove(code);}
     private void Recompute()
     {

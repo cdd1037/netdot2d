@@ -17,9 +17,47 @@ internal static unsafe partial class FontNative
     [LibraryImport(Lib)] internal static partial int s2_font_paint(nint font,byte* text,int bytes,int x,int y,int w,int h,byte* rgba);
 }
 
-internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):IDisposable
+internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string directory):IDisposable
 {
     private readonly Dictionary<string,nint> _fonts=[];
+    private readonly Dictionary<(string Key,string Path),FontFile> _faces=[];
+    private ProjectFontRecord? _project;
+    private Font? _projectFont,_projectResource;
+    private FontFile? _projectFace;
+    public (Font Theme,Font Resource) BindProjectFont(ProjectFontRecord record)
+    {
+        static bool ValidPath(string p)=>p.StartsWith("res://",StringComparison.Ordinal)&&p.Length>6;
+        if(!ValidPath(record.ResourcePath)||!ValidPath(record.BasePath)||
+            record.Variation==(record.ResourcePath==record.BasePath)||
+            record.Ascent.Length!=123||record.Descent.Length!=123||
+            record.Ascent.Concat(record.Descent).Any(v=>!float.IsFinite(v)||v<0||v>2048))
+            throw new InvalidDataException("invalid project font metadata");
+        var native=OpenFont(record.Asset,16);
+        _project=record;
+        (float,float) Metrics(int size)=>size is >=6 and <=128?(record.Ascent[size-6],record.Descent[size-6])
+            :throw new ArgumentOutOfRangeException(nameof(size),"project font supports sizes 6–128");
+        _projectFace=CreateFace(record.BasePath,native,Metrics);
+        // Godot loads the theme font bypassing the path cache, but both share the same TTF bytes.
+        _projectFont=record.Variation?new FontVariation(record.ResourcePath,_projectFace):CreateFace(record.BasePath,native,Metrics);
+        _projectResource=record.Variation?new FontVariation(record.ResourcePath,_projectFace):_projectFace;
+        return (_projectFont,_projectResource);
+    }
+    private Font BoundFont(string key,string path,nint font,bool projectDefault)
+    {
+        if(key==_project?.Asset)
+        {
+            if(path==_project.ResourcePath)return projectDefault?_projectFont!:_projectResource!;
+            if(path==_project.BasePath)return _projectFace!;
+        }
+        if(_faces.TryGetValue((key,path),out var face))return face;
+        face=CreateFace(path,font,size=>
+        {
+            if(size is <6 or >128)throw new ArgumentOutOfRangeException(nameof(size));
+            Size(font,size);FontNative.s2_font_metrics(font,out int asc,out int desc);
+            return (asc,desc);
+        });
+        _faces.Add((key,path),face);return face;
+    }
     public float RasterScale {get;set;}=1;
     private readonly Dictionary<Control,LabelState> _labels=[];
     private sealed class LabelState(LabelRecord record,nint font,Func<string> content,Func<int> wrap,Func<int> horizontal,Func<int> vertical, Func<int> inset)
@@ -39,7 +77,7 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
         label.HorizontalAlignment=(HorizontalAlignment)record.Horizontal;
         label.VerticalAlignment=(VerticalAlignment)record.Vertical;
         BindText(label,record,()=>label.Text,()=>(int)label.AutowrapMode,()=>(int)label.HorizontalAlignment,()=>(int)label.VerticalAlignment,()=>0);
-        label.LineCount=()=>{EnsureLayout(label,_labels[label]);return _labels[label].Lines.Count;};
+        ConfigureLabel(label);
     }
     public void BindCaption(Control control,LabelRecord record)
     {
@@ -55,18 +93,23 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
            record.Spacing is <0 or >64 || record.Wrap is <0 or >3 ||
            record.Horizontal is <0 or >2||record.Vertical is <0 or >2)
             throw new InvalidDataException("invalid Label settings");
-        var key=record.Font;
+        var font=OpenFont(record.Font,record.Size);
+        control.CaptionFont=BoundFont(record.Font,record.ResourcePath??"",font,record.ProjectDefault);
+        _labels.Add(control,new(record,font,content,wrap,horizontal,vertical,inset));
+    }
+    private nint OpenFont(string key,int size)
+    {
         if(key.Length is not (68 or 70) || key[64..] is not (".ttf" or ".woff2") ||
            key[..64].Any(c=>!char.IsAsciiHexDigitLower(c)))
             throw new InvalidDataException("invalid font key");
         if(!_fonts.TryGetValue(key,out nint font))
         {
             byte[] data=File.ReadAllBytes(Path.Combine(directory,"fonts",key));
-            fixed(byte* p=data)font=FontNative.s2_font_open(p,data.Length,record.Size);
+            fixed(byte* p=data)font=FontNative.s2_font_open(p,data.Length,size);
             if(font==0)throw new InvalidDataException($"font could not be loaded: {key}");
             _fonts.Add(key,font);
         }
-        _labels.Add(control,new(record,font,content,wrap,horizontal,vertical,inset));
+        return font;
     }
     public void Prepare()
     {
@@ -74,8 +117,18 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
         foreach(var l in _labels.Keys)
         {
             if(l.IsFreed){var t=_labels[l].Texture;if(t!=0)Gpu.s2_free_texture(gpu,t);_labels.Remove(l);}
-            else if(l.IsInsideTree()&&l.IsVisibleInTree())EnsureTexture(l);
+            else if(l.IsInsideTree()&&l.IsVisibleInTree())
+            {
+                if(l is Label {LabelSettings:not null})ReleaseLabelTexture(_labels[l]);
+                else EnsureTexture(l);
+            }
         }
+        foreach(var l in _styled.Keys)if(l.IsFreed)_styled.Remove(l);
+    }
+    private void ReleaseLabelTexture(LabelState state)
+    {
+        if(state.Texture==0)return;
+        Gpu.s2_free_texture(gpu,state.Texture);state.Texture=0;state.RasterSize=0;
     }
     public (nint Handle,float[]? Tint) Get(Control l)=>_labels.TryGetValue(l,out var s)?(s.Texture,s.Record.Color):default;
     private static void Size(nint font,int height)
@@ -183,6 +236,7 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
     private static bool Cjk(char c)=>c is >= '\u2e80' and <= '\u9fff' or >= '\uff00' and <= '\uffef';
     public void Dispose()
     {
+        ClearRuns();
         foreach(var s in _labels.Values)if(s.Texture!=0)Gpu.s2_free_texture(gpu,s.Texture);
         foreach(nint f in _fonts.Values)FontNative.s2_font_close(f);
     }

@@ -10,7 +10,10 @@ public readonly record struct Rect2(Vector2 Position,Vector2 Size)
 
 public class CanvasItem:Node
 {
-    public readonly record struct Rectangle(Rect2 Rect,Color Color,bool Filled,float Width,Texture2D? Texture=null,Rect2? Source=null,bool FilterClip=false);
+    public sealed record CanvasText(Font Font,Vector2 Baseline,string Line,HorizontalAlignment Alignment,float Width,int Size,int Outline);
+    public readonly record struct Rectangle(Rect2 Rect,Color Color,bool Filled,float Width,Texture2D? Texture=null,Rect2? Source=null,
+        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null);
+    private Transform2D? _drawTransform;
     private bool _dirty=true,_drawing;
     private List<Rectangle>? _rectangles;
     private int _z;
@@ -34,11 +37,51 @@ public class CanvasItem:Node
     }
     public virtual void _Draw(){}
     public void QueueRedraw()=>_dirty=true;
+    public void DrawSetTransform(Vector2 position,float rotation=0,Vector2? scale=null)=>
+        DrawSetTransformMatrix(new(rotation,scale??Vector2.One,0,position));
+    public void DrawSetTransformMatrix(Transform2D transform)
+    {
+        if(!_drawing)throw new InvalidOperationException("DrawSetTransform is only available from _Draw");
+        _drawTransform=transform==Transform2D.Identity?null:transform;
+    }
+    public void DrawString(Font font,Vector2 pos,string text,HorizontalAlignment alignment=HorizontalAlignment.Left,
+        float width=-1,int fontSize=16,Color? modulate=null)=>RecordText(font,pos,text,alignment,width,fontSize,0,modulate);
+    public void DrawStringOutline(Font font,Vector2 pos,string text,HorizontalAlignment alignment=HorizontalAlignment.Left,
+        float width=-1,int fontSize=16,int size=1,Color? modulate=null)
+    {
+        if(size is <1 or >32)throw new ArgumentOutOfRangeException(nameof(size));
+        RecordText(font,pos,text,alignment,width,fontSize,size,modulate);
+    }
+    private void RecordText(Font font,Vector2 pos,string text,HorizontalAlignment alignment,float maxWidth,int size,int outline,Color? modulate)
+    {
+        if(!_drawing)throw new InvalidOperationException("DrawString is only available from _Draw");
+        ArgumentNullException.ThrowIfNull(font);
+        Font.ValidateLine(text,alignment,maxWidth,size);
+        if(text.Length>0&&maxWidth!=0)
+            (_rectangles??=[]).Add(new(default,modulate??Colors.White,true,0,Text:new(font,pos,text,alignment,maxWidth,size,outline),
+                LocalTransform:_drawTransform));
+    }
+    public void DrawStyleBox(StyleBox styleBox,Rect2 rect)
+    {
+        if(!_drawing)throw new InvalidOperationException("DrawStyleBox is only available from _Draw");
+        ArgumentNullException.ThrowIfNull(styleBox);
+        switch(styleBox)
+        {
+            case StyleBoxFlat flat:DrawRect(rect,flat.BgColor);break;
+            case StyleBoxTexture texture:
+                var (image,regions)=texture.SliceRegions(rect);
+                if(image is not null)
+                    foreach(var piece in regions)RecordTexture(image,piece.Target,piece.Source,texture.ModulateColor,false);
+                break;
+            case StyleBoxEmpty:break;
+            default:throw new NotSupportedException("unsupported StyleBox");
+        }
+    }
     public void DrawRect(Rect2 rect,Color color,bool filled=true,float width=-1,bool antialiased=false)
     {
         if(!_drawing)throw new InvalidOperationException("DrawRect is only available from _Draw");
         if(antialiased||!filled&&width< -1)throw new NotSupportedException("antialiased/custom-width outside the canvas profile");
-        if(rect.HasArea())(_rectangles??=[]).Add(new(rect,color,filled,width<0?1:width));
+        if(rect.HasArea())(_rectangles??=[]).Add(new(rect,color,filled,width<0?1:width,LocalTransform:_drawTransform));
     }
     public void DrawTexture(Texture2D texture,Vector2 position,Color? modulate=null)=>
         DrawTextureRect(texture,new Rect2(position,texture.GetSize()),false,modulate);
@@ -63,7 +106,7 @@ public class CanvasItem:Node
     public IReadOnlyList<Rectangle> DrawList()
     {
         if(!_dirty)return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
-        _dirty=false;_rectangles?.Clear();_drawing=true;
+        _dirty=false;_rectangles?.Clear();_drawTransform=null;_drawing=true;
         try{_Draw();}finally{_drawing=false;}
         return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
     }

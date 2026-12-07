@@ -20,7 +20,7 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial void s2_free_tiles(nint h,nint buffer);
     [LibraryImport(Lib)] internal static partial void s2_draw_tiles(nint h,nint p,nint texture,nint buffer,int start,int count,float* affine);
     [LibraryImport(Lib)] internal static partial int s2_end(nint h,byte* readback);
-    [LibraryImport(Lib)] internal static partial int s2_poll_v2(nint h,float* xy,int* codes);
+    [LibraryImport(Lib)] internal static partial int s2_poll_v3(nint h,float* xy,int* codes);
     [LibraryImport(Lib)] internal static partial int s2_resize(nint h,int w,int ht);
     internal static string String(nint p)=>Marshal.PtrToStringUTF8(p)??"unknown";
     internal static IOException Fail(string call)=>new($"SDL3 GPU {call}: {String(s2_error())}");

@@ -219,6 +219,9 @@ int s2_resize(Host *a,int w,int h){
 static int game_key(SDL_Keycode k){
     if(k>='a'&&k<='z')return (int)k-'a'+'A';
     if(k>=32&&k<=126)return (int)k;
+    if(k>=SDLK_F1&&k<=SDLK_F12)return (1<<22)|((int)(k-SDLK_F1)+28);
+    if(k>=SDLK_F13&&k<=SDLK_F24)return (1<<22)|((int)(k-SDLK_F13)+40);
+    if(k>=SDLK_KP_1&&k<=SDLK_KP_9)return (1<<22)|((int)(k-SDLK_KP_1)+135);
     switch(k){
         case SDLK_ESCAPE:return (1<<22)|1;
         case SDLK_TAB:return (1<<22)|2;
@@ -228,6 +231,26 @@ static int game_key(SDL_Keycode k){
         case SDLK_UP:return (1<<22)|16;
         case SDLK_RIGHT:return (1<<22)|17;
         case SDLK_DOWN:return (1<<22)|18;
+        case SDLK_KP_ENTER:return (1<<22)|6;
+        case SDLK_INSERT:return (1<<22)|7;
+        case SDLK_DELETE:return (1<<22)|8;
+        case SDLK_HOME:return (1<<22)|13;
+        case SDLK_END:return (1<<22)|14;
+        case SDLK_PAGEUP:return (1<<22)|19;
+        case SDLK_PAGEDOWN:return (1<<22)|20;
+        case SDLK_LSHIFT:case SDLK_RSHIFT:return (1<<22)|21;
+        case SDLK_LCTRL:case SDLK_RCTRL:return (1<<22)|22;
+        case SDLK_LGUI:case SDLK_RGUI:return (1<<22)|23;
+        case SDLK_LALT:case SDLK_RALT:return (1<<22)|24;
+        case SDLK_CAPSLOCK:return (1<<22)|25;
+        case SDLK_NUMLOCKCLEAR:return (1<<22)|26;
+        case SDLK_SCROLLLOCK:return (1<<22)|27;
+        case SDLK_KP_MULTIPLY:return (1<<22)|129;
+        case SDLK_KP_DIVIDE:return (1<<22)|130;
+        case SDLK_KP_MINUS:return (1<<22)|131;
+        case SDLK_KP_DECIMAL:case SDLK_KP_PERIOD:return (1<<22)|132;
+        case SDLK_KP_PLUS:return (1<<22)|133;
+        case SDLK_KP_0:return (1<<22)|134;
         default:return 0;
     }
 }
@@ -250,7 +273,8 @@ static int physical_key(SDL_Scancode s){
         case SDL_SCANCODE_UP:return (1<<22)|16;
         case SDL_SCANCODE_RIGHT:return (1<<22)|17;
         case SDL_SCANCODE_DOWN:return (1<<22)|18;
-        default:return 0;
+        case SDL_SCANCODE_DELETE:return (1<<22)|8;
+        default:return game_key(SDL_SCANCODE_TO_KEYCODE(s));
     }
 }
 void s2_pixel_size(Host *h,int *w,int *height){
@@ -261,7 +285,7 @@ static int mouse_mods(SDL_Keymod mods){
     return ((mods&SDL_KMOD_SHIFT)?1:0)|((mods&SDL_KMOD_CTRL)?2:0)|
         ((mods&SDL_KMOD_ALT)?4:0)|((mods&SDL_KMOD_GUI)?8:0);
 }
-int s2_poll_v2(Host *h,float *xy,int *codes){
+int s2_poll_v3(Host *h,float *xy,int *codes){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_EVENT_QUIT || e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)return 1;
@@ -271,10 +295,15 @@ int s2_poll_v2(Host *h,float *xy,int *codes){
         if(e.type==SDL_EVENT_WINDOW_FOCUS_LOST){h->mods=SDL_KMOD_NONE;return 11;}
         if(e.type==SDL_EVENT_KEY_DOWN||e.type==SDL_EVENT_KEY_UP){
             h->mods=e.key.mod;
-            if(e.key.repeat)continue;
             codes[0]=game_key(e.key.key);
             codes[1]=physical_key(e.key.scancode);
-            codes[2]=((e.key.mod&SDL_KMOD_SHIFT)?1:0)|(e.key.key==SDLK_KP_ENTER?2:0);
+            codes[2]=mouse_mods(e.key.mod)|(e.key.repeat?16:0);
+            SDL_Keycode printable=SDL_GetKeyFromScancode(e.key.scancode,e.key.mod,false);
+            codes[3]=printable>=32&&printable<127?(int)printable:0;
+            if(!codes[3]&&(e.key.mod&SDL_KMOD_NUM)){
+                if(codes[0]==((1<<22)|134))codes[3]='0';
+                else if(codes[0]>=((1<<22)|135)&&codes[0]<=((1<<22)|143))codes[3]='1'+codes[0]-((1<<22)|135);
+            }
             return e.type==SDL_EVENT_KEY_DOWN?9:10;
         }
         if(e.type==SDL_EVENT_MOUSE_MOTION||e.type==SDL_EVENT_MOUSE_WHEEL){

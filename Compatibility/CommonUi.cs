@@ -1,6 +1,9 @@
 namespace Godot;
 
-public readonly record struct Color(float R,float G,float B,float A=1);
+public readonly record struct Color(float R,float G,float B,float A=1)
+{
+    public Color(Color color,float alpha):this(color.R,color.G,color.B,alpha){}
+}
 public static class Colors
 {
     public static Color White=>new(1,1,1);

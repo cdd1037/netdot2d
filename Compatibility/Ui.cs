@@ -1,6 +1,12 @@
 namespace Godot;
 public class Control:CanvasItem
 {
+    public Font GetThemeFont(StringName name,StringName themeType=default)
+    {
+        if(name.Value!="font")throw new NotSupportedException($"Unsupported theme font: {name}");
+        return CaptionFont??Tree?.ProjectFont??SceneTree.Active?.ProjectFont??throw new InvalidOperationException("No theme font is bound");
+    }
+    public Font? CaptionFont {get;set;}
     public enum FocusModeEnum { None,Click,All }
     public float[] Anchors {get;set;}=[0,0,0,0];
     public float[] Offsets {get;set;}=[0,0,0,0];
@@ -26,9 +32,33 @@ public class Control:CanvasItem
     public int HorizontalFlags {get;set;}=1;
     public int VerticalFlags {get;set;}=1;
     public float Stretch {get;set;}=1;
-    public Vector2 Position {get;set;}
-    private Vector2 _size;
-    public Vector2 Size {get=>_size;set{if(_size==value)return;_size=value;QueueRedraw();Resized?.Invoke();}}
+    private Vector2 _position,_size;
+    private Vector2 AnchorSpace=>Parent is Control c?c.Size:Tree?.ViewportSize??default;
+    public Vector2 Position
+    {
+        get=>_position;
+        set
+        {
+            if(_position==value)return;
+            var space=AnchorSpace;var end=value+_size;
+            Offsets=[value.X-Anchors[0]*space.X,value.Y-Anchors[1]*space.Y,
+                end.X-Anchors[2]*space.X,end.Y-Anchors[3]*space.Y];
+            SetLayoutPosition(value);InvalidateLayout();
+        }
+    }
+    public Vector2 Size
+    {
+        get=>_size;
+        set
+        {
+            if(_size==value)return;
+            var space=AnchorSpace;var end=_position+value;
+            Offsets=[Offsets[0],Offsets[1],end.X-Anchors[2]*space.X,end.Y-Anchors[3]*space.Y];
+            SetLayoutSize(value);InvalidateLayout();
+        }
+    }
+    internal void SetLayoutPosition(Vector2 value)=>_position=value;
+    internal void SetLayoutSize(Vector2 value){if(_size==value)return;_size=value;QueueRedraw();Resized?.Invoke();}
     public event Action? Resized;
     public enum GrowDirection { Begin,End,Both }
     public GrowDirection GrowHorizontal {get;set;}=GrowDirection.End;
@@ -70,7 +100,19 @@ public class Button:BaseButton
 public abstract class BoxContainer(bool vertical):Container
 {
     public bool Vertical {get;}=vertical;
-    public int Separation {get;set;}=4;
+    public enum AlignmentMode { Begin,Center,End }
+    private AlignmentMode _alignment;
+    public AlignmentMode Alignment
+    {
+        get=>_alignment;
+        set{if(_alignment!=value){_alignment=value;InvalidateLayout();}}
+    }
+    private int _separation=4;
+    public int Separation
+    {
+        get=>_separation;
+        set{if(_separation!=value){_separation=value;InvalidateLayout();}}
+    }
 }
 public class HBoxContainer():BoxContainer(false);
 public class VBoxContainer():BoxContainer(true);
@@ -111,13 +153,13 @@ public static partial class Layout2D
                 float rawW=a[2]*space.X+o[2]-left,rawH=a[3]*space.Y+o[3]-top;
                 float w=Math.Max(min.X,rawW),h=Math.Max(min.Y,rawH);
                 static float Shift(Control.GrowDirection dir,float added)=>dir==Control.GrowDirection.Begin?added:dir==Control.GrowDirection.Both?added/2:0;
-                c.Position=new(left-Shift(c.GrowHorizontal,w-rawW),top-Shift(c.GrowVertical,h-rawH));
-                c.Size=new(w,h);
+                c.SetLayoutPosition(new(left-Shift(c.GrowHorizontal,w-rawW),top-Shift(c.GrowVertical,h-rawH)));
+                c.SetLayoutSize(new(w,h));
             }
             space=c.Size;
             if(node is ScrollContainer scroll){SortScroll(scroll);return;}
             if(node is BoxContainer box){Sort(box);return;}
-            if(node is MarginContainer or CenterContainer or GridContainer){SortCommon(c);return;}
+            if(node is MarginContainer or CenterContainer or GridContainer or PanelContainer){SortCommon(c);return;}
         }
         foreach(var child in node.Children)Walk(child,space,false);
     }
@@ -196,15 +238,16 @@ public static partial class Layout2D
             }
             break;
         }
-        float cursor=0;
+        float spare=Math.Max(0,MathF.Floor(span)-lengths.Sum());
+        float cursor=b.Alignment switch {BoxContainer.AlignmentMode.Center=>MathF.Floor(spare/2),BoxContainer.AlignmentMode.End=>spare,_=>0};
         for(int i=0;i<count;i++)
         {
             var c=children[i];var m=minima[i];
             float cross=MathF.Floor(Axis(b.Size,!b.Vertical));
             var mainFit=Fit(lengths[i],Axis(m,b.Vertical),Flags(c,b.Vertical));
             var crossFit=Fit(cross,Axis(m,!b.Vertical),Flags(c,!b.Vertical));
-            c.Position=Point(cursor+mainFit.Offset,crossFit.Offset,b.Vertical);
-            c.Size=Point(mainFit.Size,crossFit.Size,b.Vertical);
+            c.SetLayoutPosition(Point(cursor+mainFit.Offset,crossFit.Offset,b.Vertical));
+            c.SetLayoutSize(Point(mainFit.Size,crossFit.Size,b.Vertical));
             Walk(c,c.Size,true);
             cursor+=lengths[i]+b.Separation;
         }
