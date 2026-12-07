@@ -1,0 +1,158 @@
+using Godot;
+
+namespace Slim2D.Runner;
+
+internal sealed unsafe partial class PlayerHost
+{
+    private Control? _mouseFocus;
+    private MouseButtonMask _mouseFocusButtons;
+
+    private void Pointer(bool down,float x,float y)=>MouseButtonEvent(MouseButton.Left,down,new(x,y),0);
+    private void MouseWheel(MouseButton button,Vector2 point,int mods,float factor)
+    {
+        MouseButtonEvent(button,true,point,mods,factor);
+        MouseButtonEvent(button,false,point,mods,factor);
+    }
+    private void MouseButtonEvent(MouseButton button,bool down,Vector2 point,int mods,double factor=1,bool doubleClick=false)
+    {
+        _input.Mouse((int)button,down);
+        DispatchMouse(new InputEventMouseButton {ButtonIndex=button,Pressed=down,DoubleClick=down&&doubleClick,Factor=factor},point,mods);
+    }
+    private void MouseMotion(Vector2 point,Vector2 pixels,int mods)=>
+        DispatchMouse(new InputEventMouseMotion {Relative=new(pixels.X/_surface.ScaleX,pixels.Y/_surface.ScaleY),ScreenRelative=pixels},point,mods);
+
+    private void ResetPointer()
+    {
+        var held=_input.MouseMask;
+        _input.Reset();
+        _mouseFocus=null;_mouseFocusButtons=0;
+        EndLeft(default,false);
+        _keyArmed?.EmitUp(false);_keyArmed=null;
+        // Give global gesture listeners a release even when the backend loses its mouse grab.
+        foreach(var button in new[]{MouseButton.Left,MouseButton.Right,MouseButton.Middle,MouseButton.Xbutton1,MouseButton.Xbutton2})
+            if((held&InputEventMouse.MaskFor(button))!=0)
+                DispatchMouse(new InputEventMouseButton {ButtonIndex=button},_tree!.Root.MousePosition,0,globalOnly:true);
+    }
+    private void SyncInputLayout()
+    {
+        RefreshTree();
+        if(_layoutRevision==Control.LayoutRevision)return;
+        Layout2D.Arrange(_tree!.Root,_tree.ViewportSize);
+        _layoutRevision=Control.LayoutRevision;
+    }
+    private void DispatchMouse(InputEventMouse @event,Vector2 point,int mods,bool globalOnly=false)
+    {
+        SyncInputLayout();
+        var view=_tree!.Root;
+        view.MousePosition=@event.Position=@event.GlobalPosition=point;
+        @event.ButtonMask=_input.MouseMask;
+        @event.ShiftPressed=(mods&1)!=0;@event.CtrlPressed=(mods&2)!=0;
+        @event.AltPressed=(mods&4)!=0;@event.MetaPressed=(mods&8)!=0;
+        view.BeginInput();
+        DispatchNodeInput(@event,false);
+        if(globalOnly)return;
+        if(!view.IsInputHandled())
+        {
+            SyncInputLayout();
+            DispatchGuiMouse(@event);
+        }
+        else if(@event is InputEventMouseButton {Pressed:false} button)
+        {
+            // An early listener may eat a release, but never leave a GUI drag armed.
+            ReleaseMouseFocus(button.ButtonIndex);
+            if(button.ButtonIndex==MouseButton.Left)EndLeft(point,false);
+        }
+        if(!view.IsInputHandled())
+        {
+            RefreshTree();
+            DispatchNodeInput(@event,true);
+        }
+    }
+    private void DispatchNodeInput(InputEvent @event,bool unhandled)
+    {
+        var nodes=_nodes;var view=_tree!.Root;
+        for(int i=nodes.Length-1;i>=0&&!view.IsInputHandled();i--)
+        {
+            var node=nodes[i];
+            if(node.GetTree()!=_tree||!node.CanProcess())continue;
+            if(unhandled)
+            {
+                if(node.IsProcessingUnhandledInput())node._UnhandledInput(@event);
+            }
+            else if(node.IsProcessingInput())node._Input(@event);
+        }
+    }
+    private Control? HitMouse(Vector2 point)
+    {
+        if(!_tree!.Root.GetVisibleRect().HasPoint(point))return null;
+        // Godot GUI picking is tree order, independent of the canvas item's render Z.
+        Control? best=null;int layer=int.MinValue;
+        for(int i=_nodes.Length-1;i>=0;i--)
+            if(_nodes[i] is Control c&&c.MouseFilter!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
+                c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer)
+            {best=c;layer=Layer(c);}
+        return best;
+    }
+    private Control? ReleaseMouseFocus(MouseButton button)
+    {
+        var focus=_mouseFocus;
+        _mouseFocusButtons&=~InputEventMouse.MaskFor(button);
+        if(_mouseFocusButtons==0)_mouseFocus=null;
+        return focus;
+    }
+    private void DispatchGuiMouse(InputEventMouse @event)
+    {
+        var view=_tree!.Root;var point=@event.Position;
+        if(_mouseFocus is {} focus&&(focus.GetTree()!=_tree||!focus.IsVisibleInTree()))
+        {_mouseFocus=null;_mouseFocusButtons=0;EndLeft(point,false);}
+        Control? target=_mouseFocus;
+        bool wheel=false,intercepted=false;
+        if(@event is InputEventMouseButton button)
+        {
+            wheel=button.ButtonIndex is >=MouseButton.WheelUp and <=MouseButton.WheelRight;
+            if(button.Pressed)
+            {
+                target??=HitMouse(point);
+                if(target is not null)
+                {
+                    _mouseFocus=target;_mouseFocusButtons|=InputEventMouse.MaskFor(button.ButtonIndex);
+                    if(button.ButtonIndex==MouseButton.Left)
+                        for(var p=target;p is not null;p=p.Parent as Control)
+                        {
+                            if(p.MouseFilter==Control.MouseFilterEnum.Ignore)continue;
+                            if(p.FocusMode!=Control.FocusModeEnum.None){_focus.Set(p);break;}
+                            if(p.MouseFilter==Control.MouseFilterEnum.Stop)break;
+                        }
+                }
+            }
+            else target=ReleaseMouseFocus(button.ButtonIndex);
+        }
+        else target??=HitMouse(point);
+
+        if(target?.CanProcess()==true)
+            for(var c=target;c is not null;c=c.Parent as Control)
+            {
+                if(c.MouseFilter==Control.MouseFilterEnum.Ignore)continue;
+                c.ReceiveGuiInput(@event.LocalTo(c.GlobalPosition));
+                if(c.GetTree()!=_tree||view.IsInputHandled()){intercepted=true;break;}
+                bool handled=@event switch
+                {
+                    InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true}=>BeginLeft(c,point),
+                    InputEventMouseButton {Pressed:true} scroll when wheel=>Wheel(c,scroll),
+                    _=>false
+                };
+                if(handled||c.MouseFilter==Control.MouseFilterEnum.Stop&&(!wheel||!c.MouseForcePassScrollEvents))
+                {view.SetInputAsHandled();break;}
+            }
+
+        if(@event is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:false})
+        {
+            if(EndLeft(point,!intercepted))view.SetInputAsHandled();
+        }
+        else if(!intercepted&&@event is InputEventMouseMotion)
+        {
+            if(_drag is {Editable:true} active&&active.IsVisibleInTree()&&active.CanProcess())active.MoveDrag(point.X,point.Y);
+            MoveScrollBar(point.X,point.Y);
+        }
+    }
+}

@@ -8,7 +8,7 @@ typedef struct {
     SDL_GPUDevice *gpu;
     SDL_Window *window;
     SDL_GPUTexture *target;
-    SDL_GPUSampler *sampler;
+    SDL_GPUSampler *sampler,*linear_sampler;
     SDL_GPUCommandBuffer *command;
     SDL_GPURenderPass *pass;
     uint32_t width,height;
@@ -23,6 +23,7 @@ void s2_close(Host *h){
     if(h->gpu){
         SDL_WaitForGPUIdle(h->gpu);
         if(h->sampler)SDL_ReleaseGPUSampler(h->gpu,h->sampler);
+        if(h->linear_sampler)SDL_ReleaseGPUSampler(h->gpu,h->linear_sampler);
         if(h->target)SDL_ReleaseGPUTexture(h->gpu,h->target);
         if(h->claimed)SDL_ReleaseWindowFromGPUDevice(h->gpu,h->window);
         SDL_DestroyGPUDevice(h->gpu);
@@ -52,6 +53,8 @@ Host *s2_open(int w,int h,int live){
         .address_mode_v=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
         .address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE};
     if(!(a->sampler=SDL_CreateGPUSampler(a->gpu,&s)))goto error;
+    s.min_filter=s.mag_filter=SDL_GPU_FILTER_LINEAR;
+    if(!(a->linear_sampler=SDL_CreateGPUSampler(a->gpu,&s)))goto error;
     return a;
 error: {
     char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
@@ -119,13 +122,20 @@ void s2_scissor(Host *a,int x,int y,int w,int h){
     const SDL_Rect clip={x,y,w,h};
     SDL_SetGPUScissor(a->pass,&clip);
 }
-void s2_draw_affine(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine){
-    float geo[16]={rect[0],rect[1],rect[2],rect[3],a->width,a->height,affine[4],affine[5],paint[4],paint[5],paint[6],paint[7],affine[0],affine[1],affine[2],affine[3]};
-    SDL_GPUTextureSamplerBinding binding={.texture=t,.sampler=a->sampler};
+void s2_draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear){
+    float geo[20]={rect[0],rect[1],rect[2],rect[3],a->width,a->height,affine[4],affine[5],paint[4],paint[5],paint[6],paint[7],affine[0],affine[1],affine[2],affine[3],uv[0],uv[1],uv[2],uv[3]};
+    SDL_GPUTextureSamplerBinding binding={.texture=t,.sampler=linear?a->linear_sampler:a->sampler};
     SDL_BindGPUGraphicsPipeline(a->pass,p);SDL_BindGPUFragmentSamplers(a->pass,0,&binding,1);
     SDL_PushGPUVertexUniformData(a->command,0,geo,sizeof geo);
-    SDL_PushGPUFragmentUniformData(a->command,0,paint,8*sizeof(float));
+    const float fragment[]={paint[0],paint[1],paint[2],paint[3],paint[4],paint[5],paint[6],paint[7],
+        clip[0],clip[1],clip[2],clip[3]};
+    SDL_PushGPUFragmentUniformData(a->command,0,fragment,sizeof fragment);
     SDL_DrawGPUPrimitives(a->pass,6,1,0,0);
+}
+void s2_draw_affine(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine){
+    const float uv[]={0,0,1,1};
+    const float clip[]={1,1,-1,-1};
+    s2_draw_region(a,p,t,rect,paint,affine,uv,clip,0);
 }
 SDL_GPUBuffer *s2_tiles(Host *a,const float *instances,int count){
     const uint32_t size=8u*sizeof(float)*count;
@@ -153,7 +163,7 @@ fail:
 void s2_free_tiles(Host *a,SDL_GPUBuffer *buffer){SDL_ReleaseGPUBuffer(a->gpu,buffer);}
 void s2_draw_tiles(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *texture,SDL_GPUBuffer *buffer,int start,int count,const float *affine){
     const float geo[]={a->width,a->height,affine[4],affine[5],affine[0],affine[1],affine[2],affine[3]};
-    const float paint[]={1,1,1,1,0,0,0,0};
+    const float paint[]={1,1,1,1,0,0,0,0,1,1,-1,-1};
     SDL_GPUTextureSamplerBinding sampler={.texture=texture,.sampler=a->sampler};
     SDL_GPUBufferBinding tiles={.buffer=buffer,.offset=8u*sizeof(float)*start};
     SDL_BindGPUGraphicsPipeline(a->pass,p);
@@ -247,7 +257,11 @@ void s2_pixel_size(Host *h,int *w,int *height){
     *w=(int)h->width;*height=(int)h->height;
     if(h->window)SDL_GetWindowSizeInPixels(h->window,w,height);
 }
-int s2_poll(Host *h,float *xy,int *codes){
+static int mouse_mods(SDL_Keymod mods){
+    return ((mods&SDL_KMOD_SHIFT)?1:0)|((mods&SDL_KMOD_CTRL)?2:0)|
+        ((mods&SDL_KMOD_ALT)?4:0)|((mods&SDL_KMOD_GUI)?8:0);
+}
+int s2_poll_v2(Host *h,float *xy,int *codes){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_EVENT_QUIT || e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)return 1;
@@ -268,18 +282,21 @@ int s2_poll(Host *h,float *xy,int *codes){
             if(!SDL_GetWindowSize(h->window,&w,&ht)||w<=0||ht<=0)continue;
             if(e.type==SDL_EVENT_MOUSE_MOTION){
                 xy[0]=e.motion.x*h->width/w;xy[1]=e.motion.y*h->height/ht;
+                xy[2]=e.motion.xrel*h->width/w;xy[3]=e.motion.yrel*h->height/ht;
+                codes[2]=mouse_mods(h->mods);
                 return 12;
             }
-            int y=e.wheel.integer_y,x=e.wheel.integer_x;
+            float y=e.wheel.y,x=e.wheel.x;
             if(!x&&!y)continue;
             int sign=e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-1:1;
-            codes[0]=sign*y;codes[1]=sign*x;codes[2]=(h->mods&SDL_KMOD_SHIFT)?1:0;
+            xy[2]=sign*x;xy[3]=sign*y;codes[2]=mouse_mods(h->mods);
             xy[0]=e.wheel.mouse_x*h->width/w;xy[1]=e.wheel.mouse_y*h->height/ht;
             return 13;
         }
         if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP){
             codes[0]=e.button.button==SDL_BUTTON_LEFT?1:e.button.button==SDL_BUTTON_RIGHT?2:
-                e.button.button==SDL_BUTTON_MIDDLE?3:0;
+                e.button.button==SDL_BUTTON_MIDDLE?3:e.button.button==SDL_BUTTON_X1?8:e.button.button==SDL_BUTTON_X2?9:0;
+            codes[1]=e.button.clicks;codes[2]=mouse_mods(h->mods);
             if(!codes[0])continue;
             int w,ht;
             if(!SDL_GetWindowSize(h->window,&w,&ht)||w<=0||ht<=0)continue;

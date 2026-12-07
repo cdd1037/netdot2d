@@ -17,6 +17,8 @@ public static class Input
 {
     internal static ActionState State {get;private set;}=new([]);
     public static void UseState(ActionState state)=>State=state;
+    public static bool IsMouseButtonPressed(MouseButton button)=>State.MousePressed((int)button);
+    public static MouseButtonMask GetMouseButtonMask()=>State.MouseMask;
     public static bool IsActionPressed(StringName action,bool exactMatch=false)=>GetActionStrength(action,exactMatch)>0;
     public static bool IsActionJustPressed(StringName action,bool exactMatch=false)=>State.Edge(action.Value,true);
     public static bool IsActionJustReleased(StringName action,bool exactMatch=false)=>State.Edge(action.Value,false);
@@ -69,8 +71,15 @@ public sealed class ActionState
         if(physical!=0)Set(new(1,physical),down);
         Recompute();
     }
-    public void Mouse(int index,bool down){Set(new(2,index),down);Recompute();}
-    public void Reset(){_held.Clear();Recompute();}
+    public MouseButtonMask MouseMask {get;private set;}
+    public bool MousePressed(int button)=>(MouseMask&InputEventMouse.MaskFor((MouseButton)button))!=0;
+    public void Mouse(int index,bool down)
+    {
+        var mask=InputEventMouse.MaskFor((MouseButton)index);
+        MouseMask=down?MouseMask|mask:MouseMask&~mask;
+        Set(new(2,index),down);Recompute();
+    }
+    public void Reset(){_held.Clear();MouseMask=0;Recompute();}
     private void Set(ActionBinding code,bool down){if(down)_held.Add(code);else _held.Remove(code);}
     private void Recompute()
     {

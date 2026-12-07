@@ -11,7 +11,7 @@ try
     string dir=Path.GetFullPath(args[0]);
     var pack=JsonSerializer.Deserialize(File.ReadAllBytes(Path.Combine(dir,"scene.json")),PackJson.Default.ScenePack)
         ??throw new InvalidDataException("empty pack");
-    if(pack.Version!=5 || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
+    if(pack.Version!=7 || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
         throw new InvalidDataException("unsupported pack or viewport");
     string? capture=args.Length>=2?Path.GetFullPath(args[1]):null;
     using var run=new PlayerHost(pack,dir,capture is null);
@@ -70,7 +70,7 @@ namespace Slim2D.Runner
                 return t!=0?t:throw Gpu.Fail("create texture");
             }
         }
-        public nint Get(Texture2D t)=>_textures[t.Asset].Handle;
+        public nint Get(Texture2D t)=>t is ImageTexture image?GetGenerated(image):_textures[t.Asset].Handle;
 
         public (nint Handle,ShaderDescriptor Desc) Program(string key)
         {
@@ -107,6 +107,7 @@ namespace Slim2D.Runner
         }
         public void Dispose()
         {
+            ClearGenerated();
             foreach(var map in _tileMaps.Values)if(map.Buffer!=0)Gpu.s2_free_tiles(host,map.Buffer);
             foreach(var v in _programs.Values)Gpu.s2_free_pipeline(host,v.Handle);
             foreach(var v in _textures.Values)Gpu.s2_free_texture(host,v.Handle);
@@ -171,6 +172,7 @@ namespace Slim2D.Runner
                     if(path==pack.EntryScene)return new PackedScene(()=>BuildNodes(pack.Nodes));
                     return pack.Scenes?.TryGetValue(path,out var nodes)==true?new PackedScene(()=>BuildNodes(nodes)):null;
                 }){ViewportSize=_surface.LogicalSize};
+                _tree.Root.FocusOwner=()=>_focus?.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
                 _tree.PrepareAttach=_=>RefreshTree();
                 _tree.Start(BuildNodes(pack.Nodes));
                 RefreshTree();
@@ -204,6 +206,10 @@ namespace Slim2D.Runner
                 n.Attach(r.Name,i==0?null:nodes[r.Parent]);
                 if(r.ProcessMode is <0 or >4)throw new InvalidDataException("invalid node process mode");
                 n.ProcessMode=(Node.ProcessModeEnum)r.ProcessMode;
+                if(r.Owner>=i||r.Owner< -1)throw new InvalidDataException("invalid scene owner");
+                if(r.Owner>=0)n.Owner=nodes[r.Owner];
+                n.UniqueNameInOwner=r.Unique;
+                if(n is CanvasItem item){item.ZIndex=r.Z;item.TextureFilter=(CanvasItem.TextureFilterEnum)r.TextureFilter;}
                 if(n is Node2D d)
                 {
                     d.Position=new(r.X,r.Y);
@@ -247,6 +253,7 @@ namespace Slim2D.Runner
                         c.FocusMode=(Control.FocusModeEnum)u.FocusMode;
                         c.Visible=u.Visible;c.MouseFilter=(Control.MouseFilterEnum)u.Mouse;
                         c.ClipContents=u.Clip;c.MouseForcePassScrollEvents=u.PassScroll;
+                        c.GrowHorizontal=(Control.GrowDirection)u.GrowX;c.GrowVertical=(Control.GrowDirection)u.GrowY;
                         if(u.Common is {} common)BindCommon(c,common);
                         if(c is BoxContainer box)box.Separation=u.Separation;
                     }
@@ -273,7 +280,7 @@ namespace Slim2D.Runner
             var nodes=new List<Node>();
             static void Flatten(Node n,List<Node> into){into.Add(n);foreach(var c in n.Children)Flatten(c,into);}
             foreach(var child in _tree.Root.Children)Flatten(child,nodes);
-            _nodes=nodes.ToArray();_ordered=_nodes.OrderBy(Layer).ToArray();
+            _nodes=nodes.ToArray();_ordered=_nodes.OrderBy(Layer).ThenBy(CanvasZ).ToArray();
             var previous=_focus?.Focused;
             _focus=new(_nodes.OfType<Control>().ToArray());_focus.Attach();_focus.Retain(previous);
             if(_armed!=null&&!_nodes.Contains(_armed))_armed=null;
@@ -331,7 +338,7 @@ namespace Slim2D.Runner
                 Capture(capture);
                 return;
             }
-            float* xy=stackalloc float[2];
+            float* xy=stackalloc float[4];
             int* code=stackalloc int[3];
             long last=System.Diagnostics.Stopwatch.GetTimestamp();
             while(!_tree!.QuitRequested)
@@ -340,30 +347,21 @@ namespace Slim2D.Runner
                 _audio?.PumpSignals();
 #endif
                 int e;
-                while((e=Gpu.s2_poll(_gpu,xy,code))!=0)
+                while((e=Gpu.s2_poll_v2(_gpu,xy,code))!=0)
                 {
                     if(e==1)return;
                     if(e is 2 or 3)
-                    {
-                        _input.Mouse(code[0],e==2);
-                        if(code[0]==1)
-                        {
-                            var logical=_surface.ToLogical(new(xy[0],xy[1]));
-                            Pointer(e==2,logical.X,logical.Y);
-                        }
-                    }
+                        MouseButtonEvent((MouseButton)code[0],e==2,_surface.ToLogical(new(xy[0],xy[1])),code[2],doubleClick:code[1]==2);
                     else if(e==4)Resize((int)xy[0],(int)xy[1]);
-                    else if(e is 12 or 13)
+                    else if(e==12)
+                        MouseMotion(_surface.ToLogical(new(xy[0],xy[1])),new(xy[2],xy[3]),code[2]);
+                    else if(e==13)
                     {
-                        var logical=_surface.ToLogical(new(xy[0],xy[1]));
-                        if(e==12)
-                        {
-                            if(_drag is {Editable:true} active&&active.IsVisibleInTree()&&active.CanProcess())active.MoveDrag(logical.X,logical.Y);
-                            MoveScrollBar(logical.X,logical.Y);
-                        }
-                        else Wheel(logical.X,logical.Y,code[1],code[0],code[2]!=0);
+                        var point=_surface.ToLogical(new(xy[0],xy[1]));
+                        if(xy[2]!=0)MouseWheel(xy[2]>0?MouseButton.WheelRight:MouseButton.WheelLeft,point,code[2],Math.Abs(xy[2]));
+                        if(xy[3]!=0)MouseWheel(xy[3]>0?MouseButton.WheelUp:MouseButton.WheelDown,point,code[2],Math.Abs(xy[3]));
                     }
-                    else if(e==11){_input.Reset();_armed?.EmitUp(false);_keyArmed?.EmitUp(false);_armed=_keyArmed=null;_drag=null;_barDrag=null;}
+                    else if(e==11)ResetPointer();
                     else if(e is 9 or 10)
                     {
                         int key=code[0];bool down=e==9;
@@ -426,6 +424,7 @@ namespace Slim2D.Runner
                 if(b is not null)b.EmitUp(b==_focus.Focused&&b.IsVisibleInTree()&&b.CanProcess());
             }
         }
+        private static int CanvasZ(Node n)=>n is CanvasItem c?c.ZIndex+(n.Parent is CanvasItem p?CanvasZ(p):0):0;
         private static int Layer(Node n)=>n is CanvasLayer l?l.Layer:n.Parent is {} p?Layer(p):0;
         private void Paint(byte* capture)
         {
@@ -442,16 +441,24 @@ namespace Slim2D.Runner
             var view=surface*_tree!.CanvasTransform;
             foreach(var n in _ordered)
             {
-                string key="default";nint texture=_white;
+                string key="default";Texture2D? drawTexture=null;
                 for(int i=0;i<8;i++)paint[i]=i<4?1:0;
                 var transform=surface;
                 if(n is Control control)
                 {
                     if(control.IsVisibleInTree()&&SetClip(control.AncestorClip(),ref activeClip))
+                    {
                         PaintControl(control,surface,rect,paint,affine);
+                        PaintDrawList(control,surface*new Transform2D(0,control.GlobalPosition),rect,paint,affine);
+                    }
                     continue;
                 }
                 SetClip(null,ref activeClip);
+                if(n is Node2D canvas and not AnimatedSprite2D {Visible:false} and not TileMapLayer {Visible:false})
+                {
+                    PaintDrawList(canvas,(canvas.HasCanvasLayer()?surface:view)*canvas.GlobalTransform,rect,paint,affine);
+                    for(int i=0;i<4;i++)paint[i]=1;
+                }
                 if(n is TileMapLayer {Enabled:true,Visible:true} map&&_tiles.TryGetValue(map,out var mesh))
                 {
                     if(mesh.Buffer!=0)PaintTiles(mesh,(map.HasCanvasLayer()?surface:view)*map.GlobalTransform,_assets.Program("tiles").Handle);
@@ -462,7 +469,7 @@ namespace Slim2D.Runner
                     transform=(s.HasCanvasLayer()?surface:view)*s.GlobalTransform;
                     rect[0]=s.Centered?-a.GetWidth()/2f:0;
                     rect[1]=s.Centered?-a.GetHeight()/2f:0;
-                    rect[2]=a.GetWidth();rect[3]=a.GetHeight();texture=_assets.Get(a);
+                    rect[2]=a.GetWidth();rect[3]=a.GetHeight();drawTexture=a;
                     if(s.Material is {} m)
                     {
                         key=m.ShaderId;
@@ -474,7 +481,7 @@ namespace Slim2D.Runner
                     transform=(animated.HasCanvasLayer()?surface:view)*animated.GlobalTransform;
                     rect[0]=animated.Offset.X-(animated.Centered?frame.GetWidth()/2f:0);
                     rect[1]=animated.Offset.Y-(animated.Centered?frame.GetHeight()/2f:0);
-                    rect[2]=frame.GetWidth();rect[3]=frame.GetHeight();texture=_assets.Get(frame);
+                    rect[2]=frame.GetWidth();rect[3]=frame.GetHeight();drawTexture=frame;
                     if(animated.FlipH||animated.FlipV)
                     {
                         transform*=new Transform2D(new(animated.FlipH?-1:1,0),new(0,animated.FlipV?-1:1),
@@ -484,7 +491,7 @@ namespace Slim2D.Runner
                 else continue;
                 affine[0]=transform.X.X;affine[1]=transform.X.Y;affine[2]=transform.Y.X;affine[3]=transform.Y.Y;
                 affine[4]=transform.Origin.X;affine[5]=transform.Origin.Y;
-                Gpu.s2_draw_affine(_gpu,_assets.Program(key).Handle,texture,rect,paint,affine);
+                if(n is CanvasItem item&&drawTexture is {} viewTexture)SubmitTexture(_assets.Program(key).Handle,item,viewTexture,null,false,rect,paint,affine);
             }
             if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");
         }

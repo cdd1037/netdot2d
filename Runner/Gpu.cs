@@ -14,12 +14,13 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial int s2_begin(nint h);
     [LibraryImport(Lib)] internal static partial void s2_scissor(nint h,int x,int y,int w,int height);
     [LibraryImport(Lib)] internal static partial void s2_pixel_size(nint h,out int w,out int height);
+    [LibraryImport(Lib)] internal static partial void s2_draw_region(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear);
     [LibraryImport(Lib)] internal static partial void s2_draw_affine(nint h,nint p,nint t,float* rect,float* paint,float* affine);
     [LibraryImport(Lib)] internal static partial nint s2_tiles(nint h,float* instances,int count);
     [LibraryImport(Lib)] internal static partial void s2_free_tiles(nint h,nint buffer);
     [LibraryImport(Lib)] internal static partial void s2_draw_tiles(nint h,nint p,nint texture,nint buffer,int start,int count,float* affine);
     [LibraryImport(Lib)] internal static partial int s2_end(nint h,byte* readback);
-    [LibraryImport(Lib)] internal static partial int s2_poll(nint h,float* xy,int* codes);
+    [LibraryImport(Lib)] internal static partial int s2_poll_v2(nint h,float* xy,int* codes);
     [LibraryImport(Lib)] internal static partial int s2_resize(nint h,int w,int ht);
     internal static string String(nint p)=>Marshal.PtrToStringUTF8(p)??"unknown";
     internal static IOException Fail(string call)=>new($"SDL3 GPU {call}: {String(s2_error())}");

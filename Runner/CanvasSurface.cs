@@ -14,6 +14,14 @@ internal readonly record struct CanvasSurface(Vector2 LogicalSize,int X,int Y,in
     {
         if(mode is null)return new(new(pixelsX,pixelsY),0,0,pixelsX,pixelsY);
         int w=pixelsX,h=pixelsY;
+        if(mode.Expand)
+        {
+            int logicalX=wantedX,logicalY=wantedY;
+            long wide=(long)w*wantedY,tall=(long)h*wantedX;
+            if(wide>tall)logicalX=(int)(wide/h);
+            else if(tall>wide)logicalY=(int)(tall/w);
+            return new(new(logicalX,logicalY),0,0,w,h);
+        }
         if(mode.KeepAspect)
         {
             if((long)w*wantedY>(long)h*wantedX)w=Math.Max(1,h*wantedX/wantedY);

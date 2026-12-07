@@ -85,7 +85,7 @@ public class ScrollContainer:Container
             c.Position-=new Vector2(x-_beforeX,y-_beforeY);
         _beforeX=x;_beforeY=y;
     }
-    public bool ScrollWheel(int horizontal,int vertical,bool shift)
+    public bool ScrollWheel(double horizontal,double vertical,bool shift)
     {
         bool preferH=ScrollHorizontalByDefault!=shift;
         bool hVisible=_h.Visible||_horizontal==ScrollMode.ShowNever;
@@ -104,7 +104,7 @@ public class ScrollContainer:Container
         }
         return false;
     }
-    private bool MoveWheel(bool vertical,int amount)
+    private bool MoveWheel(bool vertical,double amount)
     {
         if((vertical?_vertical:_horizontal)==ScrollMode.Disabled)return false;
         ScrollBar b=vertical?_v:_h;

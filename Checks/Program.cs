@@ -16,6 +16,12 @@ Check(Input.IsActionPressed("go")&&root.ProcessUp==0&&root.FixedUp==0,"two bindi
 state.Reset();                 // e.g. lost window focus.
 loop.Tick(root,state,1.0/30);  // exactly 2 physics calls, one release edge.
 Check(!Input.IsActionPressed("go")&&root.ProcessUp==1&&root.FixedUp==1&&root.FixedSteps==4,"reset and fixed cadence");
+state.Mouse((int)MouseButton.Middle,true);
+state.Mouse((int)MouseButton.Right,true);
+state.Mouse((int)MouseButton.Right,false);
+Check(Input.IsMouseButtonPressed(MouseButton.Middle)&&Input.GetMouseButtonMask()==MouseButtonMask.Middle,"raw mouse mask");
+state.Reset();
+Check(!Input.IsMouseButtonPressed(MouseButton.Middle)&&Input.GetMouseButtonMask()==0,"raw mouse reset");
 state.Mouse(1,true);state.Mouse(1,false); // A short tap between frames retains both edges.
 loop.Tick(root,state,1.0/120);
 Check(root.FireTap==1 && root.FixedFireTap==0 && !Input.IsActionPressed("fire"),"idle short tap with no fixed tick");
@@ -110,6 +116,36 @@ using(var tree=new SceneTree(_=>null))
     scroll.ScrollVertical=int.MaxValue;Check(scroll.ScrollVertical==90,"vertical scroll clamps to content");
 }
 Console.WriteLine("PASS hidden scrollbar, bounds clamping and nested input/render clip");
+var cachedCanvas=new RedrawProbe();
+Check(cachedCanvas.DrawList().Count==1&&cachedCanvas.DrawList().Count==1&&cachedCanvas.Draws==1,"retained draw tape is reused");
+cachedCanvas.QueueRedraw();
+Check(cachedCanvas.DrawList().Count==1&&cachedCanvas.Draws==2,"redraw replaces rather than appends");
+using(var l8=Image.CreateFromData(1,1,false,Image.Format.L8,[85]))
+using(var rgb=Image.CreateFromData(1,1,false,Image.Format.Rgb8,[80,45,60]))
+using(var tex=ImageTexture.CreateFromImage(l8))
+{
+    Check(tex.Pixels.SequenceEqual(new byte[]{85,85,85,255}),"L8 to RGBA8");
+    tex.Update(rgb);
+    Check(tex.Revision==1&&tex.Pixels.SequenceEqual(new byte[]{80,45,60,255}),"RGB8 update");
+}
+Console.WriteLine("PASS retained draw invalidation and raw texture formats");
+var atlasOwner=new Node();
+var atlasNode=new Node();
+using(var scene=new SceneTree(_=>null))
+{
+    atlasOwner.AddChild(atlasNode);scene.Start(atlasOwner);
+    int exited=0;atlasNode.TreeExiting+=()=>exited++;
+    atlasOwner.RemoveChild(atlasNode);atlasNode.Free();
+    Check(exited==1&&!GodotObject.IsInstanceValid(atlasNode),"tree exit signal and freed state");
+}
+using(var physical=new Texture2D("test",20,10))
+using(var atlas=new AtlasTexture{Atlas=physical,Region=new(5,0,8,10),FilterClip=true})
+using(var view=new AtlasTexture{Atlas=atlas,Region=new(2,0,4,10)})
+{
+    Check(TextureRegions.Resolve(view,new(0,0,60,10),new Rect2(-1,0,6,10),false,out var img,out var dst,out var src,out bool clip)
+        &&img==physical&&dst==new Rect2(10,0,40,10)&&src==new Rect2(7,0,4,10)&&clip,"nested partial source and retained clip");
+}
+Console.WriteLine("PASS tree-exiting/free and nested atlas geometry");
 static void Near(Vector2 actual,Vector2 expected,string what)=>
     Check(MathF.Abs(actual.X-expected.X)<.0001f&&MathF.Abs(actual.Y-expected.Y)<.0001f,what);
 static void Check(bool ok,string what){if(!ok)throw new InvalidOperationException(what);}
@@ -132,4 +168,10 @@ sealed class Probe:Node
         if(Input.IsActionJustPressed("go"))FixedDown++;
         if(Input.IsActionJustReleased("go"))FixedUp++;
     }
+}
+
+sealed class RedrawProbe:Node2D
+{
+    public int Draws;
+    public override void _Draw(){Draws++;DrawRect(new(3,4,5,6),Colors.White);}
 }

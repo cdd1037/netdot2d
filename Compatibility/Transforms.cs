@@ -21,7 +21,7 @@ public readonly record struct Transform2D(Vector2 X, Vector2 Y, Vector2 Origin)
     }
 }
 
-public class Node2D : Node
+public class Node2D : CanvasItem
 {
     public Vector2 Position {get;set;}
     public float Rotation {get;set;}
@@ -67,12 +67,6 @@ public class Node2D : Node
     public Transform2D GetCanvasTransform()
     {
         return HasCanvasLayer()?Transform2D.Identity:Tree?.CanvasTransform??Transform2D.Identity;
-    }
-    public bool HasCanvasLayer()
-    {
-        for(var n=Parent;n is not null;n=n.Parent)
-            if(n is CanvasLayer)return true;
-        return false;
     }
     public Transform2D GetGlobalTransformWithCanvas()=>GetCanvasTransform()*GlobalTransform;
 }

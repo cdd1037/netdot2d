@@ -1,10 +1,10 @@
 using System.Text.Json.Serialization;
 namespace Slim2D.Pack;
 public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null);
-public sealed record CanvasRecord(bool KeepAspect);
+public sealed record CanvasRecord(bool KeepAspect,bool Expand=false);
 public sealed record NodeRecord(int Parent,string Name,string Kind,string? Script,float X,float Y,
     float Width,float Height,int Layer,string? Texture,bool Centered,Dictionary<string,ExportField> Fields,MaterialRecord? Material = null,AudioRecord? Audio = null,UiRecord? Ui=null,LabelRecord? Label=null,
-    TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0);
+    TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0,int Owner=-1,bool Unique=false,int Z=0,int TextureFilter=0);
 public sealed record AnimationPlayerRecord(string Root,string Autoplay,float Speed,int Process,TrackClipRecord[] Clips);
 public sealed record TrackClipRecord(string Name,double Length,int Loop,ValueTrackRecord[] Tracks);
 public sealed record ValueTrackRecord(string Target,string Property,bool Nearest,bool Vector,TrackKeyRecord[] Keys);
@@ -29,7 +29,7 @@ public sealed record ShaderDescriptor(int Blend,string[] Names,float[] Defaults)
 public sealed record AudioRecord(string? Asset,string? Codec,int Rate,int Channels,bool Loop,int LoopBegin,int LoopEnd,double LoopOffset,float VolumeDb);
 
 public sealed record UiRecord(float[] Anchors,float[] Offsets,float MinWidth,float MinHeight,int Horizontal,int Vertical,float Stretch,int FocusMode,int Separation,
-    bool Visible=true,int Mouse=0,CommonUiRecord? Common=null,bool Clip=false,bool PassScroll=true);
+    bool Visible=true,int Mouse=0,CommonUiRecord? Common=null,bool Clip=false,bool PassScroll=true,int GrowX=1,int GrowY=1);
 public sealed record CommonUiRecord(float[]? Color=null,ImageUiRecord? Image=null,
     ContainerUiRecord? Container=null,ButtonUiRecord? Button=null,RangeUiRecord? Range=null,LabelRecord? Caption=null,ScrollUiRecord? Scroll=null);
 public sealed record ScrollUiRecord(int X,int Y,int Horizontal,int Vertical,bool Follow,bool HorizontalDefault,float HThickness,float VThickness,int HSeparation,int VSeparation,double HStep,double VStep);

@@ -8,6 +8,7 @@ public partial class Export : Node
 {
     private readonly SortedDictionary<string,SortedDictionary<string,string>> _scripts = new(StringComparer.Ordinal);
     private readonly List<NodeRecord> _nodes=[];
+    private readonly Dictionary<Node,int> _indices=new();
     private string _out = "";
     public override void _Ready()
     {
@@ -25,7 +26,7 @@ public partial class Export : Node
             foreach(string path in args.Skip(2))
                 if(!extra.TryAdd(path,ExportScene(path)))throw new InvalidDataException($"duplicate scene path {path}");
             var scenes=extra.ToDictionary(c=>c.Key,c=>c.Value,StringComparer.Ordinal);
-            var pack=new ScenePack(5,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
+            var pack=new ScenePack(7,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
                 (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),nodes,ReadActions(),
                 (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0]);
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
@@ -44,7 +45,7 @@ public partial class Export : Node
         var root=scene.Instantiate();
         try
         {
-            CheckProperties(scene.GetState(),root,new());_nodes.Clear();Visit(root,-1,path);
+            CheckProperties(scene.GetState(),root,new());_nodes.Clear();_indices.Clear();Visit(root,-1,path);
             return _nodes.ToArray();
         }
         finally{root.Free();}
@@ -64,10 +65,10 @@ public partial class Export : Node
         if(ProjectSettings.GetSetting(prefix+"scale").AsDouble()!=1)
             throw new InvalidDataException($"project.godot:{prefix}scale: only 1 is supported");
         if(mode=="disabled")return null;
-        if(mode!="canvas_items"||aspect is not ("keep" or "ignore")||
+        if(mode!="canvas_items"||aspect is not ("keep" or "ignore" or "expand")||
            ProjectSettings.GetSetting(prefix+"scale_mode").AsString()!="fractional")
-            throw new InvalidDataException($"project.godot:{prefix}: only canvas_items with keep or ignore, and fractional scaling, is supported");
-        return new(aspect=="keep");
+            throw new InvalidDataException($"project.godot:{prefix}: only canvas_items with keep, ignore or expand, and fractional scaling, is supported");
+        return new(aspect=="keep",aspect=="expand");
     }
     private static ActionRecord[] ReadActions()
     {
@@ -131,7 +132,7 @@ public partial class Export : Node
             for(int j=0;j<s.GetNodePropertyCount(i);j++)
             {
                 string n=s.GetNodePropertyName(i,j);
-                bool known=n is "script" or "process_mode" || node switch
+                bool known=n is "script" or "process_mode" or "unique_name_in_owner" || node is CanvasItem&&n is "z_index" or "texture_filter" || node switch
                 {
                     TileMapLayer => NodeTransformProperty(n)||n is "tile_set" or "tile_map_data" or "enabled" or "visible" or "rendering_quadrant_size" ||
                         (n is "collision_enabled" or "navigation_enabled" or "occlusion_enabled" && !s.GetNodePropertyValue(i,j).AsBool()),
@@ -146,7 +147,7 @@ public partial class Export : Node
                     AudioStreamPlayer => n is "stream" or "volume_db",
                     Control => n is "anchor_left" or "anchor_top" or "anchor_right" or "anchor_bottom" or
                         "offset_left" or "offset_top" or "offset_right" or "offset_bottom" or
-                        "layout_mode" or "anchors_preset" or "custom_minimum_size" or "focus_mode" or
+                        "layout_mode" or "anchors_preset" or "grow_horizontal" or "grow_vertical" or "custom_minimum_size" or "focus_mode" or
                         "size_flags_horizontal" or "size_flags_vertical" or "size_flags_stretch_ratio" ||
                         n is "mouse_filter" or "visible" ||
                         CommonUiProperty((Control)node,n,s.GetNodePropertyValue(i,j)) ||
@@ -204,7 +205,7 @@ public partial class Export : Node
         }
         Vector2 pos = n is Node2D n2 ? n2.Position : n is Button b ? b.Position : Vector2.Zero;
         Vector2 size = n is Button btn ? btn.Size : Vector2.Zero;
-        int index=_nodes.Count;
+        int index=_nodes.Count;_indices.Add(n,index);
         _nodes.Add(new(parent,n.Name,kind,script,pos.X,pos.Y,size.X,size.Y,n is CanvasLayer layer?layer.Layer:0,
             n is Sprite2D s ? Asset(s.Texture,here) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D sp ? ReadMaterial(sp,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c,here) : null,n is Label l?ReadLabel(l,here):null,
             n is Node2D transformed?new(transformed.Rotation,transformed.Scale.X,transformed.Scale.Y,transformed.Skew):null,
@@ -212,7 +213,8 @@ public partial class Export : Node
             n is TileMapLayer tiles?ReadTiles(tiles,here):null,
             n is Godot.Timer timer?new(timer.WaitTime,(int)timer.ProcessCallback,timer.OneShot,timer.Autostart,timer.IgnoreTimeScale):null,
             n is AnimatedSprite2D animated?ReadAnimation(animated,here):null,
-            n is AnimationPlayer animationPlayer?ReadAnimationPlayer(animationPlayer,here):null,(int)n.ProcessMode));
+            n is AnimationPlayer animationPlayer?ReadAnimationPlayer(animationPlayer,here):null,(int)n.ProcessMode,
+            n.Owner is {} owner&&_indices.TryGetValue(owner,out int ownerIndex)?ownerIndex:-1,n.UniqueNameInOwner,n is CanvasItem item?item.ZIndex:0,n is CanvasItem filter?(int)filter.TextureFilter:0));
         foreach(var child in n.GetChildren())Visit(child,index,here);
     }
     private TileMapRecord ReadTiles(TileMapLayer layer,string path)
@@ -482,7 +484,7 @@ public partial class Export : Node
         return new([c.AnchorLeft,c.AnchorTop,c.AnchorRight,c.AnchorBottom],
             [c.OffsetLeft,c.OffsetTop,c.OffsetRight,c.OffsetBottom],minimum.X,minimum.Y,
             (int)c.SizeFlagsHorizontal,(int)c.SizeFlagsVertical,c.SizeFlagsStretchRatio,(int)c.FocusMode,
-            c is BoxContainer b ? b.GetThemeConstant("separation") : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents);
+            c is BoxContainer b ? b.GetThemeConstant("separation") : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents,(int)c.GrowHorizontal,(int)c.GrowVertical);
     }
     private static RangeUiRecord ReadRange(Godot.Range r)=>new(r.MinValue,r.MaxValue,r.Step,r.Page,r.Value,r.Rounded,r.AllowGreater,r.AllowLesser);
     private AudioRecord ReadAudio(AudioStreamPlayer a,string here)

@@ -6,18 +6,15 @@ internal sealed unsafe partial class PlayerHost
 {
     private sealed record ScrollDrag(ScrollContainer Owner,bool Vertical,float Offset);
     private ScrollDrag? _barDrag;
-    private void Wheel(float x,float y,int horizontal,int vertical,bool shift)
+    private bool Wheel(Control target,InputEventMouseButton @event)
     {
-        for(var target=Hit(x,y,true);target is not null;target=target.Parent as Control)
+        double vertical=@event.ButtonIndex switch {MouseButton.WheelUp=>@event.Factor,MouseButton.WheelDown=>-@event.Factor,_=>0};
+        double horizontal=@event.ButtonIndex switch {MouseButton.WheelRight=>@event.Factor,MouseButton.WheelLeft=>-@event.Factor,_=>0};
+        if(target is Slider {Editable:true,Scrollable:true} slider&&vertical!=0)
         {
-            if(!target.CanProcess())continue;
-            if(target is Slider {Editable:true,Scrollable:true} slider&&vertical!=0)
-            {
-                _focus.Set(slider);slider.Value+=slider.Step*vertical;return;
-            }
-            if(target is ScrollContainer scroll&&scroll.ScrollWheel(horizontal,vertical,shift))return;
-            if(target.MouseFilter==Control.MouseFilterEnum.Stop&&!target.MouseForcePassScrollEvents)return;
+            slider.Value+=slider.Step*vertical;return true;
         }
+        return target is ScrollContainer scroll&&scroll.ScrollWheel(horizontal,vertical,@event.ShiftPressed);
     }
     private static UiRect Thumb(ScrollContainer owner,bool vertical,UiRect track)
     {
@@ -28,7 +25,7 @@ internal sealed unsafe partial class PlayerHost
         return vertical?new(track.X+1,track.Y+at,Math.Max(0,track.Width-2),extent):
             new(track.X+at,track.Y+1,extent,Math.Max(0,track.Height-2));
     }
-    private void BeginScrollBar(ScrollContainer owner,float x,float y)
+    private bool BeginScrollBar(ScrollContainer owner,float x,float y)
     {
         for(int axis=1;axis>=0;axis--)
         {
@@ -40,8 +37,9 @@ internal sealed unsafe partial class PlayerHost
             float at=vertical?y:x,top=vertical?thumb.Y:thumb.X;
             if(at>=top&&at<top+(vertical?thumb.Height:thumb.Width))_barDrag=new(owner,vertical,at-top);
             else b.Value+=at<top?-b.Page:b.Page;
-            return;
+            return true;
         }
+        return false;
     }
     private void MoveScrollBar(float x,float y)
     {

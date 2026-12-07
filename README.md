@@ -53,11 +53,11 @@ GPU 几何接口已更新，旧资源包需用新版导出器重导，GPU shim �
 
 支持正交方格的静态 TileMapLayer：可用多个 PNG 图集、水平／垂直翻转、负格子坐标和多层；C# 可查格子、转换坐标及切换层的显示和启用。导出复用原图集，并将重复图块定义合并。GPU 以 16×16 格的区块和图集为单位实例化绘制，按相机视口剔除区块；场景实例共享图集和已上传的地图数据。初版不支持运行时写格子、转置、动画瓦片、纹理偏移、Y 排序、瓦片材质、非正交地图和 2D 物理、导航、遮挡。
 
-使用 `Checks/render_x11.sh tiles` 定向对照。当前包格式为 v5，须配套重导资源包与重编 GPU／文字 shim，SDL 可继续复用。
+使用 `Checks/render_x11.sh tiles` 定向对照。当前包格式为 v7，须配套重导资源包与重编 GPU／文字 shim，SDL 可继续复用。
 
 ### 文字：Canvas Items 像素密度
 
-读取项目 stretch mode。首版支持 `disabled` 和 `canvas_items`（`keep` 或 `ignore`，fractional，scale=1）。在 canvas_items 模式，布局、相机和输入继续使用逻辑尺寸，画面按 SDL 实际可绘制像素输出；keep 模式会加黑边并裁剪。Label 的换行与行高按逻辑字号计算，绘制时按画布像素密度重新栅格化。例如 24 px 逻辑字号在 2× 输出时用 48 px 重画。字体面按文件复用，只有布局或实际字号改变才刷新纹理；每块文本纹理仍受内存上限保护。
+读取项目 stretch mode。首版支持 `disabled` 和 `canvas_items`（`keep`、`ignore` 或 `expand`，fractional，scale=1）。在 canvas_items 模式，布局、相机和输入继续使用逻辑尺寸，画面按 SDL 实际可绘制像素输出；keep 模式会加黑边并裁剪。Label 的换行与行高按逻辑字号计算，绘制时按画布像素密度重新栅格化。例如 24 px 逻辑字号在 2× 输出时用 48 px 重画。字体面按文件复用，只有布局或实际字号改变才刷新纹理；每块文本纹理仍受内存上限保护。
 
 `Checks/canvas_font_x11.sh` 验证同一进程 1× → 2× → 带黑边 2× → 1×、与官方相同的行数和文字边界，以及真实 X11 窗口调整大小后的鼠标点击。抗锯齿像素允许差异。未验证实体高 DPI 系统或跨显示器，不支持 viewport stretch、其他 aspect 策略、整数缩放和逐节点动画重栅格化。
 
@@ -87,3 +87,4 @@ GPU 几何接口已更新，旧资源包需用新版导出器重导，GPU shim �
 ### 常用控件：ScrollContainer
 
 支持横纵滚动、滚轮和 Shift+滚轮、滚动条拖动和翻页点击、C# 滚动值与 EnsureControlVisible、FollowFocus。控件裁剪参与绘制和鼠标命中，支持嵌套裁剪；继续使用逻辑坐标和 Canvas Items 像素映射。Auto/ShowAlways/ShowNever/Reserve 与禁用模式保留各自布局语义。滚动条使用简化主题，提供基础 Range 接口；触摸惯性、触控板平滑滚动、RTL 和复杂主题不在本批。用 `Checks/scroll.sh` 在 X11 下与官方窗口对照。
+

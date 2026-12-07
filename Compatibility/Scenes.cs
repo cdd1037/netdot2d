@@ -57,7 +57,7 @@ public sealed class SceneTree : IDisposable
     }
     public Transform2D CanvasTransform => Camera?.View(ViewportSize)??Transform2D.Identity;
     public static SceneTree? Active {get;private set;}
-    public Node Root {get;}
+    public Viewport Root {get;}
     public Node? CurrentScene{get;private set;}
     public long Revision{get;private set;}
     public event Action? SceneChanged;

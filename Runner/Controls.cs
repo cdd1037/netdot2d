@@ -65,44 +65,26 @@ internal sealed unsafe partial class PlayerHost
         if(record.Caption is {} caption)_text!.BindCaption(control,caption);
 #endif
     }
-    private Control? Hit(float x,float y,bool wheel=false)
+    private bool BeginLeft(Control target,Vector2 point)
     {
-        for(int i=_ordered.Length-1;i>=0;i--)
+        if(target is ScrollContainer scroll)return BeginScrollBar(scroll,point.X,point.Y);
+        if(target is BaseButton {Disabled:false} button)
         {
-            if(_ordered[i] is not Control c||c.MouseFilter==Control.MouseFilterEnum.Ignore||!c.IsVisibleInTree()||!c.CanProcess()||!c.HasVisiblePoint(x,y))continue;
-            if(wheel)return c;
-            for(Control? target=c;target is not null;target=target.Parent as Control)
-            {
-                if(target.MouseFilter==Control.MouseFilterEnum.Ignore)continue;
-                if(target.CanProcess()&&(target is BaseButton or Slider or ScrollContainer))return target;
-                if(target.MouseFilter==Control.MouseFilterEnum.Stop)return null;
-            }
-            return null;
+            _armed=button;button.EmitDown();return true;
         }
-        return null;
+        if(target is Slider {Editable:true} slider)
+        {
+            _drag=slider;slider.BeginDrag(point.X,point.Y);return true;
+        }
+        return false;
     }
-    private void Pointer(bool down,float x,float y)
+    private bool EndLeft(Vector2 point,bool activate)
     {
-        if(down)
-        {
-            var hit=Hit(x,y);
-            if(hit is ScrollContainer sc)BeginScrollBar(sc,x,y);
-            else if(hit is BaseButton {Disabled:false} b)
-            {
-                _armed=b;_focus.Set(b);b.EmitDown();
-            }
-            else if(hit is Slider {Editable:true} s)
-            {
-                _drag=s;_focus.Set(s);s.BeginDrag(x,y);
-            }
-        }
-        else
-        {
-            var b=_armed;_armed=null;
-            if(b is {} button)button.EmitUp(button.IsVisibleInTree()&&button.CanProcess()&&button.HasVisiblePoint(x,y));
-            _barDrag=null;
-            var slider=_drag;_drag=null;if(slider is {Editable:true})slider.EndDrag();
-        }
+        var button=_armed;var slider=_drag;bool owned=button is not null||slider is not null||_barDrag is not null;
+        _armed=null;_barDrag=null;_drag=null;
+        if(button is not null)button.EmitUp(activate&&button.IsVisibleInTree()&&button.CanProcess()&&button.HasVisiblePoint(point.X,point.Y));
+        if(slider is {Editable:true})slider.EndDrag();
+        return owned;
     }
     private void SliderKey(int key)
     {
@@ -116,14 +98,15 @@ internal sealed unsafe partial class PlayerHost
     {
         var global=control.GlobalPosition;var size=control.Size;
         var p=_assets.Program("default").Handle;
-        void Rect(float x,float y,float w,float h,Color tint,nint texture=0)
+        void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null)
         {
             if(w==0||h==0)return;
             rect[0]=global.X+x;rect[1]=global.Y+y;rect[2]=w;rect[3]=h;
             paint[0]=tint.R;paint[1]=tint.G;paint[2]=tint.B;paint[3]=tint.A;
             affine[0]=surface.X.X;affine[1]=surface.X.Y;affine[2]=surface.Y.X;affine[3]=surface.Y.Y;
             affine[4]=surface.Origin.X;affine[5]=surface.Origin.Y;
-            Gpu.s2_draw_affine(_gpu,p,texture==0?_white:texture,rect,paint,affine);
+            if(viewTexture is null)Gpu.s2_draw_affine(_gpu,p,texture==0?_white:texture,rect,paint,affine);
+            else SubmitTexture(p,control,viewTexture,null,false,rect,paint,affine);
         }
         switch(control)
         {
@@ -155,7 +138,7 @@ internal sealed unsafe partial class PlayerHost
                 }
                 if(image.StretchMode is TextureRect.StretchModeEnum.KeepCentered or TextureRect.StretchModeEnum.KeepAspectCentered)
                 {x=(size.X-w)/2;y=(size.Y-h)/2;}
-                Rect(x+(image.FlipH?w:0),y+(image.FlipV?h:0),image.FlipH?-w:w,image.FlipV?-h:h,Colors.White,_assets.Get(tex));break;
+                Rect(x+(image.FlipH?w:0),y+(image.FlipV?h:0),image.FlipH?-w:w,image.FlipV?-h:h,Colors.White,viewTexture:tex);break;
             case Button b:
                 if(!b.Flat||b.HasFocus()||b.ButtonPressed)
                     Rect(0,0,size.X,size.Y,Grey((b.Disabled?35f:b==_armed||b==_keyArmed||b.ButtonPressed?90f:b.HasFocus()?75f:50f)/255f));

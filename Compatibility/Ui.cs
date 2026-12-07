@@ -1,5 +1,5 @@
 namespace Godot;
-public class Control:Node
+public class Control:CanvasItem
 {
     public enum FocusModeEnum { None,Click,All }
     public float[] Anchors {get;set;}=[0,0,0,0];
@@ -12,6 +12,14 @@ public class Control:Node
     public Vector2 CustomMinimumSize {get=>Minimum;set=>Minimum=value;}
     private bool _visible=true;
     public bool Visible {get=>_visible;set{if(_visible!=value){_visible=value;InvalidateLayout();}}}
+    public event Action<InputEvent>? GuiInput;
+    public virtual void _GuiInput(InputEvent @event){}
+    public void ReceiveGuiInput(InputEvent @event)
+    {
+        GuiInput?.Invoke(@event);
+        if(GetViewport() is { } view&&!view.IsInputHandled())_GuiInput(@event);
+    }
+    public void AcceptEvent()=>GetViewport()?.SetInputAsHandled();
     public enum MouseFilterEnum { Stop,Pass,Ignore }
     public MouseFilterEnum MouseFilter {get;set;}=MouseFilterEnum.Stop;
     public bool IsVisibleInTree()=>Visible&&(Parent is not Control c||c.IsVisibleInTree());
@@ -19,7 +27,12 @@ public class Control:Node
     public int VerticalFlags {get;set;}=1;
     public float Stretch {get;set;}=1;
     public Vector2 Position {get;set;}
-    public Vector2 Size {get;set;}
+    private Vector2 _size;
+    public Vector2 Size {get=>_size;set{if(_size==value)return;_size=value;QueueRedraw();Resized?.Invoke();}}
+    public event Action? Resized;
+    public enum GrowDirection { Begin,End,Both }
+    public GrowDirection GrowHorizontal {get;set;}=GrowDirection.End;
+    public GrowDirection GrowVertical {get;set;}=GrowDirection.End;
     public Vector2 GlobalPosition=>Parent is Control c?c.GlobalPosition+Position:Position;
     public FocusModeEnum FocusMode{get;set;}
     public bool HasFocus()=>UiFocus?.Focused==this;
@@ -95,8 +108,11 @@ public static partial class Layout2D
             {
                 var a=c.Anchors;var o=c.Offsets;var min=Measure(c);
                 var left=a[0]*space.X+o[0];var top=a[1]*space.Y+o[1];
-                c.Position=new(left,top);
-                c.Size=new(Math.Max(min.X,a[2]*space.X+o[2]-left),Math.Max(min.Y,a[3]*space.Y+o[3]-top));
+                float rawW=a[2]*space.X+o[2]-left,rawH=a[3]*space.Y+o[3]-top;
+                float w=Math.Max(min.X,rawW),h=Math.Max(min.Y,rawH);
+                static float Shift(Control.GrowDirection dir,float added)=>dir==Control.GrowDirection.Begin?added:dir==Control.GrowDirection.Both?added/2:0;
+                c.Position=new(left-Shift(c.GrowHorizontal,w-rawW),top-Shift(c.GrowVertical,h-rawH));
+                c.Size=new(w,h);
             }
             space=c.Size;
             if(node is ScrollContainer scroll){SortScroll(scroll);return;}

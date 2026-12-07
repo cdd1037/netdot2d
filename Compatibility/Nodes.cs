@@ -9,18 +9,27 @@ public readonly record struct Vector2(float X, float Y)
     public static Vector2 One => new(1,1);
     public static Vector2 operator -(Vector2 a, Vector2 b)=>new(a.X-b.X,a.Y-b.Y);
     public static Vector2 operator *(Vector2 a,float b)=>new(a.X*b,a.Y*b);
+    public static Vector2 operator /(Vector2 a,float b)=>new(a.X/b,a.Y/b);
     public static Vector2 operator +(Vector2 a,Vector2 b)=>new(a.X+b.X,a.Y+b.Y);
 }
 
 public static class GD
 {
     public static void Print(string message)=>Console.WriteLine(message);
+    public static void PushError(string message)=>Console.Error.WriteLine(message);
     public static T? Load<T>(string path) where T:class=>ResourceLoader.Load<T>(path);
 }
 
-public class Node
+public class GodotObject
+{
+    public static bool IsInstanceValid(GodotObject? item)=>item is not (null or Node {IsFreed:true} or ImageTexture {Disposed:true});
+}
+
+public class Node:GodotObject
 {
     public string Name {get;set;}="";
+    public Node? Owner {get;set;}
+    public bool UniqueNameInOwner {get;set;}
     internal SceneTree? Tree;
     public enum ProcessModeEnum { Inherit,Pausable,WhenPaused,Always,Disabled }
     public ProcessModeEnum ProcessMode {get;set;}
@@ -39,10 +48,14 @@ public class Node
     }
     internal bool Freed,Queued;
     public SceneTree? GetTree()=>Tree;
+    public Viewport? GetViewport()=>Tree?.Root;
     public Tween CreateTween()=>(Tree??throw new InvalidOperationException("CreateTween requires a node in the tree")).CreateTween().BindNode(this);
     public bool IsInsideTree()=>Tree is not null;
     public bool IsQueuedForDeletion()=>Queued;
     public bool IsFreed=>Freed;
+    public event Action? TreeExiting;
+    internal void NotifyTreeExiting()=>TreeExiting?.Invoke();
+    public void Free()=>Release();
     public int GetChildCount()=>_children.Count;
     public Node? Parent {get;private set;}
     public Node? GetParent()=>Parent;
@@ -98,14 +111,33 @@ public class Node
         Node n=this;
         foreach(string part in path.Split('/'))
             n=part switch { "."=>n, ".."=>n.Parent??throw new KeyNotFoundException(path),
+                _ when part.StartsWith('%')=>FindOwnedUnique(n,part[1..])??(n.Owner is {} o?FindOwnedUnique(o,part[1..]):null)??throw new KeyNotFoundException(path),
                 _=>n._children.SingleOrDefault(c=>c.Name==part)??throw new KeyNotFoundException(path) };
         return (T)n;
+    }
+    private static Node? FindOwnedUnique(Node owner,string name)
+    {
+        foreach(var c in owner.Children)if(Visit(c) is {} found)return found;
+        return null;
+        Node? Visit(Node n)
+        {
+            if(n.Owner==owner&&n.UniqueNameInOwner&&n.Name==name)return n;
+            foreach(var child in n.Children)if(Visit(child) is {} found)return found;
+            return null;
+        }
     }
     public virtual void _EnterTree(){}
     public virtual void _Ready(){}
     public virtual void _ExitTree(){}
     public virtual void _Process(double delta){}
     public virtual void _PhysicsProcess(double delta){}
+    public virtual void _Input(InputEvent @event){}
+    public virtual void _UnhandledInput(InputEvent @event){}
+    public bool IsProcessingInput(){return _processInput;}
+    public bool IsProcessingUnhandledInput(){return _processUnhandledInput;}
+    private bool _processInput=true,_processUnhandledInput=true;
+    public void SetProcessInput(bool enable)=>_processInput=enable;
+    public void SetProcessUnhandledInput(bool enable)=>_processUnhandledInput=enable;
     internal bool WantsProcess {get;private set;}=true;
     internal bool WantsPhysics {get;private set;}=true;
     public void SetProcess(bool enabled)=>WantsProcess=enabled;
@@ -125,6 +157,7 @@ internal static class SceneLifecycle
         if(node.Tree==tree)return;
         node.Tree=tree;
         if(node is Camera2D camera)tree.AddCamera(camera);
+        if(node is CanvasItem canvas)canvas.QueueRedraw();
         node._EnterTree();
         foreach(var n in node.Children)if(n.Parent==node)Enter(n,tree);
     }
@@ -145,18 +178,20 @@ internal static class SceneLifecycle
         var children=node.Children;
         for(int i=children.Count-1;i>=0;i--)
             if(children[i].Parent==node&&children[i].Tree==node.Tree)Exit(children[i]);
-        node._ExitTree();
+        node._ExitTree();node.NotifyTreeExiting();
         if(node is Camera2D camera)node.Tree?.RemoveCamera(camera);
         node.Tree=null;
     }
 }
 
 public class CanvasLayer : Node { public int Layer {get;set;} }
-public sealed class Texture2D(string asset,int width,int height)
+public class Texture2D(string asset,int width,int height):GodotObject,IDisposable
 {
     public string Asset {get;}=asset;
-    public int GetWidth()=>width;
-    public int GetHeight()=>height;
+    public Vector2 GetSize()=>new(GetWidth(),GetHeight());
+    public virtual int GetWidth()=>width;
+    public virtual int GetHeight()=>height;
+    public virtual void Dispose(){}
 }
 public class Sprite2D : Node2D
 {

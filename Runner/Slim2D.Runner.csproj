@@ -7,6 +7,7 @@
    <Compile Include="../Contract/Pack.cs" Link="Pack.cs" />
    <Compile Include="../GodotDemo/**/*.cs" Exclude="../GodotDemo/Export.cs;../GodotDemo/Verify.cs;../GodotDemo/AudioVerify.cs;../GodotDemo/UiVerify.cs;../GodotDemo/TextVerify.cs;../GodotDemo/CameraVerify.cs;../GodotDemo/CanvasFontVerify.cs;../GodotDemo/.godot/**;../GodotDemo/obj/**;../GodotDemo/bin/**" />
    <Compile Include="$(Slim2DPack)/Bindings.g.cs" />
+   <Compile Include="$(Slim2DProbeSources)/*.cs" Condition="'$(Slim2DProbeSources)' != ''" />
  </ItemGroup>
  <Target Name="CheckPack" BeforeTargets="PrepareForBuild">
    <Error Condition="'$(Slim2DPack)' == '' Or !Exists('$(Slim2DPack)/Bindings.g.cs')" Text="Export the Godot demo first and pass -p:Slim2DPack=/absolute/path."/>

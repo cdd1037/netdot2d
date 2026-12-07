@@ -65,14 +65,15 @@ def stage_source(names,bodies,is_vertex,default=False):
     piece=f"#line {line}\n{body}\n#line 10000\n"
     if is_vertex:
         return HEADER+"""
-layout(set=1,binding=0,std140) uniform Geometry {vec4 s2_rect; vec4 s2_canvas; vec4 s2_values; vec4 s2_basis;};
+layout(set=1,binding=0,std140) uniform Geometry {vec4 s2_rect; vec4 s2_canvas; vec4 s2_values; vec4 s2_basis; vec4 s2_uv_rect;};
 layout(location=0) out vec2 s2_uv;
 layout(location=1) out vec4 s2_color;
 vec2 VERTEX; vec2 UV; vec4 COLOR;
 """+defs+"void s2_user(){\n"+piece+"""}
 void main(){
  const vec2 corners[6]=vec2[6](vec2(0,0),vec2(1,0),vec2(0,1),vec2(0,1),vec2(1,0),vec2(1,1));
- UV=corners[gl_VertexIndex];VERTEX=s2_rect.xy+UV*s2_rect.zw;COLOR=vec4(1);
+ vec2 corner=corners[gl_VertexIndex];
+ UV=s2_uv_rect.xy+corner*s2_uv_rect.zw;VERTEX=s2_rect.xy+corner*s2_rect.zw;COLOR=vec4(1);
  s2_user();
  s2_uv=UV;s2_color=COLOR;
  vec2 p=(mat2(s2_basis.xy,s2_basis.zw)*VERTEX+s2_canvas.zw)/s2_canvas.xy;
@@ -81,14 +82,14 @@ void main(){
 """
     return HEADER+"""
 layout(set=2,binding=0) uniform sampler2D TEXTURE;
-layout(set=3,binding=0,std140) uniform Paint {vec4 s2_tint; vec4 s2_values;};
+layout(set=3,binding=0,std140) uniform Paint {vec4 s2_tint; vec4 s2_values; vec4 s2_clip;};
 layout(location=0) in vec2 s2_uv;
 layout(location=1) in vec4 s2_color;
 layout(location=0) out vec4 s2_out;
 vec2 UV; vec4 COLOR;
 """+defs+"void s2_user(){\n"+piece+"""}
 void main(){
- UV=s2_uv;
+ UV=all(lessThanEqual(s2_clip.xy,s2_clip.zw))?clamp(s2_uv,s2_clip.xy,s2_clip.zw):s2_uv;
  COLOR=texture(TEXTURE,UV)*s2_color*s2_tint;
  s2_user();
  s2_out=COLOR;
