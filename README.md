@@ -26,7 +26,7 @@ cd ./dist/full && ./Slim2D.Runner ./pack
 ## 当前兼容范围
 
 - 场景树、节点生命周期、精灵、CanvasLayer、锚点、HBox/VBox、按钮焦点与激活。UI 用简化主题；不宣称像素级复刻。
-- 外部 canvas_item .gdshader 子集：顶点位置、片元、UV、COLOR、主纹理与四个 float uniform。导出为 Vulkan SPIR-V，运行时可改 shader 参数。尚无多纹理、屏幕读取、灯光或 C# 内联 Shader.Code。
+- 外部 canvas_item .gdshader 子集：顶点位置、片元、UV、COLOR、主纹理、四个 float uniform、六个 vec2／vec3／vec4 uniform（含 source_color）及简单辅助函数。导出为 Vulkan SPIR-V，运行时可改 shader 参数。尚无多纹理、屏幕读取、灯光或 C# 内联 Shader.Code。
 - PCM16 WAV 与 Ogg Vorbis，48 kHz 混音、动态音量、停止、完成和循环。支持动态本地文件，以及 AudioStreamPlayer2D 的位置与距离音量；暂无声像和总线特效。
 - Label 支持动态文本、单一显式 TTF 或官方固定版本的默认字体、基础 CJK 换行和横纵对齐。FreeType/HarfBuzz 负责栅格化与 shaping，当前缓存整块文字纹理。换行是基础标点规则，未实现完整 Unicode 分行、字体回退、富文本、IME 或双向文本。样例字体只有示例字形，正常项目需给自己的字体。
 - 不做 GDScript、2D 物理、3D、XR、原生插件和官方程序集二进制兼容。独立端当前验证 Linux x64 / Vulkan 软件驱动；未验证 Windows、macOS 或 Wayland。

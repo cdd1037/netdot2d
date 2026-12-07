@@ -68,8 +68,36 @@ public class CanvasItem:Node
         return false;
     }
     public Rect2 GetViewportRect()=>GetViewport()?.GetVisibleRect()??default;
-    public Vector2 GetGlobalMousePosition()=> (this is Control||HasCanvasLayer()?Transform2D.Identity:Tree?.CanvasTransform??Transform2D.Identity)
-        .AffineInverse()*(GetViewport()?.GetMousePosition()??default);
+    private bool _behindParent;
+    public bool ShowBehindParent
+    {
+        get=>_behindParent;
+        set{if(_behindParent!=value){_behindParent=value;Tree?.Changed();}}
+    }
+    protected virtual Transform2D LocalCanvasTransform=>Transform2D.Identity;
+    protected Transform2D ParentCanvasItemTransform=>Parent is CanvasItem p?p.GetGlobalTransform():Transform2D.Identity;
+    public Transform2D GetGlobalTransform()=>ParentCanvasItemTransform*LocalCanvasTransform;
+    public Transform2D GetCanvasTransform()=>HasCanvasLayer()?Transform2D.Identity:Tree?.CanvasTransform??Transform2D.Identity;
+    public Transform2D GetGlobalTransformWithCanvas()=>GetCanvasTransform()*GetGlobalTransform();
+    public Vector2 CanvasToLocal(Vector2 point)=>GetGlobalTransformWithCanvas().AffineInverse()*point;
+    public Vector2 GetGlobalMousePosition()=>GetCanvasTransform().AffineInverse()*(GetViewport()?.GetMousePosition()??default);
+    public Vector2 GetLocalMousePosition()=>CanvasToLocal(GetViewport()?.GetMousePosition()??default);
+    public const int NotificationTransformChanged=2000;
+    private bool _notifyTransform;
+    private Transform2D? _lastTransform;
+    public void SetNotifyTransform(bool enable)
+    {
+        _notifyTransform=enable;
+        _lastTransform=enable?GetGlobalTransform():null;
+    }
+    public void FlushCanvasTransformNotification()
+    {
+        if(!_notifyTransform)return;
+        var current=GetGlobalTransform();
+        if(current==_lastTransform)return;
+        _lastTransform=current;
+        _Notification(NotificationTransformChanged);
+    }
     public bool HasCanvasLayer()
     {
         for(var n=Parent;n is not null;n=n.Parent)

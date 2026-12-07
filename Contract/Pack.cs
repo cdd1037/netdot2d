@@ -32,8 +32,8 @@ public sealed record ExportField(string Kind,int Number,string? Asset);
 [JsonSerializable(typeof(ShaderDescriptor))]
 public partial class PackJson : JsonSerializerContext;
 
-public sealed record MaterialRecord(string Shader,Dictionary<string,float> Params,string? SourcePath=null);
-public sealed record ShaderDescriptor(int Blend,string[] Names,float[] Defaults);
+public sealed record MaterialRecord(string Shader,Dictionary<string,float> Params,string? SourcePath=null,Dictionary<string,float[]>? VectorParams=null);
+public sealed record ShaderDescriptor(int Blend,string[] Names,float[] Defaults,string[]? VectorNames=null,string[]? VectorKinds=null,float[]? VectorDefaults=null);
 
 public sealed record AudioRecord(string? Asset,string? Codec,int Rate,int Channels,bool Loop,int LoopBegin,int LoopEnd,double LoopOffset,float VolumeDb);
 

@@ -19,14 +19,14 @@ internal sealed unsafe partial class PlayerHost
     }
     private bool BeginStandaloneBar(ScrollBar bar,Vector2 point)
     {
-        float pos=bar.Axis(point-bar.GlobalPosition);
+        float pos=bar.Axis(bar.CanvasToLocal(point));
         double step=bar.CustomStep>=0?bar.CustomStep:bar.Step;
         double page=bar.Page>0?bar.Page:(bar.MaxValue-bar.MinValue)/16;
         if(pos<bar.ArrowLength(false))bar.Value-=step;
         else if(pos>bar.Axis(bar.Size)-bar.ArrowLength(true))bar.Value+=step;
         else if(pos<bar.GrabberStart)bar.Value-=page;
         else if(pos>=bar.GrabberStart+bar.GrabberLength)bar.Value+=page;
-        else _standaloneDrag=new(bar,bar.Axis(point),bar.Value);
+        else _standaloneDrag=new(bar,pos,bar.Value);
         return true;
     }
     private bool Wheel(Control target,InputEventMouseButton @event)
@@ -57,6 +57,8 @@ internal sealed unsafe partial class PlayerHost
     }
     private bool BeginScrollBar(ScrollContainer owner,float x,float y)
     {
+        var position=owner.CanvasToLocal(new(x,y))+owner.GlobalPosition;
+        x=position.X;y=position.Y;
         for(int axis=1;axis>=0;axis--)
         {
             bool vertical=axis==1;
@@ -77,13 +79,14 @@ internal sealed unsafe partial class PlayerHost
         {
             var bar=standalone.Bar;
             if(bar.TrackArea>0)
-                bar.Value=standalone.Value+(bar.Axis(new(x,y))-standalone.Pointer)*(bar.MaxValue-bar.MinValue)/bar.TrackArea;
+                bar.Value=standalone.Value+(bar.Axis(bar.CanvasToLocal(new(x,y)))-standalone.Pointer)*(bar.MaxValue-bar.MinValue)/bar.TrackArea;
         }
         if(_barDrag is not {} drag||!drag.Owner.CanProcess()||!drag.Owner.IsVisibleInTree())return;
         var track=drag.Owner.BarRect(drag.Vertical);var thumb=Thumb(drag.Owner,drag.Vertical,track);
         var b=drag.Vertical?(ScrollBar)drag.Owner.GetVScrollBar():drag.Owner.GetHScrollBar();
         float span=drag.Vertical?track.Height-thumb.Height:track.Width-thumb.Width;
-        float at=(drag.Vertical?y-track.Y:x-track.X)-drag.Offset;
+        var pos=drag.Owner.CanvasToLocal(new(x,y))+drag.Owner.GlobalPosition;
+        float at=(drag.Vertical?pos.Y-track.Y:pos.X-track.X)-drag.Offset;
         if(span>0)b.Value=Math.Clamp(at/span,0,1)*b.ScrollLimit;
     }
     private bool SetClip(UiRect? logical,ref UiRect? active)

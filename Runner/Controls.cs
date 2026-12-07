@@ -81,14 +81,14 @@ internal sealed unsafe partial class PlayerHost
     {
         if(target is ScrollContainer scroll)return BeginScrollBar(scroll,point.X,point.Y);
         if(target is ScrollBar bar)return BeginStandaloneBar(bar,point);
-        if(target is LineEdit line)return line.PointerDown(point.X-line.GlobalPosition.X);
+        if(target is LineEdit line)return line.PointerDown(line.CanvasToLocal(point).X);
         if(target is BaseButton {Disabled:false} button)
         {
             _armed=button;button.EmitDown(pointer:true);return true;
         }
         if(target is Slider {Editable:true} slider)
         {
-            _drag=slider;slider.BeginDrag(point.X,point.Y);return true;
+            _drag=slider;var at=slider.CanvasToLocal(point)+slider.GlobalPosition;slider.BeginDrag(at.X,at.Y);return true;
         }
         return false;
     }
@@ -117,11 +117,11 @@ internal sealed unsafe partial class PlayerHost
         void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null,bool clipUv=false)
         {
             if(w==0||h==0)return;
-            rect[0]=global.X+x;rect[1]=global.Y+y;rect[2]=w;rect[3]=h;
+            rect[0]=x;rect[1]=y;rect[2]=w;rect[3]=h;
             SetTint(paint,tint*modulation);
             affine[0]=surface.X.X;affine[1]=surface.X.Y;affine[2]=surface.Y.X;affine[3]=surface.Y.Y;
             affine[4]=surface.Origin.X;affine[5]=surface.Origin.Y;
-            if(viewTexture is null)Gpu.s2_draw_affine(_gpu,p,texture==0?_white:texture,rect,paint,affine);
+            if(viewTexture is null)DrawAffine(p,texture==0?_white:texture,rect,paint,affine);
             else SubmitTexture(p,control,viewTexture,source,clipUv,rect,paint,affine);
         }
         void PaintBox(StyleBox box,Rect2 destination)

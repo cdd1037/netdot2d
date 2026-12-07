@@ -9,9 +9,15 @@ internal sealed unsafe partial class PlayerHost
         var material=item.ResolveMaterial();
         var shader=material as ShaderMaterial;
         for(int i=0;i<4;i++)paint[4+i]=shader is null?0:shader.Values[i];
+        paint[32]=0;
         if(shader?.Shader is {} shaderAsset)
         {
             if(tiles)throw new NotSupportedException("external shaders on instanced TileMapLayer");
+            if(!shader.VectorValues.IsEmpty)
+            {
+                shader.VectorValues.CopyTo(new Span<float>(paint+8,24));
+                paint[32]=1;
+            }
             return _assets.Program(shaderAsset.ProgramId).Handle;
         }
         int? blend=(material as CanvasItemMaterial)?.BlendMode switch
@@ -77,15 +83,20 @@ internal sealed unsafe partial class PlayerHost
         {
             if(w<=0||h<=0)return;
             rect[0]=x;rect[1]=y;rect[2]=w;rect[3]=h;
-            Gpu.s2_draw_affine(_gpu,program,texture==0?_white:texture,rect,paint,affine);
+            DrawAffine(program,texture==0?_white:texture,rect,paint,affine);
         }
+    }
+    private void DrawAffine(nint program,nint texture,float* rect,float* paint,float* affine)
+    {
+        if(paint[32]!=0)Gpu.s2_draw_vectors(_gpu,program,texture,rect,paint,affine,null,null,0);
+        else Gpu.s2_draw_affine(_gpu,program,texture,rect,paint,affine);
     }
     private void SubmitTexture(nint program,CanvasItem item,Texture2D texture,Rect2? source,bool filterClip,float* rect,float* paint,float* affine)
     {
         bool linear=item.UsesLinearTextureFilter();
         if(texture is not AtlasTexture&&source is null&&!linear)
         {
-            Gpu.s2_draw_affine(_gpu,program,_assets.Get(texture),rect,paint,affine);return;
+            DrawAffine(program,_assets.Get(texture),rect,paint,affine);return;
         }
         if(texture is AtlasTexture)
         {
@@ -106,7 +117,9 @@ internal sealed unsafe partial class PlayerHost
             clip[0]=(region.Position.X+x)/w;clip[1]=(region.Position.Y+y)/h;
             clip[2]=(region.End.X-x)/w;clip[3]=(region.End.Y-y)/h;
         }
-        Gpu.s2_draw_region(_gpu,program,_assets.Get(texture),rect,paint,affine,uv,clip,linear?1:0);
+        var handle=_assets.Get(texture);
+        if(paint[32]!=0)Gpu.s2_draw_vectors(_gpu,program,handle,rect,paint,affine,uv,clip,linear?1:0);
+        else Gpu.s2_draw_region(_gpu,program,handle,rect,paint,affine,uv,clip,linear?1:0);
     }
 
 }

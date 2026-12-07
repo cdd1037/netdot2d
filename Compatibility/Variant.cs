@@ -4,12 +4,12 @@ namespace Godot;
 /// <summary>Managed scalar metadata shared by the UI controls.</summary>
 public readonly record struct Variant
 {
-    public enum Type { Nil=0,Bool=1,Int=2,Float=3,String=4,Object=24,Dictionary=27 }
+    public enum Type { Nil=0,Bool=1,Int=2,Float=3,String=4,Vector2=5,Vector3=9,Vector4=12,Color=20,Object=24,Dictionary=27 }
     private readonly object? _value;
     private Variant(object? value)=>_value=value;
     public Type VariantType=>_value switch
     {
-        bool=>Type.Bool,long=>Type.Int,double=>Type.Float,string=>Type.String,GodotObject=>Type.Object,Collections.Dictionary=>Type.Dictionary,_=>Type.Nil
+        bool=>Type.Bool,long=>Type.Int,double=>Type.Float,string=>Type.String,Vector2=>Type.Vector2,Vector3=>Type.Vector3,Vector4=>Type.Vector4,Color=>Type.Color,GodotObject=>Type.Object,Collections.Dictionary=>Type.Dictionary,_=>Type.Nil
     };
     public static implicit operator Variant(string? value)=>new(value);
     public static implicit operator Variant(bool value)=>new(value);
@@ -19,6 +19,14 @@ public readonly record struct Variant
     public static implicit operator Variant(double value)=>new(value);
     public static implicit operator Variant(GodotObject? value)=>new(value);
     public static implicit operator Variant(Collections.Dictionary? value)=>new(value);
+    public static implicit operator Variant(Vector2 value)=>new(value);
+    public static implicit operator Variant(Vector3 value)=>new(value);
+    public static implicit operator Variant(Vector4 value)=>new(value);
+    public static implicit operator Variant(Color value)=>new(value);
+    public Vector2 AsVector2()=>_value is Vector2 value?value:default;
+    public Vector3 AsVector3()=>_value is Vector3 value?value:default;
+    public Vector4 AsVector4()=>_value is Vector4 value?value:default;
+    public Color AsColor()=>_value is Color value?value:default;
     public string AsString()=>_value is IFormattable f?f.ToString(null,CultureInfo.InvariantCulture):_value?.ToString()??"";
     public long AsInt64()=>_value switch
     {

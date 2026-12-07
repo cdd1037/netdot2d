@@ -443,6 +443,25 @@ Console.WriteLine("PASS pointer capture preview, toggle, drag-out and disabled d
     Check(first.GetShaderParameter("gain").VariantType==Variant.Type.Nil,"clearing material restores default program");
 }
 Console.WriteLine("PASS named shader identity, typed float uniforms and per-material state");
+{
+    var typed=new Shader("res://typed.gdshader","typed",["gain"],[.5f],["offset","channels","tint","weights"],
+        ["vec2","vec3","color","vec4"],[1,2,0,0,.1f,.2f,.3f,0,0,0,0,1,2,3,4,5]);
+    var a=new ShaderMaterial{Shader=typed};var b=new ShaderMaterial{Shader=typed};
+    a.SetShaderParameter("offset",new Vector2(-3,19));
+    a.SetShaderParameter("channels",new Vector3(1,2,3));
+    a.SetShaderParameter("tint",new Color(.5f,.25f,.75f));
+    a.SetShaderParameter("weights",new Vector4(5,4,3,2));
+    Check(a.VectorValues[..16].SequenceEqual(new float[]{-3,19,0,0,1,2,3,0,.5f,.25f,.75f,1,5,4,3,2})&&
+        b.GetShaderParameter("offset").AsVector2()==new Vector2(1,2)&&
+        b.GetShaderParameter("weights").AsVector4()==new Vector4(2,3,4,5),"typed uniforms use padded slots and independent defaults");
+    var before=a.GetShaderParameter("tint").AsColor();
+    try{a.SetShaderParameter("tint",new Vector3(1,2,3));throw new InvalidOperationException("wrong uniform rank accepted");}
+    catch(ArgumentException){}
+    Check(a.GetShaderParameter("tint").AsColor()==before,"bad uniform assignment is atomic");
+    a.Shader=null;a.Shader=typed;
+    Check(a.GetShaderParameter("offset").AsVector2()==new Vector2(1,2),"switching shader resets vectors");
+}
+Console.WriteLine("PASS vec2/vec3/vec4 and source_color defaults, padding and write isolation");
 using(var richTree=new SceneTree(_=>null))
 {
     var font=new FontFile("font",sz=>(sz*.75f,sz*.25f),(line,sz,width)=>line.Length*sz*.5f);

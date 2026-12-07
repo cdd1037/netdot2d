@@ -27,6 +27,13 @@ public class InputEventMouse:InputEventWithModifiers
         local.Position-=origin;
         return local;
     }
+    public InputEventMouse LocalTo(Transform2D transform)
+    {
+        var local=(InputEventMouse)MemberwiseClone();
+        local.Position=transform*Position;
+        if(local is InputEventMouseMotion motion)motion.Relative=transform.BasisXform(motion.Relative);
+        return local;
+    }
     public static MouseButtonMask MaskFor(MouseButton button)=>
         button is >= MouseButton.Left and <= MouseButton.Xbutton2?(MouseButtonMask)(1<<((int)button-1)):0;
 }
@@ -73,6 +80,7 @@ public class Viewport:Node
         }
     }
     public void EndGuiDrag()=>_dragData=default;
+    public Transform2D CanvasTransform=>Tree?.CanvasTransform??Transform2D.Identity;
     public Vector2 MousePosition {get;set;}
     public Func<Control?>? FocusOwner {get;set;}
     public Vector2 GetMousePosition()=>MousePosition;

@@ -631,14 +631,24 @@ public partial class Export : Node
         string path=shader.ResourcePath;
         string key=WriteShader(shader,path,here);
         var values=new Dictionary<string,float>(StringComparer.Ordinal);
+        var vectors=new Dictionary<string,float[]>(StringComparer.Ordinal);
         foreach(var item in shader.GetShaderUniformList())
         {
             var u=item.AsGodotDictionary();
             var name=u["name"].AsString();
             var value=mat.GetShaderParameter(name);
-            if(value.VariantType!=Variant.Type.Nil)values[name]=(float)value.AsDouble();
+            switch(value.VariantType)
+            {
+                case Variant.Type.Nil:break;
+                case Variant.Type.Float:case Variant.Type.Int:values[name]=(float)value.AsDouble();break;
+                case Variant.Type.Vector2:var v2=value.AsVector2();vectors[name]=[v2.X,v2.Y];break;
+                case Variant.Type.Vector3:var v3=value.AsVector3();vectors[name]=[v3.X,v3.Y,v3.Z];break;
+                case Variant.Type.Vector4:var v4=value.AsVector4();vectors[name]=[v4.X,v4.Y,v4.Z,v4.W];break;
+                case Variant.Type.Color:var c=value.AsColor();vectors[name]=[c.R,c.G,c.B,c.A];break;
+                default:throw new InvalidDataException($"{here}:{path}: unsupported shader uniform {name}");
+            }
         }
-        return new(key,values,path);
+        return new(key,values,path,vectors.Count==0?null:vectors);
     }
     private string WriteShader(Shader shader,string path,string here)
     {
@@ -647,8 +657,8 @@ public partial class Export : Node
         foreach(var item in shader.GetShaderUniformList())
         {
             var uniform=item.AsGodotDictionary();
-            if(uniform["type"].AsInt64()!=(int)Variant.Type.Float)
-                throw new InvalidDataException($"{here}:{path}: only float shader uniforms supported: {uniform["name"].AsString()}");
+            if((Variant.Type)uniform["type"].AsInt64() is not (Variant.Type.Float or Variant.Type.Vector2 or Variant.Type.Vector3 or Variant.Type.Vector4 or Variant.Type.Color))
+                throw new InvalidDataException($"{here}:{path}: unsupported uniform {uniform["name"].AsString()}");
         }
         byte[] src=Godot.FileAccess.GetFileAsBytes(path);
         if(src.Length==0)throw new InvalidDataException($"{here}: empty shader {path}");

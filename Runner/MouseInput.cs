@@ -144,7 +144,7 @@ internal sealed unsafe partial class PlayerHost
             for(var c=target;c is not null;c=c.Parent as Control)
             {
                 if(c.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore)continue;
-                c.ReceiveGuiInput(@event.LocalTo(c.GlobalPosition));
+                c.ReceiveGuiInput(@event.LocalTo(c.GetGlobalTransformWithCanvas().AffineInverse()));
                 if(c.GetTree()!=_tree||view.IsInputHandled()){intercepted=true;break;}
                 bool handled=@event switch
                 {
@@ -162,7 +162,7 @@ internal sealed unsafe partial class PlayerHost
         }
         else if(!intercepted&&@event is InputEventMouseMotion)
         {
-            if(_drag is {Editable:true} active&&active.IsVisibleInTree()&&active.CanProcess())active.MoveDrag(point.X,point.Y);
+            if(_drag is {Editable:true} active&&active.IsVisibleInTree()&&active.CanProcess()){var at=active.CanvasToLocal(point)+active.GlobalPosition;active.MoveDrag(at.X,at.Y);}
             MoveScrollBar(point.X,point.Y);
         }
     }

@@ -47,16 +47,16 @@ public class Node2D : CanvasItem
             Position=value.Origin;
         }
     }
-    // A plain Node or CanvasLayer breaks transform inheritance, as in Godot.
+    protected override Transform2D LocalCanvasTransform=>Transform;
     public Transform2D GlobalTransform
     {
-        get=>Parent is Node2D p?p.GlobalTransform*Transform:Transform;
-        set=>Transform=Parent is Node2D p?p.GlobalTransform.AffineInverse()*value:value;
+        get=>GetGlobalTransform();
+        set=>Transform=ParentCanvasItemTransform.AffineInverse()*value;
     }
     public Vector2 GlobalPosition
     {
-        get=>GlobalTransform.Origin;
-        set=>Position=Parent is Node2D p?p.ToLocal(value):value;
+        get=>GetGlobalTransform().Origin;
+        set=>Position=ParentCanvasItemTransform.AffineInverse()*value;
     }
     public float GlobalRotation
     {
@@ -64,11 +64,7 @@ public class Node2D : CanvasItem
     }
     public Vector2 ToGlobal(Vector2 point)=>GlobalTransform*point;
     public Vector2 ToLocal(Vector2 point)=>GlobalTransform.AffineInverse()*point;
-    public Transform2D GetCanvasTransform()
-    {
-        return HasCanvasLayer()?Transform2D.Identity:Tree?.CanvasTransform??Transform2D.Identity;
-    }
-    public Transform2D GetGlobalTransformWithCanvas()=>GetCanvasTransform()*GlobalTransform;
+
 }
 
 public class Camera2D : Node2D

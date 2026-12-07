@@ -121,12 +121,21 @@ namespace Slim2D.Runner
         private Shader CreateShader(string path,string id)
         {
             var desc=Program(id).Desc;
-            return new Shader(path,id,desc.Names,desc.Defaults);
+            return new Shader(path,id,desc.Names,desc.Defaults,desc.VectorNames,desc.VectorKinds,desc.VectorDefaults);
         }
         public ShaderMaterial Material(MaterialRecord meta)
         {
             var material=new ShaderMaterial { Shader=meta.SourcePath is {} path?ShaderFor(path,meta.Shader):CreateShader("",meta.Shader) };
             foreach(var (n,v) in meta.Params)material.SetShaderParameter(n,v);
+            if(meta.VectorParams is not null)
+                foreach(var (name,v) in meta.VectorParams)
+                    material.SetShaderParameter(name,v.Length switch
+                    {
+                        2=>(Variant)new Vector2(v[0],v[1]),
+                        3=>(Variant)new Vector3(v[0],v[1],v[2]),
+                        4=>(Variant)new Vector4(v[0],v[1],v[2],v[3]),
+                        _=>throw new InvalidDataException("invalid packed shader uniform")
+                    });
             return material;
         }
         private static bool IsSpirv(byte[] x)=>x.Length>=20 && x.Length%4==0 &&
@@ -338,7 +347,17 @@ namespace Slim2D.Runner
             var nodes=new List<Node>();
             static void Flatten(Node n,List<Node> into){into.Add(n);foreach(var c in n.Children)Flatten(c,into);}
             foreach(var child in _tree.Root.Children)Flatten(child,nodes);
-            _nodes=nodes.ToArray();_ordered=_nodes.OrderBy(Layer).ThenBy(CanvasZ).ToArray();
+            _nodes=nodes.ToArray();
+            var paintNodes=new List<Node>(nodes.Count);
+            static bool Behind(Node n)=>n is CanvasItem {ShowBehindParent:true,Parent:CanvasItem};
+            static void FlattenPaint(Node n,List<Node> into)
+            {
+                foreach(var child in n.Children)if(Behind(child))FlattenPaint(child,into);
+                into.Add(n);
+                foreach(var child in n.Children)if(!Behind(child))FlattenPaint(child,into);
+            }
+            foreach(var child in _tree.Root.Children)FlattenPaint(child,paintNodes);
+            _ordered=paintNodes.OrderBy(Layer).ThenBy(CanvasZ).ToArray();
             var previous=_focus?.Focused;
             _focus=new(_nodes.OfType<Control>().ToArray());_focus.Attach();_focus.Retain(previous);
             if(_armed!=null&&!_nodes.Contains(_armed))_armed=null;
@@ -508,23 +527,24 @@ namespace Slim2D.Runner
             UiRect? activeClip=null;
             SetClip(null,ref activeClip);
             float* rect=stackalloc float[4];
-            float* paint=stackalloc float[8];
+            float* paint=stackalloc float[33];
             float* affine=stackalloc float[6];
             var surface=_surface.Transform;
-            var view=surface*_tree!.CanvasTransform;
             foreach(var n in _ordered)
             {
+                if(n is CanvasItem notification)notification.FlushCanvasTransformNotification();
                 if(!n.IsDialogBranchVisible())continue;
                 Texture2D? drawTexture=null;
                 var transform=surface;
                 if(n is Control control)
                 {
                     var clipping=control.AncestorClip();
-                    if(control is ItemList or RichTextLabel or TextEdit or Tree or Label {ClipText:true})clipping=clipping?.Intersect(control.Bounds)??control.Bounds;
+                    if(control is ItemList or RichTextLabel or TextEdit or Tree or Label {ClipText:true})clipping=clipping?.Intersect(control.CanvasBounds(control.Size))??control.CanvasBounds(control.Size);
                     if(control.IsVisibleInTree()&&SetClip(clipping,ref activeClip))
                     {
-                        PaintControl(control,surface,rect,paint,affine);
-                        PaintDrawList(control,surface*new Transform2D(0,control.GlobalPosition),rect,paint,affine);
+                        var controlTransform=surface*control.GetGlobalTransformWithCanvas();
+                        PaintControl(control,controlTransform,rect,paint,affine);
+                        PaintDrawList(control,controlTransform,rect,paint,affine);
                     }
                     continue;
                 }
@@ -532,27 +552,27 @@ namespace Slim2D.Runner
                 if(n is CanvasItem hidden&&!hidden.IsVisibleInTree())continue;
                 if(n is Node2D canvas)
                 {
-                    PaintDrawList(canvas,(canvas.HasCanvasLayer()?surface:view)*canvas.GlobalTransform,rect,paint,affine);
+                    PaintDrawList(canvas,surface*canvas.GetGlobalTransformWithCanvas(),rect,paint,affine);
                 }
                 if(n is TileMapLayer {Enabled:true,Visible:true} map&&_tiles.TryGetValue(map,out var mesh))
                 {
                     if(mesh.Buffer!=0)
                     {
                         SetTint(paint,map.ResolveModulation());
-                        PaintTiles(mesh,(map.HasCanvasLayer()?surface:view)*map.GlobalTransform,CanvasPipeline(map,paint,true),paint);
+                        PaintTiles(mesh,surface*map.GetGlobalTransformWithCanvas(),CanvasPipeline(map,paint,true),paint);
                     }
                     continue;
                 }
                 if(n is Sprite2D {Visible:true,Texture:{} a} s)
                 {
-                    transform=(s.HasCanvasLayer()?surface:view)*s.GlobalTransform;
+                    transform=surface*s.GetGlobalTransformWithCanvas();
                     rect[0]=s.Centered?-a.GetWidth()/2f:0;
                     rect[1]=s.Centered?-a.GetHeight()/2f:0;
                     rect[2]=a.GetWidth();rect[3]=a.GetHeight();drawTexture=a;
                 }
                 else if(n is AnimatedSprite2D {Visible:true,CurrentTexture:{} frame} animated)
                 {
-                    transform=(animated.HasCanvasLayer()?surface:view)*animated.GlobalTransform;
+                    transform=surface*animated.GetGlobalTransformWithCanvas();
                     rect[0]=animated.Offset.X-(animated.Centered?frame.GetWidth()/2f:0);
                     rect[1]=animated.Offset.Y-(animated.Centered?frame.GetHeight()/2f:0);
                     rect[2]=frame.GetWidth();rect[3]=frame.GetHeight();drawTexture=frame;

@@ -8,10 +8,13 @@ import re
 import sys
 
 HEADER = "#version 450\n#define PI 3.14159265358979323846\n#define TAU 6.28318530717958647692\n#define E 2.71828182845904523536\n"
+NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?"
 DECL = re.compile(
-    r"\s*(?:(shader_type)\s+(\w+)\s*;|(render_mode)\s+([\w,\s]+);"
-    r"|(uniform)\s+float\s+([A-Za-z_]\w*)(?:\s*=\s*([-+]?\d+(?:\.\d+)?(?:[Ee][-+]?\d+)?))?\s*;"
-    r"|(void)\s+(vertex|fragment)\s*\(\s*\)\s*\{)"
+    r"\s*(?:shader_type\s+(?P<shader>\w+)\s*;|render_mode\s+(?P<mode>[\w,\s]+);"
+    r"|uniform\s+(?P<type>float|vec[234])\s+(?P<name>[A-Za-z_]\w*)"
+    r"(?:\s*:\s*(?P<hint>source_color))?(?:\s*=\s*(?P<default>[^;]+))?\s*;"
+    r"|void\s+(?P<stage>vertex|fragment)\s*\(\s*\)\s*\{"
+    r"|(?P<helper>(?:bool|float|int|vec[234])\s+(?P<helpername>[A-Za-z_]\w*)\s*\([^(){};]*\))\s*\{)"
 )
 BLOCKED = re.compile(r"\b(?:SCREEN_UV|SCREEN_PIXEL_SIZE|hint_screen_texture|TIME|"
                      r"LIGHT\w*|MODEL_MATRIX|CANVAS_MATRIX|SCREEN_MATRIX|INSTANCE_CUSTOM|"
@@ -19,7 +22,8 @@ BLOCKED = re.compile(r"\b(?:SCREEN_UV|SCREEN_PIXEL_SIZE|hint_screen_texture|TIME
 def parse(src, path):
     src = re.sub(r"//[^\n]*|/\*.*?\*/",lambda m: re.sub(r"[^\n]"," ",m[0]),src,flags=re.S)
     at = 0
-    names, defaults, modes, bodies = [], [], None, {}
+    names, defaults, vector_names, vector_kinds, vector_defaults = [], [], [], [], []
+    modes, bodies, helpers, helper_names = None, {}, [], set()
     shader_type = None
     while src[at:].strip():
         m = DECL.match(src,at)
@@ -27,29 +31,57 @@ def parse(src, path):
             pos=at+len(src[at:])-len(src[at:].lstrip())
             raise ValueError(f"{path}:{src.count(chr(10),0,pos)+1}: declaration outside supported shader profile")
         at = m.end()
-        if m[1]:
-            if shader_type is not None or m[2] != "canvas_item": raise ValueError(f"{path}: expected one shader_type canvas_item")
-            shader_type=m[2]
-        elif m[3]:
+        if m["shader"]:
+            if shader_type is not None or m["shader"] != "canvas_item":
+                raise ValueError(f"{path}: expected one shader_type canvas_item")
+            shader_type=m["shader"]
+        elif m["mode"]:
             if modes is not None: raise ValueError(f"{path}: duplicate render_mode")
-            modes=[x.strip() for x in m[4].split(",")]
-        elif m[5]:
-            if m[6] in names or len(names)>=4 or m[6] != m[6].lower() or m[6].startswith("s2_"):
-                raise ValueError(f"{path}: unsupported/duplicate uniform {m[6]}")
-            names.append(m[6]); defaults.append(float(m[7] if m[7] is not None else 0))
+            modes=[x.strip() for x in m["mode"].split(",")]
+        elif m["type"]:
+            kind,name,default=m["type"],m["name"],(m["default"] or "").strip()
+            if name in names or name in vector_names or name != name.lower() or name.startswith("s2_"):
+                raise ValueError(f"{path}: unsupported/duplicate uniform {name}")
+            if m["hint"] and kind!="vec4": raise ValueError(f"{path}: source_color requires vec4")
+            if kind=="float":
+                if len(names)>=4 or default and not re.fullmatch(NUMBER,default):
+                    raise ValueError(f"{path}: unsupported float uniform {name}")
+                names.append(name)
+                defaults.append(float(default or 0))
+            else:
+                n=int(kind[-1])
+                if len(vector_names)>=6: raise ValueError(f"{path}: too many vector uniforms")
+                if default:
+                    vector=re.fullmatch(kind+r"\s*\((.*)\)",default,re.S)
+                    parts=[p.strip() for p in vector[1].split(",")] if vector else []
+                    if len(parts) not in (1,n) or not all(re.fullmatch(NUMBER,p) for p in parts):
+                        raise ValueError(f"{path}: unsupported default for {name}")
+                    values=[float(p) for p in parts]
+                    if len(values)==1: values*=n
+                else:
+                    values=[0.0]*n
+                vector_names.append(name)
+                vector_kinds.append("color" if m["hint"] else kind)
+                vector_defaults.extend(values+[0.0]*(4-n))
         else:
             begin, depth = at, 1
             while at < len(src) and depth:
                 depth += (src[at]=="{")-(src[at]=="}")
                 at+=1
-            if depth or m[9] in bodies: raise ValueError(f"{path}: invalid {m[9]} declaration")
+            tag=m["stage"] or m["helpername"]
+            if depth or tag in bodies or tag in helper_names or tag.startswith("s2_") or tag=="main":
+                raise ValueError(f"{path}: invalid {tag} declaration")
             body=src[begin:at-1]
             blocked=BLOCKED.search(body)
             if "#" in body or blocked:
                 name=blocked[0] if blocked else "preprocessor"
                 location=begin+(blocked.start() if blocked else body.index("#"))
                 raise ValueError(f"{path}:{src.count(chr(10),0,location)+1}: unsupported {name}")
-            bodies[m[9]]=(body,src.count("\n",0,begin)+1)
+            if m["helper"]:
+                helper_names.add(tag)
+                helpers.append(f'#line {src.count(chr(10),0,begin)+1}\n{m["helper"]}{{{body}}}\n')
+            else:
+                bodies[tag]=(body,src.count("\n",0,begin)+1)
     if shader_type is None: raise ValueError(f"{path}: missing shader_type")
     modes=modes or []
     blend_modes={"blend_mix":0,"blend_add":1,"blend_disabled":2}
@@ -57,15 +89,19 @@ def parse(src, path):
     for m in modes:
         if m not in blend_modes and m!="unshaded": raise ValueError(f"{path}: unsupported render mode {m}")
     if len(blends)>1: raise ValueError(f"{path}: multiple blend modes")
-    return names, defaults,bodies,blends[0] if blends else 0
+    return names,defaults,vector_names,vector_kinds,vector_defaults,bodies,helpers,blends[0] if blends else 0
 
-def stage_source(names,bodies,is_vertex,default=False):
+def stage_source(names,vector_names,vector_kinds,bodies,helpers,is_vertex):
     defs="".join(f"#define {name} s2_values[{i}]\n" for i,name in enumerate(names))
+    vector_member=" vec4 s2_vectors[6];" if vector_names else ""
+    swizzle={"vec2":".xy","vec3":".xyz","vec4":"","color":""}
+    defs+="".join(f"#define {name} s2_vectors[{i}]{swizzle[kind]}\n"
+                  for i,(name,kind) in enumerate(zip(vector_names,vector_kinds)))+"".join(helpers)
     body,line = bodies.get("vertex" if is_vertex else "fragment",("",1))
     piece=f"#line {line}\n{body}\n#line 10000\n"
     if is_vertex:
         return HEADER+"""
-layout(set=1,binding=0,std140) uniform Geometry {vec4 s2_rect; vec4 s2_canvas; vec4 s2_values; vec4 s2_basis; vec4 s2_uv_rect;};
+layout(set=1,binding=0,std140) uniform Geometry {vec4 s2_rect; vec4 s2_canvas; vec4 s2_values; vec4 s2_basis; vec4 s2_uv_rect;"""+vector_member+"""};
 layout(location=0) out vec2 s2_uv;
 layout(location=1) out vec4 s2_color;
 vec2 VERTEX; vec2 UV; vec4 COLOR;
@@ -82,7 +118,7 @@ void main(){
 """
     return HEADER+"""
 layout(set=2,binding=0) uniform sampler2D TEXTURE;
-layout(set=3,binding=0,std140) uniform Paint {vec4 s2_tint; vec4 s2_values; vec4 s2_clip;};
+layout(set=3,binding=0,std140) uniform Paint {vec4 s2_tint; vec4 s2_values; vec4 s2_clip;"""+vector_member+"""};
 layout(location=0) in vec2 s2_uv;
 layout(location=1) in vec4 s2_color;
 layout(location=0) out vec4 s2_out;
@@ -137,22 +173,22 @@ class Compiler:
 
 def run(root):
     # Parse every external shader before writing the manifest.
-    collected=[("default","builtin",([],[],{},0))]
+    collected=[("default","builtin",([],[],[],[],[],{},[],0))]
     scene=json.loads((root/"scene.json").read_text())
     node_lists=[scene["Nodes"],*(scene.get("Scenes") or {}).values()]
     if any(n.get("Tiles") and n["Tiles"]["Cells"] for nodes in node_lists for n in nodes):
-        collected.append(("tiles","builtin tiles",([],[],{},0)))
+        collected.append(("tiles","builtin tiles",([],[],[],[],[],{},[],0)))
     for p in sorted((root/"shader-source").glob("*.gdshader")):
         path=p.with_suffix(".path").read_text()
         collected.append((p.stem,path,parse(p.read_text(),path)))
     program=root/"programs"; program.mkdir(exist_ok=True)
     c=Compiler()
     try:
-        for key,path,(names,defaults,bodies,blend) in collected:
+        for key,path,(names,defaults,vector_names,vector_kinds,vector_defaults,bodies,helpers,blend) in collected:
             for i,suffix in enumerate(("vert","frag")):
-                c.compile(i,TILES_VERTEX if i==0 and key=="tiles" else stage_source(names,bodies,i==0),path,strpath(program,key,suffix))
-            (program/(key+".json")).write_text(json.dumps(dict(Blend=blend,Names=names,Defaults=defaults),separators=(",",":"),allow_nan=False))
-            print("SHADER",path,"uniforms",len(names))
+                c.compile(i,TILES_VERTEX if i==0 and key=="tiles" else stage_source(names,vector_names,vector_kinds,bodies,helpers,i==0),path,strpath(program,key,suffix))
+            (program/(key+".json")).write_text(json.dumps(dict(Blend=blend,Names=names,Defaults=defaults,VectorNames=vector_names,VectorKinds=vector_kinds,VectorDefaults=vector_defaults),separators=(",",":"),allow_nan=False))
+            print("SHADER",path,"uniforms",len(names)+len(vector_names))
     finally:c.close()
 def strpath(out,key,stage): return out/(key+"."+stage+".spv")
 if __name__=="__main__":

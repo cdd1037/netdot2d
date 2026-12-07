@@ -12,27 +12,39 @@ public sealed class CanvasItemMaterial:Material
     public BlendModeEnum BlendMode {get;set;}
 }
 
-public sealed class Shader:GodotObject
+public sealed class Shader:GodotObject,IDisposable
 {
     public string ResourcePath {get;}
     public string ProgramId {get;}
     internal readonly Dictionary<string,int> Indexes;
     internal readonly float[] Defaults;
-    public Shader(string path,string id,string[] names,float[] defaults)
+    internal readonly Dictionary<string,int> VectorIndexes;
+    internal readonly float[] VectorDefaults;
+    internal readonly string[] VectorKinds;
+    public Shader(string path,string id,string[] names,float[] defaults,string[]? vectorNames=null,string[]? vectorKinds=null,float[]? vectorDefaults=null)
     {
-        if(names.Length>4||defaults.Length!=names.Length||defaults.Any(v=>!float.IsFinite(v)))
+        vectorNames??=[];vectorKinds??=[];vectorDefaults??=[];
+        if(names.Length>4||defaults.Length!=names.Length||defaults.Any(v=>!float.IsFinite(v))||
+            vectorNames.Length>6||vectorKinds.Length!=vectorNames.Length||vectorDefaults.Length!=4*vectorNames.Length||
+            vectorDefaults.Any(v=>!float.IsFinite(v))||vectorKinds.Any(k=>k is not ("vec2" or "vec3" or "vec4" or "color"))||
+            vectorNames.Intersect(names,StringComparer.Ordinal).Any())
             throw new InvalidDataException("Invalid shader ABI");
         ResourcePath=path;ProgramId=id;
         Indexes=names.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
-        Defaults=(float[])defaults.Clone();
+        VectorIndexes=vectorNames.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
+        Defaults=(float[])defaults.Clone();VectorDefaults=(float[])vectorDefaults.Clone();
+        VectorKinds=(string[])vectorKinds.Clone();
     }
+    public void Dispose()=>GC.SuppressFinalize(this);
 }
 
 public sealed class ShaderMaterial:Material
 {
     private Shader? _shader;
     private readonly float[] _values=new float[4];
+    private float[] _vectorValues=[];
     public ReadOnlySpan<float> Values=>_values;
+    public ReadOnlySpan<float> VectorValues=>_vectorValues;
     public Shader? Shader
     {
         get=>_shader;
@@ -41,15 +53,54 @@ public sealed class ShaderMaterial:Material
             if(value==_shader)return;
             _shader=value;Array.Clear(_values);
             value?.Defaults.CopyTo(_values,0);
+            _vectorValues=value?.VectorDefaults.Length>0?new float[24]:[];
+            value?.VectorDefaults.CopyTo(_vectorValues,0);
         }
     }
     public void SetShaderParameter(string parameter,Variant value)
     {
-        float scalar=value.VariantType is Variant.Type.Float or Variant.Type.Int?(float)value.AsDouble():float.NaN;
-        if(!float.IsFinite(scalar)||_shader is null||!_shader.Indexes.TryGetValue(parameter,out int slot))
-            throw new ArgumentException($"Shader {_shader?.ResourcePath}: invalid shader parameter {parameter}");
-        _values[slot]=scalar;
+        if(_shader is not null)
+        {
+            if(_shader.Indexes.TryGetValue(parameter,out int scalarSlot)&&value.VariantType is Variant.Type.Float or Variant.Type.Int)
+            {
+                float scalar=(float)value.AsDouble();
+                if(float.IsFinite(scalar)){_values[scalarSlot]=scalar;return;}
+            }
+            if(_shader.VectorIndexes.TryGetValue(parameter,out int slot))
+            {
+                var v=(_shader.VectorKinds[slot],value.VariantType) switch
+                {
+                    ("vec2",Variant.Type.Vector2)=>Expand(value.AsVector2()),
+                    ("vec3",Variant.Type.Vector3)=>Expand(value.AsVector3()),
+                    ("vec4" or "color",Variant.Type.Vector4)=>value.AsVector4(),
+                    ("color",Variant.Type.Color)=>Expand(value.AsColor()),
+                    _=>new Vector4(float.NaN,0,0,0)
+                };
+                if(float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z)&&float.IsFinite(v.W))
+                {
+                    var dest=_vectorValues.AsSpan(slot*4,4);
+                    dest[0]=v.X;dest[1]=v.Y;dest[2]=v.Z;dest[3]=v.W;
+                    return;
+                }
+            }
+        }
+        throw new ArgumentException($"Shader {_shader?.ResourcePath}: invalid shader parameter {parameter}");
     }
-    public Variant GetShaderParameter(string parameter)=>
-        _shader is not null&&_shader.Indexes.TryGetValue(parameter,out int slot)?(Variant)_values[slot]:default;
+    public Variant GetShaderParameter(string parameter)
+    {
+        if(_shader is null)return default;
+        if(_shader.Indexes.TryGetValue(parameter,out int slot))return _values[slot];
+        if(!_shader.VectorIndexes.TryGetValue(parameter,out slot))return default;
+        var a=_vectorValues.AsSpan(slot*4,4);
+        return _shader.VectorKinds[slot] switch
+        {
+            "vec2"=>(Variant)new Vector2(a[0],a[1]),
+            "vec3"=>(Variant)new Vector3(a[0],a[1],a[2]),
+            "color"=>(Variant)new Color(a[0],a[1],a[2],a[3]),
+            _=>(Variant)new Vector4(a[0],a[1],a[2],a[3])
+        };
+    }
+    private static Vector4 Expand(Vector2 v)=>new(v.X,v.Y,0,0);
+    private static Vector4 Expand(Vector3 v)=>new(v.X,v.Y,v.Z,0);
+    private static Vector4 Expand(Color v)=>new(v.R,v.G,v.B,v.A);
 }

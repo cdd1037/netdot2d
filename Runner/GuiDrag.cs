@@ -20,7 +20,7 @@ internal sealed unsafe partial class PlayerHost
                 try
                 {
                     if(!rawHandled&&DragSourceIsAvailable()&&DropTarget(point) is {} target)
-                        target._DropData(point-target.GlobalPosition,view.GuiGetDragData());
+                        target._DropData(target.CanvasToLocal(point),view.GuiGetDragData());
                 }
                 finally{FinishGuiDrag();}
             }
@@ -42,7 +42,7 @@ internal sealed unsafe partial class PlayerHost
         for(var candidate=press.Target;candidate is not null;candidate=candidate.Parent as Control)
         {
             if(!candidate.CanProcess()||candidate.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore)continue;
-            if(view.BeginGuiDrag(candidate,press.Position-candidate.GlobalPosition,out var preview))
+            if(view.BeginGuiDrag(candidate,candidate.CanvasToLocal(press.Position),out var preview))
             {
                 if(candidate.GetTree()!=_tree){preview?.Free();FinishGuiDrag();return true;}
                 _guiDragSource=candidate;
@@ -73,7 +73,7 @@ internal sealed unsafe partial class PlayerHost
         for(var current=HitMouse(point);current is not null;current=current.Parent as Control)
         {
             var filter=current.GetMouseFilterWithOverride();
-            if(filter!=Control.MouseFilterEnum.Ignore&&current.CanProcess()&&current._CanDropData(point-current.GlobalPosition,data))
+            if(filter!=Control.MouseFilterEnum.Ignore&&current.CanProcess()&&current._CanDropData(current.CanvasToLocal(point),data))
                 return current.GetTree()==_tree?current:null;
             if(filter==Control.MouseFilterEnum.Stop)break;
         }
