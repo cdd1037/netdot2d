@@ -19,6 +19,7 @@ public sealed class SceneTree : IDisposable
 {
     private readonly Func<string,PackedScene?> _loader;
     private readonly Func<string,Texture2D?>? _loadTexture;
+    private readonly Func<string,Shader?>? _loadShader;
     private readonly Queue<Action> _deferred=[];
     private readonly Queue<Node> _free=[];
     private Node? _pending;
@@ -75,9 +76,9 @@ public sealed class SceneTree : IDisposable
     public Action<Node>? PrepareAttach{get;set;}
     public bool QuitRequested{get;private set;}
     public int ExitCode{get;private set;}
-    public SceneTree(Func<string,PackedScene?> loader,Func<string,Texture2D?>? loadTexture=null)
+    public SceneTree(Func<string,PackedScene?> loader,Func<string,Texture2D?>? loadTexture=null,Func<string,Shader?>? loadShader=null)
     {
-        _loader=loader;_loadTexture=loadTexture;Active=this;
+        _loader=loader;_loadTexture=loadTexture;_loadShader=loadShader;Active=this;
         Root=new(){Name="root",Tree=this,ReadyInTree=true};
     }
     public void Quit(int exitCode=0){QuitRequested=true;ExitCode=exitCode;}
@@ -106,7 +107,7 @@ public sealed class SceneTree : IDisposable
     {
         if(_projectFontResource is { } font&&font.ResourcePath==path)return font;
         if(_projectFontResource is FontVariation variation&&variation.BaseFont.ResourcePath==path)return variation.BaseFont;
-        return (object?)GetScene(path)??_loadTexture?.Invoke(path);
+        return (object?)GetScene(path)??(object?)_loadTexture?.Invoke(path)??_loadShader?.Invoke(path);
     }
     internal void Defer(Action a)=>_deferred.Enqueue(a);
     internal void Queue(Node n)=>_free.Enqueue(n);

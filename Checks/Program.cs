@@ -426,6 +426,23 @@ Console.WriteLine("PASS texture progress crop, bounds change, offset and silent 
     Check(button.GetDrawMode()==BaseButton.DrawMode.Disabled,"disabled overrides hover state");
 }
 Console.WriteLine("PASS pointer capture preview, toggle, drag-out and disabled draw modes");
+{
+    const string path="res://vision.gdshader";
+    var shader=new Shader(path,"abc",["gain"],[.4f]);
+    using var shaderTree=new SceneTree(_=>null,loadShader:name=>name==path?shader:null);
+    var first=new ShaderMaterial {Shader=GD.Load<Shader>(path)};
+    var second=new ShaderMaterial {Shader=shader};
+    first.SetShaderParameter("gain",.25f);
+    Check(first.GetShaderParameter("gain").AsDouble()==.25f&&second.GetShaderParameter("gain").AsDouble()==.4f&&
+        ReferenceEquals(first.Shader,second.Shader)&&GD.Load<Shader>("res://other.gdshader")==null,"named shader identity and isolated materials");
+    bool rejected=false;
+    try{first.SetShaderParameter("gain","not a number");}
+    catch(ArgumentException){rejected=true;}
+    Check(rejected,"reject unsupported uniform value type");
+    first.Shader=null;
+    Check(first.GetShaderParameter("gain").VariantType==Variant.Type.Nil,"clearing material restores default program");
+}
+Console.WriteLine("PASS named shader identity, typed float uniforms and per-material state");
 var launchPack=Path.Combine(Path.GetTempPath(),"slim pack","fixture");
 ProjectSettings.ConfigurePaths(launchPack,"custom/project");
 Check(ProjectSettings.GlobalizePath("res://")==launchPack&&

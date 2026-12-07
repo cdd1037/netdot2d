@@ -9,10 +9,10 @@ internal sealed unsafe partial class PlayerHost
         var material=item.ResolveMaterial();
         var shader=material as ShaderMaterial;
         for(int i=0;i<4;i++)paint[4+i]=shader is null?0:shader.Values[i];
-        if(shader is not null)
+        if(shader?.Shader is {} shaderAsset)
         {
             if(tiles)throw new NotSupportedException("external shaders on instanced TileMapLayer");
-            return _assets.Program(shader.ShaderId).Handle;
+            return _assets.Program(shaderAsset.ProgramId).Handle;
         }
         int? blend=(material as CanvasItemMaterial)?.BlendMode switch
         {

@@ -104,10 +104,27 @@ namespace Slim2D.Runner
             }
             return p;
         }
+        private readonly Dictionary<string,Shader> _namedShaders=new(StringComparer.Ordinal);
+        public Shader? LoadNamedShader(IReadOnlyDictionary<string,string>? index,string path)
+        {
+            if(index is null||!index.TryGetValue(path,out string? id))return null;
+            return ShaderFor(path,id);
+        }
+        private Shader ShaderFor(string path,string id)
+        {
+            if(!PackResourcePath.IsShader(path))throw new InvalidDataException("invalid shader resource path");
+            if(_namedShaders.TryGetValue(path,out var shader))
+                return shader.ProgramId==id?shader:throw new InvalidDataException($"conflicting shader resource {path}");
+            return _namedShaders[path]=CreateShader(path,id);
+        }
+        private Shader CreateShader(string path,string id)
+        {
+            var desc=Program(id).Desc;
+            return new Shader(path,id,desc.Names,desc.Defaults);
+        }
         public ShaderMaterial Material(MaterialRecord meta)
         {
-            var desc=Program(meta.Shader).Desc;
-            var material=new ShaderMaterial(meta.Shader,desc.Names,desc.Defaults);
+            var material=new ShaderMaterial { Shader=meta.SourcePath is {} path?ShaderFor(path,meta.Shader):CreateShader("",meta.Shader) };
             foreach(var (n,v) in meta.Params)material.SetShaderParameter(n,v);
             return material;
         }
@@ -155,6 +172,8 @@ namespace Slim2D.Runner
         public PlayerHost(ScenePack pack,string directory,bool live)
         {
             ProjectSettings.ConfigurePaths(directory,pack.UserData);
+            if(pack.Shaders?.Any(entry=>!PackResourcePath.IsShader(entry.Key)||entry.Value is not {Length:64}||!entry.Value.All(char.IsAsciiHexDigitLower))==true)
+                throw new InvalidDataException("invalid named shader index");
             if(pack.Textures?.Any(entry=>!PackResourcePath.IsTexture(entry.Key))==true)
                 throw new InvalidDataException("invalid res:// texture index");
             _baseWidth=_width=pack.Width;_baseHeight=_height=pack.Height;_canvas=pack.Canvas;
@@ -186,7 +205,7 @@ namespace Slim2D.Runner
                 {
                     if(path==pack.EntryScene)return new PackedScene(()=>BuildNodes(pack.Nodes));
                     return pack.Scenes?.TryGetValue(path,out var nodes)==true?new PackedScene(()=>BuildNodes(nodes)):null;
-                },path=>_assets.LoadNamed(pack.Textures,path)){ViewportSize=_surface.LogicalSize};
+                },path=>_assets.LoadNamed(pack.Textures,path),path=>_assets.LoadNamedShader(pack.Shaders,path)){ViewportSize=_surface.LogicalSize};
 #if SLIM2D_TEXT
                 if(pack.ProjectFont is {} font)
                 {
@@ -495,7 +514,7 @@ namespace Slim2D.Runner
                     continue;
                 }
                 SetClip(null,ref activeClip);
-                if(n is Node2D canvas and not AnimatedSprite2D {Visible:false} and not TileMapLayer {Visible:false})
+                if(n is Node2D canvas and not Sprite2D {Visible:false} and not AnimatedSprite2D {Visible:false} and not TileMapLayer {Visible:false})
                 {
                     PaintDrawList(canvas,(canvas.HasCanvasLayer()?surface:view)*canvas.GlobalTransform,rect,paint,affine);
                 }
@@ -508,7 +527,7 @@ namespace Slim2D.Runner
                     }
                     continue;
                 }
-                if(n is Sprite2D {Texture:{} a} s)
+                if(n is Sprite2D {Visible:true,Texture:{} a} s)
                 {
                     transform=(s.HasCanvasLayer()?surface:view)*s.GlobalTransform;
                     rect[0]=s.Centered?-a.GetWidth()/2f:0;

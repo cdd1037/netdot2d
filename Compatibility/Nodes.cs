@@ -15,6 +15,8 @@ public readonly record struct Vector2(float X, float Y)
 
 public static partial class Mathf
 {
+    public const float Pi=MathF.PI;
+    public static float DegToRad(float degrees)=>degrees*(MathF.PI/180);
     public static int CeilToInt(float value)=>(int)MathF.Ceiling(value);
     public static int FloorToInt(float value)=>(int)MathF.Floor(value);
 }
@@ -277,5 +279,6 @@ public class Texture2D(string asset,int width,int height,string resourcePath="")
 public class Sprite2D : Node2D
 {
     public Texture2D? Texture {get;set;}
+    public bool Visible {get;set;}=true;
     public bool Centered {get;set;}=true;
 }

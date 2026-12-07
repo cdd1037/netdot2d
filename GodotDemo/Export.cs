@@ -9,6 +9,7 @@ public partial class Export : Node
     private readonly SortedDictionary<string,SortedDictionary<string,string>> _scripts = new(StringComparer.Ordinal);
     private readonly List<NodeRecord> _nodes=[];
     private readonly Dictionary<Node,int> _indices=new();
+    private readonly SortedDictionary<string,string> _shaders=new(StringComparer.Ordinal);
     private string _out = "";
     public override void _Ready()
     {
@@ -16,7 +17,7 @@ public partial class Export : Node
         {
             var args=OS.GetCmdlineUserArgs();
             if(args.Length<2 || !args[0].StartsWith("res://",StringComparison.Ordinal))
-                throw new ArgumentException("Usage: -- res://Main.tscn OUTPUT_DIRECTORY [res://Extra.tscn ...] [--texture res://Image.svg ...]");
+                throw new ArgumentException("Usage: -- res://Main.tscn OUTPUT_DIRECTORY [res://Extra.tscn ...] [--texture res://Image.svg ...] [--shader res://Effect.gdshader ...]");
             _out=Path.GetFullPath(args[1]);
             if(Directory.Exists(_out) && Directory.EnumerateFileSystemEntries(_out).Any())
                 throw new IOException("Output directory must be empty");
@@ -35,16 +36,24 @@ public partial class Export : Node
                     if(textures.ContainsKey(path))throw new InvalidDataException($"duplicate texture path {path}");
                     textures.Add(path,ExportNamedTexture(path));
                 }
+                else if(path=="--shader")
+                {
+                    if(++i==args.Length)throw new InvalidDataException("--shader requires a res:// .gdshader path");
+                    path=args[i];
+                    if(!PackResourcePath.IsShader(path)||ResourceLoader.Load<Shader>(path) is not {} shader)
+                        throw new InvalidDataException($"--shader: expected an external Godot shader: {path}");
+                    WriteShader(shader,path,"--shader");
+                }
                 else if(!extra.TryAdd(path,ExportScene(path)))
                     throw new InvalidDataException($"duplicate scene path {path}");
             }
             var scenes=extra.ToDictionary(c=>c.Key,c=>c.Value,StringComparer.Ordinal);
             var pack=new ScenePack(7,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
                 (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),nodes,ReadActions(),
-                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0],projectFont,textures.Count>0?textures.ToDictionary():null);
+                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0],projectFont,textures.Count>0?textures.ToDictionary():null,_shaders.Count>0?_shaders.ToDictionary():null);
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
             WriteBindings();
-            GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count} named_textures={textures.Count}");
+            GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count} named_textures={textures.Count} named_shaders={_shaders.Count}");
             GetTree().Quit();
         }
         catch(Exception e){ GD.PushError(e.Message); GetTree().Quit(1); }
@@ -618,25 +627,38 @@ public partial class Export : Node
         if(s.Centered || s.Material is not ShaderMaterial {Shader:{} shader} mat)
             throw new InvalidDataException($"{here}: only ShaderMaterial on uncentered Sprite2D is supported");
         string path=shader.ResourcePath;
-        if(!path.StartsWith("res://",StringComparison.Ordinal) || !path.EndsWith(".gdshader",StringComparison.Ordinal))
-            throw new InvalidDataException($"{here}: shader must be an external .gdshader");
-        byte[] src=Godot.FileAccess.GetFileAsBytes(path);
-        if(src.Length==0)throw new InvalidDataException($"{here}: empty shader {path}");
-        string key=Convert.ToHexString(SHA256.HashData(src)).ToLowerInvariant();
-        string dir=Path.Combine(_out,"shader-source"); Directory.CreateDirectory(dir);
-        File.WriteAllBytes(Path.Combine(dir,key+".gdshader"),src);
-        File.WriteAllText(Path.Combine(dir,key+".path"),path);
+        string key=WriteShader(shader,path,here);
         var values=new Dictionary<string,float>(StringComparer.Ordinal);
         foreach(var item in shader.GetShaderUniformList())
         {
             var u=item.AsGodotDictionary();
             var name=u["name"].AsString();
-            if(u["type"].AsInt64()!=(int)Variant.Type.Float)
-                throw new InvalidDataException($"{here}:{path}: only float shader uniforms supported: {name}");
             var value=mat.GetShaderParameter(name);
             if(value.VariantType!=Variant.Type.Nil)values[name]=(float)value.AsDouble();
         }
-        return new(key,values);
+        return new(key,values,path);
+    }
+    private string WriteShader(Shader shader,string path,string here)
+    {
+        if(!PackResourcePath.IsShader(path))throw new InvalidDataException($"{here}: shader must be an external .gdshader");
+        if(_shaders.TryGetValue(path,out var existing))return existing;
+        foreach(var item in shader.GetShaderUniformList())
+        {
+            var uniform=item.AsGodotDictionary();
+            if(uniform["type"].AsInt64()!=(int)Variant.Type.Float)
+                throw new InvalidDataException($"{here}:{path}: only float shader uniforms supported: {uniform["name"].AsString()}");
+        }
+        byte[] src=Godot.FileAccess.GetFileAsBytes(path);
+        if(src.Length==0)throw new InvalidDataException($"{here}: empty shader {path}");
+        string key=Convert.ToHexString(SHA256.HashData(src)).ToLowerInvariant();
+        string dir=Path.Combine(_out,"shader-source");Directory.CreateDirectory(dir);
+        if(!File.Exists(Path.Combine(dir,key+".gdshader")))
+        {
+            File.WriteAllBytes(Path.Combine(dir,key+".gdshader"),src);
+            File.WriteAllText(Path.Combine(dir,key+".path"),path);
+        }
+        _shaders.Add(path,key);
+        return key;
     }
     private static readonly (string,string)[] TextureImportProfile = [
         ("compress/mode","0"), ("compress/normal_map","0"), ("compress/channel_pack","0"),

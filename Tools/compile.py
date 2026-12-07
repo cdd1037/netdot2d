@@ -7,7 +7,7 @@ import pathlib
 import re
 import sys
 
-HEADER = "#version 450\n"
+HEADER = "#version 450\n#define PI 3.14159265358979323846\n#define TAU 6.28318530717958647692\n#define E 2.71828182845904523536\n"
 DECL = re.compile(
     r"\s*(?:(shader_type)\s+(\w+)\s*;|(render_mode)\s+([\w,\s]+);"
     r"|(uniform)\s+float\s+([A-Za-z_]\w*)(?:\s*=\s*([-+]?\d+(?:\.\d+)?(?:[Ee][-+]?\d+)?))?\s*;"

@@ -1,10 +1,12 @@
 using System.Text.Json.Serialization;
 namespace Slim2D.Pack;
-public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null);
+public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null,Dictionary<string,string>? Shaders=null);
 public static class PackResourcePath
 {
-    public static bool IsTexture(string path)=>path.StartsWith("res://",StringComparison.Ordinal)&&
-        (path.EndsWith(".svg",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".png",StringComparison.OrdinalIgnoreCase))&&
+    public static bool IsTexture(string path)=>Canonical(path)&&
+        (path.EndsWith(".svg",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".png",StringComparison.OrdinalIgnoreCase));
+    public static bool IsShader(string path)=>Canonical(path)&&path.EndsWith(".gdshader",StringComparison.Ordinal);
+    private static bool Canonical(string path)=>path.StartsWith("res://",StringComparison.Ordinal)&&
         !path.Contains('\\')&&!path.AsSpan(6).Contains(':')&&path[6..].Split('/').All(p=>p is not ("" or "." or ".."));
 }
 public sealed record ProjectFontRecord(string ResourcePath,string BasePath,string Asset,bool Variation,float[] Ascent,float[] Descent);
@@ -30,7 +32,7 @@ public sealed record ExportField(string Kind,int Number,string? Asset);
 [JsonSerializable(typeof(ShaderDescriptor))]
 public partial class PackJson : JsonSerializerContext;
 
-public sealed record MaterialRecord(string Shader,Dictionary<string,float> Params);
+public sealed record MaterialRecord(string Shader,Dictionary<string,float> Params,string? SourcePath=null);
 public sealed record ShaderDescriptor(int Blend,string[] Names,float[] Defaults);
 
 public sealed record AudioRecord(string? Asset,string? Codec,int Rate,int Channels,bool Loop,int LoopBegin,int LoopEnd,double LoopOffset,float VolumeDb);
