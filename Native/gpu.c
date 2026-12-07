@@ -158,21 +158,64 @@ int s2_resize(Host *a,int w,int h){
     SDL_ReleaseGPUTexture(a->gpu,a->target);
     a->target=target;a->width=w;a->height=h;return 1;
 }
-int s2_poll(Host *h,float *xy){
+// Godot's small supported key set (Key::SPECIAL = 1 << 22).
+static int game_key(SDL_Keycode k){
+    if(k>='a'&&k<='z')return (int)k-'a'+'A';
+    if(k>=32&&k<=126)return (int)k;
+    switch(k){
+        case SDLK_ESCAPE:return (1<<22)|1;
+        case SDLK_TAB:return (1<<22)|2;
+        case SDLK_BACKSPACE:return (1<<22)|4;
+        case SDLK_RETURN:return (1<<22)|5;
+        case SDLK_LEFT:return (1<<22)|15;
+        case SDLK_UP:return (1<<22)|16;
+        case SDLK_RIGHT:return (1<<22)|17;
+        case SDLK_DOWN:return (1<<22)|18;
+        default:return 0;
+    }
+}
+static int physical_key(SDL_Scancode s){
+    if(s>=SDL_SCANCODE_A&&s<=SDL_SCANCODE_Z)return 'A'+(s-SDL_SCANCODE_A);
+    if(s>=SDL_SCANCODE_1&&s<=SDL_SCANCODE_9)return '1'+(s-SDL_SCANCODE_1);
+    if(s==SDL_SCANCODE_0)return '0';
+    switch(s){
+        case SDL_SCANCODE_MINUS:return '-';case SDL_SCANCODE_EQUALS:return '=';
+        case SDL_SCANCODE_LEFTBRACKET:return '[';case SDL_SCANCODE_RIGHTBRACKET:return ']';
+        case SDL_SCANCODE_BACKSLASH:return '\\';case SDL_SCANCODE_SEMICOLON:return ';';
+        case SDL_SCANCODE_APOSTROPHE:return 39;case SDL_SCANCODE_GRAVE:return 96;
+        case SDL_SCANCODE_COMMA:return ',';case SDL_SCANCODE_PERIOD:return '.';case SDL_SCANCODE_SLASH:return '/';
+        case SDL_SCANCODE_SPACE:return ' ';
+        case SDL_SCANCODE_ESCAPE:return (1<<22)|1;
+        case SDL_SCANCODE_TAB:return (1<<22)|2;
+        case SDL_SCANCODE_BACKSPACE:return (1<<22)|4;
+        case SDL_SCANCODE_RETURN:return (1<<22)|5;
+        case SDL_SCANCODE_LEFT:return (1<<22)|15;
+        case SDL_SCANCODE_UP:return (1<<22)|16;
+        case SDL_SCANCODE_RIGHT:return (1<<22)|17;
+        case SDL_SCANCODE_DOWN:return (1<<22)|18;
+        default:return 0;
+    }
+}
+int s2_poll(Host *h,float *xy,int *codes){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
-        if(e.type==SDL_EVENT_QUIT || e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED ||
-            (e.type==SDL_EVENT_KEY_DOWN && e.key.key==SDLK_ESCAPE))return 1;
+        if(e.type==SDL_EVENT_QUIT || e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)return 1;
         if(e.type==SDL_EVENT_WINDOW_RESIZED){xy[0]=e.window.data1;xy[1]=e.window.data2;return 4;}
-        if(e.type==SDL_EVENT_KEY_DOWN && e.key.key==SDLK_TAB && !e.key.repeat)
-            return e.key.mod&SDL_KMOD_SHIFT?6:5;
-        if((e.type==SDL_EVENT_KEY_DOWN||e.type==SDL_EVENT_KEY_UP)&&
-            (e.key.key==SDLK_RETURN||e.key.key==SDLK_KP_ENTER||e.key.key==SDLK_SPACE)&& !e.key.repeat)
-            return e.type==SDL_EVENT_KEY_DOWN?7:8;
-        if((e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP) && e.button.button==SDL_BUTTON_LEFT){
-            int w,hgt;
-            if(!SDL_GetWindowSize(h->window,&w,&hgt)||w<=0||hgt<=0)continue;
-            xy[0]=e.button.x*h->width/w;xy[1]=e.button.y*h->height/hgt;
+        if(e.type==SDL_EVENT_WINDOW_FOCUS_LOST)return 11;
+        if(e.type==SDL_EVENT_KEY_DOWN||e.type==SDL_EVENT_KEY_UP){
+            if(e.key.repeat)continue;
+            codes[0]=game_key(e.key.key);
+            codes[1]=physical_key(e.key.scancode);
+            codes[2]=((e.key.mod&SDL_KMOD_SHIFT)?1:0)|(e.key.key==SDLK_KP_ENTER?2:0);
+            return e.type==SDL_EVENT_KEY_DOWN?9:10;
+        }
+        if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP){
+            codes[0]=e.button.button==SDL_BUTTON_LEFT?1:e.button.button==SDL_BUTTON_RIGHT?2:
+                e.button.button==SDL_BUTTON_MIDDLE?3:0;
+            if(!codes[0])continue;
+            int w,ht;
+            if(!SDL_GetWindowSize(h->window,&w,&ht)||w<=0||ht<=0)continue;
+            xy[0]=e.button.x*h->width/w;xy[1]=e.button.y*h->height/ht;
             return e.type==SDL_EVENT_MOUSE_BUTTON_DOWN?2:3;
         }
     }

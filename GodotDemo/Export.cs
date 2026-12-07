@@ -26,7 +26,8 @@ public partial class Export : Node
             var root=scene.Instantiate();
             try { CheckProperties(scene.GetState(),root,new()); Visit(root,-1,args[0]); } finally { root.Free(); }
             var pack=new ScenePack(2,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
-                (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),_nodes.ToArray());
+                (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),_nodes.ToArray(),ReadActions(),
+                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64());
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
             WriteBindings();
             GD.Print($"PACK nodes={_nodes.Count} scripts={_scripts.Count}");
@@ -34,6 +35,39 @@ public partial class Export : Node
         }
         catch(Exception e){ GD.PushError(e.Message); GetTree().Quit(1); }
     }
+    private static ActionRecord[] ReadActions()
+    {
+        using var config=new ConfigFile();
+        if(config.Load("res://project.godot")!=Error.Ok)throw new InvalidDataException("could not read project.godot");
+        if(!config.HasSection("input"))return [];
+        var result=new List<ActionRecord>();
+        foreach(string name in config.GetSectionKeys("input"))
+        {
+            string path="input/"+name;
+            float deadzone=InputMap.ActionGetDeadzone(name);
+            if(!float.IsFinite(deadzone)||deadzone<0||deadzone>1)
+                throw new InvalidDataException($"project.godot:{path}: invalid deadzone");
+            var bindings=new List<InputBinding>();
+            foreach(var e in InputMap.ActionGetEvents(name))
+            {
+                if(e is InputEventKey key && !key.ShiftPressed && !key.AltPressed && !key.CtrlPressed && !key.MetaPressed)
+                {
+                    bool physical=key.PhysicalKeycode!=0;
+                    var code=(int)(physical?key.PhysicalKeycode:key.Keycode);
+                    if(SupportedKey(code)) {bindings.Add(new(physical?1:0,code));continue;}
+                }
+                if(e is InputEventMouseButton mouse && mouse.ButtonIndex is MouseButton.Left or MouseButton.Right or MouseButton.Middle &&
+                   !mouse.ShiftPressed&&!mouse.AltPressed&&!mouse.CtrlPressed&&!mouse.MetaPressed)
+                {bindings.Add(new(2,(int)mouse.ButtonIndex));continue;}
+                throw new InvalidDataException($"project.godot:{path}: unsupported event {e.AsText()}");
+            }
+            result.Add(new(name,deadzone,bindings.Distinct().ToArray()));
+        }
+        return result.OrderBy(a=>a.Name,StringComparer.Ordinal).ToArray();
+    }
+    private static bool SupportedKey(int code) => code is >=32 and <=126 ||
+        code==(int)Key.Up || code==(int)Key.Down || code==(int)Key.Left || code==(int)Key.Right ||
+        code==(int)Key.Tab || code==(int)Key.Enter || code==(int)Key.Backspace || code==(int)Key.Escape;
     private static void CheckScene(SceneState s,HashSet<ulong> seen)
     {
         if(!seen.Add(s.GetInstanceId()))return;

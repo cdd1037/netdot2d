@@ -107,6 +107,8 @@ namespace Slim2D.Runner
         private Node[] _ordered=[];
         private Button? _armed,_keyArmed;
         private UiFocus _focus=null!;
+        private readonly ActionState _input;
+        private readonly FrameLoop _loop;
         private int _width,_height;
         private bool _started;
 #if SLIM2D_TEXT
@@ -118,6 +120,9 @@ namespace Slim2D.Runner
         public PlayerHost(ScenePack pack,string directory,bool live)
         {
             _pack=pack;_width=pack.Width;_height=pack.Height;
+            _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
+                a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code)).ToArray())));
+            _loop=new(pack.PhysicsHz);Input.UseState(_input);
             _gpu=Gpu.s2_open(pack.Width,pack.Height,live?1:0);
             if(_gpu==0)throw Gpu.Fail("open");
             _assets=new(_gpu,directory);
@@ -245,19 +250,36 @@ namespace Slim2D.Runner
                 return;
             }
             float* xy=stackalloc float[2];
+            int* code=stackalloc int[3];
+            long last=System.Diagnostics.Stopwatch.GetTimestamp();
             while(true)
             {
 #if SLIM2D_AUDIO
                 _audio?.PumpSignals();
 #endif
                 int e;
-                while((e=Gpu.s2_poll(_gpu,xy))!=0)
+                while((e=Gpu.s2_poll(_gpu,xy,code))!=0)
                 {
                     if(e==1)return;
-                    if(e is 2 or 3)Pointer(e==2,xy[0],xy[1]);
+                    if(e is 2 or 3)
+                    {
+                        _input.Mouse(code[0],e==2);
+                        if(code[0]==1)Pointer(e==2,xy[0],xy[1]);
+                    }
                     else if(e==4)Resize((int)xy[0],(int)xy[1]);
-                    else Key(e);
+                    else if(e==11){_input.Reset();_armed=_keyArmed=null;}
+                    else if(e is 9 or 10)
+                    {
+                        int key=code[0];bool down=e==9;
+                        if(key==4194305&&down&&!_input.HasKey(key,code[1]))return;
+                        _input.Key(key,code[1],down);
+                        if(key==4194306&&down)Key((code[2]&1)!=0?6:5);
+                        if(key is 4194309 or 32 || (code[2]&2)!=0)Key(down?7:8);
+                    }
                 }
+                long now=System.Diagnostics.Stopwatch.GetTimestamp();
+                _loop.Tick(_nodes[0],_input,(now-last)/(double)System.Diagnostics.Stopwatch.Frequency);
+                last=now;
                 Paint(null);
             }
         }

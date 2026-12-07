@@ -36,3 +36,7 @@ cd ./dist/full && ./Slim2D.Runner ./pack
 日常运行 verify.sh dev，用一份可复用缓存做 JIT 冒烟，不重建 AOT 或其它配置。只在发布或对应模块变更时运行 verify.sh release / 定向测试。发布回归需要 X11 DISPLAY、Vulkan 和 Python Pillow；实体声卡未测。已做过的独立 UI 对照验证了两个尺寸的布局、Tab/Shift+Tab、按钮激活及实际窗口缩放。
 
 当前维护原则：继续补游戏基础（输入动作、帧循环、摄像机、场景切换），暂缓扩控件和文字效果。高 DPI / 变换后的字体重新栅格化还未支持。
+
+### 游戏基础：输入和帧循环
+
+已导出 project.godot 中声明的 InputMap，支持常用逻辑键、物理键、左/右/中鼠标键；实现按住、按下/松开边沿、GetAxis/GetVector、窗口失焦清理。固定步长独立于显示帧，可运行无物理引擎的 _PhysicsProcess；限制积压，过载时不追完历史步长。手柄、触摸、组合修饰键和默认未声明的 ui_* 动作尚未同步。Checks 项目验证细粒度语义，input_x11.py 用隔离 X11 窗口测试官方与独立 JIT 实际键鼠。

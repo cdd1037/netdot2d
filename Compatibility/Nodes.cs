@@ -17,6 +17,8 @@ public class Node
 {
     public string Name {get;private set;}="";
     public Node? Parent {get;private set;}
+    public Node? GetParent()=>Parent;
+    public T? GetParent<T>() where T:Node=>Parent as T;
     public IReadOnlyList<Node> Children=>_children;
     private readonly List<Node> _children=[];
     internal bool ReadyNotified;
@@ -37,6 +39,14 @@ public class Node
     public virtual void _EnterTree(){}
     public virtual void _Ready(){}
     public virtual void _ExitTree(){}
+    public virtual void _Process(double delta){}
+    public virtual void _PhysicsProcess(double delta){}
+    internal bool WantsProcess {get;private set;}=true;
+    internal bool WantsPhysics {get;private set;}=true;
+    public void SetProcess(bool enabled)=>WantsProcess=enabled;
+    public void SetPhysicsProcess(bool enabled)=>WantsPhysics=enabled;
+    public bool IsProcessing()=>WantsProcess;
+    public bool IsPhysicsProcessing()=>WantsPhysics;
 }
 
 public static class SceneLifecycle

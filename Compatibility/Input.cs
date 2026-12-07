@@ -1,0 +1,135 @@
+namespace Godot;
+
+public readonly record struct StringName(string Value)
+{
+    public static implicit operator StringName(string value)=>new(value);
+    public override string ToString()=>Value;
+}
+public readonly record struct ActionBinding(int Kind,int Code);
+public sealed record InputAction(string Name,float Deadzone,ActionBinding[] Bindings);
+
+public static class InputMap
+{
+    public static bool HasAction(StringName action)=>Input.State.Has(action.Value);
+    public static float ActionGetDeadzone(StringName action)=>Input.State.Deadzone(action.Value);
+}
+public static class Input
+{
+    internal static ActionState State {get;private set;}=new([]);
+    public static void UseState(ActionState state)=>State=state;
+    public static bool IsActionPressed(StringName action,bool exactMatch=false)=>GetActionStrength(action,exactMatch)>0;
+    public static bool IsActionJustPressed(StringName action,bool exactMatch=false)=>State.Edge(action.Value,true);
+    public static bool IsActionJustReleased(StringName action,bool exactMatch=false)=>State.Edge(action.Value,false);
+    public static float GetActionStrength(StringName action,bool exactMatch=false)=>State.Strength(action.Value);
+    public static float GetActionRawStrength(StringName action,bool exactMatch=false)=>GetActionStrength(action,exactMatch);
+    public static float GetAxis(StringName negativeAction,StringName positiveAction)=>
+        GetActionStrength(positiveAction)-GetActionStrength(negativeAction);
+    public static Vector2 GetVector(StringName negativeX,StringName positiveX,StringName negativeY,StringName positiveY,float deadzone=-1)
+    {
+        float x=GetAxis(negativeX,positiveX),y=GetAxis(negativeY,positiveY);
+        float len=MathF.Sqrt(x*x+y*y);
+        if(deadzone<0)deadzone=(InputMap.ActionGetDeadzone(negativeX)+InputMap.ActionGetDeadzone(positiveX)+
+            InputMap.ActionGetDeadzone(negativeY)+InputMap.ActionGetDeadzone(positiveY))/4;
+        if(len<=deadzone||len==0)return default;
+        float scale=len>1?1/len:(len-deadzone)/(1-deadzone)/len;
+        return new(x*scale,y*scale);
+    }
+}
+public static class Engine
+{
+    public static bool IsInPhysicsFrame()=>Input.State.InPhysics;
+    public static long GetPhysicsFrames()=>Input.State.PhysicsFrames;
+    public static long GetProcessFrames()=>Input.State.ProcessFrames;
+}
+public sealed class ActionState
+{
+    private sealed class Entry(InputAction spec)
+    {
+        public InputAction Spec=spec;
+        public float Strength;
+        public byte Frame,Physics; // bit 0 = pressed; bit 1 = released.
+    }
+    private readonly Dictionary<string,Entry> _entries;
+    private readonly HashSet<ActionBinding> _held=[];
+    public bool InPhysics {get;private set;}
+    public long PhysicsFrames {get;private set;}
+    public long ProcessFrames {get;private set;}
+    public ActionState(IEnumerable<InputAction> source)=>_entries=source.ToDictionary(a=>a.Name,a=>new Entry(a),StringComparer.Ordinal);
+    public bool HasKey(int logical,int physical)=>_entries.Values.Any(e=>e.Spec.Bindings.Any(b=>
+        b.Kind==0&&b.Code==logical||b.Kind==1&&b.Code==physical));
+    public bool Has(string? name)=>name is not null&&_entries.ContainsKey(name);
+    public float Deadzone(string? name)=>name is not null&&_entries.TryGetValue(name,out var e)?e.Spec.Deadzone:0;
+    public float Strength(string? name)=>name is not null&&_entries.TryGetValue(name,out var e)?e.Strength:0;
+    public bool Edge(string? name,bool down)=>name is not null&&_entries.TryGetValue(name,out var e)&&
+        ((InPhysics?e.Physics:e.Frame)&(down?1:2))!=0;
+
+    public void Key(int logical,int physical,bool down)
+    {
+        if(logical!=0)Set(new(0,logical),down);
+        if(physical!=0)Set(new(1,physical),down);
+        Recompute();
+    }
+    public void Mouse(int index,bool down){Set(new(2,index),down);Recompute();}
+    public void Reset(){_held.Clear();Recompute();}
+    private void Set(ActionBinding code,bool down){if(down)_held.Add(code);else _held.Remove(code);}
+    private void Recompute()
+    {
+        foreach(var e in _entries.Values)
+        {
+            float current=0;
+            foreach(var b in e.Spec.Bindings)if(_held.Contains(b)){current=1;break;}
+            if(current==e.Strength)continue;
+            byte bit=current>0?(byte)1:(byte)2;
+            e.Strength=current;e.Frame|=bit;e.Physics|=bit;
+        }
+    }
+    public void Enter(bool physics)
+    {
+        InPhysics=physics;
+        if(physics)PhysicsFrames++;else ProcessFrames++;
+    }
+    public void Leave()
+    {
+        foreach(var e in _entries.Values)
+        {
+            if(InPhysics)e.Physics=0;else e.Frame=0;
+        }
+        InPhysics=false;
+    }
+}
+public sealed class FrameLoop
+{
+    private readonly double _step;
+    private double _accumulator;
+    public FrameLoop(int hz)
+    {
+        if(hz is <1 or >240)throw new ArgumentOutOfRangeException(nameof(hz));
+        _step=1.0/hz;
+    }
+    public void Tick(Node root,ActionState input,double elapsed)
+    {
+        if(!double.IsFinite(elapsed)||elapsed<0)throw new ArgumentOutOfRangeException(nameof(elapsed));
+        elapsed=Math.Min(elapsed,.25);
+        _accumulator+=elapsed;
+        int count=0;
+        while(_accumulator+1e-12>=_step&&count<8)
+        {
+            Dispatch(root,input,_step,true);
+            _accumulator=Math.Max(0,_accumulator-_step);count++;
+        }
+        if(count==8&&_accumulator>=_step)_accumulator%=_step;
+        Dispatch(root,input,elapsed,false);
+    }
+    private static void Dispatch(Node root,ActionState input,double delta,bool physics)
+    {
+        input.Enter(physics);
+        try {Walk(root,delta,physics);}
+        finally{input.Leave();}
+    }
+    private static void Walk(Node n,double delta,bool physics)
+    {
+        if(physics) {if(n.WantsPhysics)n._PhysicsProcess(delta);}
+        else if(n.WantsProcess)n._Process(delta);
+        foreach(var child in n.Children)Walk(child,delta,physics);
+    }
+}
