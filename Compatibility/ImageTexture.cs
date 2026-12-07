@@ -62,6 +62,7 @@ public sealed class ImageTexture:Texture2D
     public long Revision {get;private set;}
     public bool Disposed {get;private set;}
     public event Action<ImageTexture>? Released;
+    public ImageTexture():base("",0,0)=>_rgba=[];
     private ImageTexture(Image image):base("",image.GetWidth(),image.GetHeight())=>_rgba=image.CopyRgba();
     public static ImageTexture CreateFromImage(Image image)=>new(image);
     public void Update(Image image)

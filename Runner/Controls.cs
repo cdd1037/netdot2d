@@ -80,6 +80,8 @@ internal sealed unsafe partial class PlayerHost
     private bool BeginLeft(Control target,Vector2 point)
     {
         if(target is ScrollContainer scroll)return BeginScrollBar(scroll,point.X,point.Y);
+        if(target is ScrollBar bar)return BeginStandaloneBar(bar,point);
+        if(target is LineEdit line)return line.PointerDown(point.X-line.GlobalPosition.X);
         if(target is BaseButton {Disabled:false} button)
         {
             _armed=button;button.EmitDown();return true;
@@ -92,8 +94,8 @@ internal sealed unsafe partial class PlayerHost
     }
     private bool EndLeft(Vector2 point,bool activate)
     {
-        var button=_armed;var slider=_drag;bool owned=button is not null||slider is not null||_barDrag is not null;
-        _armed=null;_barDrag=null;_drag=null;
+        var button=_armed;var slider=_drag;bool owned=button is not null||slider is not null||_barDrag is not null||_standaloneDrag is not null;
+        _armed=null;_barDrag=null;_standaloneDrag=null;_drag=null;
         if(button is not null)button.EmitUp(activate&&button.IsVisibleInTree()&&button.CanProcess()&&button.HasVisiblePoint(point.X,point.Y));
         if(slider is {Editable:true})slider.EndDrag();
         return owned;
@@ -111,7 +113,7 @@ internal sealed unsafe partial class PlayerHost
     {
         var global=control.GlobalPosition;var size=control.Size;
         var p=_assets.Program("default").Handle;
-        void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null)
+        void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null,bool clipUv=false)
         {
             if(w==0||h==0)return;
             rect[0]=global.X+x;rect[1]=global.Y+y;rect[2]=w;rect[3]=h;
@@ -119,7 +121,35 @@ internal sealed unsafe partial class PlayerHost
             affine[0]=surface.X.X;affine[1]=surface.X.Y;affine[2]=surface.Y.X;affine[3]=surface.Y.Y;
             affine[4]=surface.Origin.X;affine[5]=surface.Origin.Y;
             if(viewTexture is null)Gpu.s2_draw_affine(_gpu,p,texture==0?_white:texture,rect,paint,affine);
-            else SubmitTexture(p,control,viewTexture,source,false,rect,paint,affine);
+            else SubmitTexture(p,control,viewTexture,source,clipUv,rect,paint,affine);
+        }
+        void PaintBox(StyleBox box,Rect2 destination)
+        {
+            var pos=destination.Position;var extent=destination.Size;
+            if(!destination.HasArea())return;
+            switch(box)
+            {
+                case StyleBoxFlat fill:Rect(pos.X,pos.Y,extent.X,extent.Y,fill.BgColor);break;
+                case StyleBoxTexture textureBox:
+                    var (image,regions)=textureBox.SliceRegions(destination);
+                    if(image is not null)
+                        foreach(var slice in regions)
+                            Rect(slice.Target.Position.X,slice.Target.Position.Y,slice.Target.Size.X,slice.Target.Size.Y,
+                                textureBox.ModulateColor,viewTexture:image,source:slice.Source);
+                    break;
+                case StyleBoxEmpty:break;
+                default:
+                    box.DrawCustom(destination,(texture,draw,source,tint,clip)=>
+                        Rect(draw.Position.X,draw.Position.Y,draw.Size.X,draw.Size.Y,tint,viewTexture:texture,source:source,clipUv:clip));
+                    break;
+            }
+        }
+        string ButtonState(BaseButton b)
+        {
+            bool hovering=b.IsHovered(),armed=b==_armed||b==_keyArmed;
+            if(b.Disabled)return "disabled";
+            bool pressed=armed?(b==_keyArmed||hovering)!= (b.ToggleMode&&b.ButtonPressed):b.ButtonPressed;
+            return pressed?(!armed&&hovering?"hover_pressed":"pressed"):!armed&&hovering?"hover":"normal";
         }
         switch(control)
         {
@@ -134,6 +164,23 @@ internal sealed unsafe partial class PlayerHost
                     Rect(track.X-global.X,track.Y-global.Y,track.Width,track.Height,Grey(.18f));
                     Rect(thumb.X-global.X,thumb.Y-global.Y,thumb.Width,thumb.Height,Grey(.65f));
                 }
+                break;
+            case ScrollBar standalone:
+                bool v=standalone.Vertical;
+                float firstArrow=standalone.ArrowLength(false),lastArrow=standalone.ArrowLength(true);
+                float spanLength=MathF.Max(0,standalone.Axis(size)-firstArrow-lastArrow);
+                Rect2 barBody=v?new(0,firstArrow,size.X,spanLength):new(firstArrow,0,spanLength,size.Y);
+                var bgStyle=(standalone.HasFocus()?standalone.StyleOverride("scroll_focus"):null)??standalone.StyleOverride("scroll");
+                if(bgStyle is null)Rect(barBody.Position.X,barBody.Position.Y,barBody.Size.X,barBody.Size.Y,Grey(.18f));else PaintBox(bgStyle,barBody);
+                var grabStyle=(standalone==_standaloneDrag?.Bar?standalone.StyleOverride("grabber_pressed"):
+                    standalone.IsHovered()?standalone.StyleOverride("grabber_highlight"):null)??standalone.StyleOverride("grabber");
+                float grabStart=standalone.GrabberStart,grabLength=standalone.GrabberLength;
+                Rect2 grab=v?new(0,grabStart,size.X,grabLength):new(grabStart,0,grabLength,size.Y);
+                if(grabStyle is null)Rect(grab.Position.X,grab.Position.Y,grab.Size.X,grab.Size.Y,Grey(.65f));else PaintBox(grabStyle,grab);
+                if(standalone.IconOverride("decrement") is {} dec&&firstArrow>0)
+                    Rect(0,0,dec.GetWidth(),dec.GetHeight(),Colors.White,viewTexture:dec);
+                if(standalone.IconOverride("increment") is {} inc&&lastArrow>0)
+                    Rect(v?0:size.X-lastArrow,v?size.Y-lastArrow:0,inc.GetWidth(),inc.GetHeight(),Colors.White,viewTexture:inc);
                 break;
             case ColorRect color:Rect(0,0,size.X,size.Y,color.Color);break;
             case PanelContainer container when container.Style is StyleBoxTexture textured:
@@ -161,9 +208,78 @@ internal sealed unsafe partial class PlayerHost
                 if(image.StretchMode is TextureRect.StretchModeEnum.KeepCentered or TextureRect.StretchModeEnum.KeepAspectCentered)
                 {x=(size.X-w)/2;y=(size.Y-h)/2;}
                 Rect(x+(image.FlipH?w:0),y+(image.FlipV?h:0),image.FlipH?-w:w,image.FlipV?-h:h,Colors.White,viewTexture:tex);break;
+            case TextureButton picture:
+                var draw=picture.TextureFor(ButtonState(picture));
+                var overlay=picture.HasFocus()?picture.TextureFocused:null;
+                var reference=draw??overlay;
+                if(reference is not null)
+                {
+                    var imageSize=reference.GetSize();
+                    if(imageSize.X<=0||imageSize.Y<=0)break;
+                    Vector2 start=default,extent=imageSize;
+                    Rect2? region=null;
+                    switch(picture.StretchMode)
+                    {
+                        case TextureButton.StretchModeEnum.Tile:
+                            int nx=(int)MathF.Ceiling(size.X/imageSize.X),ny=(int)MathF.Ceiling(size.Y/imageSize.Y);
+                            if(nx>0&&ny>0&&(long)nx*ny<=65536)
+                                for(int iy=0;iy<ny;iy++)for(int ix=0;ix<nx;ix++)
+                                {
+                                    var pos=new Vector2(imageSize.X*ix,imageSize.Y*iy);
+                                    var tile=new Vector2(MathF.Min(imageSize.X,size.X-pos.X),MathF.Min(imageSize.Y,size.Y-pos.Y));
+                                    var source=new Rect2(new Vector2(picture.FlipH?imageSize.X-tile.X:0,picture.FlipV?imageSize.Y-tile.Y:0),tile);
+                                    PaintTile(draw,pos,tile,source);PaintTile(overlay,pos,tile,source);
+                                }
+                            break;
+                        case TextureButton.StretchModeEnum.Scale:extent=size;break;
+                        case TextureButton.StretchModeEnum.KeepCentered:start=(size-imageSize)/2;break;
+                        case TextureButton.StretchModeEnum.KeepAspect:
+                        case TextureButton.StretchModeEnum.KeepAspectCentered:
+                            extent=imageSize*MathF.Min(size.X/imageSize.X,size.Y/imageSize.Y);
+                            if(picture.StretchMode==TextureButton.StretchModeEnum.KeepAspectCentered)start=(size-extent)/2;
+                            break;
+                        case TextureButton.StretchModeEnum.KeepAspectCovered:
+                            extent=size;
+                            float scale=MathF.Max(size.X/imageSize.X,size.Y/imageSize.Y);
+                            if(scale>0){var cropped=size/scale;region=new((imageSize-cropped)/2,cropped);}
+                            break;
+                    }
+                    if(picture.StretchMode!=TextureButton.StretchModeEnum.Tile)
+                    {PaintTile(draw,start,extent,region);PaintTile(overlay,start,extent,region);}
+                }
+                void PaintTile(Texture2D? texture,Vector2 pos,Vector2 imageSize,Rect2? src)
+                {
+                    if(texture is null||imageSize.X<=0||imageSize.Y<=0)return;
+                    Rect(pos.X+(picture.FlipH?imageSize.X:0),pos.Y+(picture.FlipV?imageSize.Y:0),
+                        picture.FlipH?-imageSize.X:imageSize.X,picture.FlipV?-imageSize.Y:imageSize.Y,Colors.White,viewTexture:texture,source:src);
+                }
+                break;
             case Button b:
-                if(!b.Flat||b.HasFocus()||b.ButtonPressed)
+                string state=ButtonState(b);
+                var style=b.StyleOverride(state)??(state=="hover_pressed"?b.StyleOverride("pressed"):null)??b.StyleOverride("normal");
+                var focus=b.HasFocus()?b.StyleOverride("focus"):null;
+                if(!b.Flat&&style is not null)PaintBox(style,new(Vector2.Zero,size));
+                else if(style is null&&(!b.Flat||b.HasFocus()||b.ButtonPressed))
                     Rect(0,0,size.X,size.Y,Grey((b.Disabled?35f:b==_armed||b==_keyArmed||b.ButtonPressed?90f:b.HasFocus()?75f:50f)/255f));
+                if(focus is not null)PaintBox(focus,new(Vector2.Zero,size));
+                if(b.Icon is {} icon)
+                {
+                    var margins=style?.GetMinimumSize()??Vector2.Zero;
+                    var offset=style?.GetOffset()??Vector2.Zero;
+                    var available=size-margins;
+                    var fit=b.FitIcon(available);
+                    if(fit.X>0&&fit.Y>0)
+                    {
+                        float ix=b.IconAlignment switch
+                        {
+                            HorizontalAlignment.Center=>(available.X-fit.X)/2,
+                            HorizontalAlignment.Right=>available.X-fit.X,
+                            _=>0
+                        };
+                        var tint=b.IconTint(state=="normal"&&b.HasFocus()?"focus":state);
+                        Rect(MathF.Floor(offset.X+ix),MathF.Floor(offset.Y+(available.Y-fit.Y)/2),fit.X,fit.Y,tint,viewTexture:icon);
+                    }
+                }
                 if(b is CheckBox)
                 {
                     Rect(3,(size.Y-14)/2,14,14,Grey(.45f));

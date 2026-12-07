@@ -368,12 +368,16 @@ uintptr_t s2_window_handle(Host*h){
     return (uintptr_t)SDL_GetNumberProperty(p,SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0);
 #endif
 }
-int s2_poll_v5(Host *h,float *xy,int *codes){
+int s2_text_session(Host *h,int enabled){
+    return h->window&&(enabled?SDL_StartTextInput(h->window):SDL_StopTextInput(h->window));
+}
+int s2_poll_v6(Host *h,float *xy,int *codes,const char **text){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_EVENT_QUIT)return 1;
         if(e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)return 17;
         if(e.type==SDL_EVENT_WINDOW_FOCUS_GAINED)return 18;
+        if(e.type==SDL_EVENT_TEXT_INPUT){*text=e.text.text;return 19;}
         if(e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED){
             int w,ht;s2_pixel_size(h,&w,&ht);xy[0]=w;xy[1]=ht;return 4;
         }

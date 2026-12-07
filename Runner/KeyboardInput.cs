@@ -50,10 +50,23 @@ internal sealed unsafe partial class PlayerHost
         DispatchNodeInput(@event,InputPhase.Unhandled);
     }
     private static bool IsUiAcceptKey(Godot.Key code)=>code is Godot.Key.Enter or Godot.Key.KpEnter or Godot.Key.Space;
+    private bool _textInput;
+    private LineEdit? ActiveTextEdit()=>_focus?.Focused is LineEdit {Editable:true} edit&&
+        edit.IsInsideTree()&&edit.IsVisibleInTree()&&edit.CanProcess()&&_tree?.Root.HasFocus()==true?edit:null;
+    private void RefreshTextInput()
+    {
+        bool active=ActiveTextEdit() is not null;
+        if(active==_textInput)return;
+        if(Gpu.s2_text_session(_gpu,active?1:0)==0)throw Gpu.Fail("text input session");
+        _textInput=active;
+    }
     private bool BuiltInKey(InputEventKey key)
     {
+        if(_focus.Focused is LineEdit edit&&edit.IsVisibleInTree()&&edit.CanProcess()&&edit.EditKey(key))return true;
         if(key.AltPressed||key.CtrlPressed||key.MetaPressed)return false;
         if(key.Pressed&&SliderKey((int)key.Keycode))return true;
+        if(key.Pressed&&_focus.Focused is ScrollBar bar&&bar.IsVisibleInTree()&&bar.CanProcess()&&
+            MoveStandaloneKey(bar,key.Keycode))return true;
         if(key.Pressed&&key.Keycode==Godot.Key.Tab)
         {
             Key(key.ShiftPressed?6:5);return _focus.Focused is not null;

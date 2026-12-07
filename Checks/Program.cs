@@ -200,6 +200,83 @@ using(var style=new StyleBoxTexture{Texture=sheet,TextureMarginLeft=2,TextureMar
         "partial tile keeps its source density");
 }
 Console.WriteLine("PASS nine-patch margin fallback and partial tile");
+using(var icon=new Texture2D("fixture",96,48))
+using(var chrome=new StyleBoxEmpty{ContentMarginLeft=8,ContentMarginRight=8,ContentMarginTop=4,ContentMarginBottom=4})
+{
+    var iconButton=new Button{Icon=icon,ExpandIcon=true};
+    iconButton.AddThemeConstantOverride("icon_max_width",64);
+    iconButton.AddThemeStyleboxOverride("normal",chrome);
+    iconButton.AddThemeColorOverride("icon_hover_color",Colors.Green);
+    Check(iconButton.FitIcon(new(87,62))==new Vector2(64,32)&&
+        iconButton.FitIcon(new(87,24))==new Vector2(48,24),"aspect-preserving icon fit and max width");
+    Check(iconButton.StyleOverride("normal")==chrome&&iconButton.IconTint("hover")==Colors.Green&&
+        iconButton.IconTint("disabled").A==.4f,"state style and icon modulation");
+    iconButton.RemoveThemeConstantOverride("icon_max_width");
+    iconButton.RemoveThemeStyleboxOverride("normal");
+    iconButton.RemoveThemeColorOverride("icon_hover_color");
+    Check(iconButton.FitIcon(new(87,62))==new Vector2(87,44)&&iconButton.StyleOverride("normal") is null&&
+        iconButton.IconTint("hover")==Colors.White,"removing icon overrides restores defaults");
+}
+Console.WriteLine("PASS button icon fit and state overrides");
+using(var skinTexture=new Texture2D("fixture",16,6))
+using(var thumb=new ManagedStyleProbe(skinTexture){ContentMarginTop=6,ContentMarginBottom=6})
+using(var emptyIcon=new ImageTexture())
+{
+    var bar=new VScrollBar{MaxValue=100,Page=20,Value=20,Size=new(16,132)};
+    bar.AddThemeStyleboxOverride("scroll",new StyleBoxEmpty());
+    bar.AddThemeStyleboxOverride("grabber",thumb);
+    bar.AddThemeIconOverride("increment",emptyIcon);
+    bar.AddThemeIconOverride("decrement",emptyIcon);
+    Check(bar.Visible&&bar.TrackArea==120&&bar.GrabberStart==24&&bar.GrabberLength==36,"standalone scroll geometry");
+    int draws=0;
+    var destination=new Rect2(0,bar.GrabberStart,16,6);
+    thumb.DrawCustom(destination,(texture,rect,source,tint,clip)=>
+    {
+        Check(texture==skinTexture&&rect==destination&&source==new Rect2(0,0,16,6)&&tint==Colors.White&&clip,
+            "managed StyleBox texture region");
+        draws++;
+    });
+    Check(draws==1&&!thumb.Saved.IsValid,"managed StyleBox draw handle expires after callback");
+}
+Console.WriteLine("PASS standalone scrollbar geometry and managed StyleBox region");
+using(var editorTree=new SceneTree(_=>null))
+{
+    var field=new LineEdit{Text="A😊e\u0301中",MaxLength=8};editorTree.Start(field);
+    int changed=0;string? submitted=null;
+    field.TextChanged+=_=>changed++;
+    field.TextSubmitted+=s=>submitted=s;
+    Check(field.GetPreviousCompositeCharacterColumn(4)==2&&field.GetNextCompositeCharacterColumn(2)==4,
+        "line caret uses Unicode scalars and composite character boundaries");
+    field.Select(1,2);field.CommitText("北");
+    Check(field.Text=="A北e\u0301中"&&field.CaretColumn==2&&changed==1,"Unicode replacement emits one signal");
+    field.CaretColumn=4;
+    field.EditKey(new InputEventKey{Pressed=true,Keycode=Key.Backspace});
+    editorTree.Flush();
+    Check(field.Text=="A北中"&&field.CaretColumn==2&&changed==2,"backspace removes one composite character without duplicate deferred event");
+    field.EditKey(new InputEventKey{Pressed=true,Keycode=Key.Enter});
+    Check(submitted=="A北中","line submission");
+    field.Text="静默";field.CaretColumn=2;field.InsertTextAtCaret("更新");
+    Check(changed==2&&!field.HasSelection()&&field.Text=="静默更新","programmatic insert and set stay silent");
+}
+Console.WriteLine("PASS scalar caret, composite deletion, Unicode commit and LineEdit signals");
+using(var numberTree=new SceneTree(_=>null))
+{
+    var spin=new SpinBox{MinValue=0,MaxValue=80,Value=20,Step=1,Suffix="px"};
+    numberTree.Start(spin);
+    var edit=spin.GetLineEdit();var changes=new List<double>();
+    spin.ValueChanged+=changes.Add;
+    Check(edit.Text=="20 px"&&edit.Parent==spin,"numeric control owns the inner LineEdit");
+    edit.Text="14.7";spin.Apply();
+    Check(spin.Value==15&&edit.Text=="15 px","Apply rounds to the configured step");
+    edit.Text="invalid";spin.Apply();
+    Check(spin.Value==15&&edit.Text=="15 px","invalid text reverts without emitting");
+    spin.SetValueNoSignal(71);
+    Check(edit.Text=="71 px"&&changes.SequenceEqual(new[]{15.0}),"silent range update synchronizes text");
+    spin.UpdateOnTextChanged=true;
+    edit.SelectAll();edit.CommitText("999");
+    Check(spin.Value==80&&changes.SequenceEqual(new[]{15.0,80.0}),"live typing obeys max range");
+}
+Console.WriteLine("PASS SpinBox range, dirty input, suffix, silent synchronization and live clamp");
 var launchPack=Path.Combine(Path.GetTempPath(),"slim pack","fixture");
 ProjectSettings.ConfigurePaths(launchPack,"custom/project");
 Check(ProjectSettings.GlobalizePath("res://")==launchPack&&
@@ -250,4 +327,11 @@ sealed class RedrawProbe:Node2D
 sealed class NotificationProbe(Action<int> note):Node
 {
     public override void _Notification(int what)=>note(what);
+}
+
+sealed class ManagedStyleProbe(Texture2D texture):StyleBox
+{
+    public Rid Saved {get;private set;}
+    public override void _Draw(Rid canvas,Rect2 rect)
+    {Saved=canvas;texture.DrawRectRegion(canvas,rect,new Rect2(Vector2.Zero,texture.GetSize()));}
 }

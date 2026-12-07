@@ -7,6 +7,11 @@ public class Control:CanvasItem
         return CaptionFont??Tree?.ProjectFont??SceneTree.Active?.ProjectFont??throw new InvalidOperationException("No theme font is bound");
     }
     public Font? CaptionFont {get;set;}
+    public string AccessibilityName {get;set;}="";
+    public string TooltipText {get;set;}="";
+    [Flags] public enum SizeFlags { ShrinkBegin=0,Fill=1,Expand=2,ExpandFill=3,ShrinkCenter=4,ShrinkEnd=8 }
+    public SizeFlags SizeFlagsHorizontal {get=>(SizeFlags)HorizontalFlags;set{HorizontalFlags=(int)value;InvalidateLayout();}}
+    public SizeFlags SizeFlagsVertical {get=>(SizeFlags)VerticalFlags;set{VerticalFlags=(int)value;InvalidateLayout();}}
     public enum FocusModeEnum { None,Click,All }
     public float[] Anchors {get;set;}=[0,0,0,0];
     public float[] Offsets {get;set;}=[0,0,0,0];
@@ -18,6 +23,8 @@ public class Control:CanvasItem
     public Vector2 CustomMinimumSize {get=>Minimum;set=>Minimum=value;}
     private bool _visible=true;
     public bool Visible {get=>_visible;set{if(_visible!=value){_visible=value;InvalidateLayout();}}}
+    public void Show()=>Visible=true;
+    public void Hide()=>Visible=false;
     public event Action<InputEvent>? GuiInput;
     public virtual void _GuiInput(InputEvent @event){}
     public void ReceiveGuiInput(InputEvent @event)
@@ -84,6 +91,7 @@ public class Control:CanvasItem
     internal UiFocus? UiFocus {get;set;}
     public bool ClipContents {get;set;}
     public bool MouseForcePassScrollEvents {get;set;}=true;
+    public Rect2 GetGlobalRect()=>new(GlobalPosition,Size);
     public UiRect Bounds=>new(GlobalPosition.X,GlobalPosition.Y,Size.X,Size.Y);
     public UiRect? AncestorClip()
     {
@@ -107,6 +115,57 @@ public class Button:BaseButton
     public string Text {get;set;}="";
     public HorizontalAlignment Alignment {get;set;}=HorizontalAlignment.Center;
     public bool Flat {get;set;}
+    private Texture2D? _icon;
+    private bool _expandIcon;
+    private Dictionary<string,StyleBox>? _styles;
+    private Dictionary<string,Color>? _colors;
+    private Dictionary<string,int>? _constants;
+    public Texture2D? Icon {get=>_icon;set{if(_icon!=value){_icon=value;InvalidateLayout();}}}
+    public bool ExpandIcon {get=>_expandIcon;set{if(_expandIcon!=value){_expandIcon=value;InvalidateLayout();}}}
+    public HorizontalAlignment IconAlignment {get;set;}
+    public void AddThemeStyleboxOverride(StringName name,StyleBox stylebox)
+    {
+        ArgumentNullException.ThrowIfNull(stylebox);
+        (_styles??=new(StringComparer.Ordinal))[name.Value]=stylebox;InvalidateLayout();
+    }
+    public void RemoveThemeStyleboxOverride(StringName name)
+    {if(_styles?.Remove(name.Value)==true)InvalidateLayout();}
+    public void AddThemeConstantOverride(StringName name,int value)
+    {(_constants??=new(StringComparer.Ordinal))[name.Value]=value;InvalidateLayout();}
+    public void RemoveThemeConstantOverride(StringName name)
+    {if(_constants?.Remove(name.Value)==true)InvalidateLayout();}
+    public void AddThemeColorOverride(StringName name,Color value)=>(_colors??=new(StringComparer.Ordinal))[name.Value]=value;
+    public void RemoveThemeColorOverride(StringName name)=>_colors?.Remove(name.Value);
+    public StyleBox? StyleOverride(string state)=>_styles?.GetValueOrDefault(state);
+    public Vector2 FitIcon(Vector2 available)
+    {
+        if(_icon is not {} texture)return default;
+        var raw=texture.GetSize();
+        if(raw.X<=0||raw.Y<=0)return default;
+        float fit=_expandIcon?MathF.Min(available.X/raw.X,available.Y/raw.Y):1;
+        int maxWidth=_constants?.GetValueOrDefault("icon_max_width")??0;
+        if(maxWidth>0)fit=MathF.Min(fit,maxWidth/raw.X);
+        return new(MathF.Round(raw.X*fit,MidpointRounding.AwayFromZero),MathF.Round(raw.Y*fit,MidpointRounding.AwayFromZero));
+    }
+    public Color IconTint(string state)
+    {
+        if(_colors?.TryGetValue("icon_"+state+"_color",out var color)==true)return color;
+        return state=="disabled"?new Color(1,1,1,.4f):Colors.White;
+    }
+    internal override Vector2 Intrinsic
+    {
+        get
+        {
+            var margins=Vector2.Zero;
+            if(_styles is not null)
+                foreach(var (name,style) in _styles)
+                    if(name!="focus")
+                    {
+                        var m=style.GetMinimumSize();margins=new(MathF.Max(margins.X,m.X),MathF.Max(margins.Y,m.Y));
+                    }
+            return margins+(!_expandIcon?FitIcon(default):default);
+        }
+    }
 }
 public abstract class BoxContainer(bool vertical):Container
 {
@@ -153,7 +212,16 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
 
 public static partial class Layout2D
 {
-    public static void Arrange(Node root,Vector2 viewport)=>Walk(root,viewport,false);
+    public static void Arrange(Node root,Vector2 viewport)
+    {
+        // A flow obtains its width from its parent; measured row height then travels back up.
+        for(int pass=0;pass<4;pass++)
+        {
+            long before=HFlowContainer.WrapRevision;
+            Walk(root,viewport,false);
+            if(before==HFlowContainer.WrapRevision)break;
+        }
+    }
     private static void Walk(Node node,Vector2 space,bool boxManaged)
     {
         if(node is Control c)
@@ -170,6 +238,7 @@ public static partial class Layout2D
             }
             space=c.Size;
             if(node is ScrollContainer scroll){SortScroll(scroll);return;}
+            if(node is HFlowContainer flow){SortFlow(flow);return;}
             if(node is BoxContainer box){Sort(box);return;}
             if(node is MarginContainer or CenterContainer or GridContainer or PanelContainer){SortCommon(c);return;}
         }
@@ -178,6 +247,11 @@ public static partial class Layout2D
     private static Vector2 Measure(Control node)
     {
         if(node is ScrollContainer scroll)return Max(node.Minimum,MeasureScroll(scroll));
+        if(node is HFlowContainer flow)
+        {
+            float width=0;foreach(var child in ChildrenOf(flow))width=MathF.Max(width,Measure(child).X);
+            return Max(node.Minimum,new(width,flow.MeasuredHeight));
+        }
         if(node is not BoxContainer box)
             return Max(node.Minimum,MeasureCommon(node));
         float main=0,cross=0;int count=0;

@@ -315,6 +315,7 @@ namespace Slim2D.Runner
             if(_keyArmed!=null&&!_nodes.Contains(_keyArmed))_keyArmed=null;
             if(_drag!=null&&!_nodes.Contains(_drag))_drag=null;
             if(_barDrag is {} bar&&!_nodes.Contains(bar.Owner))_barDrag=null;
+            if(_standaloneDrag is {} standalone&&!_nodes.Contains(standalone.Bar))_standaloneDrag=null;
 #if SLIM2D_TEXT
             if(_text is {} text)
                 foreach(var label in _nodes.OfType<Label>())text.BindDynamic(label);
@@ -379,11 +380,17 @@ namespace Slim2D.Runner
                 _audio?.PumpSignals();
 #endif
                 int e;
-                while((e=Gpu.s2_poll_v5(_gpu,xy,code))!=0)
+                RefreshTextInput();
+                while((e=Gpu.s2_poll_v6(_gpu,xy,code,out var utf8))!=0)
                 {
+                    if(e==19)
+                    {
+                        if(ActiveTextEdit() is {} edit&&utf8!=0)edit.CommitText(Gpu.String(utf8));
+                        continue;
+                    }
                     if(e==1)return;
                     if(e==17){_tree.Root.RequestClose();if(_tree.QuitRequested)break;continue;}
-                    if(e==18){_tree.Root.NotifyFocus(true);_tree.NotifyApplicationFocus(true);continue;}
+                    if(e==18){_tree.Root.NotifyFocus(true);_tree.NotifyApplicationFocus(true);RefreshTextInput();continue;}
                     if(e is 2 or 3)
                         MouseButtonEvent((MouseButton)code[0],e==2,_surface.ToLogical(new(xy[0],xy[1])),code[2],doubleClick:code[1]==2);
                     else if(e==4)Resize((int)xy[0],(int)xy[1]);
@@ -399,6 +406,7 @@ namespace Slim2D.Runner
                     else if(e==16){ClearHover();_tree.Root.NotifyMouse(false);}
                     else if(e==11){ResetDevices();_tree.Root.NotifyFocus(false);_tree.NotifyApplicationFocus(false);}
                     else if(e is 9 or 10)DispatchKey(code[0],code[1],code[2],(uint)code[3],e==9);
+                    RefreshTextInput();
                 }
                 if(_tree.QuitRequested)break;
                 long now=System.Diagnostics.Stopwatch.GetTimestamp();

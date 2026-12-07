@@ -74,7 +74,7 @@ public class CanvasItem:Node
                     foreach(var piece in regions)RecordTexture(image,piece.Target,piece.Source,texture.ModulateColor,false);
                 break;
             case StyleBoxEmpty:break;
-            default:throw new NotSupportedException("unsupported StyleBox");
+            default:styleBox.DrawCustom(rect,(image,dest,source,color,clip)=>RecordTexture(image,dest,source,color,clip));break;
         }
     }
     public void DrawRect(Rect2 rect,Color color,bool filled=true,float width=-1,bool antialiased=false)

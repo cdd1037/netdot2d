@@ -16,18 +16,44 @@ public readonly record struct UiRect(float X,float Y,float Width,float Height)
 }
 public class ScrollBar : Range
 {
-    internal ScrollBar(){Visible=false;Step=0.01;}
+    protected ScrollBar(){Step=0;}
+    public bool Vertical=>this is VScrollBar;
     public double CustomStep {get;set;}=-1;
     public double ScrollLimit=>Math.Max(MinValue,MaxValue-Page);
+    private Dictionary<string,StyleBox>? _styles;
+    private Dictionary<string,Texture2D>? _icons;
+    public StyleBox? StyleOverride(string name)=>_styles?.GetValueOrDefault(name);
+    public Texture2D? IconOverride(string name)=>_icons?.GetValueOrDefault(name);
+    public void AddThemeStyleboxOverride(StringName name,StyleBox style)
+    {(_styles??=new(StringComparer.Ordinal))[name.Value]=style;InvalidateLayout();}
+    public void AddThemeIconOverride(StringName name,Texture2D texture)
+    {(_icons??=new(StringComparer.Ordinal))[name.Value]=texture;InvalidateLayout();}
+    public float Axis(Vector2 v)=>Vertical?v.Y:v.X;
+    public float ArrowLength(bool increment)=>Axis(IconOverride(increment?"increment":"decrement")?.GetSize()??default);
+    public float ScrollMargin=>StyleOverride("scroll")?.GetMargin(Vertical?Side.Top:Side.Left)??0;
+    public float GrabberMinimum=>Axis(StyleOverride("grabber")?.GetMinimumSize()??new Vector2(8,8));
+    public float TrackArea=>MathF.Max(0,Axis(Size)-ArrowLength(false)-ArrowLength(true)-
+        Axis(StyleOverride("scroll")?.GetMinimumSize()??default)-GrabberMinimum);
+    public float GrabberStart=>ArrowLength(false)+ScrollMargin+TrackArea*(float)Ratio;
+    public float GrabberLength=>MaxValue>MinValue?GrabberMinimum+TrackArea*(float)Math.Clamp(Page/(MaxValue-MinValue),0,1):0;
+    internal override Vector2 Intrinsic
+    {
+        get
+        {
+            var min=StyleOverride("scroll")?.GetMinimumSize()??default;
+            float along=ArrowLength(false)+ArrowLength(true)+Axis(min)+GrabberMinimum;
+            return Vertical?new(MathF.Max(8,min.X),along):new(along,MathF.Max(8,min.Y));
+        }
+    }
 }
-public sealed class VScrollBar:ScrollBar;
-public sealed class HScrollBar:ScrollBar;
+public class VScrollBar:ScrollBar;
+public class HScrollBar:ScrollBar;
 
 public class ScrollContainer:Container
 {
     public enum ScrollMode { Disabled,Auto,ShowAlways,ShowNever,Reserve,MaximizeFirst }
-    private readonly HScrollBar _h=new();
-    private readonly VScrollBar _v=new();
+    private readonly HScrollBar _h=new(){Visible=false,Step=.01};
+    private readonly VScrollBar _v=new(){Visible=false,Step=.01};
     private ScrollMode _horizontal=ScrollMode.Auto,_vertical=ScrollMode.Auto;
     private int _beforeX,_beforeY;
     private bool _laidOut,_arranging;

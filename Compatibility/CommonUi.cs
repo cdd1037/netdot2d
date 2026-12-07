@@ -71,11 +71,28 @@ public class BaseButton:Control
     public bool ToggleMode {get;set;}
     public ActionModeEnum ActionMode {get;set;}=ActionModeEnum.Release;
     private bool _pressed,_momentary;
+    private ButtonGroup? _group;
+    public ButtonGroup? ButtonGroup
+    {
+        get=>_group;
+        set
+        {
+            if(_group==value)return;
+            _group?.Remove(this);_group=value;_group?.Add(this);
+        }
+    }
     public bool ButtonPressed
     {
         get=>ToggleMode?_pressed:_momentary;
-        set { if(ToggleMode&&_pressed!=value){_pressed=value;if(!Disabled){_Toggled(value);Toggled?.Invoke(value);}} }
+        set
+        {
+            if(!ToggleMode||_pressed==value)return;
+            _pressed=value;
+            if(value)_group?.Select(this);
+            EmitToggled();
+        }
     }
+    private void EmitToggled(){if(!Disabled){_Toggled(_pressed);Toggled?.Invoke(_pressed);}}
     public bool IsPressed()=>ButtonPressed;
     public void SetPressedNoSignal(bool pressed){if(ToggleMode)_pressed=pressed;}
     public event Action? ButtonDown,ButtonUp,Pressed;
@@ -90,12 +107,15 @@ public class BaseButton:Control
         _momentary=false;
         if(!Disabled)ButtonUp?.Invoke();
     }
+    public void Press()=>EmitPressed();
     public void EmitPressed()
     {
         if(Disabled)return;
         if(ToggleMode)
         {
-            _pressed=!_pressed;_Toggled(_pressed);Toggled?.Invoke(_pressed);
+            _pressed=_group is {AllowUnpress:false}||!_pressed;
+            _group?.Select(this);
+            EmitToggled();
         }
         _Pressed();Pressed?.Invoke();
     }
@@ -122,6 +142,7 @@ public class Range:Control
     }
     private double Upper=>Math.Max(_min,_max-_page);
     public event Action<double>? ValueChanged;
+    protected virtual void OnValueStored(){}
     protected void NotifyValueChanged()=>ValueChanged?.Invoke(Value);
     public void SetValueNoSignal(double value)=>Store(value,false);
     private void Store(double value,bool signal)
@@ -132,7 +153,7 @@ public class Range:Control
         if(!AllowGreater)value=Math.Min(value,Upper);
         if(!AllowLesser)value=Math.Max(value,_min);
         if(Math.Abs(value-_value)<=1e-9)return;
-        _value=value;if(signal)ValueChanged?.Invoke(value);
+        _value=value;OnValueStored();if(signal)ValueChanged?.Invoke(value);
     }
 }
 public class Slider(bool vertical=false):Range

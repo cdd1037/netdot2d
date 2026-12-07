@@ -66,6 +66,8 @@ public class Node:GodotObject
     internal void NotifyTreeExiting()=>TreeExiting?.Invoke();
     public void Free()=>Release();
     public int GetChildCount()=>_children.Count;
+    public Node GetChild(int index)=>_children[index<0?_children.Count+index:index];
+    public T GetChild<T>(int index) where T:Node=>(T)GetChild(index);
     public Node? Parent {get;private set;}
     public Node? GetParent()=>Parent;
     public T? GetParent<T>() where T:Node=>Parent as T;
@@ -208,6 +210,12 @@ public class Texture2D(string asset,int width,int height,string resourcePath="")
     public Vector2 GetSize()=>new(GetWidth(),GetHeight());
     public virtual int GetWidth()=>width;
     public virtual int GetHeight()=>height;
+    public void DrawRectRegion(Rid canvasItem,Rect2 rect,Rect2 srcRect,Color? modulate=null,bool transpose=false,bool clipUv=true)
+    {
+        if(transpose)throw new NotSupportedException("transposed Texture2D.DrawRectRegion");
+        if(rect.HasArea()&&srcRect.HasArea()&&GetWidth()>0&&GetHeight()>0)
+            canvasItem.DrawRegion(this,rect,srcRect,modulate??Colors.White,clipUv);
+    }
     public virtual void Dispose(){}
 }
 public class Sprite2D : Node2D
