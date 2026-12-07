@@ -93,13 +93,17 @@ namespace Slim2D.Runner
             string file=Path.Combine(directory,"programs",key);
             var desc=JsonSerializer.Deserialize(File.ReadAllBytes(file+".json"),PackJson.Default.ShaderDescriptor)
                 ??throw new InvalidDataException("missing shader metadata");
-            if(desc.Blend is <0 or >2||desc.Names.Length>4||desc.Defaults.Length!=desc.Names.Length)
+            int samplers=desc.SamplerNames?.Length??0;
+            if(desc.Blend is <0 or >2||desc.Names.Length>4||desc.Defaults.Length!=desc.Names.Length||
+                samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid")))
                 throw new InvalidDataException("invalid shader metadata");
             var vertex=File.ReadAllBytes(file+".vert.spv");var fragment=File.ReadAllBytes(file+".frag.spv");
             if(!IsSpirv(vertex)||!IsSpirv(fragment))throw new InvalidDataException("invalid SPIR-V header");
             fixed(byte* v=vertex,f=fragment)
             {
-                nint h=Gpu.s2_pipeline_v2(host,v,vertex.Length,f,fragment.Length,blend??desc.Blend,key=="tiles"?1:key=="solid"?2:0);
+                nint h=samplers==0
+                    ?Gpu.s2_pipeline_v2(host,v,vertex.Length,f,fragment.Length,blend??desc.Blend,key=="tiles"?1:key=="solid"?2:0)
+                    :Gpu.s2_pipeline_v3(host,v,vertex.Length,f,fragment.Length,desc.Blend,0,samplers);
                 if(h==0)throw Gpu.Fail($"pipeline {key}");
                 _programs.Add((key,blend),p=(h,desc));
             }
@@ -121,7 +125,7 @@ namespace Slim2D.Runner
         private Shader CreateShader(string path,string id)
         {
             var desc=Program(id).Desc;
-            return new Shader(path,id,desc.Names,desc.Defaults,desc.VectorNames,desc.VectorKinds,desc.VectorDefaults);
+            return new Shader(path,id,desc.Names,desc.Defaults,desc.VectorNames,desc.VectorKinds,desc.VectorDefaults,desc.SamplerNames,desc.SamplerLinear);
         }
         public ShaderMaterial Material(MaterialRecord meta)
         {
@@ -136,6 +140,8 @@ namespace Slim2D.Runner
                         4=>(Variant)new Vector4(v[0],v[1],v[2],v[3]),
                         _=>throw new InvalidDataException("invalid packed shader uniform")
                     });
+            if(meta.SamplerParams is not null)
+                foreach(var (name,key) in meta.SamplerParams)material.SetShaderParameter(name,Load(key));
             return material;
         }
         private static bool IsSpirv(byte[] x)=>x.Length>=20 && x.Length%4==0 &&
@@ -534,7 +540,7 @@ namespace Slim2D.Runner
             UiRect? activeClip=null;
             SetClip(null,ref activeClip);
             float* rect=stackalloc float[4];
-            float* paint=stackalloc float[33];
+            float* paint=stackalloc float[PaintLength];
             float* affine=stackalloc float[6];
             var surface=_surface.Transform;
             foreach(var n in _ordered)

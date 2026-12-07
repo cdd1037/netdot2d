@@ -128,6 +128,7 @@ public partial class RichTextLabel:Control
         if(y>=doc.Height)return doc.Characters;
         var line=doc.Lines.FirstOrDefault(l=>y<l.Y+l.Advance)??doc.Lines[^1];
         int offset=line.Start;
+        at.X-=LineOrigin(line);
         foreach(var run in line.Runs)
         {
             if(at.X<run.X)return offset;
@@ -154,7 +155,13 @@ public partial class RichTextLabel:Control
 
     private readonly record struct Style(int Size,Color Color,int Outline,Color OutlineColor);
     private sealed record Run(string Text,Texture2D? Image,Vector2 Size,Style Style,int Count,float X);
-    private sealed record Line(List<Run> Runs,int Start,int End,float Width,float Y,float Ascent,float Height,float Advance);
+    private sealed record Line(List<Run> Runs,int Start,int End,float Width,float Y,float Ascent,float Height,float Advance,HorizontalAlignment Alignment);
+    private float LineOrigin(Line line)=>line.Alignment switch
+    {
+        HorizontalAlignment.Center=>MathF.Floor((Size.X-line.Width)/2),
+        HorizontalAlignment.Right=>Size.X-line.Width,
+        _=>0
+    };
     private sealed record Document(Font? Font,List<Line> Lines,string Plain,int Characters,float Width,float Height,int LastParagraphStart);
     [GeneratedRegex(@"\G\[img(?<opts>[^\]]*)\](?<path>[^\[]+)\[/img\]",RegexOptions.CultureInvariant)]
     private static partial Regex ImageTag();
@@ -172,7 +179,9 @@ public partial class RichTextLabel:Control
         var style=new Style(defaultSize,FindThemeColor("default_color")??Colors.White,
             Math.Clamp(GetThemeConstant("outline_size"),0,32),FindThemeColor("font_outline_color")??Colors.Transparent);
         int separation=FindThemeConstant("line_separation")??0;
-        var scopes=new Stack<(string Key,Style Style)>();
+        var scopes=new Stack<(string Key,Style Style,HorizontalAlignment Alignment)>();
+        var alignment=HorizontalAlignment.Left;
+        var paragraphAlignment=alignment;
         var lines=new List<Line>();List<Run> runs=[];
         var plain=new StringBuilder();var pending=new StringBuilder();
         int index=0,start=0,lastParagraphStart=0;
@@ -195,7 +204,7 @@ public partial class RichTextLabel:Control
                 ascent=MathF.Max(ascent,up);descent=MathF.Max(descent,down);
             }
             float height=ascent+descent,advance=MathF.Max(1,height+separation);
-            lines.Add(new(runs,start,index,width,y,ascent,height,advance));
+            lines.Add(new(runs,start,index,width,y,ascent,height,advance,paragraphAlignment));
             y+=advance;maxWidth=MathF.Max(maxWidth,width);width=0;start=index;runs=[];
         }
         void AddRun(string text,int count,Texture2D? image=null,Vector2 size=default)
@@ -251,7 +260,7 @@ public partial class RichTextLabel:Control
             if(c is '\r' or '\n')
             {
                 Flush();if(c=='\r'&&i+1<_text.Length&&_text[i+1]=='\n')i++;
-                plain.Append('\n');index++;Finish();lastParagraphStart=lines.Count;i++;continue;
+                plain.Append('\n');index++;Finish();lastParagraphStart=lines.Count;paragraphAlignment=alignment;i++;continue;
             }
             if(_bbcode&&c=='['&&_text.IndexOf(']',i+1) is >0 and var end)
             {
@@ -276,11 +285,24 @@ public partial class RichTextLabel:Control
                         i+=match.Length;continue;
                     }
                 }
+                if(tag is "left" or "center" or "right")
+                {
+                    Flush();
+                    if(runs.Count>0){Finish();lastParagraphStart=lines.Count;}
+                    scopes.Push((tag,style,alignment));
+                    paragraphAlignment=alignment=tag switch
+                    {
+                        "center"=>HorizontalAlignment.Center,
+                        "right"=>HorizontalAlignment.Right,
+                        _=>HorizontalAlignment.Left
+                    };
+                    i=end+1;continue;
+                }
                 if(tag.StartsWith('/')&&scopes.TryPeek(out var scope)&&scope.Key==tag[1..])
-                {Flush();style=scopes.Pop().Style;i=end+1;continue;}
+                {Flush();var restore=scopes.Pop();style=restore.Style;alignment=restore.Alignment;i=end+1;continue;}
                 int eq=tag.IndexOf('=');
                 if(eq>0&&TryStyle(tag[..eq],tag[(eq+1)..],style,out var next))
-                {Flush();scopes.Push((tag[..eq],style));style=next;i=end+1;continue;}
+                {Flush();scopes.Push((tag[..eq],style,alignment));style=next;i=end+1;continue;}
             }
             pending.Append(c);i++;
         }
@@ -323,6 +345,7 @@ public partial class RichTextLabel:Control
             int remaining=Math.Max(0,(_visibleCharacters<0?int.MaxValue:_visibleCharacters)-line.Start);
             if(atY+line.Height<=0)continue;
             int position=line.Start;
+            float origin=LineOrigin(line);
             foreach(var run in line.Runs)
             {
                 if(remaining<=0)break;
@@ -331,10 +354,10 @@ public partial class RichTextLabel:Control
                 if(end>start)
                 {
                     float left=TextWidth(run,font,start),right=TextWidth(run,font,end);
-                    DrawRect(new(run.X+left,atY,right-left,line.Height),highlight);
+                    DrawRect(new(origin+run.X+left,atY,right-left,line.Height),highlight);
                 }
                 position+=run.Count;
-                var baseline=new Vector2(run.X,atY+line.Ascent);var style=run.Style;
+                var baseline=new Vector2(origin+run.X,atY+line.Ascent);var style=run.Style;
                 if(run.Image is {} image)
                 {
                     float up=(run.Size.Y+font.GetAscent(style.Size)-font.GetDescent(style.Size))/2;

@@ -4,20 +4,25 @@ namespace Slim2D.Runner;
 
 internal sealed unsafe partial class PlayerHost
 {
+    // Four tint values, four scalar uniforms and six vec4 uniforms precede draw flags.
+    private const int PaintFlags=32, PaintLength=PaintFlags+1;
+    private const int VectorUniforms=1, ExtraSamplers=2;
+
     private nint CanvasPipeline(CanvasItem item,float* paint,bool tiles=false)
     {
         var material=item.ResolveMaterial();
         var shader=material as ShaderMaterial;
         for(int i=0;i<4;i++)paint[4+i]=shader is null?0:shader.Values[i];
-        paint[32]=0;
+        paint[PaintFlags]=0;
         if(shader?.Shader is {} shaderAsset)
         {
             if(tiles)throw new NotSupportedException("external shaders on instanced TileMapLayer");
             if(!shader.VectorValues.IsEmpty)
             {
                 shader.VectorValues.CopyTo(new Span<float>(paint+8,24));
-                paint[32]=1;
+                paint[PaintFlags]=VectorUniforms;
             }
+            if(!shader.SamplerTextures.IsEmpty)paint[PaintFlags]+=ExtraSamplers;
             return _assets.Program(shaderAsset.ProgramId).Handle;
         }
         return _assets.Program(tiles?"tiles":"default",Blend(material)).Handle;
@@ -93,20 +98,40 @@ internal sealed unsafe partial class PlayerHost
         {
             if(w<=0||h<=0)return;
             rect[0]=x;rect[1]=y;rect[2]=w;rect[3]=h;
-            DrawAffine(program,texture==0?_white:texture,rect,paint,affine);
+            DrawAffine(program,item,texture==0?_white:texture,rect,paint,affine);
         }
     }
-    private void DrawAffine(nint program,nint texture,float* rect,float* paint,float* affine)
+    private void DrawAffine(nint program,CanvasItem item,nint texture,float* rect,float* paint,float* affine)
     {
-        if(paint[32]!=0)Gpu.s2_draw_vectors(_gpu,program,texture,rect,paint,affine,null,null,0);
-        else Gpu.s2_draw_affine(_gpu,program,texture,rect,paint,affine);
+        if(paint[PaintFlags]==0)Gpu.s2_draw_affine(_gpu,program,texture,rect,paint,affine);
+        else DrawShaderQuad(program,item,texture,rect,paint,affine,null,null,false);
+    }
+    private void DrawShaderQuad(nint program,CanvasItem item,nint primary,float* rect,float* paint,float* affine,float* uv,float* clip,bool linear)
+    {
+        int flags=(int)paint[PaintFlags];
+        if((flags&ExtraSamplers)!=0)
+        {
+            var material=(ShaderMaterial)item.ResolveMaterial()!;
+            var textures=material.SamplerTextures;
+            var filters=material.Shader!.SamplerLinear;
+            var handles=stackalloc nint[4];
+            uint bits=0;
+            for(int i=0;i<textures.Length;i++)
+            {
+                handles[i]=textures[i] is {} texture?_assets.Get(texture):_white;
+                if(filters[i])bits|=1u<<i;
+            }
+            Gpu.s2_draw_samplers(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0,(flags&VectorUniforms)!=0?1:0,handles,textures.Length,bits);
+        }
+        else if((flags&VectorUniforms)!=0)Gpu.s2_draw_vectors(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0);
+        else Gpu.s2_draw_region(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0);
     }
     private void SubmitTexture(nint program,CanvasItem item,Texture2D texture,Rect2? source,bool filterClip,float* rect,float* paint,float* affine)
     {
         bool linear=item.UsesLinearTextureFilter();
         if(texture is not AtlasTexture&&source is null&&!linear)
         {
-            DrawAffine(program,_assets.Get(texture),rect,paint,affine);return;
+            DrawAffine(program,item,_assets.Get(texture),rect,paint,affine);return;
         }
         if(texture is AtlasTexture)
         {
@@ -128,8 +153,7 @@ internal sealed unsafe partial class PlayerHost
             clip[2]=(region.End.X-x)/w;clip[3]=(region.End.Y-y)/h;
         }
         var handle=_assets.Get(texture);
-        if(paint[32]!=0)Gpu.s2_draw_vectors(_gpu,program,handle,rect,paint,affine,uv,clip,linear?1:0);
-        else Gpu.s2_draw_region(_gpu,program,handle,rect,paint,affine,uv,clip,linear?1:0);
+        DrawShaderQuad(program,item,handle,rect,paint,affine,uv,clip,linear);
     }
 
 }

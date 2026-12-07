@@ -153,11 +153,12 @@ fail:
 }
 void s2_free_texture(Host *a,SDL_GPUTexture *t){SDL_ReleaseGPUTexture(a->gpu,t);}
 
-SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced){
+SDL_GPUGraphicsPipeline *s2_pipeline_v3(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced,int extra){
+    if(extra<0||extra>4||(instanced&&extra)){SDL_SetError("invalid canvas sampler count");return NULL;}
     SDL_GPUShaderCreateInfo s={.code=v,.code_size=vsz,.entrypoint="main",.format=SDL_GPU_SHADERFORMAT_SPIRV,
         .stage=SDL_GPU_SHADERSTAGE_VERTEX,.num_uniform_buffers=1};
     SDL_GPUShader *vs=SDL_CreateGPUShader(a->gpu,&s);if(!vs)return NULL;
-    s.code=f;s.code_size=fsz;s.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;s.num_samplers=instanced==2?0:1;
+    s.code=f;s.code_size=fsz;s.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;s.num_samplers=instanced==2?0:1+extra;
     SDL_GPUShader *fs=SDL_CreateGPUShader(a->gpu,&s);
     if(!fs){SDL_ReleaseGPUShader(a->gpu,vs);return NULL;}
     SDL_GPUColorTargetDescription color={.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
@@ -186,6 +187,9 @@ SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const u
     SDL_ReleaseGPUShader(a->gpu,fs);SDL_ReleaseGPUShader(a->gpu,vs);
     return out;
 }
+SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced){
+    return s2_pipeline_v3(a,v,vsz,f,fsz,mode,instanced,0);
+}
 void s2_free_pipeline(Host *a,SDL_GPUGraphicsPipeline *p){SDL_ReleaseGPUGraphicsPipeline(a->gpu,p);}
 int s2_begin(Host *a){
     if(!(a->command=SDL_AcquireGPUCommandBuffer(a->gpu)))return 0;
@@ -196,7 +200,7 @@ void s2_scissor(Host *a,int x,int y,int w,int h){
     const SDL_Rect clip={x,y,w,h};
     SDL_SetGPUScissor(a->pass,&clip);
 }
-static void draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear,int vectors){
+static void draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear,int vectors,SDL_GPUTexture *const *extra,int count,unsigned linear_bits){
     const float full[]={0,0,1,1}, no_clip[]={1,1,-1,-1};
     if(!uv)uv=full;
     if(!clip)clip=no_clip;
@@ -206,17 +210,23 @@ static void draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,con
         memcpy(geo+20,paint+8,24*sizeof(float));
         memcpy(fragment+12,paint+8,24*sizeof(float));
     }
-    SDL_GPUTextureSamplerBinding binding={.texture=t,.sampler=linear?a->linear_sampler:a->sampler};
-    SDL_BindGPUGraphicsPipeline(a->pass,p);SDL_BindGPUFragmentSamplers(a->pass,0,&binding,1);
+    SDL_GPUTextureSamplerBinding bindings[5]={{.texture=t,.sampler=linear?a->linear_sampler:a->sampler}};
+    for(int i=0;i<count;i++)bindings[i+1]=(SDL_GPUTextureSamplerBinding){
+        .texture=extra[i],.sampler=(linear_bits&(1u<<i))?a->linear_sampler:a->sampler};
+    SDL_BindGPUGraphicsPipeline(a->pass,p);SDL_BindGPUFragmentSamplers(a->pass,0,bindings,1+count);
     SDL_PushGPUVertexUniformData(a->command,0,geo,(vectors?44:20)*sizeof(float));
     SDL_PushGPUFragmentUniformData(a->command,0,fragment,(vectors?36:12)*sizeof(float));
     SDL_DrawGPUPrimitives(a->pass,6,1,0,0);
 }
 void s2_draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear){
-    draw_region(a,p,t,rect,paint,affine,uv,clip,linear,0);
+    draw_region(a,p,t,rect,paint,affine,uv,clip,linear,0,NULL,0,0);
 }
 void s2_draw_vectors(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear){
-    draw_region(a,p,t,rect,paint,affine,uv,clip,linear,1);
+    draw_region(a,p,t,rect,paint,affine,uv,clip,linear,1,NULL,0,0);
+}
+void s2_draw_samplers(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear,int vectors,SDL_GPUTexture *const *extra,int count,unsigned linear_bits){
+    if(count<1||count>4)return;
+    draw_region(a,p,t,rect,paint,affine,uv,clip,linear,vectors,extra,count,linear_bits);
 }
 void s2_draw_affine(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine){
     const float uv[]={0,0,1,1};

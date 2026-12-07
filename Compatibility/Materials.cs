@@ -21,19 +21,25 @@ public sealed class Shader:GodotObject,IDisposable
     internal readonly Dictionary<string,int> VectorIndexes;
     internal readonly float[] VectorDefaults;
     internal readonly string[] VectorKinds;
-    public Shader(string path,string id,string[] names,float[] defaults,string[]? vectorNames=null,string[]? vectorKinds=null,float[]? vectorDefaults=null)
+    internal readonly Dictionary<string,int> SamplerIndexes;
+    private readonly bool[] _samplerLinear;
+    public ReadOnlySpan<bool> SamplerLinear=>_samplerLinear;
+    public Shader(string path,string id,string[] names,float[] defaults,string[]? vectorNames=null,string[]? vectorKinds=null,float[]? vectorDefaults=null,string[]? samplerNames=null,bool[]? samplerLinear=null)
     {
-        vectorNames??=[];vectorKinds??=[];vectorDefaults??=[];
+        vectorNames??=[];vectorKinds??=[];vectorDefaults??=[];samplerNames??=[];samplerLinear??=[];
         if(names.Length>4||defaults.Length!=names.Length||defaults.Any(v=>!float.IsFinite(v))||
             vectorNames.Length>6||vectorKinds.Length!=vectorNames.Length||vectorDefaults.Length!=4*vectorNames.Length||
             vectorDefaults.Any(v=>!float.IsFinite(v))||vectorKinds.Any(k=>k is not ("vec2" or "vec3" or "vec4" or "color"))||
-            vectorNames.Intersect(names,StringComparer.Ordinal).Any())
+            samplerNames.Length>4||samplerNames.Length!=samplerLinear.Length||
+            names.Concat(vectorNames).Concat(samplerNames).Distinct(StringComparer.Ordinal).Count()!=names.Length+vectorNames.Length+samplerNames.Length)
             throw new InvalidDataException("Invalid shader ABI");
         ResourcePath=path;ProgramId=id;
         Indexes=names.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
         VectorIndexes=vectorNames.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
         Defaults=(float[])defaults.Clone();VectorDefaults=(float[])vectorDefaults.Clone();
         VectorKinds=(string[])vectorKinds.Clone();
+        SamplerIndexes=samplerNames.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
+        _samplerLinear=(bool[])samplerLinear.Clone();
     }
     public void Dispose()=>GC.SuppressFinalize(this);
 }
@@ -43,6 +49,8 @@ public sealed class ShaderMaterial:Material
     private Shader? _shader;
     private readonly float[] _values=new float[4];
     private float[] _vectorValues=[];
+    private Texture2D?[] _textures=[];
+    public ReadOnlySpan<Texture2D?> SamplerTextures=>_textures;
     public ReadOnlySpan<float> Values=>_values;
     public ReadOnlySpan<float> VectorValues=>_vectorValues;
     public Shader? Shader
@@ -55,12 +63,21 @@ public sealed class ShaderMaterial:Material
             value?.Defaults.CopyTo(_values,0);
             _vectorValues=value?.VectorDefaults.Length>0?new float[24]:[];
             value?.VectorDefaults.CopyTo(_vectorValues,0);
+            _textures=value is null||value.SamplerIndexes.Count==0?[]:new Texture2D?[value.SamplerIndexes.Count];
         }
     }
     public void SetShaderParameter(string parameter,Variant value)
     {
         if(_shader is not null)
         {
+            if(_shader.SamplerIndexes.TryGetValue(parameter,out int textureSlot))
+            {
+                if(value.VariantType==Variant.Type.Nil){_textures[textureSlot]=null;return;}
+                if(value.AsGodotObject() is Texture2D texture and not AtlasTexture)
+                {
+                    _textures[textureSlot]=texture;return;
+                }
+            }
             if(_shader.Indexes.TryGetValue(parameter,out int scalarSlot)&&value.VariantType is Variant.Type.Float or Variant.Type.Int)
             {
                 float scalar=(float)value.AsDouble();
@@ -90,6 +107,7 @@ public sealed class ShaderMaterial:Material
     {
         if(_shader is null)return default;
         if(_shader.Indexes.TryGetValue(parameter,out int slot))return _values[slot];
+        if(_shader.SamplerIndexes.TryGetValue(parameter,out slot))return _textures[slot];
         if(!_shader.VectorIndexes.TryGetValue(parameter,out slot))return default;
         var a=_vectorValues.AsSpan(slot*4,4);
         return _shader.VectorKinds[slot] switch

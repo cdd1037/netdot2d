@@ -638,6 +638,7 @@ public partial class Export : Node
         string key=WriteShader(shader,path,here);
         var values=new Dictionary<string,float>(StringComparer.Ordinal);
         var vectors=new Dictionary<string,float[]>(StringComparer.Ordinal);
+        var samplers=new Dictionary<string,string>(StringComparer.Ordinal);
         foreach(var item in shader.GetShaderUniformList())
         {
             var u=item.AsGodotDictionary();
@@ -651,10 +652,13 @@ public partial class Export : Node
                 case Variant.Type.Vector3:var v3=value.AsVector3();vectors[name]=[v3.X,v3.Y,v3.Z];break;
                 case Variant.Type.Vector4:var v4=value.AsVector4();vectors[name]=[v4.X,v4.Y,v4.Z,v4.W];break;
                 case Variant.Type.Color:var c=value.AsColor();vectors[name]=[c.R,c.G,c.B,c.A];break;
+                case Variant.Type.Object when value.AsGodotObject() is Texture2D tex and not AtlasTexture:
+                    samplers[name]=Asset(tex,here+":"+name)!;
+                    break;
                 default:throw new InvalidDataException($"{here}:{path}: unsupported shader uniform {name}");
             }
         }
-        return new(key,values,path,vectors.Count==0?null:vectors);
+        return new(key,values,path,vectors.Count==0?null:vectors,samplers.Count==0?null:samplers);
     }
     private string WriteShader(Shader shader,string path,string here)
     {
@@ -663,7 +667,7 @@ public partial class Export : Node
         foreach(var item in shader.GetShaderUniformList())
         {
             var uniform=item.AsGodotDictionary();
-            if((Variant.Type)uniform["type"].AsInt64() is not (Variant.Type.Float or Variant.Type.Vector2 or Variant.Type.Vector3 or Variant.Type.Vector4 or Variant.Type.Color))
+            if((Variant.Type)uniform["type"].AsInt64() is not (Variant.Type.Float or Variant.Type.Vector2 or Variant.Type.Vector3 or Variant.Type.Vector4 or Variant.Type.Color or Variant.Type.Object))
                 throw new InvalidDataException($"{here}:{path}: unsupported uniform {uniform["name"].AsString()}");
         }
         byte[] src=Godot.FileAccess.GetFileAsBytes(path);

@@ -234,7 +234,7 @@ public partial class CanvasItem:Node
     {
         // Late atlases only become visible when the owning canvas does another _Draw.
         if(TextureRegions.Resolve(texture,rect,source,clip,out var image,out var dest,out var region,out bool filterClip))
-            (_rectangles??=[]).Add(new(dest,modulate??Colors.White,true,0,image,region,filterClip));
+            (_rectangles??=[]).Add(new(dest,modulate??Colors.White,true,0,image,region,filterClip,LocalTransform:_drawTransform));
     }
     public long DrawRevision {get;private set;}
     public IReadOnlyList<Rectangle> DrawList()

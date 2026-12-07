@@ -121,7 +121,7 @@ internal sealed unsafe partial class PlayerHost
             SetTint(paint,tint*modulation);
             affine[0]=surface.X.X;affine[1]=surface.X.Y;affine[2]=surface.Y.X;affine[3]=surface.Y.Y;
             affine[4]=surface.Origin.X;affine[5]=surface.Origin.Y;
-            if(viewTexture is null)DrawAffine(p,texture==0?_white:texture,rect,paint,affine);
+            if(viewTexture is null)DrawAffine(p,control,texture==0?_white:texture,rect,paint,affine);
             else SubmitTexture(p,control,viewTexture,source,clipUv,rect,paint,affine);
         }
         void PaintBox(StyleBox box,Rect2 destination)
