@@ -12,6 +12,7 @@ typedef struct {
     hb_font_t *font;
     hb_buffer_t *buffer;
     unsigned char *bytes;
+    int point;
 } TextFont;
 
 void s2_font_close(TextFont *f){
@@ -34,9 +35,16 @@ TextFont *s2_font_open(const uint8_t *source,int length,int point){
     f->buffer=hb_buffer_create();
     if(f->font==hb_font_get_empty()||!hb_buffer_allocation_successful(f->buffer))goto fail;
     hb_ft_font_set_load_flags(f->font,FT_LOAD_DEFAULT);
+    f->point=point;
     return f;
 fail:
     s2_font_close(f);return NULL;
+}
+int s2_font_size(TextFont *f,int point){
+    if(f->point==point)return 1;
+    if(FT_Set_Pixel_Sizes(f->face,0,point))return 0;
+    hb_ft_font_changed(f->font);f->point=point;
+    return 1;
 }
 void s2_font_metrics(TextFont *f,int *asc,int *desc){
     *asc=(int)((f->face->size->metrics.ascender+63)/64);

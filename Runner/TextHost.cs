@@ -11,6 +11,7 @@ internal static unsafe partial class FontNative
     private const string Lib="slim2d_text";
     [LibraryImport(Lib)] internal static partial nint s2_font_open(byte* source,int bytes,int point);
     [LibraryImport(Lib)] internal static partial void s2_font_close(nint font);
+    [LibraryImport(Lib)] internal static partial int s2_font_size(nint font,int point);
     [LibraryImport(Lib)] internal static partial void s2_font_metrics(nint font,out int asc,out int desc);
     [LibraryImport(Lib)] internal static partial int s2_font_measure(nint font,byte* text,int bytes);
     [LibraryImport(Lib)] internal static partial int s2_font_paint(nint font,byte* text,int bytes,int x,int y,int w,int h,byte* rgba);
@@ -18,14 +19,17 @@ internal static unsafe partial class FontNative
 
 internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):IDisposable
 {
-    private readonly Dictionary<(string,int),nint> _fonts=[];
+    private readonly Dictionary<string,nint> _fonts=[];
+    public float RasterScale {get;set;}=1;
     private readonly Dictionary<Label,LabelState> _labels=[];
     private sealed class LabelState(LabelRecord record,nint font)
     {
         public LabelRecord Record=record;
         public nint Font=font,Texture;
         public (string Text,int Width,int Height,int Wrap,int Horizontal,int Vertical)? Layout;
-        public int Lines;
+        public List<string> Lines=[];
+        public int[] Widths=[];
+        public int Ascender,Descender,RasterSize;
     }
     public void Bind(Label label,LabelRecord record)
     {
@@ -36,18 +40,18 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
         var key=record.Font;
         if(key.Length!=68||!key.EndsWith(".ttf",StringComparison.Ordinal)||key[..64].Any(c=>!char.IsAsciiHexDigitLower(c)))
             throw new InvalidDataException("invalid font key");
-        if(!_fonts.TryGetValue((key,record.Size),out nint font))
+        if(!_fonts.TryGetValue(key,out nint font))
         {
             byte[] data=File.ReadAllBytes(Path.Combine(directory,"fonts",key));
             fixed(byte* p=data)font=FontNative.s2_font_open(p,data.Length,record.Size);
             if(font==0)throw new InvalidDataException($"font could not be loaded: {key}");
-            _fonts.Add((key,record.Size),font);
+            _fonts.Add(key,font);
         }
         label.Text=record.Text;label.AutowrapMode=(TextServer.AutowrapMode)record.Wrap;
         label.HorizontalAlignment=(HorizontalAlignment)record.Horizontal;
         label.VerticalAlignment=(VerticalAlignment)record.Vertical;
         _labels.Add(label,new(record,font));
-        label.LineCount=()=>{Ensure(label);return _labels[label].Lines;};
+        label.LineCount=()=>{EnsureLayout(label,_labels[label]);return _labels[label].Lines.Count;};
     }
     public void Prepare()
     {
@@ -55,46 +59,64 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
         foreach(var l in _labels.Keys)
         {
             if(l.IsFreed){var t=_labels[l].Texture;if(t!=0)Gpu.s2_free_texture(gpu,t);_labels.Remove(l);}
-            else if(l.IsInsideTree())Ensure(l);
+            else if(l.IsInsideTree())EnsureTexture(l);
         }
     }
     public (nint Handle,float[] Tint) Get(Label l)=>(_labels[l].Texture,_labels[l].Record.Color);
-    private void Ensure(Label l)
+    private static void Size(nint font,int height)
     {
-        var state=_labels[l];
+        if(FontNative.s2_font_size(font,height)==0)throw new InvalidDataException($"invalid font pixel size: {height}");
+    }
+    private static void EnsureLayout(Label l,LabelState state)
+    {
         var layout=(Text:l.Text,Width:(int)MathF.Ceiling(l.Size.X),Height:(int)MathF.Ceiling(l.Size.Y),
             Wrap:(int)l.AutowrapMode,Horizontal:(int)l.HorizontalAlignment,Vertical:(int)l.VerticalAlignment);
         if(state.Layout==layout)return;
         if(layout.Text.Length>4096 || layout.Width is <0 or >4096 || layout.Height is <0 or >4096 ||
             (long)layout.Width*layout.Height>4194304)throw new InvalidDataException("Label exceeds text profile");
-        var lines=Wrap(layout.Text,layout.Width,layout.Wrap,state.Font);
-        if(state.Texture!=0){Gpu.s2_free_texture(gpu,state.Texture);state.Texture=0;}
-        state.Lines=lines.Count;
-        if(layout.Width>0&&layout.Height>0&&layout.Text.Length>0)
+        Size(state.Font,state.Record.Size);
+        state.Lines=Wrap(layout.Text,layout.Width,layout.Wrap,state.Font);
+        state.Widths=state.Lines.Select(line=>(Measure(state.Font,line)+63)/64).ToArray();
+        FontNative.s2_font_metrics(state.Font,out state.Ascender,out state.Descender);
+        state.Layout=layout;state.RasterSize=0;
+    }
+    private void EnsureTexture(Label l)
+    {
+        var state=_labels[l];
+        EnsureLayout(l,state);
+        var layout=state.Layout!.Value;
+        int point=state.Record.Size;
+        int raster=Math.Clamp((int)MathF.Round(point*RasterScale),1,512);
+        int width=Physical(layout.Width,raster,point),height=Physical(layout.Height,raster,point);
+        while(raster>1&&(width>4096||height>4096||(long)width*height>4194304))
         {
-            FontNative.s2_font_metrics(state.Font,out int asc,out int desc);
-            int step=asc+desc+state.Record.Spacing,total=step*lines.Count-state.Record.Spacing;
+            raster--;width=Physical(layout.Width,raster,point);height=Physical(layout.Height,raster,point);
+        }
+        if(state.RasterSize==raster)return;
+        if(state.Texture!=0){Gpu.s2_free_texture(gpu,state.Texture);state.Texture=0;}
+        if(width>0&&height>0&&layout.Text.Length>0)
+        {
+            int step=state.Ascender+state.Descender+state.Record.Spacing,total=step*state.Lines.Count-state.Record.Spacing;
             int spare=Math.Max(0,layout.Height-total);
-            int y=asc+(layout.Vertical==1?spare/2:layout.Vertical==2?spare:0);
-            byte[] rgba=new byte[4*layout.Width*layout.Height];int missing=0;
+            int y=state.Ascender+(layout.Vertical==1?spare/2:layout.Vertical==2?spare:0);
+            Size(state.Font,raster);
+            byte[] rgba=new byte[4*width*height];int missing=0;
             fixed(byte* pixels=rgba)
-            foreach(string line in lines)
+            for(int i=0;i<state.Lines.Count;i++)
             {
-                var text=Encoding.UTF8.GetBytes(line);
+                int gap=Math.Max(0,layout.Width-state.Widths[i]);
+                int x=layout.Horizontal==1?gap/2:layout.Horizontal==2?gap:0;
+                byte[] text=Encoding.UTF8.GetBytes(state.Lines[i]);
                 fixed(byte* p=text)
-                {
-                    int width=(FontNative.s2_font_measure(state.Font,p,text.Length)+63)/64;
-                    int gap=Math.Max(0,layout.Width-width);
-                    int x=layout.Horizontal==1?gap/2:layout.Horizontal==2?gap:0;
-                    missing+=FontNative.s2_font_paint(state.Font,p,text.Length,x,y,layout.Width,layout.Height,pixels);
-                }
+                    missing+=FontNative.s2_font_paint(state.Font,p,text.Length,Physical(x,raster,point),Physical(y,raster,point),width,height,pixels);
                 y+=step;
             }
             if(missing!=0)Console.Error.WriteLine($"Label {l.Name}: {missing} glyphs absent in explicit font");
-            state.Texture=assets.CreateTexture(layout.Width,layout.Height,rgba);
+            state.Texture=assets.CreateTexture(width,height,rgba);
         }
-        state.Layout=layout;
+        state.RasterSize=raster;
     }
+    private static int Physical(int size,int raster,int point)=>(size*raster+point-1)/point;
     private static int Measure(nint font,string text)
     {
         byte[] bytes=Encoding.UTF8.GetBytes(text);

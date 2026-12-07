@@ -1,0 +1,24 @@
+using Godot;
+using Slim2D.Pack;
+
+namespace Slim2D.Runner;
+
+internal readonly record struct CanvasSurface(Vector2 LogicalSize,int X,int Y,int Width,int Height)
+{
+    public float ScaleX=>Width/LogicalSize.X;
+    public float ScaleY=>Height/LogicalSize.Y;
+    public float TextScale=>MathF.Max(ScaleX,ScaleY);
+    public Transform2D Transform=>new(new(ScaleX,0),new(0,ScaleY),new(X,Y));
+    public Vector2 ToLogical(Vector2 screen)=>new((screen.X-X)/ScaleX,(screen.Y-Y)/ScaleY);
+    public static CanvasSurface Fit(CanvasRecord? mode,int wantedX,int wantedY,int pixelsX,int pixelsY)
+    {
+        if(mode is null)return new(new(pixelsX,pixelsY),0,0,pixelsX,pixelsY);
+        int w=pixelsX,h=pixelsY;
+        if(mode.KeepAspect)
+        {
+            if((long)w*wantedY>(long)h*wantedX)w=Math.Max(1,h*wantedX/wantedY);
+            else h=Math.Max(1,w*wantedY/wantedX);
+        }
+        return new(new(wantedX,wantedY),(pixelsX-w+1)/2,(pixelsY-h+1)/2,w,h);
+    }
+}

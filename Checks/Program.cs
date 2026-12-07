@@ -53,6 +53,22 @@ using(var tree=new SceneTree(_=>null){ViewportSize=new(320,200)})
     Near(tree.CanvasTransform*next.GlobalPosition,new(224,132),"viewport resize recenter");
 }
 Console.WriteLine("PASS affine composition/inverse, camera handoff at scene changes, and viewport recenter");
+using(var tree=new SceneTree(_=>null))
+{
+    var target=new Node2D();
+    tree.Start(target);
+    var time=new FrameLoop(60);
+    var tween=target.CreateTween().SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+    tween.TweenProperty(target,"position:x",8f,.1);
+    bool idle=false;
+    tween.Finished+=()=>idle=!Engine.IsInPhysicsFrame();
+    time.Tick(tree.Root,state,.05);
+    Near(target.Position,new(2,0),"Tween midpoint uses quadratic easing");
+    time.Tick(tree.Root,state,.05);
+    Near(target.Position,new(8,0),"Tween exact destination");
+    Check(idle&&!tween.IsValid(),"default idle tween completed");
+}
+Console.WriteLine("PASS Tween midpoint, exact destination, idle completion");
 static void Near(Vector2 actual,Vector2 expected,string what)=>
     Check(MathF.Abs(actual.X-expected.X)<.0001f&&MathF.Abs(actual.Y-expected.Y)<.0001f,what);
 static void Check(bool ok,string what){if(!ok)throw new InvalidOperationException(what);}

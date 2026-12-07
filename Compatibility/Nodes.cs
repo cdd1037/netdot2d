@@ -24,6 +24,7 @@ public class Node
     internal SceneTree? Tree;
     internal bool Freed,Queued;
     public SceneTree? GetTree()=>Tree;
+    public Tween CreateTween()=>(Tree??throw new InvalidOperationException("CreateTween requires a node in the tree")).CreateTween().BindNode(this);
     public bool IsInsideTree()=>Tree is not null;
     public bool IsQueuedForDeletion()=>Queued;
     public bool IsFreed=>Freed;
@@ -115,7 +116,14 @@ internal static class SceneLifecycle
     private static void Ready(Node node,SceneTree tree)
     {
         foreach(var n in node.Children)if(n.Parent==node&&n.Tree==tree)Ready(n,tree);
-        if(node.Tree==tree&&!node.ReadyNotified){node.ReadyNotified=true;node._Ready();}
+        if(node.Tree==tree&&!node.ReadyNotified)
+        {
+            node.ReadyNotified=true;
+            if(node is Timer timer)timer.StartIfAutomatic();
+            if(node is AnimatedSprite2D sprite)sprite.StartIfAutomatic();
+            if(node is AnimationPlayer animation)animation.StartIfAutomatic();
+            node._Ready();
+        }
     }
     internal static void Exit(Node node)
     {

@@ -21,6 +21,25 @@ public sealed class SceneTree : IDisposable
     private readonly Queue<Action> _deferred=[];
     private readonly Queue<Node> _free=[];
     private Node? _pending;
+    private readonly List<Tween> _tweens=[];
+    private readonly List<SceneTreeTimer> _timers=[];
+    public Tween CreateTween(){var tween=new Tween();_tweens.Add(tween);return tween;}
+    public SceneTreeTimer CreateTimer(double timeSec,bool processAlways=true,bool processInPhysics=false,bool ignoreTimeScale=false)
+    {
+        if(!double.IsFinite(timeSec)||timeSec<0)throw new ArgumentOutOfRangeException(nameof(timeSec));
+        var timer=new SceneTreeTimer(timeSec,processInPhysics);_timers.Add(timer);return timer;
+    }
+    internal void AdvanceScheduled(double delta,bool physics)
+    {
+        int timerCount=_timers.Count;
+        for(int i=0;i<timerCount;i++)
+            if(_timers[i].Physics==physics&&!_timers[i].Advance(delta))
+            {_timers.RemoveAt(i--);timerCount--;}
+        int tweenCount=_tweens.Count;
+        for(int i=0;i<tweenCount;i++)
+            if((_tweens[i].ProcessMode==Tween.TweenProcessMode.Physics)==physics&&!_tweens[i].Advance(delta,this))
+            {_tweens.RemoveAt(i--);tweenCount--;}
+    }
     private readonly List<Camera2D> _cameras=[];
     internal Camera2D? Camera {get;private set;}
     public Vector2 ViewportSize {get;set;}
@@ -101,7 +120,9 @@ public sealed class SceneTree : IDisposable
     {
         Root.Release();_pending?.Release();
         while(_free.TryDequeue(out var node))node.Release();
-        _deferred.Clear();CurrentScene=null;
+        _deferred.Clear();
+        foreach(var tween in _tweens)tween.Kill();
+        _tweens.Clear();_timers.Clear();CurrentScene=null;
         if(Active==this)Active=null;
     }
 }

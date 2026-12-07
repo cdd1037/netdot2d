@@ -25,9 +25,9 @@ public partial class Export : Node
             foreach(string path in args.Skip(2))
                 if(!extra.TryAdd(path,ExportScene(path)))throw new InvalidDataException($"duplicate scene path {path}");
             var scenes=extra.ToDictionary(c=>c.Key,c=>c.Value,StringComparer.Ordinal);
-            var pack=new ScenePack(4,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
+            var pack=new ScenePack(5,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
                 (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),nodes,ReadActions(),
-                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes);
+                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas());
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
             WriteBindings();
             GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count}");
@@ -48,6 +48,19 @@ public partial class Export : Node
             return _nodes.ToArray();
         }
         finally{root.Free();}
+    }
+    private static CanvasRecord? ReadCanvas()
+    {
+        const string prefix="display/window/stretch/";
+        string mode=ProjectSettings.GetSetting(prefix+"mode").AsString();
+        string aspect=ProjectSettings.GetSetting(prefix+"aspect").AsString();
+        if(ProjectSettings.GetSetting(prefix+"scale").AsDouble()!=1)
+            throw new InvalidDataException($"project.godot:{prefix}scale: only 1 is supported");
+        if(mode=="disabled")return null;
+        if(mode!="canvas_items"||aspect is not ("keep" or "ignore")||
+           ProjectSettings.GetSetting(prefix+"scale_mode").AsString()!="fractional")
+            throw new InvalidDataException($"project.godot:{prefix}: only canvas_items with keep or ignore, and fractional scaling, is supported");
+        return new(aspect=="keep");
     }
     private static ActionRecord[] ReadActions()
     {
@@ -116,9 +129,13 @@ public partial class Export : Node
                     TileMapLayer => NodeTransformProperty(n)||n is "tile_set" or "tile_map_data" or "enabled" or "visible" or "rendering_quadrant_size" ||
                         (n is "collision_enabled" or "navigation_enabled" or "occlusion_enabled" && !s.GetNodePropertyValue(i,j).AsBool()),
                     Camera2D => NodeTransformProperty(n)||n is "enabled" or "zoom" or "offset" or "anchor_mode" or "ignore_rotation",
+                    AnimatedSprite2D => NodeTransformProperty(n)||n is "sprite_frames" or "animation" or "autoplay" or "frame" or
+                        "frame_progress" or "speed_scale" or "centered" or "offset" or "flip_h" or "flip_v" or "visible",
                     Sprite2D => NodeTransformProperty(n)||n is "texture" or "centered" or "material",
                     Node2D => NodeTransformProperty(n),
                     CanvasLayer => n=="layer",
+                    AnimationPlayer => n is "root_node" or "libraries" or "autoplay" or "speed_scale" or "callback_mode_process",
+                    Godot.Timer => n is "wait_time" or "process_callback" or "one_shot" or "autostart" or "ignore_time_scale",
                     AudioStreamPlayer => n is "stream" or "volume_db",
                     Control => n is "anchor_left" or "anchor_top" or "anchor_right" or "anchor_bottom" or
                         "offset_left" or "offset_top" or "offset_right" or "offset_bottom" or
@@ -142,7 +159,7 @@ public partial class Export : Node
     {
         string here=$"{path}/{n.Name}";
         string kind=n.GetClass();
-        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "Label" or "AudioStreamPlayer"))
+        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "Label" or "AudioStreamPlayer" or "Timer" or "AnimationPlayer"))
             throw new InvalidDataException($"{here}: unsupported node {kind}");
         if(n is Control && parent>=0 && n.GetParent() is not (CanvasLayer or Control))
             throw new InvalidDataException($"{here}: Control requires a Control or CanvasLayer parent");
@@ -185,7 +202,10 @@ public partial class Export : Node
             n is Sprite2D s ? Asset(s.Texture,here) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D sp ? ReadMaterial(sp,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c) : null,n is Label l?ReadLabel(l,here):null,
             n is Node2D transformed?new(transformed.Rotation,transformed.Scale.X,transformed.Scale.Y,transformed.Skew):null,
             n is Camera2D camera?new(camera.Enabled,camera.Zoom.X,camera.Zoom.Y,camera.Offset.X,camera.Offset.Y,(int)camera.AnchorMode,camera.IgnoreRotation):null,
-            n is TileMapLayer tiles?ReadTiles(tiles,here):null));
+            n is TileMapLayer tiles?ReadTiles(tiles,here):null,
+            n is Godot.Timer timer?new(timer.WaitTime,(int)timer.ProcessCallback,timer.OneShot,timer.Autostart,timer.IgnoreTimeScale):null,
+            n is AnimatedSprite2D animated?ReadAnimation(animated,here):null,
+            n is AnimationPlayer animationPlayer?ReadAnimationPlayer(animationPlayer,here):null));
         foreach(var child in n.GetChildren())Visit(child,index,here);
     }
     private TileMapRecord ReadTiles(TileMapLayer layer,string path)
@@ -233,9 +253,87 @@ public partial class Export : Node
         }
         return new(size.X,size.Y,layer.Enabled,layer.Visible,defs.ToArray(),cells.ToArray());
     }
-    private string? Asset(Texture2D? t,string here)
+    private static AnimationPlayerRecord ReadAnimationPlayer(AnimationPlayer player,string here)
+    {
+        var clips=new List<TrackClipRecord>();
+        foreach(string name in player.GetAnimationList())
+        {
+            var animation=player.GetAnimation(name);
+            var tracks=new List<ValueTrackRecord>();
+            for(int i=0;i<animation.GetTrackCount();i++)
+            {
+                if(!animation.TrackIsEnabled(i))continue;
+                string path=animation.TrackGetPath(i).ToString(),location=$"{here}:{name}:{path}";
+                string[] parts=path.Split(':',2);
+                string s=parts.Length>1?parts[1]:"";
+                string prop=s.Split(':')[0];
+                bool isVector=prop is "position" or "global_position" or "scale";
+                bool vector=isVector&&s==prop;
+                var inter=animation.TrackGetInterpolationType(i);
+                if(animation.TrackGetType(i)!=Animation.TrackType.Value||
+                    animation.ValueTrackGetUpdateMode(i)!=Animation.UpdateMode.Continuous||
+                    inter is not (Animation.InterpolationType.Linear or Animation.InterpolationType.Nearest)||
+                    !(isVector&&(s==prop||s==prop+":x"||s==prop+":y")||
+                      s is "rotation" or "rotation_degrees" or "skew"))
+                    throw new InvalidDataException($"{location}: only continuous Node2D transform tracks with linear or nearest interpolation are supported");
+                var keys=new TrackKeyRecord[animation.TrackGetKeyCount(i)];
+                for(int k=0;k<keys.Length;k++)
+                {
+                    var value=animation.TrackGetKeyValue(i,k);
+                    if(animation.TrackGetKeyTransition(i,k)!=1||
+                       (vector?value.VariantType!=Variant.Type.Vector2:
+                         value.VariantType is not (Variant.Type.Float or Variant.Type.Int)))
+                        throw new InvalidDataException($"{location}: unsupported key value or transition");
+                    Vector2 v=vector?value.AsVector2():new(value.AsSingle(),0);
+                    keys[k]=new(animation.TrackGetKeyTime(i,k),v.X,v.Y);
+                }
+                if((int)animation.LoopMode!=0&&animation.TrackGetInterpolationLoopWrap(i)&&
+                    keys.Length>1&&(keys[0].Time!=0||Math.Abs(keys[^1].Time-animation.Length)>0.00001))
+                    throw new InvalidDataException($"{location}: wrapped tracks require first and last keys at the clip boundaries");
+                tracks.Add(new(parts[0],s,inter==Animation.InterpolationType.Nearest,vector,keys));
+            }
+            clips.Add(new(name,animation.Length,(int)animation.LoopMode,tracks.ToArray()));
+        }
+        return new(player.RootNode.ToString(),player.Autoplay,player.SpeedScale,(int)player.CallbackModeProcess,clips.ToArray());
+    }
+    private SpriteAnimationRecord ReadAnimation(AnimatedSprite2D sprite,string here)
+    {
+        if(sprite.SpriteFrames?.ResourceLocalToScene==true)
+            throw new InvalidDataException($"{here}: per-scene mutable SpriteFrames is unsupported");
+        var frames=sprite.SpriteFrames;
+        var clips=new List<AnimationClipRecord>();
+        if(frames is not null)
+        foreach(var name in frames.GetAnimationNames())
+        {
+            var images=new AnimationFrameRecord[frames.GetFrameCount(name)];
+            for(int i=0;i<images.Length;i++)
+                images[i]=new(Asset(frames.GetFrameTexture(name,i),$"{here}:{name}[{i}]",true),frames.GetFrameDuration(name,i));
+            clips.Add(new(name,frames.GetAnimationSpeed(name),(int)frames.GetAnimationLoopMode(name),images));
+        }
+        return new(sprite.Animation,sprite.Autoplay,sprite.Frame,sprite.FrameProgress,sprite.SpeedScale,
+            sprite.Centered,sprite.Offset.X,sprite.Offset.Y,sprite.FlipH,sprite.FlipV,sprite.Visible,clips.ToArray());
+    }
+    private string? Asset(Texture2D? t,string here,bool frameAtlas=false)
     {
         if(t is null)return null;
+        if(t is AtlasTexture atlas)
+        {
+            if(!frameAtlas)throw new InvalidDataException($"{here}: AtlasTexture is supported only for animation frames");
+            if(atlas.Atlas is not { } sheet || sheet is AtlasTexture || atlas.Margin!=new Rect2())
+                throw new InvalidDataException($"{here}: atlas needs a PNG source without margin");
+            using var source=DecodePng(sheet,here);
+            var r=new Rect2I((Vector2I)atlas.Region.Position,(Vector2I)atlas.Region.Size);
+            if((Vector2)r.Position!=atlas.Region.Position||(Vector2)r.Size!=atlas.Region.Size||
+                r.Size.X<1||r.Size.Y<1||!new Rect2I(0,0,source.GetWidth(),source.GetHeight()).Encloses(r))
+                throw new InvalidDataException($"{here}: atlas region must be integer pixels inside the source");
+            using var cropped=source.GetRegion(r);
+            return StoreTexture(cropped);
+        }
+        using var image=DecodePng(t,here);
+        return StoreTexture(image);
+    }
+    private static Image DecodePng(Texture2D t,string here)
+    {
         string p=t.ResourcePath;
         if(!p.StartsWith("res://",StringComparison.Ordinal) || !p.EndsWith(".png",StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"{here}: texture must be external PNG: {p}");
@@ -246,9 +344,16 @@ public partial class Export : Node
         foreach(var (key,expected) in TextureImportProfile)
             if(options.GetValue("params",key).ToString()!=expected)
                 throw new InvalidDataException($"{here}: unsupported import setting {p}:{key}");
-        using var image=new Image();
+        var image=new Image();
         if(image.LoadPngFromBuffer(Godot.FileAccess.GetFileAsBytes(p))!=Error.Ok || image.IsEmpty() || image.GetWidth()!=t.GetWidth() || image.GetHeight()!=t.GetHeight())
+        {
+            image.Dispose();
             throw new InvalidDataException($"{here}: unsupported imported texture dimensions: {p}");
+        }
+        return image;
+    }
+    private string StoreTexture(Image image)
+    {
         image.Convert(Image.Format.Rgba8);
         byte[] pixels=image.GetData();
         byte[] rgba=new byte[8+pixels.Length];

@@ -35,7 +35,7 @@ Host *s2_open(int w,int h,int live){
     if(!a){SDL_OutOfMemory();return NULL;}
     a->width=w;a->height=h;
     if(!SDL_Init(SDL_INIT_VIDEO))goto error;
-    if(live && !(a->window=SDL_CreateWindow("Slim2D SDL3 GPU",w,h,SDL_WINDOW_RESIZABLE)))goto error;
+    if(live && !(a->window=SDL_CreateWindow("Slim2D SDL3 GPU",w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)))goto error;
     a->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,false,"vulkan");
     if(!a->gpu)goto error;
     if(a->window){
@@ -113,6 +113,10 @@ int s2_begin(Host *a){
     if(!(a->command=SDL_AcquireGPUCommandBuffer(a->gpu)))return 0;
     SDL_GPUColorTargetInfo target={.texture=a->target,.clear_color={0,0,0,1},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
     a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);return 1;
+}
+void s2_scissor(Host *a,int x,int y,int w,int h){
+    const SDL_Rect clip={x,y,w,h};
+    SDL_SetGPUScissor(a->pass,&clip);
 }
 void s2_draw_affine(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine){
     float geo[16]={rect[0],rect[1],rect[2],rect[3],a->width,a->height,affine[4],affine[5],paint[4],paint[5],paint[6],paint[7],affine[0],affine[1],affine[2],affine[3]};
@@ -238,11 +242,17 @@ static int physical_key(SDL_Scancode s){
         default:return 0;
     }
 }
+void s2_pixel_size(Host *h,int *w,int *height){
+    *w=(int)h->width;*height=(int)h->height;
+    if(h->window)SDL_GetWindowSizeInPixels(h->window,w,height);
+}
 int s2_poll(Host *h,float *xy,int *codes){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_EVENT_QUIT || e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)return 1;
-        if(e.type==SDL_EVENT_WINDOW_RESIZED){xy[0]=e.window.data1;xy[1]=e.window.data2;return 4;}
+        if(e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED){
+            int w,ht;s2_pixel_size(h,&w,&ht);xy[0]=w;xy[1]=ht;return 4;
+        }
         if(e.type==SDL_EVENT_WINDOW_FOCUS_LOST)return 11;
         if(e.type==SDL_EVENT_KEY_DOWN||e.type==SDL_EVENT_KEY_UP){
             if(e.key.repeat)continue;

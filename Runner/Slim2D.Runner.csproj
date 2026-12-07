@@ -5,7 +5,7 @@
  <ItemGroup>
    <ProjectReference Include="../Compatibility/Slim2D.Compatibility.csproj" />
    <Compile Include="../Contract/Pack.cs" Link="Pack.cs" />
-   <Compile Include="../GodotDemo/**/*.cs" Exclude="../GodotDemo/Export.cs;../GodotDemo/Verify.cs;../GodotDemo/AudioVerify.cs;../GodotDemo/UiVerify.cs;../GodotDemo/TextVerify.cs;../GodotDemo/CameraVerify.cs;../GodotDemo/.godot/**;../GodotDemo/obj/**;../GodotDemo/bin/**" />
+   <Compile Include="../GodotDemo/**/*.cs" Exclude="../GodotDemo/Export.cs;../GodotDemo/Verify.cs;../GodotDemo/AudioVerify.cs;../GodotDemo/UiVerify.cs;../GodotDemo/TextVerify.cs;../GodotDemo/CameraVerify.cs;../GodotDemo/CanvasFontVerify.cs;../GodotDemo/.godot/**;../GodotDemo/obj/**;../GodotDemo/bin/**" />
    <Compile Include="$(Slim2DPack)/Bindings.g.cs" />
  </ItemGroup>
  <Target Name="CheckPack" BeforeTargets="PrepareForBuild">

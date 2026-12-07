@@ -35,7 +35,7 @@ cd ./dist/full && ./Slim2D.Runner ./pack
 
 日常运行 verify.sh dev，用一份可复用缓存做 JIT 冒烟，不重建 AOT 或其它配置。只在发布或对应模块变更时运行 verify.sh release / 定向测试。发布回归需要 X11 DISPLAY、Vulkan 和 Python Pillow；实体声卡未测。已做过的独立 UI 对照验证了两个尺寸的布局、Tab/Shift+Tab、按钮激活及实际窗口缩放。
 
-当前维护原则：继续补游戏基础（输入动作、帧循环、摄像机、场景切换），暂缓扩控件和文字效果。高 DPI / 变换后的字体重新栅格化还未支持。
+当前维护原则：继续补游戏基础（输入动作、帧循环、摄像机、场景切换），暂缓扩控件和文字效果。Canvas Items 按绘制像素密度重栅格化 Label；每个节点的动画缩放不触发重栅格化。
 
 ### 游戏基础：输入和帧循环
 
@@ -45,7 +45,7 @@ cd ./dist/full && ./Slim2D.Runner ./pack
 
 ### 游戏基础：Node2D 与 Camera2D
 
-Node2D 支持父子仿射变换（平移、旋转、缩放、斜切），支持坐标互转及设置世界位置。Sprite2D 在本地坐标执行 shader 顶点代码，再应用节点和相机矩阵。Camera2D 支持父节点跟随、缩放、偏移、中心或左上角锚点、可选旋转和当前相机切换；CanvasLayer 上的 HUD 独立于相机。首轮未接平滑、边界限制、拖拽边距和自定义 Viewport。当前按逻辑视口大小计算，不改变字体的实际栅格分辨率。
+Node2D 支持父子仿射变换（平移、旋转、缩放、斜切），支持坐标互转及设置世界位置。Sprite2D 在本地坐标执行 shader 顶点代码，再应用节点和相机矩阵。Camera2D 支持父节点跟随、缩放、偏移、中心或左上角锚点、可选旋转和当前相机切换；CanvasLayer 上的 HUD 独立于相机。首轮未接平滑、边界限制、拖拽边距和自定义 Viewport。相机按逻辑视口大小计算，Canvas Items 输出缩放独立处理。
 
 GPU 几何接口已更新，旧资源包需用新版导出器重导，GPU shim 需重编；SDL 本身可沿用。运行 `Checks/render_x11.sh camera` 可用同一份 C# 与官方 Godot 做相机坐标和画面对照。
 
@@ -53,4 +53,21 @@ GPU 几何接口已更新，旧资源包需用新版导出器重导，GPU shim �
 
 支持正交方格的静态 TileMapLayer：可用多个 PNG 图集、水平／垂直翻转、负格子坐标和多层；C# 可查格子、转换坐标及切换层的显示和启用。导出复用原图集，并将重复图块定义合并。GPU 以 16×16 格的区块和图集为单位实例化绘制，按相机视口剔除区块；场景实例共享图集和已上传的地图数据。初版不支持运行时写格子、转置、动画瓦片、纹理偏移、Y 排序、瓦片材质、非正交地图和 2D 物理、导航、遮挡。
 
-使用 `Checks/render_x11.sh tiles` 定向对照。当前包格式为 v4，须配套重导资源包与重编 GPU shim，SDL 可继续复用。
+使用 `Checks/render_x11.sh tiles` 定向对照。当前包格式为 v5，须配套重导资源包与重编 GPU／文字 shim，SDL 可继续复用。
+
+### 文字：Canvas Items 像素密度
+
+读取项目 stretch mode。首版支持 `disabled` 和 `canvas_items`（`keep` 或 `ignore`，fractional，scale=1）。在 canvas_items 模式，布局、相机和输入继续使用逻辑尺寸，画面按 SDL 实际可绘制像素输出；keep 模式会加黑边并裁剪。Label 的换行与行高按逻辑字号计算，绘制时按画布像素密度重新栅格化。例如 24 px 逻辑字号在 2× 输出时用 48 px 重画。字体面按文件复用，只有布局或实际字号改变才刷新纹理；每块文本纹理仍受内存上限保护。
+
+`Checks/canvas_font_x11.sh` 验证同一进程 1× → 2× → 带黑边 2× → 1×、与官方相同的行数和文字边界，以及真实 X11 窗口调整大小后的鼠标点击。抗锯齿像素允许差异。未验证实体高 DPI 系统或跨显示器，不支持 viewport stretch、其他 aspect 策略、整数缩放和逐节点动画重栅格化。
+
+### 游戏基础：Timer
+
+支持场景和 C# 创建的 Timer 节点、Timeout、Autostart、OneShot、循环、暂停、Start/Stop、WaitTime/TimeLeft 及两种回调阶段。固定回调只依赖已有的固定步长，不引入物理引擎。全局 TimeScale 暂未实现；当前两个阶段都使用现有未缩放的帧时间。用 `Checks/timer.sh` 跑固定 60 Hz 下的官方／JIT 对照。
+
+### 游戏基础：帧动画、Tween 与属性动画
+
+- 支持 AnimatedSprite2D / SpriteFrames，含 PNG、无边距的整数 AtlasTexture 区域、独立帧时长、Autoplay、前后播放、暂停、停止、循环及相关信号。AtlasTexture 帧在导出时按内容去重。暂不支持 AnimatedSprite2D 的材质覆盖或 LocalToScene 的可变资源。
+- Tween 支持 Node2D 常用变换属性及向量分量，串行／并行、回调／间隔、部分缓动、循环、暂停与完成信号。使用固定属性映射，不依赖反射。SceneTree.CreateTimer 可用单次信号及帧／固定帧阶段；全局时间缩放和树暂停尚未支持。
+- AnimationPlayer 的窄范围实现支持已有编辑器动画库、Node2D 连续变换轨道、线性／最近插值、自动播放与手动 Seek。曲线键、方法／音频／离散轨道及跨片段混合均不在本批。
+- `Checks/foundation.sh` 验证同一 C# 帧动画、Tween 和属性轨道；有 X11 DISPLAY 时另做图集帧逐像素对照。
