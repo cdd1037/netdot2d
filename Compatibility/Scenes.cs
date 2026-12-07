@@ -18,6 +18,7 @@ public readonly record struct Callable(Action Handler)
 public sealed class SceneTree : IDisposable
 {
     private readonly Func<string,PackedScene?> _loader;
+    private readonly Func<string,Texture2D?>? _loadTexture;
     private readonly Queue<Action> _deferred=[];
     private readonly Queue<Node> _free=[];
     private Node? _pending;
@@ -43,7 +44,12 @@ public sealed class SceneTree : IDisposable
     }
     private readonly List<Camera2D> _cameras=[];
     internal Camera2D? Camera {get;private set;}
-    public Vector2 ViewportSize {get;set;}
+    private Vector2 _viewportSize;
+    public Vector2 ViewportSize
+    {
+        get=>_viewportSize;
+        set{if(_viewportSize!=value){_viewportSize=value;Root.EmitSizeChanged();}}
+    }
     internal void AddCamera(Camera2D camera){_cameras.Add(camera);SelectCamera();}
     internal void RemoveCamera(Camera2D camera){_cameras.Remove(camera);SelectCamera();}
     internal void MakeCurrent(Camera2D camera)
@@ -57,20 +63,34 @@ public sealed class SceneTree : IDisposable
     }
     public Transform2D CanvasTransform => Camera?.View(ViewportSize)??Transform2D.Identity;
     public static SceneTree? Active {get;private set;}
-    public Viewport Root {get;}
+    public Window Root {get;}
+    public bool AutoAcceptQuit {get;set;}=true;
     public Node? CurrentScene{get;private set;}
     public long Revision{get;private set;}
     public event Action? SceneChanged;
     public Action<Node>? PrepareAttach{get;set;}
     public bool QuitRequested{get;private set;}
     public int ExitCode{get;private set;}
-    public SceneTree(Func<string,PackedScene?> loader)
+    public SceneTree(Func<string,PackedScene?> loader,Func<string,Texture2D?>? loadTexture=null)
     {
-        _loader=loader;Active=this;
+        _loader=loader;_loadTexture=loadTexture;Active=this;
         Root=new(){Name="root",Tree=this};
     }
     public void Quit(int exitCode=0){QuitRequested=true;ExitCode=exitCode;}
     internal void Changed()=>Revision++;
+    public void NotifyApplicationFocus(bool focused)
+    {
+        int what=focused?Node.NotificationApplicationFocusIn:Node.NotificationApplicationFocusOut;
+        Visit(Root);
+        void Visit(Node node)
+        {
+            if(node.Tree!=this)return;
+            var children=node.Children;
+            node._Notification(what);
+            foreach(var child in children)
+                if(child.Parent==node)Visit(child);
+        }
+    }
     internal PackedScene? GetScene(string path)=>_loader(path);
     public Font? ProjectFont {get;private set;}
     private Font? _projectFontResource;
@@ -82,7 +102,7 @@ public sealed class SceneTree : IDisposable
     {
         if(_projectFontResource is { } font&&font.ResourcePath==path)return font;
         if(_projectFontResource is FontVariation variation&&variation.BaseFont.ResourcePath==path)return variation.BaseFont;
-        return GetScene(path);
+        return (object?)GetScene(path)??_loadTexture?.Invoke(path);
     }
     internal void Defer(Action a)=>_deferred.Enqueue(a);
     internal void Queue(Node n)=>_free.Enqueue(n);

@@ -1,6 +1,12 @@
 using System.Text.Json.Serialization;
 namespace Slim2D.Pack;
-public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null);
+public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null);
+public static class PackResourcePath
+{
+    public static bool IsTexture(string path)=>path.StartsWith("res://",StringComparison.Ordinal)&&
+        (path.EndsWith(".svg",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".png",StringComparison.OrdinalIgnoreCase))&&
+        !path.Contains('\\')&&!path.AsSpan(6).Contains(':')&&path[6..].Split('/').All(p=>p is not ("" or "." or ".."));
+}
 public sealed record ProjectFontRecord(string ResourcePath,string BasePath,string Asset,bool Variation,float[] Ascent,float[] Descent);
 public sealed record CanvasRecord(bool KeepAspect,bool Expand=false);
 public sealed record NodeRecord(int Parent,string Name,string Kind,string? Script,float X,float Y,

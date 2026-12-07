@@ -2,29 +2,56 @@ namespace Godot;
 
 public static class ProjectSettings
 {
-    private static string _userPath=Path.Combine("godot","app_userdata","Slim2D");
+    private const string DefaultUserPath="godot/app_userdata/Slim2D";
+    private static string _userPath=DefaultUserPath;
+    private static string? _projectRoot;
+
+    public static void ConfigurePaths(string packDirectory,string? userData)
+    {
+        ConfigureUserData(userData??DefaultUserPath);
+        _projectRoot=Path.GetFullPath(packDirectory);
+    }
+
     public static void ConfigureUserData(string path)
     {
-        if(string.IsNullOrWhiteSpace(path)||Path.IsPathRooted(path)||path.Split('/').Any(p=>p is "." or ".."))
+        if(string.IsNullOrWhiteSpace(path)||!IsRelative(path)||path.Split('/').Any(p=>p is "" or "." or ".."))
             throw new InvalidDataException("invalid exported user data directory");
         _userPath=path;
     }
+
     public static string GlobalizePath(string path)
     {
-        if(!path.StartsWith("user://",StringComparison.Ordinal))
-        {
-            if(path.StartsWith("res://",StringComparison.Ordinal))
-                throw new NotSupportedException("res:// resources in an export pack are not ordinary files");
-            return path;
-        }
-        string? data=Environment.GetEnvironmentVariable("XDG_DATA_HOME");
-        if(string.IsNullOrWhiteSpace(data)||!Path.IsPathRooted(data))
-            data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".local","share");
-        string root=Path.GetFullPath(Path.Combine(data,_userPath));
-        string file=Path.GetFullPath(path[7..],root);
-        string rel=Path.GetRelativePath(root,file);
-        if(Path.IsPathRooted(rel)||rel==".."||rel.StartsWith("../",StringComparison.Ordinal))
-            throw new ArgumentException("path leaves user://");
-        return file;
+        if(path.StartsWith("res://",StringComparison.Ordinal))
+            return ResolveProjectPath(_projectRoot??throw new InvalidOperationException("no resource pack configured"),path,"res://");
+        if(path.StartsWith("user://",StringComparison.Ordinal))
+            return ResolveProjectPath(Path.Combine(DataDirectory(),_userPath),path,"user://");
+        return path;
+    }
+
+    private static bool IsRelative(string path)=>!Path.IsPathRooted(path)&&!path.Contains('\\')&&!path.Contains(':');
+
+    // Resolve virtual paths lexically. This does not unpack assets or sandbox game code.
+    private static string ResolveProjectPath(string root,string path,string prefix)
+    {
+        var relative=path[prefix.Length..];
+        if(!IsRelative(relative))
+            throw new ArgumentException($"path leaves {prefix}",nameof(path));
+        string absolute=Path.GetFullPath(relative,Path.GetFullPath(root));
+        var inside=Path.GetRelativePath(root,absolute);
+        if(Path.IsPathRooted(inside)||inside.Split(Path.DirectorySeparatorChar)[0]=="..")
+            throw new ArgumentException($"path leaves {prefix}",nameof(path));
+        return absolute;
+    }
+
+    private static string DataDirectory()
+    {
+        if(OperatingSystem.IsWindows())
+            return Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if(OperatingSystem.IsMacOS())
+            return Path.Combine(home,"Library","Application Support");
+        var data=Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        return !string.IsNullOrWhiteSpace(data)&&Path.IsPathFullyQualified(data)?data:
+            Path.Combine(home,".local","share");
     }
 }

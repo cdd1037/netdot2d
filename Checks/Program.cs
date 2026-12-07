@@ -162,6 +162,32 @@ using(var view=new AtlasTexture{Atlas=atlas,Region=new(2,0,4,10)})
         &&img==physical&&dst==new Rect2(10,0,40,10)&&src==new Rect2(7,0,4,10)&&clip,"nested partial source and retained clip");
 }
 Console.WriteLine("PASS tree-exiting/free and nested atlas geometry");
+using(var windowTree=new SceneTree(_=>null))
+{
+    var branch=new Node();windowTree.Start(branch);
+    var window=branch.GetWindow()!;
+    int sizes=0,closes=0;window.SizeChanged+=()=>sizes++;window.CloseRequested+=()=>closes++;
+    windowTree.ViewportSize=new(320,200);windowTree.ViewportSize=new(320,200);
+    windowTree.AutoAcceptQuit=false;window.RequestClose();
+    Check(sizes==1&&window.Size==new Vector2I(320,200)&&closes==1&&!windowTree.QuitRequested,"root logical resize and closable by request");
+    windowTree.AutoAcceptQuit=true;window.RequestClose();
+    Check(closes==2&&windowTree.QuitRequested,"opt-in root auto close");
+}
+Console.WriteLine("PASS root viewport drives Window size/close notifications");
+using(var focusTree=new SceneTree(_=>null))
+{
+    var log=new List<string>();
+    var parent=new NotificationProbe(what=>log.Add("parent:"+what));
+    var removed=new NotificationProbe(what=>log.Add("removed:"+what));
+    var attached=new NotificationProbe(what=>log.Add("child:"+what));
+    parent.AddChild(removed);parent.AddChild(attached);focusTree.Start(parent);
+    focusTree.NotifyApplicationFocus(true);
+    parent.RemoveChild(removed);
+    focusTree.NotifyApplicationFocus(false);
+    Check(log.SequenceEqual(new[]{"parent:2016","removed:2016","child:2016","parent:2017","child:2017"}),
+        "application focus propagates in tree order, excluding detached nodes");
+}
+Console.WriteLine("PASS application focus notification order and detachment");
 using(var sheet=new Texture2D("nine-slice",20,10))
 using(var style=new StyleBoxTexture{Texture=sheet,TextureMarginLeft=2,TextureMarginRight=2,
     AxisStretchHorizontal=StyleBoxTexture.AxisStretchMode.Tile})
@@ -174,6 +200,23 @@ using(var style=new StyleBoxTexture{Texture=sheet,TextureMarginLeft=2,TextureMar
         "partial tile keeps its source density");
 }
 Console.WriteLine("PASS nine-patch margin fallback and partial tile");
+var launchPack=Path.Combine(Path.GetTempPath(),"slim pack","fixture");
+ProjectSettings.ConfigurePaths(launchPack,"custom/project");
+Check(ProjectSettings.GlobalizePath("res://")==launchPack&&
+    ProjectSettings.GlobalizePath("res://a/../asset")==Path.Combine(launchPack,"asset")&&
+    ProjectSettings.GlobalizePath("file.txt")=="file.txt","project path mapping");
+Check(Path.GetRelativePath(ProjectSettings.GlobalizePath("user://"),
+    ProjectSettings.GlobalizePath("user://save/checkpoint"))==Path.Combine("save","checkpoint"),"user path mapping");
+foreach(var bad in new[]{"res://../secret","res:///outside","res://C:/outside","user://..","user://..\\outside"})
+{
+    bool rejected=false;
+    try { _=ProjectSettings.GlobalizePath(bad); }
+    catch(ArgumentException) { rejected=true; }
+    Check(rejected,$"reject cross-root path {bad}");
+}
+ProjectSettings.ConfigurePaths(launchPack,null);
+Check(Path.GetFileName(ProjectSettings.GlobalizePath("user://"))=="Slim2D","omitted user path resets default");
+Console.WriteLine("PASS pack and user filesystem roots, separator and traversal boundaries");
 static void Near(Vector2 actual,Vector2 expected,string what)=>
     Check(MathF.Abs(actual.X-expected.X)<.0001f&&MathF.Abs(actual.Y-expected.Y)<.0001f,what);
 static void Check(bool ok,string what){if(!ok)throw new InvalidOperationException(what);}
@@ -202,4 +245,9 @@ sealed class RedrawProbe:Node2D
 {
     public int Draws;
     public override void _Draw(){Draws++;DrawRect(new(3,4,5,6),Colors.White);}
+}
+
+sealed class NotificationProbe(Action<int> note):Node
+{
+    public override void _Notification(int what)=>note(what);
 }

@@ -27,7 +27,18 @@ public class Control:CanvasItem
     }
     public void AcceptEvent()=>GetViewport()?.SetInputAsHandled();
     public enum MouseFilterEnum { Stop,Pass,Ignore }
-    public MouseFilterEnum MouseFilter {get;set;}=MouseFilterEnum.Stop;
+    private MouseFilterEnum _mouseFilter=MouseFilterEnum.Stop;
+    public MouseFilterEnum MouseFilter {get=>_mouseFilter;set{if(_mouseFilter!=value){_mouseFilter=value;InvalidateLayout();}}}
+    private bool _hovered;
+    public event Action? MouseEntered,MouseExited;
+    public bool IsHovered()=>_hovered;
+    public void NotifyMouseOver(bool hovered)
+    {
+        if(_hovered==hovered)return;
+        _hovered=hovered;
+        if(IsFreed)return;
+        if(hovered)MouseEntered?.Invoke();else MouseExited?.Invoke();
+    }
     public bool IsVisibleInTree()=>Visible&&(Parent is not Control c||c.IsVisibleInTree());
     public int HorizontalFlags {get;set;}=1;
     public int VerticalFlags {get;set;}=1;
@@ -122,9 +133,10 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
     public Control? Focused {get;private set;}
     public void Attach(){foreach(var c in controls)c.UiFocus=this;}
     public void Retain(Control? c){if(c is not null&&controls.Contains(c))Focused=c;}
-    public void Set(Control c)
+    public void Set(Control c,bool allowDisabled=false)
     {
-        if(c.FocusMode==Control.FocusModeEnum.None||c==Focused||!c.IsVisibleInTree()||!c.CanProcess()||c is BaseButton {Disabled:true})return;
+        if(c.FocusMode==Control.FocusModeEnum.None||c==Focused||!c.IsVisibleInTree()||!c.CanProcess()||
+            !allowDisabled&&c is BaseButton {Disabled:true})return;
         var old=Focused;Focused=c;old?._Focus(false);c._Focus(true);
         for(var p=c.Parent;p is not null;p=p.Parent)
             if(p is ScrollContainer {FollowFocus:true} scroll)scroll.EnsureControlVisible(c);

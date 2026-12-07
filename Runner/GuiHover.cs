@@ -1,0 +1,52 @@
+using Godot;
+
+namespace Slim2D.Runner;
+
+internal sealed unsafe partial class PlayerHost
+{
+    private Vector2? _hoverPixels;
+    private readonly List<Control> _hovered=[];
+    private readonly List<Control> _nextHover=[];
+    private long _hoverLayout=-1,_hoverTree=-1;
+
+    private void TrackHover(Vector2 point)
+    {
+        _hoverPixels=_surface.Transform*point;
+        RefreshHover(force:true);
+    }
+    private void ClearHover()
+    {
+        _hoverPixels=null;
+        UpdateHover(null);
+    }
+    private void RefreshHover(bool force=false)
+    {
+        if(_hoverPixels is not {} pixels||_tree is null)return;
+        long layout=Control.LayoutRevision,tree=_tree.Revision;
+        if(!force&&layout==_hoverLayout&&tree==_hoverTree)return;
+        _hoverLayout=layout;_hoverTree=tree;
+        var point=_surface.ToLogical(pixels);
+        _tree.Root.MousePosition=point;
+        UpdateHover(HitMouse(point));
+    }
+    private void UpdateHover(Control? target)
+    {
+        _nextHover.Clear();
+        for(var current=target;current is not null;current=current.Parent as Control)
+        {
+            if(current.MouseFilter!=Control.MouseFilterEnum.Ignore)_nextHover.Add(current);
+            if(current.MouseFilter==Control.MouseFilterEnum.Stop)break;
+        }
+        _nextHover.Reverse();
+        int shared=0;
+        while(shared<_hovered.Count&&shared<_nextHover.Count&&_hovered[shared]==_nextHover[shared])shared++;
+        for(int i=_hovered.Count-1;i>=shared;i--)_hovered[i].NotifyMouseOver(false);
+        _hovered.RemoveRange(shared,_hovered.Count-shared);
+        for(int i=shared;i<_nextHover.Count;i++)
+        {
+            var control=_nextHover[i];
+            if(!control.IsInsideTree()||!control.IsVisibleInTree())continue;
+            _hovered.Add(control);control.NotifyMouseOver(true);
+        }
+    }
+}

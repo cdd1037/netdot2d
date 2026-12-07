@@ -17,6 +17,12 @@ public static class Input
 {
     internal static ActionState State {get;private set;}=new([]);
     public static void UseState(ActionState state)=>State=state;
+    public enum MouseModeEnum { Visible,Hidden,Captured,Confined,ConfinedHidden }
+    public static MouseModeEnum MouseMode
+    {
+        get=>SceneTree.Active?.Root.MouseMode??MouseModeEnum.Visible;
+        set{if(SceneTree.Active?.Root is {} window)window.SetMouseMode(value);}
+    }
     public static bool IsKeyPressed(Key key)=>State.KeyPressed((int)key);
     public static bool IsPhysicalKeyPressed(Key key)=>State.PhysicalKeyPressed((int)key);
     public static bool IsMouseButtonPressed(MouseButton button)=>State.MousePressed((int)button);

@@ -33,6 +33,8 @@ public class GodotObject
 
 public class Node:GodotObject
 {
+    public const int NotificationApplicationFocusIn=2016,NotificationApplicationFocusOut=2017;
+    public virtual void _Notification(int what){}
     public string Name {get;set;}="";
     public Node? Owner {get;set;}
     public bool UniqueNameInOwner {get;set;}
@@ -55,6 +57,7 @@ public class Node:GodotObject
     internal bool Freed,Queued;
     public SceneTree? GetTree()=>Tree;
     public Viewport? GetViewport()=>Tree?.Root;
+    public Window? GetWindow()=>Tree?.Root;
     public Tween CreateTween()=>(Tree??throw new InvalidOperationException("CreateTween requires a node in the tree")).CreateTween().BindNode(this);
     public bool IsInsideTree()=>Tree is not null;
     public bool IsQueuedForDeletion()=>Queued;
@@ -198,9 +201,10 @@ internal static class SceneLifecycle
 }
 
 public class CanvasLayer : Node { public int Layer {get;set;} }
-public class Texture2D(string asset,int width,int height):GodotObject,IDisposable
+public class Texture2D(string asset,int width,int height,string resourcePath=""):GodotObject,IDisposable
 {
     public string Asset {get;}=asset;
+    public string ResourcePath {get;}=resourcePath;
     public Vector2 GetSize()=>new(GetWidth(),GetHeight());
     public virtual int GetWidth()=>width;
     public virtual int GetHeight()=>height;

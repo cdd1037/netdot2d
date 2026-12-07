@@ -3,6 +3,24 @@ namespace Godot;
 public readonly record struct Color(float R,float G,float B,float A=1)
 {
     public Color(Color color,float alpha):this(color.R,color.G,color.B,alpha){}
+    public Color(string html):this(ParseHex(html),true){}
+    private Color(uint rgba,bool _):this((rgba>>24)/255f,((rgba>>16)&255)/255f,((rgba>>8)&255)/255f,(rgba&255)/255f){}
+    private static uint ParseHex(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var hex=value.AsSpan();
+        if(!hex.IsEmpty&&hex[0]=='#')hex=hex[1..];
+        if(hex.Length is not (3 or 4 or 6 or 8)||!uint.TryParse(hex,System.Globalization.NumberStyles.AllowHexSpecifier,
+            System.Globalization.CultureInfo.InvariantCulture,out uint n))
+            throw new FormatException("Color expects RGB or RGBA hexadecimal");
+        if(hex.Length<=4)
+        {
+            uint expanded=0;
+            for(int i=hex.Length-1;i>=0;i--)expanded=(expanded<<8)|(((n>>(4*i))&15)*17);
+            n=expanded;
+        }
+        return hex.Length is 3 or 6?(n<<8)|255:n;
+    }
 }
 public static class Colors
 {

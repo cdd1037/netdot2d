@@ -5,7 +5,10 @@ using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 
-if(args.Length is <1 or >4){Console.Error.WriteLine("Usage: Slim2D.Runner PACK_DIR [OUTPUT_PPM [--ui|--text|--scenes|--size=WxH|MIX_F32] [MIX_F32]]");return 2;}
+int split=Array.IndexOf(args,"--");
+OS.ConfigureArgs([],split>=0?args[(split+1)..]:[]);
+if(split>=0)args=args[..split];
+if(args.Length is <1 or >4){Console.Error.WriteLine("Usage: Slim2D.Runner PACK_DIR [OUTPUT_PPM [--ui|--text|--scenes|--size=WxH|MIX_F32] [MIX_F32]] [-- GAME_ARGS]");return 2;}
 try
 {
     string dir=Path.GetFullPath(args[0]);
@@ -44,6 +47,16 @@ namespace Slim2D.Runner
     internal sealed unsafe partial class Assets(nint host,string directory) : IDisposable
     {
         private readonly Dictionary<string,(nint Handle,Texture2D Texture)> _textures=[];
+        private readonly Dictionary<string,Texture2D> _namedTextures=new(StringComparer.Ordinal);
+        public Texture2D? LoadNamed(IReadOnlyDictionary<string,string>? index,string path)
+        {
+            if(index is null||!index.TryGetValue(path,out string? key))return null;
+            if(_namedTextures.TryGetValue(path,out var cached))return cached;
+            var texture=Load(key)??throw new InvalidDataException($"missing texture asset for {path}");
+            var named=new Texture2D(texture.Asset,texture.GetWidth(),texture.GetHeight(),path);
+            _namedTextures.Add(path,named);
+            return named;
+        }
         private readonly Dictionary<string,(nint Handle,ShaderDescriptor Desc)> _programs=[];
         public Texture2D? Load(string? key)
         {
@@ -141,7 +154,9 @@ namespace Slim2D.Runner
 #endif
         public PlayerHost(ScenePack pack,string directory,bool live)
         {
-            if(pack.UserData is {} userData)ProjectSettings.ConfigureUserData(userData);
+            ProjectSettings.ConfigurePaths(directory,pack.UserData);
+            if(pack.Textures?.Any(entry=>!PackResourcePath.IsTexture(entry.Key))==true)
+                throw new InvalidDataException("invalid res:// texture index");
             _baseWidth=_width=pack.Width;_baseHeight=_height=pack.Height;_canvas=pack.Canvas;
             _surface=CanvasSurface.Fit(_canvas,_baseWidth,_baseHeight,_width,_height);
             _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
@@ -171,7 +186,7 @@ namespace Slim2D.Runner
                 {
                     if(path==pack.EntryScene)return new PackedScene(()=>BuildNodes(pack.Nodes));
                     return pack.Scenes?.TryGetValue(path,out var nodes)==true?new PackedScene(()=>BuildNodes(nodes)):null;
-                }){ViewportSize=_surface.LogicalSize};
+                },path=>_assets.LoadNamed(pack.Textures,path)){ViewportSize=_surface.LogicalSize};
 #if SLIM2D_TEXT
                 if(pack.ProjectFont is {} font)
                 {
@@ -179,6 +194,7 @@ namespace Slim2D.Runner
                     _tree.BindProjectFont(theme,resource);
                 }
 #endif
+                if(live)_tree.Root.Backend=new SdlWindow(_gpu);
                 _tree.Root.FocusOwner=()=>_focus?.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
                 _tree.PrepareAttach=_=>RefreshTree();
                 _tree.Start(BuildNodes(pack.Nodes));
@@ -363,9 +379,11 @@ namespace Slim2D.Runner
                 _audio?.PumpSignals();
 #endif
                 int e;
-                while((e=Gpu.s2_poll_v3(_gpu,xy,code))!=0)
+                while((e=Gpu.s2_poll_v5(_gpu,xy,code))!=0)
                 {
                     if(e==1)return;
+                    if(e==17){_tree.Root.RequestClose();if(_tree.QuitRequested)break;continue;}
+                    if(e==18){_tree.Root.NotifyFocus(true);_tree.NotifyApplicationFocus(true);continue;}
                     if(e is 2 or 3)
                         MouseButtonEvent((MouseButton)code[0],e==2,_surface.ToLogical(new(xy[0],xy[1])),code[2],doubleClick:code[1]==2);
                     else if(e==4)Resize((int)xy[0],(int)xy[1]);
@@ -377,9 +395,12 @@ namespace Slim2D.Runner
                         if(xy[2]!=0)MouseWheel(xy[2]>0?MouseButton.WheelRight:MouseButton.WheelLeft,point,code[2],Math.Abs(xy[2]));
                         if(xy[3]!=0)MouseWheel(xy[3]>0?MouseButton.WheelUp:MouseButton.WheelDown,point,code[2],Math.Abs(xy[3]));
                     }
-                    else if(e==11)ResetDevices();
+                    else if(e==15){TrackHover(_surface.ToLogical(new(xy[0],xy[1])));_tree.Root.NotifyMouse(true);}
+                    else if(e==16){ClearHover();_tree.Root.NotifyMouse(false);}
+                    else if(e==11){ResetDevices();_tree.Root.NotifyFocus(false);_tree.NotifyApplicationFocus(false);}
                     else if(e is 9 or 10)DispatchKey(code[0],code[1],code[2],(uint)code[3],e==9);
                 }
+                if(_tree.QuitRequested)break;
                 long now=System.Diagnostics.Stopwatch.GetTimestamp();
                 _loop.Tick(_tree.Root,_input,(now-last)/(double)System.Diagnostics.Stopwatch.Frequency);
                 _tree.Flush();RefreshTree();
@@ -389,6 +410,7 @@ namespace Slim2D.Runner
                     Layout2D.Arrange(_tree.Root,_tree.ViewportSize);
                     _layoutRevision=Control.LayoutRevision;
                 }
+                RefreshHover();
                 Paint(null);
             }
         }
@@ -418,6 +440,7 @@ namespace Slim2D.Runner
                 tree.ViewportSize=_surface.LogicalSize;
                 Layout2D.Arrange(tree.Root,tree.ViewportSize);
             }
+            RefreshHover(force:true);
         }
         private void Key(int kind)
         {

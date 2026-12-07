@@ -20,7 +20,14 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial void s2_free_tiles(nint h,nint buffer);
     [LibraryImport(Lib)] internal static partial void s2_draw_tiles(nint h,nint p,nint texture,nint buffer,int start,int count,float* affine);
     [LibraryImport(Lib)] internal static partial int s2_end(nint h,byte* readback);
-    [LibraryImport(Lib)] internal static partial int s2_poll_v3(nint h,float* xy,int* codes);
+    [LibraryImport(Lib)] internal static partial nint s2_window_string(nint h,int title);
+    [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial int s2_window_title(nint h,string title);
+    [LibraryImport(Lib)] internal static partial int s2_window_screen(nint h,int fromRect,int x,int y,int w,int height);
+    [LibraryImport(Lib)] internal static partial float s2_window_screen_info(nint h,int screen,int* rect);
+    [LibraryImport(Lib)] internal static partial void s2_window_read(nint h,int* state);
+    [LibraryImport(Lib)] internal static partial int s2_window_write(nint h,int operation,int a,int b);
+    [LibraryImport(Lib)] internal static partial nint s2_window_handle(nint h);
+    [LibraryImport(Lib)] internal static partial int s2_poll_v5(nint h,float* xy,int* codes);
     [LibraryImport(Lib)] internal static partial int s2_resize(nint h,int w,int ht);
     internal static string String(nint p)=>Marshal.PtrToStringUTF8(p)??"unknown";
     internal static IOException Fail(string call)=>new($"SDL3 GPU {call}: {String(s2_error())}");

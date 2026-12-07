@@ -1,0 +1,65 @@
+using Godot;
+
+namespace Slim2D.Runner;
+
+internal sealed unsafe class SdlWindow(nint host):IWindowBackend
+{
+    private readonly record struct State(Vector2I Position,Vector2I Size,Vector2I BorderStart,Vector2I BorderEnd,
+        Window.ModeEnum Mode,bool Focus,int Id);
+    private State Read()
+    {
+        var fields=stackalloc int[11];
+        Gpu.s2_window_read(host,fields);
+        return new(new(fields[0],fields[1]),new(fields[2],fields[3]),new(fields[4],fields[5]),new(fields[6],fields[7]),
+            (Window.ModeEnum)fields[8],fields[9]!=0,fields[10]);
+    }
+    private void Apply(int op,int a,int b,string name)
+    {
+        if(Gpu.s2_window_write(host,op,a,b)==0)throw Gpu.Fail(name);
+    }
+    public string Driver=>Gpu.String(Gpu.s2_window_string(host,0));
+    public string Title
+    {
+        get=>Gpu.String(Gpu.s2_window_string(host,1));
+        set{if(Gpu.s2_window_title(host,value)==0)throw Gpu.Fail("window title");}
+    }
+    public Vector2I Size
+    {
+        get=>Read().Size;
+        set
+        {
+            if(value.X<1||value.Y<1)throw new ArgumentOutOfRangeException(nameof(value));
+            Apply(1,value.X,value.Y,"window size");
+        }
+    }
+    public Vector2I Position {get=>Read().Position;set=>Apply(0,value.X,value.Y,"window position");}
+    public Window.ModeEnum Mode
+    {
+        get=>Read().Mode;
+        set
+        {
+            if(value is <Window.ModeEnum.Windowed or >Window.ModeEnum.Fullscreen)
+                throw new NotSupportedException("Exclusive fullscreen is not in the desktop profile");
+            Apply(2,(int)value,0,"window mode");
+        }
+    }
+    public Vector2I DecoratedSize {get{var s=Read();return s.BorderStart+s.Size+s.BorderEnd;}}
+    public Vector2I DecoratedPosition {get{var s=Read();return s.Position-s.BorderStart;}}
+    public bool Focused=>Read().Focus;
+    public int Id=>Read().Id;
+    public int Screen=>Gpu.s2_window_screen(host,0,0,0,0,0);
+    public int ScreenFrom(Rect2I rect)=>Gpu.s2_window_screen(host,1,rect.Position.X,rect.Position.Y,rect.Size.X,rect.Size.Y);
+    public Rect2I UsableRect(int screen)
+    {
+        var rect=stackalloc int[4];Gpu.s2_window_screen_info(host,screen,rect);
+        return new(rect[0],rect[1],rect[2],rect[3]);
+    }
+    public float ScreenScale(int screen)
+    {
+        var rect=stackalloc int[4];return Gpu.s2_window_screen_info(host,screen,rect);
+    }
+    public nint NativeHandle=>Gpu.s2_window_handle(host);
+    public bool SetMouseMode(Input.MouseModeEnum mode)=>
+        mode is >=Input.MouseModeEnum.Visible and <=Input.MouseModeEnum.ConfinedHidden&&
+        Gpu.s2_window_write(host,3,(int)mode,0)!=0;
+}

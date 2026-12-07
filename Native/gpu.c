@@ -36,6 +36,7 @@ Host *s2_open(int w,int h,int live){
     Host *a=calloc(1,sizeof *a);
     if(!a){SDL_OutOfMemory();return NULL;}
     a->width=w;a->height=h;
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE,"0");
     if(!SDL_Init(SDL_INIT_VIDEO))goto error;
     if(live && !(a->window=SDL_CreateWindow("Slim2D SDL3 GPU",w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)))goto error;
     a->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,false,"vulkan");
@@ -285,12 +286,103 @@ static int mouse_mods(SDL_Keymod mods){
     return ((mods&SDL_KMOD_SHIFT)?1:0)|((mods&SDL_KMOD_CTRL)?2:0)|
         ((mods&SDL_KMOD_ALT)?4:0)|((mods&SDL_KMOD_GUI)?8:0);
 }
-int s2_poll_v3(Host *h,float *xy,int *codes){
+/* Root display bridge. Positions/sizes are SDL window points; framebuffer pixels are separate. */
+const char *s2_window_string(Host *h,int title){
+    if(!h->window)return title?"":"headless";
+    return title?SDL_GetWindowTitle(h->window):SDL_GetCurrentVideoDriver();
+}
+int s2_window_title(Host *h,const char *title){return h->window&&SDL_SetWindowTitle(h->window,title);}
+static SDL_DisplayID screen_id(Host *h,int screen){
+    if(!h->window)return SDL_GetPrimaryDisplay();
+    if(screen<0)return SDL_GetDisplayForWindow(h->window);
+    int n=0;SDL_DisplayID *ids=SDL_GetDisplays(&n);
+    SDL_DisplayID id=ids&&screen<n?ids[screen]:0;
+    SDL_free(ids);return id;
+}
+static int screen_index(SDL_DisplayID id){
+    int n=0,screen=-1;SDL_DisplayID *ids=SDL_GetDisplays(&n);
+    if(ids)for(int i=0;i<n;i++)if(ids[i]==id){screen=i;break;}
+    SDL_free(ids);return screen;
+}
+int s2_window_screen(Host*h,int from_rect,int x,int y,int w,int ht){
+    if(!h->window)return 0;
+    SDL_Rect rect={x,y,w,ht};
+    return screen_index(from_rect?SDL_GetDisplayForRect(&rect):SDL_GetDisplayForWindow(h->window));
+}
+float s2_window_screen_info(Host*h,int screen,int *rect){
+    SDL_DisplayID id=screen_id(h,screen);
+    SDL_Rect area={0};float scale=1;
+    if(id){
+        if(!SDL_GetDisplayUsableBounds(id,&area))SDL_GetDisplayBounds(id,&area);
+        float d=SDL_GetDisplayContentScale(id);if(d>0)scale=d;
+    }
+    rect[0]=area.x;rect[1]=area.y;rect[2]=area.w;rect[3]=area.h;
+    return scale;
+}
+void s2_window_read(Host*h,int *state){
+    int x=0,y=0,w=(int)h->width,ht=(int)h->height,top=0,left=0,bottom=0,right=0;
+    SDL_WindowFlags flags=0;
+    if(h->window){
+        SDL_GetWindowPosition(h->window,&x,&y);
+        SDL_GetWindowSize(h->window,&w,&ht);
+        SDL_GetWindowBordersSize(h->window,&top,&left,&bottom,&right);
+        flags=SDL_GetWindowFlags(h->window);
+    }
+    state[0]=x;state[1]=y;state[2]=w;state[3]=ht;
+    state[4]=left;state[5]=top;state[6]=right;state[7]=bottom;
+    state[8]=flags&SDL_WINDOW_FULLSCREEN?3:flags&SDL_WINDOW_MAXIMIZED?2:flags&SDL_WINDOW_MINIMIZED?1:0;
+    state[9]=(flags&SDL_WINDOW_INPUT_FOCUS)!=0;
+    state[10]=h->window?(int)SDL_GetWindowID(h->window):0;
+}
+int s2_window_write(Host*h,int operation,int a,int b){
+    if(!h->window)return 0;
+    bool ok;
+    switch(operation){
+        case 0:ok=SDL_SetWindowPosition(h->window,a,b);break;
+        case 1:ok=SDL_SetWindowSize(h->window,a,b);break;
+        case 2:
+            if(a>=3){ok=SDL_SetWindowFullscreenMode(h->window,NULL)&&SDL_SetWindowFullscreen(h->window,true);break;}
+            if(SDL_GetWindowFlags(h->window)&SDL_WINDOW_FULLSCREEN)
+                if(!SDL_SetWindowFullscreen(h->window,false)||!SDL_SyncWindow(h->window))return 0;
+            if(a==1)ok=SDL_MinimizeWindow(h->window);
+            else if(a==2)ok=SDL_MaximizeWindow(h->window);
+            else if(SDL_GetWindowFlags(h->window)&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_MAXIMIZED))ok=SDL_RestoreWindow(h->window);
+            else ok=true;
+            break;
+        case 3:
+            if(!SDL_SetWindowRelativeMouseMode(h->window,a==2))return 0;
+            if(!SDL_SetWindowMouseGrab(h->window,a==3||a==4))return 0;
+            return a==1||a==2||a==4?SDL_HideCursor():SDL_ShowCursor();
+        default:return 0;
+    }
+    return ok&&SDL_SyncWindow(h->window);
+}
+uintptr_t s2_window_handle(Host*h){
+    if(!h->window)return 0;
+    SDL_PropertiesID p=SDL_GetWindowProperties(h->window);
+#if defined(_WIN32)
+    return (uintptr_t)SDL_GetPointerProperty(p,SDL_PROP_WINDOW_WIN32_HWND_POINTER,NULL);
+#elif defined(__APPLE__)
+    return (uintptr_t)SDL_GetPointerProperty(p,SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,NULL);
+#else
+    return (uintptr_t)SDL_GetNumberProperty(p,SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0);
+#endif
+}
+int s2_poll_v5(Host *h,float *xy,int *codes){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
-        if(e.type==SDL_EVENT_QUIT || e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)return 1;
+        if(e.type==SDL_EVENT_QUIT)return 1;
+        if(e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)return 17;
+        if(e.type==SDL_EVENT_WINDOW_FOCUS_GAINED)return 18;
         if(e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED){
             int w,ht;s2_pixel_size(h,&w,&ht);xy[0]=w;xy[1]=ht;return 4;
+        }
+        if(e.type==SDL_EVENT_WINDOW_MOUSE_LEAVE)return 16;
+        if(e.type==SDL_EVENT_WINDOW_MOUSE_ENTER){
+            float x,y;int w,ht;
+            SDL_GetMouseState(&x,&y);
+            if(!SDL_GetWindowSize(h->window,&w,&ht)||w<=0||ht<=0)continue;
+            xy[0]=x*h->width/w;xy[1]=y*h->height/ht;return 15;
         }
         if(e.type==SDL_EVENT_WINDOW_FOCUS_LOST){h->mods=SDL_KMOD_NONE;return 11;}
         if(e.type==SDL_EVENT_KEY_DOWN||e.type==SDL_EVENT_KEY_UP){

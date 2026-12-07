@@ -23,6 +23,7 @@ internal sealed unsafe partial class PlayerHost
 
     private void ResetPointer()
     {
+        ClearHover();
         var held=_input.MouseMask;
         _input.Reset();
         _mouseFocus=null;_mouseFocusButtons=0;
@@ -45,6 +46,7 @@ internal sealed unsafe partial class PlayerHost
         SyncInputLayout();
         var view=_tree!.Root;
         view.MousePosition=@event.Position=@event.GlobalPosition=point;
+        if(!globalOnly)TrackHover(point);
         @event.ButtonMask=_input.MouseMask;
         @event.ShiftPressed=(mods&1)!=0;@event.CtrlPressed=(mods&2)!=0;
         @event.AltPressed=(mods&4)!=0;@event.MetaPressed=(mods&8)!=0;
@@ -123,7 +125,7 @@ internal sealed unsafe partial class PlayerHost
                         for(var p=target;p is not null;p=p.Parent as Control)
                         {
                             if(p.MouseFilter==Control.MouseFilterEnum.Ignore)continue;
-                            if(p.FocusMode!=Control.FocusModeEnum.None){_focus.Set(p);break;}
+                            if(p.FocusMode!=Control.FocusModeEnum.None){_focus.Set(p,allowDisabled:true);break;}
                             if(p.MouseFilter==Control.MouseFilterEnum.Stop)break;
                         }
                 }

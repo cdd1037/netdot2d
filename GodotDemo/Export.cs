@@ -16,7 +16,7 @@ public partial class Export : Node
         {
             var args=OS.GetCmdlineUserArgs();
             if(args.Length<2 || !args[0].StartsWith("res://",StringComparison.Ordinal))
-                throw new ArgumentException("Usage: -- res://Main.tscn OUTPUT_DIRECTORY [res://Extra.tscn ...]");
+                throw new ArgumentException("Usage: -- res://Main.tscn OUTPUT_DIRECTORY [res://Extra.tscn ...] [--texture res://Image.svg ...]");
             _out=Path.GetFullPath(args[1]);
             if(Directory.Exists(_out) && Directory.EnumerateFileSystemEntries(_out).Any())
                 throw new IOException("Output directory must be empty");
@@ -24,15 +24,27 @@ public partial class Export : Node
             var projectFont=ReadProjectFont();
             var nodes=ExportScene(args[0]);
             var extra=new SortedDictionary<string,NodeRecord[]>(StringComparer.Ordinal);
-            foreach(string path in args.Skip(2))
-                if(!extra.TryAdd(path,ExportScene(path)))throw new InvalidDataException($"duplicate scene path {path}");
+            var textures=new SortedDictionary<string,string>(StringComparer.Ordinal);
+            for(int i=2;i<args.Length;i++)
+            {
+                string path=args[i];
+                if(path=="--texture")
+                {
+                    if(++i==args.Length)throw new InvalidDataException("--texture requires a res:// SVG or PNG path");
+                    path=args[i];
+                    if(textures.ContainsKey(path))throw new InvalidDataException($"duplicate texture path {path}");
+                    textures.Add(path,ExportNamedTexture(path));
+                }
+                else if(!extra.TryAdd(path,ExportScene(path)))
+                    throw new InvalidDataException($"duplicate scene path {path}");
+            }
             var scenes=extra.ToDictionary(c=>c.Key,c=>c.Value,StringComparer.Ordinal);
             var pack=new ScenePack(7,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
                 (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),nodes,ReadActions(),
-                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0],projectFont);
+                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0],projectFont,textures.Count>0?textures.ToDictionary():null);
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
             WriteBindings();
-            GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count}");
+            GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count} named_textures={textures.Count}");
             GetTree().Quit();
         }
         catch(Exception e){ GD.PushError(e.Message); GetTree().Quit(1); }
@@ -342,6 +354,33 @@ public partial class Export : Node
         using var image=DecodePng(t,here);
         return StoreTexture(image);
     }
+    private string ExportNamedTexture(string path)
+    {
+        if(!PackResourcePath.IsTexture(path))
+            throw new InvalidDataException($"--texture: expected a canonical res:// PNG or SVG path: {path}");
+        using var texture=ResourceLoader.Load<Texture2D>(path)
+            ??throw new InvalidDataException($"--texture: texture must be imported by Godot: {path}");
+        if(path.EndsWith(".png",StringComparison.OrdinalIgnoreCase))
+            return Asset(texture,path)!;
+
+        // Headless Godot cannot read back a GPU texture. Rasterize the same SVG at its imported
+        // scale with the editor's CPU decoder; package only the base image, not the mip chain.
+        using var options=new ConfigFile();
+        if(options.Load(path+".import")!=Error.Ok||options.GetValue("remap","importer","").AsString()!="texture")
+            throw new InvalidDataException($"--texture: missing texture import metadata: {path}");
+        foreach(var (key,expected) in TextureImportProfile.Concat(SvgImportProfile))
+            if(key!="mipmaps/generate"&&options.GetValue("params",key).ToString()!=expected)
+                throw new InvalidDataException($"--texture: unsupported import setting {path}:{key}");
+        float scale=(float)options.GetValue("params","svg/scale",1f).AsDouble();
+        if(!float.IsFinite(scale)||scale is <=0 or >16||texture.GetWidth() is <1 or >4096||texture.GetHeight() is <1 or >4096)
+            throw new InvalidDataException($"--texture: unsupported scale or dimensions: {path}");
+        using var image=new Image();
+        if(image.LoadSvgFromBuffer(Godot.FileAccess.GetFileAsBytes(path),scale)!=Error.Ok||
+            image.GetWidth()!=texture.GetWidth()||image.GetHeight()!=texture.GetHeight())
+            throw new InvalidDataException($"--texture: unable to reproduce imported dimensions: {path}");
+        if(options.GetValue("params","process/fix_alpha_border",true).AsBool())image.FixAlphaEdges();
+        return StoreTexture(image);
+    }
     private static Image DecodePng(Texture2D t,string here)
     {
         string p=t.ResourcePath;
@@ -605,6 +644,9 @@ public partial class Export : Node
         ("process/normal_map_invert_y","false"), ("process/size_limit","0"),
         ("process/channel_remap/red","0"), ("process/channel_remap/green","1"),
         ("process/channel_remap/blue","2"), ("process/channel_remap/alpha","3")];
+    private static readonly (string,string)[] SvgImportProfile = [
+        ("editor/scale_with_editor_scale","false"),("editor/convert_colors_with_editor_theme","false"),
+        ("process/hdr_as_srgb","false"),("process/hdr_clamp_exposure","false")];
     private static bool IsId(string s)=>s.Length>0 && (char.IsAsciiLetter(s[0])||s[0]=='_') &&
         s.All(c=>char.IsAsciiLetterOrDigit(c)||c=='_');
     private void WriteBindings()

@@ -1,0 +1,103 @@
+namespace Godot;
+
+public readonly record struct Rect2I(Vector2I Position,Vector2I Size)
+{
+    public Rect2I(int x,int y,int w,int h):this(new(x,y),new(w,h)){}
+    public Vector2I End=>Position+Size;
+}
+
+public interface IWindowBackend
+{
+    string Driver {get;}
+    string Title {get;set;}
+    Vector2I Size {get;set;}
+    Vector2I Position {get;set;}
+    Vector2I DecoratedSize {get;}
+    Vector2I DecoratedPosition {get;}
+    Window.ModeEnum Mode {get;set;}
+    bool Focused {get;}
+    int Id {get;}
+    int Screen {get;}
+    int ScreenFrom(Rect2I rect);
+    Rect2I UsableRect(int screen);
+    float ScreenScale(int screen);
+    nint NativeHandle {get;}
+    bool SetMouseMode(Input.MouseModeEnum mode);
+}
+
+public class Window:Viewport
+{
+    public enum ModeEnum { Windowed,Minimized,Maximized,Fullscreen,ExclusiveFullscreen }
+    public IWindowBackend? Backend {get;set;}
+    public event Action? MouseEntered,MouseExited,FocusEntered,FocusExited,CloseRequested;
+    public Vector2I Size
+    {
+        get=>Backend?.Size??new((int)(Tree?.ViewportSize.X??0),(int)(Tree?.ViewportSize.Y??0));
+        set{if(Backend is {} b)b.Size=value;}
+    }
+    public Vector2I Position {get=>Backend?.Position??default;set{if(Backend is {} b)b.Position=value;}}
+    public string Title {get=>Backend?.Title??"";set{if(Backend is {} b)b.Title=value;}}
+    public ModeEnum Mode {get=>Backend?.Mode??ModeEnum.Windowed;set{if(Backend is {} b)b.Mode=value;}}
+    public int CurrentScreen=>Backend?.Screen??0;
+    public int GetWindowId()=>Backend?.Id??0;
+    public bool IsEmbedded()=>false;
+    public bool HasFocus()=>Backend?.Focused==true;
+    public Input.MouseModeEnum MouseMode {get;private set;}
+    public void SetMouseMode(Input.MouseModeEnum mode)
+    {
+        if(MouseMode!=mode&&Backend?.SetMouseMode(mode)==true)MouseMode=mode;
+    }
+    public void NotifyMouse(bool entered)
+    {
+        if(entered)MouseEntered?.Invoke();else MouseExited?.Invoke();
+    }
+    public void NotifyFocus(bool entered)
+    {
+        if(entered)FocusEntered?.Invoke();else FocusExited?.Invoke();
+    }
+    public void RequestClose()
+    {
+        CloseRequested?.Invoke();
+        if(Tree?.AutoAcceptQuit==true&&!Tree.QuitRequested)Tree.Quit();
+    }
+}
+
+public static class DisplayServer
+{
+    public enum HandleType { DisplayHandle,WindowHandle,WindowView,OpenGLContext,EglDisplay,EglConfig }
+    private static IWindowBackend? Backend=>SceneTree.Active?.Root.Backend;
+    private static IWindowBackend? AtWindow(int id)=>Backend is {} b&&(id==0||id==b.Id)?b:null;
+    public static string GetName()=>Backend?.Driver??"headless";
+    public static Rect2I ScreenGetUsableRect(int screen=-1)=>Backend?.UsableRect(screen)??default;
+    public static float ScreenGetScale(int screen=-1)=>Backend?.ScreenScale(screen)??1;
+    public static int GetScreenFromRect(Rect2I rect)=>Backend?.ScreenFrom(rect)??-1;
+    public static Vector2I WindowGetSizeWithDecorations(int windowId=0)=>AtWindow(windowId)?.DecoratedSize??default;
+    public static Vector2I WindowGetPositionWithDecorations(int windowId=0)=>AtWindow(windowId)?.DecoratedPosition??default;
+    public static long WindowGetNativeHandle(HandleType handleType,int windowId=0)=>
+        handleType==HandleType.WindowHandle?AtWindow(windowId)?.NativeHandle??0:0;
+}
+
+public static class OS
+{
+    public enum SystemDir { Documents }
+    private static string[] _engine=[],_user=[];
+    public static void ConfigureArgs(string[] engine,string[] user){_engine=engine;_user=user;}
+    public static string[] GetCmdlineArgs()=>_engine.ToArray();
+    public static string[] GetCmdlineUserArgs()=>_user.ToArray();
+    public static string GetName()=>OperatingSystem.IsWindows()?"Windows":OperatingSystem.IsMacOS()?"macOS":
+        OperatingSystem.IsLinux()?"Linux":"Unknown";
+    public static bool HasFeature(string name)=>name=="template"||name.Equals(GetName(),StringComparison.OrdinalIgnoreCase);
+    public static string GetExecutablePath()
+    {
+        string process=Environment.ProcessPath??"";
+        if(Path.GetFileNameWithoutExtension(process).Equals("dotnet",StringComparison.OrdinalIgnoreCase)&&
+            System.Reflection.Assembly.GetEntryAssembly()?.Location is {Length:>0} entry)return entry;
+        return process;
+    }
+    public static string GetSystemDir(SystemDir dir)
+    {
+        if(dir!=SystemDir.Documents)throw new ArgumentOutOfRangeException(nameof(dir));
+        var location=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        return location.Length>0?location:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Documents");
+    }
+}
