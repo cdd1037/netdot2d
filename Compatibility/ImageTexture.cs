@@ -2,12 +2,12 @@ namespace Godot;
 
 public sealed partial class Image:IDisposable
 {
-    public enum Format { L8=0,Rgb8=4,Rgba8=5 }
+    public enum Format { L8=0,La8=1,Rgb8=4,Rgba8=5 }
     private int _width,_height,_channels;
     private byte[] _data=[];
     public Image(){}
     private static int Channels(Format format)=>format switch
-    {Format.L8=>1,Format.Rgb8=>3,Format.Rgba8=>4,_=>throw new NotSupportedException($"Image format {format}")};
+    {Format.L8=>1,Format.La8=>2,Format.Rgb8=>3,Format.Rgba8=>4,_=>throw new NotSupportedException($"Image format {format}")};
     private Image(int width,int height,Format format,byte[] data,bool allocate)
     {
         _width=width;_height=height;
@@ -34,12 +34,17 @@ public sealed partial class Image:IDisposable
         byte[] converted=new byte[_width*_height*channels];
         for(int i=0,j=0;i<_data.Length;i+=_channels,j+=channels)
         {
-            byte r=_data[i],g=_channels==1?r:_data[i+1],b=_channels==1?r:_data[i+2];
-            if(channels==1)converted[j]=(byte)((13938*r+46869*g+4729*b+32768)>>16);
+            byte r=_data[i],g=_channels<=2?r:_data[i+1],b=_channels<=2?r:_data[i+2];
+            byte alpha=_channels is 2 or 4?_data[i+_channels-1]:(byte)255;
+            if(channels<=2)
+            {
+                converted[j]=(byte)((13938*r+46869*g+4729*b+32768)>>16);
+                if(channels==2)converted[j+1]=alpha;
+            }
             else
             {
                 converted[j]=r;converted[j+1]=g;converted[j+2]=b;
-                if(channels==4)converted[j+3]=_channels==4?_data[i+3]:(byte)255;
+                if(channels==4)converted[j+3]=alpha;
             }
         }
         _data=converted;_channels=channels;
@@ -55,8 +60,12 @@ public sealed partial class Image:IDisposable
         if(_channels==1){Array.Fill(_data,Math.Max(r,Math.Max(g,b)));return;}
         for(int i=0;i<_data.Length;i+=_channels)
         {
-            _data[i]=r;_data[i+1]=g;_data[i+2]=b;
-            if(_channels==4)_data[i+3]=a;
+            if(_channels==2){_data[i]=Math.Max(r,Math.Max(g,b));_data[i+1]=a;}
+            else
+            {
+                _data[i]=r;_data[i+1]=g;_data[i+2]=b;
+                if(_channels==4)_data[i+3]=a;
+            }
         }
     }
     internal byte[] CopyRgba()
@@ -67,9 +76,9 @@ public sealed partial class Image:IDisposable
         for(int i=0,j=0;i<_data.Length;i+=_channels,j+=4)
         {
             byte r=_data[i];outPixels[j]=r;
-            outPixels[j+1]=_channels==1?r:_data[i+1];
-            outPixels[j+2]=_channels==1?r:_data[i+2];
-            outPixels[j+3]=255;
+            outPixels[j+1]=_channels<=2?r:_data[i+1];
+            outPixels[j+2]=_channels<=2?r:_data[i+2];
+            outPixels[j+3]=_channels==2?_data[i+1]:(byte)255;
         }
         return outPixels;
     }
