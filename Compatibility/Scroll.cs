@@ -20,12 +20,9 @@ public class ScrollBar : Range
     public bool Vertical=>this is VScrollBar;
     public double CustomStep {get;set;}=-1;
     public double ScrollLimit=>Math.Max(MinValue,MaxValue-Page);
-    private Dictionary<string,StyleBox>? _styles;
     private Dictionary<string,Texture2D>? _icons;
-    public StyleBox? StyleOverride(string name)=>_styles?.GetValueOrDefault(name);
+    public StyleBox? StyleOverride(string name)=>FindStyleBox(name);
     public Texture2D? IconOverride(string name)=>_icons?.GetValueOrDefault(name);
-    public void AddThemeStyleboxOverride(StringName name,StyleBox style)
-    {(_styles??=new(StringComparer.Ordinal))[name.Value]=style;InvalidateLayout();}
     public void AddThemeIconOverride(StringName name,Texture2D texture)
     {(_icons??=new(StringComparer.Ordinal))[name.Value]=texture;InvalidateLayout();}
     public float Axis(Vector2 v)=>Vertical?v.Y:v.X;

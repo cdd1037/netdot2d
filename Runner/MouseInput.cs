@@ -73,11 +73,12 @@ internal sealed unsafe partial class PlayerHost
     private enum InputPhase { Raw,Shortcut,UnhandledKey,Unhandled }
     private void DispatchNodeInput(InputEvent @event,InputPhase phase)
     {
-        var nodes=_nodes;var view=_tree!.Root;
+        var nodes=_nodes;var view=_tree!.Root;var popup=_tree.ActivePopup;
         for(int i=nodes.Length-1;i>=0&&!view.IsInputHandled();i--)
         {
             var node=nodes[i];
             if(node.GetTree()!=_tree||!node.CanProcess())continue;
+            if(popup is not null&&!InsidePopup(node,popup))continue;
             switch(phase)
             {
                 case InputPhase.Raw when node.IsProcessingInput():node._Input(@event);break;
@@ -87,14 +88,20 @@ internal sealed unsafe partial class PlayerHost
             }
         }
     }
+    private static bool InsidePopup(Node node,PopupMenu popup)
+    {
+        for(Node? p=node;p is not null;p=p.Parent)if(p==popup)return true;
+        return false;
+    }
     private Control? HitMouse(Vector2 point)
     {
         if(!_tree!.Root.GetVisibleRect().HasPoint(point))return null;
         // Godot GUI picking is tree order, independent of the canvas item's render Z.
         Control? best=null;int layer=int.MinValue;
         for(int i=_nodes.Length-1;i>=0;i--)
-            if(_nodes[i] is Control c&&c.MouseFilter!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
-                c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer)
+            if(_nodes[i] is Control c&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
+                c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer&&
+                (_tree.ActivePopup is not {} popup||InsidePopup(c,popup)))
             {best=c;layer=Layer(c);}
         return best;
     }
@@ -108,7 +115,7 @@ internal sealed unsafe partial class PlayerHost
     private void DispatchGuiMouse(InputEventMouse @event)
     {
         var view=_tree!.Root;var point=@event.Position;
-        if(_mouseFocus is {} focus&&(focus.GetTree()!=_tree||!focus.IsVisibleInTree()))
+        if(_mouseFocus is {} focus&&(focus.GetTree()!=_tree||!focus.IsVisibleInTree()||focus.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore))
         {_mouseFocus=null;_mouseFocusButtons=0;EndLeft(point,false);}
         Control? target=_mouseFocus;
         bool wheel=false,intercepted=false;
@@ -124,9 +131,9 @@ internal sealed unsafe partial class PlayerHost
                     if(button.ButtonIndex==MouseButton.Left)
                         for(var p=target;p is not null;p=p.Parent as Control)
                         {
-                            if(p.MouseFilter==Control.MouseFilterEnum.Ignore)continue;
+                            if(p.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore)continue;
                             if(p.FocusMode!=Control.FocusModeEnum.None){_focus.Set(p,allowDisabled:true);break;}
-                            if(p.MouseFilter==Control.MouseFilterEnum.Stop)break;
+                            if(p.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Stop)break;
                         }
                 }
             }
@@ -137,7 +144,7 @@ internal sealed unsafe partial class PlayerHost
         if(target?.CanProcess()==true)
             for(var c=target;c is not null;c=c.Parent as Control)
             {
-                if(c.MouseFilter==Control.MouseFilterEnum.Ignore)continue;
+                if(c.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore)continue;
                 c.ReceiveGuiInput(@event.LocalTo(c.GlobalPosition));
                 if(c.GetTree()!=_tree||view.IsInputHandled()){intercepted=true;break;}
                 bool handled=@event switch
@@ -146,7 +153,7 @@ internal sealed unsafe partial class PlayerHost
                     InputEventMouseButton {Pressed:true} scroll when wheel=>Wheel(c,scroll),
                     _=>false
                 };
-                if(handled||c.MouseFilter==Control.MouseFilterEnum.Stop&&(!wheel||!c.MouseForcePassScrollEvents))
+                if(handled||c.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Stop&&(!wheel||!c.MouseForcePassScrollEvents))
                 {view.SetInputAsHandled();break;}
             }
 

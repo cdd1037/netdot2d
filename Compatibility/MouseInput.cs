@@ -49,6 +49,8 @@ public class Viewport:Node
     public Func<Control?>? FocusOwner {get;set;}
     public Vector2 GetMousePosition()=>MousePosition;
     public Control? GuiGetFocusOwner()=>FocusOwner?.Invoke();
+    public event Action<Control>? GuiFocusChanged;
+    internal void NotifyGuiFocusChanged(Control focus)=>GuiFocusChanged?.Invoke(focus);
     public event Action? SizeChanged;
     internal void EmitSizeChanged()=>SizeChanged?.Invoke();
     public Rect2 GetVisibleRect()=>new(Vector2.Zero,Tree?.ViewportSize??default);

@@ -277,6 +277,155 @@ using(var numberTree=new SceneTree(_=>null))
     Check(spin.Value==80&&changes.SequenceEqual(new[]{15.0,80.0}),"live typing obeys max range");
 }
 Console.WriteLine("PASS SpinBox range, dirty input, suffix, silent synchronization and live clamp");
+using(var listTree=new SceneTree(_=>null))
+{
+    var list=new ItemList{Size=new(100,62),SelectMode=ItemList.SelectModeEnum.Toggle};
+    listTree.Start(list);
+    var toggled=new List<(long,bool)>();list.MultiSelected+=(i,on)=>toggled.Add((i,on));
+    for(int i=0;i<7;i++)
+    {
+        int index=list.AddItem($"Entry {i}");
+        list.SetItemMetadata(index,index==0?(Variant)"source-id":index+100);
+    }
+    Check(list.GetItemMetadata(0).AsString()=="source-id"&&list.GetItemMetadata(1).AsInt32()==101&&
+        list.GetItemMetadata(1).VariantType==Variant.Type.Int,"stable typed row metadata");
+    list.Select(1,false);Check(toggled.Count==0,"programmatic selection is silent");
+    list._GuiInput(new InputEventMouseButton{Position=new(12,10),ButtonIndex=MouseButton.Left,Pressed=true});
+    Check(list.GetSelectedItems().SequenceEqual(new[]{0,1})&&toggled.SequenceEqual(new[]{(0L,true)}),"toggle select");
+    list._GuiInput(new InputEventMouseButton{Position=new(12,10),ButtonIndex=MouseButton.Left,Pressed=true});
+    Check(list.GetSelectedItems().SequenceEqual(new[]{1})&&toggled.Last()==(0L,false),"toggle deselect");
+    list.Select(6,false);list.EnsureCurrentIsVisible();
+    Check(list.GetVScrollBar().Value>0&&list.GetItemAtPosition(new(12,54),true)==6,"scroll maintains row hit geometry");
+    list.RemoveItem(0);
+    Check(list.GetItemMetadata(0).AsInt32()==101&&list.GetSelectedItems().SequenceEqual(new[]{0,5}),"remove preserves item identity");
+    list.Clear();Check(list.ItemCount==0&&!list.GetVScrollBar().Visible,"clear resets list and scroll");
+}
+Console.WriteLine("PASS list metadata, toggle selection, scrolling, and identity after removal");
+using(var optionTree=new SceneTree(_=>null){ViewportSize=new(300,180)})
+{
+    var panel=new Control();var a1=new OptionButton{Size=new(120,30)};var a2=new OptionButton{Size=new(120,30)};
+    panel.AddChild(a1);panel.AddChild(a2);optionTree.Start(panel);
+    foreach(var field in new[]{a1,a2}){field.AddItem("one",101);field.AddItem("two",202);}
+    int selected=0;a1.ItemSelected+=_=>selected++;
+    a1.Select(1);Check(selected==0&&a1.GetSelectedId()==202,"programmatic selection is silent");
+    a1.ShowPopup();Check(a1.GetPopup().IsPopupVisible&&optionTree.Root.GetChildCount()==2,"popup mounts above scene at viewport root");
+    a2.ShowPopup();Check(!a1.GetPopup().IsPopupVisible&&a2.GetPopup().IsPopupVisible,"only one popup can own the window");
+    a2.GetPopup()._Input(new InputEventKey{Pressed=true,Keycode=Key.Escape});
+    Check(!a2.GetPopup().IsPopupVisible&&optionTree.Root.GetChildCount()==1,"escape unmounts popup");
+    a1.ShowPopup();
+    a1.GetPopup()._GuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=new(12,10)});
+    Check(a1.Selected==0&&selected==1&&!a1.GetPopup().IsPopupVisible,"popup pick updates owner once");
+    a1.ShowPopup();panel.RemoveChild(a1);
+    Check(!a1.GetPopup().IsPopupVisible&&optionTree.Root.GetChildCount()==1,"removing owner closes popup");
+}
+Console.WriteLine("PASS option programmatic selection, modal popup ownership, and cleanup");
+{
+    var style=new StyleBoxFlat{BorderColor=Colors.Red,BgColor=Colors.Blue,ContentMarginLeft=8};
+    style.SetBorderWidthAll(2);style.SetCornerRadiusAll(6);
+    var cloned=(StyleBoxFlat)style.Duplicate();cloned.ContentMarginLeft=4;cloned.BorderWidthTop=0;
+    Check(style.GetMargin(Side.Left)==8&&style.GetMargin(Side.Top)==2&&cloned.GetMargin(Side.Left)==4&&cloned.GetMargin(Side.Top)==0,
+        "style duplicates isolate margins and border state");
+    Check(style.GetPieces(new(45,24)).Any(p=>p.Border)&&style.GetPieces(new(45,24)).Any(p=>!p.Border),
+        "rounded box produces border and center pieces");
+    var outer=new Theme{DefaultFontSize=18};var inner=new Theme();
+    outer.SetStylebox("normal","Button",style);
+    outer.SetColor("font_color","Button",Colors.Green);
+    inner.SetStylebox("focus","Button",new StyleBoxEmpty());
+    var branch=new Control{Theme=outer};var nested=new Control{Theme=inner};var widget=new Button();
+    branch.AddChild(nested);nested.AddChild(widget);
+    Check(widget.GetThemeFontSize("font_size")==18&&widget.GetThemeColor("font_color")==Colors.Green&&
+        widget.GetThemeStylebox("normal")==style&&widget.GetThemeStylebox("focus") is StyleBoxEmpty,"nested theme fallback");
+    widget.AddThemeStyleboxOverride("normal",cloned);
+    Check(widget.GetThemeStylebox("normal")==cloned,"local override wins");
+    widget.RemoveThemeStyleboxOverride("normal");
+    Check(widget.GetThemeStylebox("normal")==style,"removing local override restores ancestor theme");
+}
+Console.WriteLine("PASS scoped theme lookup, local precedence, and independent StyleBox duplicates");
+using(var tabsTree=new SceneTree(_=>null){ViewportSize=new(320,200)})
+{
+    var tabs=new TabContainer{Size=new(180,120)};tabsTree.Start(tabs);
+    var first=new Control{Name="First"};var second=new Control{Name="Second"};var third=new Control{Name="Third"};
+    tabs.AddChild(first);tabs.AddChild(second);tabs.AddChild(third);
+    Check(tabs.CurrentTab==0&&first.Visible&&!second.Visible&&!third.Visible,"first page owns visibility");
+    var changes=new List<long>();tabs.TabChanged+=changes.Add;
+    tabs.SetTabTitle(1,"Settings");tabs.CurrentTab=1;tabs.CurrentTab=1;
+    Layout2D.Arrange(tabsTree.Root,new(320,200));
+    Check(changes.SequenceEqual(new[]{1L})&&tabs.GetTabTitle(1)=="Settings"&&second.Visible&&!first.Visible&&
+        second.Position.Y>0&&second.Size.X==180,"programmatic selection and page geometry");
+    tabs.TabsVisible=false;Layout2D.Arrange(tabsTree.Root,new(320,200));
+    Check(second.Position.Y==0&&second.Size.Y==120,"hiding headers reclaims body space");
+    tabs.RemoveChild(first);
+    Check(tabs.CurrentTab==0&&tabs.GetCurrentTabControl()==second&&second.Visible,"removing earlier page preserves active identity");
+}
+Console.WriteLine("PASS tab page visibility, layout, updates, and selection identity");
+{
+    var mask=new Bitmap();mask.Create(new(4,2));mask.SetBit(0,0,true);mask.SetBit(3,1,true);
+    var button=new TextureButton{Position=new(8,10),Size=new(40,20),TextureClickMask=mask,StretchMode=TextureButton.StretchModeEnum.Scale};
+    Check(button.HasPoint(13,14)&&!button.HasPoint(23,14)&&button.HasPoint(43,25),"scaled click mask uses local texel coordinates");
+    button.FlipH=true;
+    Check(!button.HasPoint(13,14)&&button.HasPoint(43,14),"mirrored click mask");
+    mask.SetBit(0,0,false);
+    Check(!mask.GetBitv(new(0,0))&&!mask.GetBitv(new(-1,0))&&mask.GetBitv(new(3,1)),"packed mask mutation and bounds");
+}
+Console.WriteLine("PASS bitmap click mask local coordinates, scaled/flipped bounds and mutation");
+using(var modalTree=new SceneTree(_=>null))
+{
+    var panel=new Control{Name="Panel"};var one=new Button{Name="One"};var two=new Button{Name="Two"};
+    var helper=new Node{Name="Helper"};
+    panel.AddChild(helper,@internal:Node.InternalMode.Back);panel.AddChild(one);panel.AddChild(two);
+    var lifecycle=new List<string>();
+    one.Ready+=()=>{Check(one.IsNodeReady(),"ready signal follows state");lifecycle.Add("ready");};
+    modalTree.NodeAdded+=n=>{if(n==one){Check(!one.IsNodeReady(),"NodeAdded runs before Ready");lifecycle.Add("added");}};
+    modalTree.NodeRemoved+=n=>{if(n==one)lifecycle.Add("removed");};
+    modalTree.Start(panel);
+    Check(panel.GetChildren().SequenceEqual(new Node[]{one,two})&&panel.Children[^1]==helper&&
+        panel.GetNodeOrNull<Node>("Helper")==helper&&panel.GetNodeOrNull<Button>("Helper")==null,"internal child lookup and filtering");
+    panel.MoveChild(one,-1);
+    Check(one.GetIndex()==1&&panel.Children[^1]==helper&&panel.IsAncestorOf(two),"order only moves inside public children");
+    panel.MouseBehaviorRecursive=Control.MouseBehaviorRecursiveEnum.Disabled;
+    Check(one.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore,"disabled pointer branch inherits");
+    one.MouseBehaviorRecursive=Control.MouseBehaviorRecursiveEnum.Enabled;
+    Check(one.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Stop,"enabled nested pointer branch overrides");
+    var visibility=new List<bool>();
+    one.VisibilityChanged+=()=>visibility.Add(one.IsVisibleInTree());
+    panel.Hide();panel.Show();
+    Check(visibility.SequenceEqual(new[]{false,true}),"visibility propagates to shown children");
+    panel.RemoveChild(one);panel.AddChild(one);
+    Check(one.IsNodeReady()&&lifecycle.SequenceEqual(new[]{"added","ready","removed","added"}),"reattach does not repeat Ready");
+}
+Console.WriteLine("PASS internal children, order, node lifecycle, nested pointer policy and visibility propagation");
+{
+    var image=new Texture2D("progress-test",120,24);
+    var bar=new TextureProgressBar{TextureProgress=image,Value=50};
+    Check(bar.DrawList().Single().Rect.Size==new Vector2(60,24),"initial texture progress clipping");
+    bar.MaxValue=200;
+    Check(bar.DrawList().Single().Rect.Size==new Vector2(30,24),"range change redraws unchanged value");
+    bar.FillMode=(int)TextureProgressBar.FillModeEnum.RightToLeft;
+    bar.TextureProgressOffset=new(3,4);
+    var piece=bar.DrawList().Single();
+    Check(piece.Source?.Position==new Vector2(90,0)&&piece.Rect.Position==new Vector2(93,4),"direction and offset use original texels");
+    bar.SetValueNoSignal(0);Check(bar.DrawList().Count==0,"silent zero value clears fill");
+}
+Console.WriteLine("PASS texture progress crop, bounds change, offset and silent clearing");
+{
+    var button=new Button{ToggleMode=true};
+    button.NotifyMouseOver(true);
+    Check(button.GetDrawMode()==BaseButton.DrawMode.Hover,"hovered toggle before pressing");
+    button.EmitDown(pointer:true);
+    Check(button.GetDrawMode()==BaseButton.DrawMode.Pressed,"pointer down previews press");
+    button.NotifyMouseOver(false);
+    Check(button.GetDrawMode()==BaseButton.DrawMode.Normal,"drag outside cancels preview");
+    button.KeepPressedOutside=true;
+    Check(button.GetDrawMode()==BaseButton.DrawMode.Pressed,"explicit keep-outside retains preview");
+    button.NotifyMouseOver(true);button.EmitUp(true);
+    Check(button.GetDrawMode()==BaseButton.DrawMode.HoverPressed,"toggle stays pressed when released over it");
+    button.EmitDown(pointer:true);
+    Check(button.GetDrawMode()==BaseButton.DrawMode.Normal,"pressed toggle previews unpress");
+    button.EmitUp(true);
+    button.Disabled=true;
+    Check(button.GetDrawMode()==BaseButton.DrawMode.Disabled,"disabled overrides hover state");
+}
+Console.WriteLine("PASS pointer capture preview, toggle, drag-out and disabled draw modes");
 var launchPack=Path.Combine(Path.GetTempPath(),"slim pack","fixture");
 ProjectSettings.ConfigurePaths(launchPack,"custom/project");
 Check(ProjectSettings.GlobalizePath("res://")==launchPack&&

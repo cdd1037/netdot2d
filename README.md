@@ -49,6 +49,16 @@ Node2D 支持父子仿射变换（平移、旋转、缩放、斜切），支持�
 
 GPU 几何接口已更新，旧资源包需用新版导出器重导，GPU shim 需重编；SDL 本身可沿用。运行 `Checks/render_x11.sh camera` 可用同一份 C# 与官方 Godot 做相机坐标和画面对照。
 
+### UI：嵌套模态交互
+
+
+
+
+### 渲染：CanvasItemMaterial
+
+C# 可创建和共享 CanvasItemMaterial，修改 BlendMode 即时影响引用它的节点。包含 Mix、Add、Sub、Mul和 PremultAlpha；支持继承材质，以及 Modulate（传给子节点）和 SelfModulate（仅自身）。支持精灵、控件、自绘命令和实例化瓦片层。当前只接 C# 运行时设置，未打包场景内保存的 CanvasItemMaterial，也未接 CanvasItem 光照。外部 shader 仍使用原有离线编译。瓦片 GPU shim 需用新版 Native/gpu.c 重编，SDL 与 v7 包可沿用。
+
+
 ### 游戏基础：TileMapLayer
 
 支持正交方格的静态 TileMapLayer：可用多个 PNG 图集、水平／垂直翻转、负格子坐标和多层；C# 可查格子、转换坐标及切换层的显示和启用。导出复用原图集，并将重复图块定义合并。GPU 以 16×16 格的区块和图集为单位实例化绘制，按相机视口剔除区块；场景实例共享图集和已上传的地图数据。初版不支持运行时写格子、转置、动画瓦片、纹理偏移、Y 排序、瓦片材质、非正交地图和 2D 物理、导航、遮挡。

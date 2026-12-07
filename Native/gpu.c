@@ -97,7 +97,13 @@ SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const u
     color.blend_state.enable_blend=mode!=2;
     color.blend_state.src_color_blendfactor=SDL_GPU_BLENDFACTOR_SRC_ALPHA;
     color.blend_state.dst_color_blendfactor=mode==1?SDL_GPU_BLENDFACTOR_ONE:SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-    color.blend_state.color_blend_op=SDL_GPU_BLENDOP_ADD;
+    color.blend_state.color_blend_op=mode==3?SDL_GPU_BLENDOP_REVERSE_SUBTRACT:SDL_GPU_BLENDOP_ADD;
+    if(mode==3)color.blend_state.dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
+    if(mode==4){
+        color.blend_state.src_color_blendfactor=SDL_GPU_BLENDFACTOR_DST_COLOR;
+        color.blend_state.dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ZERO;
+    }
+    if(mode==5)color.blend_state.src_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
     color.blend_state.src_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
     color.blend_state.dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     color.blend_state.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
@@ -162,9 +168,9 @@ fail:
     SDL_ReleaseGPUBuffer(a->gpu,buffer);return NULL;
 }
 void s2_free_tiles(Host *a,SDL_GPUBuffer *buffer){SDL_ReleaseGPUBuffer(a->gpu,buffer);}
-void s2_draw_tiles(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *texture,SDL_GPUBuffer *buffer,int start,int count,const float *affine){
+void s2_draw_tiles_v2(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *texture,SDL_GPUBuffer *buffer,int start,int count,const float *affine,const float *tint){
     const float geo[]={a->width,a->height,affine[4],affine[5],affine[0],affine[1],affine[2],affine[3]};
-    const float paint[]={1,1,1,1,0,0,0,0,1,1,-1,-1};
+    const float paint[]={tint[0],tint[1],tint[2],tint[3],0,0,0,0,1,1,-1,-1};
     SDL_GPUTextureSamplerBinding sampler={.texture=texture,.sampler=a->sampler};
     SDL_GPUBufferBinding tiles={.buffer=buffer,.offset=8u*sizeof(float)*start};
     SDL_BindGPUGraphicsPipeline(a->pass,p);

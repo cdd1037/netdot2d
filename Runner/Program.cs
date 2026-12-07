@@ -57,7 +57,7 @@ namespace Slim2D.Runner
             _namedTextures.Add(path,named);
             return named;
         }
-        private readonly Dictionary<string,(nint Handle,ShaderDescriptor Desc)> _programs=[];
+        private readonly Dictionary<(string Key,int? Blend),(nint Handle,ShaderDescriptor Desc)> _programs=[];
         public Texture2D? Load(string? key)
         {
             if(key is null)return null;
@@ -85,10 +85,10 @@ namespace Slim2D.Runner
         }
         public nint Get(Texture2D t)=>t is ImageTexture image?GetGenerated(image):_textures[t.Asset].Handle;
 
-        public (nint Handle,ShaderDescriptor Desc) Program(string key)
+        public (nint Handle,ShaderDescriptor Desc) Program(string key,int? blend=null)
         {
             if(key is not ("default" or "tiles") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
-            if(_programs.TryGetValue(key,out var p))return p;
+            if(_programs.TryGetValue((key,blend),out var p))return p;
             string file=Path.Combine(directory,"programs",key);
             var desc=JsonSerializer.Deserialize(File.ReadAllBytes(file+".json"),PackJson.Default.ShaderDescriptor)
                 ??throw new InvalidDataException("missing shader metadata");
@@ -98,9 +98,9 @@ namespace Slim2D.Runner
             if(!IsSpirv(vertex)||!IsSpirv(fragment))throw new InvalidDataException("invalid SPIR-V header");
             fixed(byte* v=vertex,f=fragment)
             {
-                nint h=Gpu.s2_pipeline_v2(host,v,vertex.Length,f,fragment.Length,desc.Blend,key=="tiles"?1:0);
+                nint h=Gpu.s2_pipeline_v2(host,v,vertex.Length,f,fragment.Length,blend??desc.Blend,key=="tiles"?1:0);
                 if(h==0)throw Gpu.Fail($"pipeline {key}");
-                _programs.Add(key,p=(h,desc));
+                _programs.Add((key,blend),p=(h,desc));
             }
             return p;
         }
@@ -464,7 +464,7 @@ namespace Slim2D.Runner
                 if(b is not null)b.EmitUp(b==_focus.Focused&&b.IsVisibleInTree()&&b.CanProcess());
             }
         }
-        private static int CanvasZ(Node n)=>n is CanvasItem c?c.ZIndex+(n.Parent is CanvasItem p?CanvasZ(p):0):0;
+        private static int CanvasZ(Node n)=>n is CanvasItem c?c.ZIndex+(c.ZAsRelative&&n.Parent is CanvasItem p?CanvasZ(p):0):0;
         private static int Layer(Node n)=>n is CanvasLayer l?l.Layer:n.Parent is {} p?Layer(p):0;
         private void Paint(byte* capture)
         {
@@ -481,12 +481,13 @@ namespace Slim2D.Runner
             var view=surface*_tree!.CanvasTransform;
             foreach(var n in _ordered)
             {
-                string key="default";Texture2D? drawTexture=null;
-                for(int i=0;i<8;i++)paint[i]=i<4?1:0;
+                Texture2D? drawTexture=null;
                 var transform=surface;
                 if(n is Control control)
                 {
-                    if(control.IsVisibleInTree()&&SetClip(control.AncestorClip(),ref activeClip))
+                    var clipping=control.AncestorClip();
+                    if(control is ItemList)clipping=clipping?.Intersect(control.Bounds)??control.Bounds;
+                    if(control.IsVisibleInTree()&&SetClip(clipping,ref activeClip))
                     {
                         PaintControl(control,surface,rect,paint,affine);
                         PaintDrawList(control,surface*new Transform2D(0,control.GlobalPosition),rect,paint,affine);
@@ -497,11 +498,14 @@ namespace Slim2D.Runner
                 if(n is Node2D canvas and not AnimatedSprite2D {Visible:false} and not TileMapLayer {Visible:false})
                 {
                     PaintDrawList(canvas,(canvas.HasCanvasLayer()?surface:view)*canvas.GlobalTransform,rect,paint,affine);
-                    for(int i=0;i<4;i++)paint[i]=1;
                 }
                 if(n is TileMapLayer {Enabled:true,Visible:true} map&&_tiles.TryGetValue(map,out var mesh))
                 {
-                    if(mesh.Buffer!=0)PaintTiles(mesh,(map.HasCanvasLayer()?surface:view)*map.GlobalTransform,_assets.Program("tiles").Handle);
+                    if(mesh.Buffer!=0)
+                    {
+                        SetTint(paint,map.ResolveModulation());
+                        PaintTiles(mesh,(map.HasCanvasLayer()?surface:view)*map.GlobalTransform,CanvasPipeline(map,paint,true),paint);
+                    }
                     continue;
                 }
                 if(n is Sprite2D {Texture:{} a} s)
@@ -510,11 +514,6 @@ namespace Slim2D.Runner
                     rect[0]=s.Centered?-a.GetWidth()/2f:0;
                     rect[1]=s.Centered?-a.GetHeight()/2f:0;
                     rect[2]=a.GetWidth();rect[3]=a.GetHeight();drawTexture=a;
-                    if(s.Material is {} m)
-                    {
-                        key=m.ShaderId;
-                        for(int i=0;i<4;i++)paint[i+4]=m.Values[i];
-                    }
                 }
                 else if(n is AnimatedSprite2D {Visible:true,CurrentTexture:{} frame} animated)
                 {
@@ -531,7 +530,12 @@ namespace Slim2D.Runner
                 else continue;
                 affine[0]=transform.X.X;affine[1]=transform.X.Y;affine[2]=transform.Y.X;affine[3]=transform.Y.Y;
                 affine[4]=transform.Origin.X;affine[5]=transform.Origin.Y;
-                if(n is CanvasItem item&&drawTexture is {} viewTexture)SubmitTexture(_assets.Program(key).Handle,item,viewTexture,null,false,rect,paint,affine);
+                if(n is CanvasItem item&&drawTexture is {} viewTexture)
+                {
+                    var pipeline=CanvasPipeline(item,paint);
+                    SetTint(paint,item.ResolveModulation());
+                    SubmitTexture(pipeline,item,viewTexture,null,false,rect,paint,affine);
+                }
             }
             if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");
         }

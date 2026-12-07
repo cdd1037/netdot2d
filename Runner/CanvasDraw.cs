@@ -4,11 +4,37 @@ namespace Slim2D.Runner;
 
 internal sealed unsafe partial class PlayerHost
 {
+    private nint CanvasPipeline(CanvasItem item,float* paint,bool tiles=false)
+    {
+        var material=item.ResolveMaterial();
+        var shader=material as ShaderMaterial;
+        for(int i=0;i<4;i++)paint[4+i]=shader is null?0:shader.Values[i];
+        if(shader is not null)
+        {
+            if(tiles)throw new NotSupportedException("external shaders on instanced TileMapLayer");
+            return _assets.Program(shader.ShaderId).Handle;
+        }
+        int? blend=(material as CanvasItemMaterial)?.BlendMode switch
+        {
+            null or CanvasItemMaterial.BlendModeEnum.Mix=>null,
+            CanvasItemMaterial.BlendModeEnum.Add=>1,
+            CanvasItemMaterial.BlendModeEnum.Sub=>3,
+            CanvasItemMaterial.BlendModeEnum.Mul=>4,
+            CanvasItemMaterial.BlendModeEnum.PremultAlpha=>5,
+            _=>throw new NotSupportedException("unsupported canvas blend mode")
+        };
+        return _assets.Program(tiles?"tiles":"default",blend).Handle;
+    }
+    private static void SetTint(float* paint,Color color)
+    {
+        paint[0]=color.R;paint[1]=color.G;paint[2]=color.B;paint[3]=color.A;
+    }
     private void PaintDrawList(CanvasItem item,Transform2D transform,float* rect,float* paint,float* affine)
     {
         var commands=item.DrawList();
         if(commands.Count==0)return;
-        var program=_assets.Program("default").Handle;
+        var program=CanvasPipeline(item,paint);
+        var modulation=item.ResolveModulation();
         var previous=transform;
         ApplyTransform(transform);
         for(int i=0;i<commands.Count;i++)
@@ -16,7 +42,7 @@ internal sealed unsafe partial class PlayerHost
             var cmd=commands[i];
             var current=cmd.LocalTransform is {} local?transform*local:transform;
             if(current!=previous){ApplyTransform(current);previous=current;}
-            paint[0]=cmd.Color.R;paint[1]=cmd.Color.G;paint[2]=cmd.Color.B;paint[3]=cmd.Color.A;
+            SetTint(paint,cmd.Color*modulation);
             var (p,s)=cmd.Rect;
             if(cmd.Text is {} text)
             {

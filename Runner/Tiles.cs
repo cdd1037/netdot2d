@@ -73,7 +73,7 @@ internal sealed unsafe partial class Assets
 
 internal sealed unsafe partial class PlayerHost
 {
-    private void PaintTiles(TileMesh map,Transform2D transform,nint pipeline)
+    private void PaintTiles(TileMesh map,Transform2D transform,nint pipeline,float* paint)
     {
         float* affine=stackalloc float[6]{transform.X.X,transform.X.Y,transform.Y.X,transform.Y.Y,transform.Origin.X,transform.Origin.Y};
         foreach(var chunk in map.Chunks)
@@ -83,7 +83,7 @@ internal sealed unsafe partial class PlayerHost
             var c=transform*new Vector2(chunk.Min.X,chunk.Max.Y);var d=transform*chunk.Max;
             if(MathF.Max(MathF.Max(a.X,b.X),MathF.Max(c.X,d.X))<=0||MathF.Min(MathF.Min(a.X,b.X),MathF.Min(c.X,d.X))>=_width||
                MathF.Max(MathF.Max(a.Y,b.Y),MathF.Max(c.Y,d.Y))<=0||MathF.Min(MathF.Min(a.Y,b.Y),MathF.Min(c.Y,d.Y))>=_height)continue;
-            Gpu.s2_draw_tiles(_gpu,pipeline,chunk.Texture,map.Buffer,chunk.First,chunk.Count,affine);
+            Gpu.s2_draw_tiles_v2(_gpu,pipeline,chunk.Texture,map.Buffer,chunk.First,chunk.Count,affine,paint);
         }
     }
 }

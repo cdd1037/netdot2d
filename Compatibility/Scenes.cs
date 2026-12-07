@@ -64,17 +64,21 @@ public sealed class SceneTree : IDisposable
     public Transform2D CanvasTransform => Camera?.View(ViewportSize)??Transform2D.Identity;
     public static SceneTree? Active {get;private set;}
     public Window Root {get;}
+    public PopupMenu? ActivePopup {get;internal set;}
     public bool AutoAcceptQuit {get;set;}=true;
     public Node? CurrentScene{get;private set;}
     public long Revision{get;private set;}
     public event Action? SceneChanged;
+    public event Action<Node>? NodeAdded,NodeRemoved;
+    internal void NotifyNodeAdded(Node node)=>NodeAdded?.Invoke(node);
+    internal void NotifyNodeRemoved(Node node)=>NodeRemoved?.Invoke(node);
     public Action<Node>? PrepareAttach{get;set;}
     public bool QuitRequested{get;private set;}
     public int ExitCode{get;private set;}
     public SceneTree(Func<string,PackedScene?> loader,Func<string,Texture2D?>? loadTexture=null)
     {
         _loader=loader;_loadTexture=loadTexture;Active=this;
-        Root=new(){Name="root",Tree=this};
+        Root=new(){Name="root",Tree=this,ReadyInTree=true};
     }
     public void Quit(int exitCode=0){QuitRequested=true;ExitCode=exitCode;}
     internal void Changed()=>Revision++;

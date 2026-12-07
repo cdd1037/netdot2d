@@ -34,8 +34,8 @@ internal sealed unsafe partial class PlayerHost
         _nextHover.Clear();
         for(var current=target;current is not null;current=current.Parent as Control)
         {
-            if(current.MouseFilter!=Control.MouseFilterEnum.Ignore)_nextHover.Add(current);
-            if(current.MouseFilter==Control.MouseFilterEnum.Stop)break;
+            if(current.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore)_nextHover.Add(current);
+            if(current.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Stop)break;
         }
         _nextHover.Reverse();
         int shared=0;

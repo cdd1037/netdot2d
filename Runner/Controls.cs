@@ -84,7 +84,7 @@ internal sealed unsafe partial class PlayerHost
         if(target is LineEdit line)return line.PointerDown(point.X-line.GlobalPosition.X);
         if(target is BaseButton {Disabled:false} button)
         {
-            _armed=button;button.EmitDown();return true;
+            _armed=button;button.EmitDown(pointer:true);return true;
         }
         if(target is Slider {Editable:true} slider)
         {
@@ -112,12 +112,13 @@ internal sealed unsafe partial class PlayerHost
     private void PaintControl(Control control,Transform2D surface,float* rect,float* paint,float* affine)
     {
         var global=control.GlobalPosition;var size=control.Size;
-        var p=_assets.Program("default").Handle;
+        var p=CanvasPipeline(control,paint);
+        var modulation=control.ResolveModulation();
         void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null,bool clipUv=false)
         {
             if(w==0||h==0)return;
             rect[0]=global.X+x;rect[1]=global.Y+y;rect[2]=w;rect[3]=h;
-            paint[0]=tint.R;paint[1]=tint.G;paint[2]=tint.B;paint[3]=tint.A;
+            SetTint(paint,tint*modulation);
             affine[0]=surface.X.X;affine[1]=surface.X.Y;affine[2]=surface.Y.X;affine[3]=surface.Y.Y;
             affine[4]=surface.Origin.X;affine[5]=surface.Origin.Y;
             if(viewTexture is null)Gpu.s2_draw_affine(_gpu,p,texture==0?_white:texture,rect,paint,affine);
@@ -129,7 +130,15 @@ internal sealed unsafe partial class PlayerHost
             if(!destination.HasArea())return;
             switch(box)
             {
-                case StyleBoxFlat fill:Rect(pos.X,pos.Y,extent.X,extent.Y,fill.BgColor);break;
+                case StyleBoxFlat fill:
+                    var at=pos+fill.ExpandedOffset;
+                    foreach(var piece in fill.GetPieces(extent))
+                    {
+                        var tint=piece.Border?fill.BorderColor:fill.BgColor;
+                        if(tint.A>0&&(piece.Border||fill.DrawCenter))
+                            Rect(at.X+piece.Rect.Position.X,at.Y+piece.Rect.Position.Y,piece.Rect.Size.X,piece.Rect.Size.Y,tint);
+                    }
+                    break;
                 case StyleBoxTexture textureBox:
                     var (image,regions)=textureBox.SliceRegions(destination);
                     if(image is not null)
@@ -144,13 +153,14 @@ internal sealed unsafe partial class PlayerHost
                     break;
             }
         }
-        string ButtonState(BaseButton b)
+        static string ButtonState(BaseButton b)=>b.GetDrawMode() switch
         {
-            bool hovering=b.IsHovered(),armed=b==_armed||b==_keyArmed;
-            if(b.Disabled)return "disabled";
-            bool pressed=armed?(b==_keyArmed||hovering)!= (b.ToggleMode&&b.ButtonPressed):b.ButtonPressed;
-            return pressed?(!armed&&hovering?"hover_pressed":"pressed"):!armed&&hovering?"hover":"normal";
-        }
+            BaseButton.DrawMode.Disabled=>"disabled",
+            BaseButton.DrawMode.Pressed=>"pressed",
+            BaseButton.DrawMode.Hover=>"hover",
+            BaseButton.DrawMode.HoverPressed=>"hover_pressed",
+            _=>"normal"
+        };
         switch(control)
         {
             case ScrollContainer sc:
@@ -183,16 +193,11 @@ internal sealed unsafe partial class PlayerHost
                     Rect(v?0:size.X-lastArrow,v?size.Y-lastArrow:0,inc.GetWidth(),inc.GetHeight(),Colors.White,viewTexture:inc);
                 break;
             case ColorRect color:Rect(0,0,size.X,size.Y,color.Color);break;
-            case PanelContainer container when container.Style is StyleBoxTexture textured:
-                var (panelImage,regions)=textured.SliceRegions(new(Vector2.Zero,size));
-                if(panelImage is not null)
-                    foreach(var slice in regions)
-                        Rect(slice.Target.Position.X,slice.Target.Position.Y,slice.Target.Size.X,slice.Target.Size.Y,
-                            textured.ModulateColor,viewTexture:panelImage,source:slice.Source);
+            case PanelContainer container:PaintBox(container.Style,new(Vector2.Zero,size));break;
+            case Panel panel:
+                if(panel.FindStyleBox("panel") is {} panelStyle)PaintBox(panelStyle,new(Vector2.Zero,size));
+                else Rect(0,0,size.X,size.Y,panel.Background);
                 break;
-            case PanelContainer container when container.Style is StyleBoxFlat flat:
-                Rect(0,0,size.X,size.Y,flat.BgColor);break;
-            case Panel panel:Rect(0,0,size.X,size.Y,panel.Background);break;
             case TextureRect {Texture:{} tex} image:
                 float w=size.X,h=size.Y,x=0,y=0;
                 switch(image.StretchMode)
@@ -322,8 +327,24 @@ internal sealed unsafe partial class PlayerHost
 #if SLIM2D_TEXT
         if(_text is {} text)
         {
-            if(control is Label {LabelSettings:not null} styled)
+            if(control is Label styled&&(styled.LabelSettings is not null||styled.UsesThemedText))
                 text.DrawStyled(styled,surface,(bounds,tint,handle)=>Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle));
+            else if(control is Button {HasThemeCaption:true} button&&button.Text.Length>0&&button.FindThemeFont() is {} font)
+            {
+                string state=ButtonState(button);
+                var box=button.StyleOverride(state)??button.StyleOverride("normal");
+                var offset=box?.GetOffset()??new Vector2(3,3);
+                var available=size-(box?.GetMinimumSize()??new Vector2(6,6));
+                int px=button.GetThemeFontSize("font_size");
+                string caption=button.Text.Replace('\n',' ').Replace('\r',' ');
+                float baseline=offset.Y+MathF.Max(0,(available.Y-font.GetHeight(px))/2)+font.GetAscent(px);
+                var tint=button.FindThemeColor(state=="normal"?"font_color":"font_"+state+"_color")??button.GetThemeColor("font_color");
+                if(available.X>0)
+                {
+                    var (handle,bounds)=text.GetRun(new(font,new(offset.X,baseline),caption,button.Alignment,available.X,px,0),surface);
+                    if(handle!=0)Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle);
+                }
+            }
             else
             {
                 var (handle,tint)=text.Get(control);

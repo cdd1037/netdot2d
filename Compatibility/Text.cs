@@ -4,6 +4,7 @@ public enum VerticalAlignment { Top,Center,Bottom,Fill }
 public static class TextServer
 {
     public enum AutowrapMode { Off,Arbitrary,Word,WordSmart }
+    public enum OverrunBehavior { NoTrimming,TrimChar,TrimWord,TrimEllipsis,TrimWordEllipsis,TrimEllipsisForce,TrimWordEllipsisForce }
 }
 public class Label : Control
 {

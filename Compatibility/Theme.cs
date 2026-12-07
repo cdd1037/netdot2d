@@ -1,0 +1,31 @@
+namespace Godot;
+
+/// <summary>Lightweight typed UI resource. Ancestor controls resolve resources from nearest to farthest.</summary>
+public sealed class Theme:GodotObject
+{
+    private readonly Dictionary<(string Type,string Name),StyleBox> _styles=[];
+    private readonly Dictionary<(string Type,string Name),Color> _colors=[];
+    private readonly Dictionary<(string Type,string Name),int> _constants=[],_sizes=[];
+    private readonly Dictionary<(string Type,string Name),Font> _fonts=[];
+    private Font? _defaultFont;
+    private int _defaultSize;
+    internal static long VisualRevision {get;private set;}
+    internal static void Invalidate(){VisualRevision++;Control.InvalidateLayout();}
+    public Font? DefaultFont {get=>_defaultFont;set{_defaultFont=value;Invalidate();}}
+    public int DefaultFontSize {get=>_defaultSize;set{_defaultSize=value;Invalidate();}}
+    public void SetStylebox(StringName name,StringName type,StyleBox value){_styles[(type.Value,name.Value)]=value;Invalidate();}
+    public void SetColor(StringName name,StringName type,Color value){_colors[(type.Value,name.Value)]=value;Invalidate();}
+    public void SetConstant(StringName name,StringName type,int value){_constants[(type.Value,name.Value)]=value;Invalidate();}
+    public void SetFont(StringName name,StringName type,Font value){_fonts[(type.Value,name.Value)]=value;Invalidate();}
+    public void SetFontSize(StringName name,StringName type,int value){_sizes[(type.Value,name.Value)]=value;Invalidate();}
+    public StyleBox GetStylebox(StringName name,StringName type)=>FindStyle(name.Value,type.Value)??new StyleBoxEmpty();
+    public Color GetColor(StringName name,StringName type)=>FindColor(name.Value,type.Value)??Colors.White;
+    public int GetConstant(StringName name,StringName type)=>FindConstant(name.Value,type.Value)??0;
+    public Font? GetFont(StringName name,StringName type)=>FindFont(name.Value,type.Value)??DefaultFont;
+    public int GetFontSize(StringName name,StringName type)=>FindSize(name.Value,type.Value)??(_defaultSize>0?_defaultSize:16);
+    internal StyleBox? FindStyle(string name,string type)=>_styles.GetValueOrDefault((type,name));
+    internal Font? FindFont(string name,string type)=>_fonts.GetValueOrDefault((type,name));
+    internal Color? FindColor(string name,string type)=>_colors.TryGetValue((type,name),out var v)?v:null;
+    internal int? FindConstant(string name,string type)=>_constants.TryGetValue((type,name),out var v)?v:null;
+    internal int? FindSize(string name,string type)=>_sizes.TryGetValue((type,name),out var v)?v:null;
+}

@@ -1,0 +1,231 @@
+using System.Globalization;
+namespace Godot;
+
+public class ItemList:Control
+{
+    public enum SelectModeEnum { Single,Multi,Toggle }
+    private sealed class Item(string text,Texture2D? icon,bool selectable)
+    {
+        public string Text=text,Tooltip="";
+        public Texture2D? Icon=icon;
+        public bool Selectable=selectable,Disabled,Selected;
+        public Variant Metadata;
+    }
+    private readonly List<Item> _items=[];
+    private readonly VScrollBar _scroll=new() { Anchors=[1,0,1,1], Offsets=[-12,0,0,0], Visible=false };
+    private int _current=-1,_anchor=-1;
+    private int FontSize=>GetThemeFontSize("font_size");
+    private long _themeLayout=-1;
+    private const float Padding=4;
+    public SelectModeEnum SelectMode {get;set;}
+    public bool AllowReselect {get;set;}
+    public bool AllowRmbSelect {get;set;}
+    public TextServer.OverrunBehavior TextOverrunBehavior {get;set;}
+    public Vector2I FixedIconSize {get;set;}
+    public int ItemCount=>_items.Count;
+    public event Action<long>? ItemSelected,ItemActivated;
+    public event Action<long,bool>? MultiSelected;
+    public ItemList()
+    {
+        FocusMode=FocusModeEnum.All;
+        AddChild(_scroll);
+        _scroll.ValueChanged+=_=>QueueRedraw();
+        Resized+=LayoutItems;
+        FocusEntered+=QueueRedraw; FocusExited+=QueueRedraw;
+    }
+    private float RowHeight
+    {
+        get
+        {
+            float height=FontSize;
+            if(FindThemeFont() is {} font)height=font.GetHeight(FontSize);
+            return MathF.Ceiling(MathF.Max(height,FixedIconSize.Y))+(FindThemeConstant("v_separation")??4);
+        }
+    }
+    public float ContentHeight=>ItemCount*RowHeight+2*Padding;
+    private float RowWidth=>MathF.Max(0,Size.X-2*Padding-(_scroll.Visible?12:0));
+    private void LayoutItems()
+    {
+        _scroll.Page=Math.Max(0,Size.Y-2*Padding);
+        _scroll.MaxValue=_items.Count*RowHeight;
+        bool show=_scroll.Page>0&&_scroll.ScrollLimit>0;
+        _scroll.Visible=show;
+        if(!show)_scroll.Value=0;
+        QueueRedraw();
+    }
+    public VScrollBar GetVScrollBar()=>_scroll;
+    protected int CurrentItem=>_current;
+    protected void ResetCursor(){_current=_anchor=-1;QueueRedraw();}
+    public int AddItem(string text,Texture2D? icon=null,bool selectable=true)
+    {_items.Add(new(text,icon,selectable));LayoutItems();return _items.Count-1;}
+    public void Clear(){_items.Clear();_current=_anchor=-1;_scroll.Value=0;LayoutItems();}
+    public void RemoveItem(int index)
+    {
+        if(!Valid(index))return;
+        _items.RemoveAt(index);
+        _current=AfterRemoval(_current,index);_anchor=AfterRemoval(_anchor,index);LayoutItems();
+    }
+    private static int AfterRemoval(int cursor,int index)=>cursor==index?-1:cursor>index?cursor-1:cursor;
+    private bool Valid(int i)=>i>=0&&i<ItemCount;
+    private bool CanSelect(int i)=>Valid(i)&&_items[i].Selectable&&!_items[i].Disabled;
+    public void SetItemMetadata(int index,Variant metadata)=>_items[index].Metadata=metadata;
+    public Variant GetItemMetadata(int index)=>_items[index].Metadata;
+    public string GetItemText(int index)=>_items[index].Text;
+    public void SetItemText(int index,string text){_items[index].Text=text;QueueRedraw();}
+    public void SetItemTooltip(int index,string tooltip)=>_items[index].Tooltip=tooltip;
+    public string GetItemTooltip(int index)=>_items[index].Tooltip;
+    public void SetItemDisabled(int index,bool disabled){_items[index].Disabled=disabled;QueueRedraw();}
+    public void SetItemSelectable(int index,bool selectable){_items[index].Selectable=selectable;QueueRedraw();}
+    public bool IsItemDisabled(int index)=>_items[index].Disabled;
+    public bool IsItemSelectable(int index)=>_items[index].Selectable;
+    public bool IsSelected(int index)=>Valid(index)&&_items[index].Selected;
+    public void Deselect(int index){if(Valid(index)){_items[index].Selected=false;QueueRedraw();}}
+    public void DeselectAll(){foreach(var i in _items)i.Selected=false;QueueRedraw();}
+    public void Select(int index,bool single=true)
+    {
+        if(!CanSelect(index))return;
+        if(single||SelectMode==SelectModeEnum.Single)DeselectAll();
+        _items[index].Selected=true;_current=_anchor=index;QueueRedraw();
+    }
+    public int[] GetSelectedItems()=>Enumerable.Range(0,ItemCount).Where(IsSelected).ToArray();
+    public Rect2 GetItemRect(int index,bool expand=true)=>Valid(index)?
+        new Rect2(Padding,Padding+index*RowHeight,RowWidth,RowHeight):default;
+    public int GetItemAtPosition(Vector2 atPosition,bool exact=false)
+    {
+        if(ItemCount==0)return -1;
+        if(exact&&!new Rect2(Padding,Padding,RowWidth,Math.Max(0,Size.Y-2*Padding)).HasPoint(atPosition))return -1;
+        int index=(int)MathF.Floor((atPosition.Y-Padding+(float)_scroll.Value)/RowHeight);
+        return exact?(Valid(index)?index:-1):Math.Clamp(index,0,ItemCount-1);
+    }
+    public void EnsureCurrentIsVisible()
+    {
+        if(!Valid(_current))return;
+        double top=_current*RowHeight;
+        if(top<_scroll.Value)_scroll.Value=top;
+        if(top+RowHeight>_scroll.Value+_scroll.Page)_scroll.Value=top+RowHeight-_scroll.Page;
+    }
+    public override void _GuiInput(InputEvent input)
+    {
+        if(input is InputEventMouseButton {Pressed:true} mouse)
+        {
+            if(mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+            {
+                if(_scroll.Visible)
+                {
+                    _scroll.Value+=(mouse.ButtonIndex==MouseButton.WheelDown?1:-1)*mouse.Factor*Math.Max(RowHeight,_scroll.Page/8);
+                    AcceptEvent();
+                }
+                return;
+            }
+            if(mouse.ButtonIndex!=MouseButton.Left&&!(AllowRmbSelect&&mouse.ButtonIndex==MouseButton.Right))return;
+            int index=GetItemAtPosition(mouse.Position,true);
+            if(!CanSelect(index))return;
+            AcceptEvent();
+            Choose(index,mouse.CtrlPressed||mouse.MetaPressed,mouse.ShiftPressed);
+            if(mouse.DoubleClick&&mouse.ButtonIndex==MouseButton.Left&&Valid(index))ItemActivated?.Invoke(index);
+            return;
+        }
+        if(input is not InputEventKey {Pressed:true} key)return;
+        if(key.Keycode is Key.Enter or Key.KpEnter&&CanSelect(_current))
+        {AcceptEvent();ItemActivated?.Invoke(_current);return;}
+        if(key.Keycode is not (Key.Up or Key.Down or Key.Home or Key.End or Key.Pageup or Key.Pagedown)||ItemCount==0)return;
+        int step=key.Keycode is Key.Up or Key.End or Key.Pageup?-1:1;
+        int page=Math.Max(1,(int)(_scroll.Page/RowHeight));
+        int target=key.Keycode switch
+        {Key.Home=>0,Key.End=>ItemCount-1,Key.Pageup=>_current-page,Key.Pagedown=>_current+page,_=>_current+step};
+        target=Math.Clamp(target,0,ItemCount-1);
+        while(Valid(target)&&!CanSelect(target))target+=step;
+        if(CanSelect(target))
+        {
+            if(SelectMode==SelectModeEnum.Single||key.ShiftPressed)Choose(target,false,key.ShiftPressed);
+            else{_current=target;QueueRedraw();}
+            EnsureCurrentIsVisible();
+        }
+        AcceptEvent();
+    }
+    private void Choose(int index,bool modifier,bool extend)
+    {
+        if(SelectMode==SelectModeEnum.Single)
+        {
+            bool notify=!IsSelected(index)||AllowReselect;
+            Select(index);if(notify)ItemSelected?.Invoke(index);return;
+        }
+        if(SelectMode==SelectModeEnum.Toggle||modifier)
+        {
+            SetSelectedByUser(index,!IsSelected(index));_anchor=index;
+        }
+        else if(extend&&Valid(_anchor))
+        {
+            int lo=Math.Min(_anchor,index),hi=Math.Max(_anchor,index);
+            for(int i=0;i<ItemCount;i++)if(CanSelect(i))SetSelectedByUser(i,i>=lo&&i<=hi);
+        }
+        else
+        {
+            for(int i=0;i<ItemCount;i++)SetSelectedByUser(i,i==index);
+            _anchor=index;
+        }
+        _current=index;QueueRedraw();
+    }
+    private void SetSelectedByUser(int index,bool on)
+    {
+        if(_items[index].Selected==on)return;
+        _items[index].Selected=on;MultiSelected?.Invoke(index,on);
+    }
+
+    internal override void DrawBuiltIn()
+    {
+        if(_themeLayout!=Godot.Theme.VisualRevision){_themeLayout=Godot.Theme.VisualRevision;LayoutItems();}
+        var bounds=new Rect2(Vector2.Zero,Size);
+        if(FindStyleBox("panel") is {} panel)DrawStyleBox(panel,bounds);
+        else DrawRect(bounds,new Color(.105f,.13f,.16f));
+        float offset=(float)_scroll.Value,row=RowHeight;
+        var font=FindThemeFont();
+        int first=Math.Max(0,(int)MathF.Floor(offset/row));
+        for(int i=first;i<ItemCount;i++)
+        {
+            float y=Padding+i*row-offset;
+            if(y>=Size.Y-Padding)break;
+            var item=_items[i];float x=Padding+2;
+            if(item.Selected)
+            {
+                var highlight=new Rect2(Padding,y,RowWidth,row);
+                if(FindStyleBox(HasFocus()?"selected_focus":"selected") is {} selection)DrawStyleBox(selection,highlight);
+                else DrawRect(highlight,new Color(.22f,.36f,.5f));
+            }
+            if(item.Icon is {} icon&&icon.GetWidth()>0&&icon.GetHeight()>0)
+            {
+                var iconSize=FixedIconSize.X>0&&FixedIconSize.Y>0?new Vector2(FixedIconSize.X,FixedIconSize.Y):icon.GetSize();
+                if(iconSize.Y>row-4)iconSize*=Math.Max(0,row-4)/iconSize.Y;
+                DrawTextureRect(icon,new(x,y+(row-iconSize.Y)/2,iconSize.X,iconSize.Y),false);
+                x+=iconSize.X+4;
+            }
+            if(font is not null&&item.Text.Length>0)
+            {
+                float available=Padding+RowWidth-x-2;
+                if(available<=0)continue;
+                string text=Trim(font,item.Text.Replace("\n"," ").Replace("\r"," "),available);
+                if(text.Length==0)continue;
+                float baseline=y+(row-font.GetHeight(FontSize))/2+font.GetAscent(FontSize);
+                DrawString(font,new(x,baseline),text,width:available,fontSize:FontSize,
+                    modulate:item.Disabled?new Color(.55f,.55f,.55f):GetThemeColor(item.Selected?"font_selected_color":"font_color"));
+            }
+        }
+    }
+    private string Trim(Font font,string text,float width)
+    {
+        if(TextOverrunBehavior==TextServer.OverrunBehavior.NoTrimming||font.GetStringSize(text,fontSize:FontSize).X<=width)return text;
+        string suffix=TextOverrunBehavior>=TextServer.OverrunBehavior.TrimEllipsis?"…":"";
+        if(suffix.Length>0&&font.GetStringSize(suffix,fontSize:FontSize).X>width)return "";
+        int[] starts=StringInfo.ParseCombiningCharacters(text);
+        int low=0,high=starts.Length;
+        while(low<high)
+        {
+            int mid=(low+high+1)/2,cut=mid==starts.Length?text.Length:starts[mid];
+            if(font.GetStringSize(text[..cut]+suffix,fontSize:FontSize).X<=width)low=mid;else high=mid-1;
+        }
+        string head=text[..(low==starts.Length?text.Length:starts[low])];
+        if(TextOverrunBehavior is TextServer.OverrunBehavior.TrimWord or TextServer.OverrunBehavior.TrimWordEllipsis or TextServer.OverrunBehavior.TrimWordEllipsisForce)
+        {int space=head.LastIndexOf(' ');if(space>0)head=head[..space];}
+        return head+suffix;
+    }
+}

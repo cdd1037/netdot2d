@@ -6,9 +6,9 @@ namespace Godot;
 public class LineEdit:Control
 {
     private string _text="",_placeholder="";
-    private int _caret,_anchor,_fontSize=16,_scroll;
+    private int _caret,_anchor,_scroll;
+    private int FontSize=>GetThemeFontSize("font_size");
     private bool _queued,_preserveFocusSelection,_editable=true,_clearButton;
-    private Dictionary<string,StyleBox>? _styles;
     public LineEdit()
     {
         FocusMode=FocusModeEnum.All;
@@ -35,13 +35,6 @@ public class LineEdit:Control
     {
         int n=Length(_text);_anchor=Math.Clamp(from,0,n);_caret=to<0?n:Math.Clamp(to,0,n);QueueRedraw();
     }
-    public void AddThemeFontSizeOverride(StringName name,int size)
-    {
-        if(name.Value!="font_size")throw new NotSupportedException($"Unsupported line edit font size: {name}");
-        _fontSize=Math.Clamp(size,1,128);InvalidateLayout();QueueRedraw();
-    }
-    public void AddThemeStyleboxOverride(StringName name,StyleBox style)
-    {(_styles??=new(StringComparer.Ordinal))[name.Value]=style;InvalidateLayout();QueueRedraw();}
     public void InsertTextAtCaret(string value)
     {
         string line=SingleLine(value);
@@ -121,7 +114,7 @@ public class LineEdit:Control
         if(ClearButtonEnabled&&Editable&&_text.Length>0&&x>=Size.X-20)
         {string prev=_text;Text="";EmitTextChange(prev);return true;}
         if(_preserveFocusSelection){_preserveFocusSelection=false;if(HasSelection())return true;}
-        var font=GetTree()?.ProjectFont;
+        var font=FindThemeFont();
         if(font is null){_caret=_anchor=Length(_text);QueueRedraw();return true;}
         var view=DisplayLine(font);
         float best=float.MaxValue;
@@ -132,7 +125,7 @@ public class LineEdit:Control
         }
         QueueRedraw();return true;
     }
-    private float Width(Font font,string value)=>font.GetStringSize(value,fontSize:_fontSize).X;
+    private float Width(Font font,string value)=>font.GetStringSize(value,fontSize:FontSize).X;
     private (int Start,int End,float X) DisplayLine(Font font)
     {
         int count=Length(_text);
@@ -155,30 +148,30 @@ public class LineEdit:Control
         }
         return (_scroll,end,6);
     }
-    internal override Vector2 Intrinsic=>new(32,_fontSize+12);
+    internal override Vector2 Intrinsic=>new(32,FontSize+12);
     public override void _Draw()
     {
         var box=new Rect2(Vector2.Zero,Size);
         string state=Editable?"normal":"read_only";
-        if(_styles?.GetValueOrDefault(state) is {} panel)DrawStyleBox(panel,box);
+        if(FindStyleBox(state) is {} panel)DrawStyleBox(panel,box);
         else DrawRect(box,new Color(.14f,.14f,.14f));
-        if(HasFocus()&&_styles?.GetValueOrDefault("focus") is {} focus)DrawStyleBox(focus,box);
-        if(GetTree()?.ProjectFont is not {} font)return;
+        if(HasFocus()&&FindStyleBox("focus") is {} focus)DrawStyleBox(focus,box);
+        if(FindThemeFont() is not {} font)return;
         var view=DisplayLine(font);
         int start=Offset(_text,view.Start);
         float X(int column)=>view.X+Width(font,_text[start..Offset(_text,Math.Clamp(column,view.Start,view.End))]);
-        float ascent=font.GetAscent(_fontSize),height=ascent+font.GetDescent(_fontSize),top=Math.Max(0,(Size.Y-height)/2);
+        float ascent=font.GetAscent(FontSize),height=ascent+font.GetDescent(FontSize),top=Math.Max(0,(Size.Y-height)/2);
         if(HasFocus()&&HasSelection())
         {
             float left=X(GetSelectionFromColumn()),right=X(GetSelectionToColumn());
-            DrawRect(new(left,top,right-left,height),new Color(.24f,.38f,.55f));
+            DrawRect(new(left,top,right-left,height),FindThemeColor("selection_color")??new Color(.24f,.38f,.55f));
         }
         string show=_text.Length==0?_placeholder:_text[start..Offset(_text,view.End)];
         if(show.Length>0)DrawString(font,new(view.X,top+ascent),show,width:Math.Max(1,Size.X-view.X-6),
-            fontSize:_fontSize,modulate:_text.Length==0?new Color(.6f,.6f,.6f):Colors.White);
-        if(HasFocus()&&Editable)DrawRect(new(X(_caret),top,1,height),Colors.White);
+            fontSize:FontSize,modulate:_text.Length==0?new Color(.6f,.6f,.6f):GetThemeColor(Editable?"font_color":"font_uneditable_color"));
+        if(HasFocus()&&Editable)DrawRect(new(X(_caret),top,1,height),GetThemeColor("caret_color"));
         if(ClearButtonEnabled&&Editable&&_text.Length>0)
-            DrawString(font,new(Math.Max(0,Size.X-17),top+ascent),"×",fontSize:_fontSize);
+            DrawString(font,new(Math.Max(0,Size.X-17),top+ascent),"×",fontSize:FontSize);
     }
     private static string SingleLine(string? text)=>(text??"").Replace("\r","").Replace("\n","").Replace("\t","");
     private static int Length(string text){int len=0;foreach(var rune in text.EnumerateRunes())len++;return len;}

@@ -2,6 +2,7 @@ namespace Godot;
 
 public readonly record struct Color(float R,float G,float B,float A=1)
 {
+    public static Color operator *(Color a,Color b)=>new(a.R*b.R,a.G*b.G,a.B*b.B,a.A*b.A);
     public Color(Color color,float alpha):this(color.R,color.G,color.B,alpha){}
     public Color(string html):this(ParseHex(html),true){}
     private Color(uint rgba,bool _):this((rgba>>24)/255f,((rgba>>16)&255)/255f,((rgba>>8)&255)/255f,(rgba&255)/255f){}
@@ -49,24 +50,36 @@ public class TextureRect:Control
 }
 public class MarginContainer:Container
 {
-    public int MarginLeft {get;set;}
-    public int MarginTop {get;set;}
-    public int MarginRight {get;set;}
-    public int MarginBottom {get;set;}
+    private int _left,_top,_right,_bottom;
+    public int MarginLeft {get=>FindThemeConstant("margin_left")??_left;set{_left=value;InvalidateLayout();}}
+    public int MarginTop {get=>FindThemeConstant("margin_top")??_top;set{_top=value;InvalidateLayout();}}
+    public int MarginRight {get=>FindThemeConstant("margin_right")??_right;set{_right=value;InvalidateLayout();}}
+    public int MarginBottom {get=>FindThemeConstant("margin_bottom")??_bottom;set{_bottom=value;InvalidateLayout();}}
 }
 public class CenterContainer:Container { public bool UseTopLeft {get;set;} }
 public class GridContainer:Container
 {
     private int _columns=1;
     public int Columns {get=>_columns;set{int n=Math.Clamp(value,1,1024);if(n!=_columns){_columns=n;InvalidateLayout();}}}
-    public int HSeparation {get;set;}=4;
-    public int VSeparation {get;set;}=4;
+    private int _hSeparation=4,_vSeparation=4;
+    public int HSeparation {get=>FindThemeConstant("h_separation")??_hSeparation;set{_hSeparation=value;InvalidateLayout();}}
+    public int VSeparation {get=>FindThemeConstant("v_separation")??_vSeparation;set{_vSeparation=value;InvalidateLayout();}}
 }
 
 public class BaseButton:Control
 {
     public BaseButton()=>FocusMode=FocusModeEnum.All;
     public enum ActionModeEnum { Press,Release }
+    public enum DrawMode { Normal,Pressed,Hover,Disabled,HoverPressed }
+    public bool KeepPressedOutside {get;set;}
+    public DrawMode GetDrawMode()
+    {
+        if(Disabled)return DrawMode.Disabled;
+        bool hovered=IsHovered(),latched=ToggleMode&&_pressed;
+        if(!_momentary)return hovered?(latched?DrawMode.HoverPressed:DrawMode.Hover):(latched?DrawMode.Pressed:DrawMode.Normal);
+        bool inside=!PressedByPointer||hovered||KeepPressedOutside;
+        return inside!=latched?DrawMode.Pressed:DrawMode.Normal;
+    }
     public bool Disabled {get;set;}
     public bool ToggleMode {get;set;}
     public ActionModeEnum ActionMode {get;set;}=ActionModeEnum.Release;
@@ -99,7 +112,13 @@ public class BaseButton:Control
     public event Action<bool>? Toggled;
     public virtual void _Pressed(){}
     public virtual void _Toggled(bool toggledOn){}
-    public void EmitDown(){if(!Disabled){_momentary=true;ButtonDown?.Invoke();if(ActionMode==ActionModeEnum.Press)EmitPressed();}}
+    protected bool PressedByPointer {get;private set;}
+    public void EmitDown(bool pointer=false)
+    {
+        if(Disabled)return;
+        PressedByPointer=pointer;_momentary=true;
+        ButtonDown?.Invoke();if(ActionMode==ActionModeEnum.Press)EmitPressed();
+    }
     public void EmitUp(bool activate)
     {
         if(!_momentary)return;
@@ -107,7 +126,7 @@ public class BaseButton:Control
         _momentary=false;
         if(!Disabled)ButtonUp?.Invoke();
     }
-    public void Press()=>EmitPressed();
+    public void Press(){PressedByPointer=false;EmitPressed();}
     public void EmitPressed()
     {
         if(Disabled)return;
@@ -127,8 +146,8 @@ public class CheckBox:Button { public CheckBox()=>ToggleMode=true; }
 public class Range:Control
 {
     private double _min,_max=100,_step=1,_page,_value;
-    public double MinValue {get=>_min;set{if(!double.IsFinite(value))return;_min=value;if(_max<_min)_max=_min;Value=_value;}}
-    public double MaxValue {get=>_max;set{if(!double.IsFinite(value))return;_max=value;if(_min>_max)_min=_max;Value=_value;}}
+    public double MinValue {get=>_min;set{if(!double.IsFinite(value))return;if(_min!=value)QueueRedraw();_min=value;if(_max<_min)_max=_min;Value=_value;}}
+    public double MaxValue {get=>_max;set{if(!double.IsFinite(value))return;if(_max!=value)QueueRedraw();_max=value;if(_min>_max)_min=_max;Value=_value;}}
     public double Step {get=>_step;set { if(double.IsFinite(value)&&value>=0)_step=value; }}
     public double Page {get=>_page;set {if(double.IsFinite(value)){_page=Math.Max(0,value);Value=_value;}}}
     public bool Rounded {get;set;}

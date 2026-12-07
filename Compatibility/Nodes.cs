@@ -65,8 +65,41 @@ public class Node:GodotObject
     public event Action? TreeExiting;
     internal void NotifyTreeExiting()=>TreeExiting?.Invoke();
     public void Free()=>Release();
-    public int GetChildCount()=>_children.Count;
-    public Node GetChild(int index)=>_children[index<0?_children.Count+index:index];
+    public enum InternalMode { Disabled,Front,Back }
+    private InternalMode _internal;
+    private Node[]? _publicChildren;
+    public IReadOnlyList<Node> GetChildren(bool includeInternal=false)=>includeInternal?Children:(_publicChildren??=_children.Where(c=>c._internal==InternalMode.Disabled).ToArray());
+    public int GetChildCount(bool includeInternal=false)=>GetChildren(includeInternal).Count;
+    public Node GetChild(int index)
+    {
+        var children=GetChildren();
+        return children[index<0?children.Count+index:index];
+    }
+    public int GetIndex(bool includeInternal=false)
+    {
+        if(Parent is null)return -1;
+        var children=includeInternal?Parent.Children:Parent._children.Where(c=>c._internal==_internal).ToArray();
+        for(int i=0;i<children.Count;i++)if(children[i]==this)return i;
+        return -1;
+    }
+    public bool IsAncestorOf(Node node)
+    {
+        for(var parent=node.Parent;parent is not null;parent=parent.Parent)if(parent==this)return true;
+        return false;
+    }
+    public void MoveChild(Node child,int index)
+    {
+        if(child.Parent!=this)throw new InvalidOperationException("not a child");
+        int first=_children.FindIndex(n=>n._internal==child._internal);
+        int count=_children.Count(n=>n._internal==child._internal);
+        if(index<0)index+=count;
+        if(index==count)index--;
+        if((uint)index>=(uint)count)throw new ArgumentOutOfRangeException(nameof(index));
+        if(first+index==_children.IndexOf(child))return;
+        _children.Remove(child);_children.Insert(first+index,child);
+        InvalidateChildren();Tree?.Changed();
+    }
+    private void InvalidateChildren(){_snapshot=null;_publicChildren=null;if(this is TabContainer tabs)tabs.PagesChanged();}
     public T GetChild<T>(int index) where T:Node=>(T)GetChild(index);
     public Node? Parent {get;private set;}
     public Node? GetParent()=>Parent;
@@ -74,7 +107,10 @@ public class Node:GodotObject
     public IReadOnlyList<Node> Children=>_snapshot??=_children.ToArray();
     private Node[]? _snapshot;
     private readonly List<Node> _children=[];
-    internal bool ReadyNotified;
+    internal bool ReadyNotified,ReadyInTree;
+    public bool IsNodeReady()=>ReadyInTree;
+    public event Action? Ready;
+    internal void NotifyReady()=>Ready?.Invoke();
     public void Attach(string name,Node? parent)
     {
         if(Freed||Parent is not null||Tree is not null||string.IsNullOrEmpty(name)||name.Contains('/')||
@@ -82,15 +118,22 @@ public class Node:GodotObject
             throw new InvalidOperationException($"Invalid child name or attachment: {name}");
         for(var p=parent;p is not null;p=p.Parent)if(p==this)throw new InvalidOperationException("node cycle");
         Name=name;Parent=parent;
-        if(parent is not null){parent._children.Add(this);parent._snapshot=null;}
+        if(parent is not null)
+        {
+            int next=parent._children.FindIndex(c=>InternalOrder(c._internal)>InternalOrder(_internal));
+            if(next<0)parent._children.Add(this);else parent._children.Insert(next,this);
+            parent.InvalidateChildren();
+        }
     }
-    public void AddChild(Node child)
+    private static int InternalOrder(InternalMode mode)=>mode==InternalMode.Front?0:mode==InternalMode.Disabled?1:2;
+    public void AddChild(Node child,bool forceReadableName=false,InternalMode @internal=InternalMode.Disabled)
     {
         ArgumentNullException.ThrowIfNull(child);
         string name=string.IsNullOrEmpty(child.Name)?child.GetType().Name:child.Name;
         string unique=name;
         for(int n=2;_children.Any(c=>c.Name==unique);n++)unique=$"{name}{n}";
-        child.Attach(unique,this);
+        if(child.Parent is not null||child.Tree is not null||child.Freed)throw new InvalidOperationException("child already attached or freed");
+        child._internal=@internal;child.Attach(unique,this);
         if(Tree is {} tree)
         {
             tree.Changed();
@@ -102,7 +145,7 @@ public class Node:GodotObject
     {
         if(child.Parent!=this)throw new InvalidOperationException("not a child");
         if(Tree is {} tree){SceneLifecycle.Exit(child);tree.Changed();}
-        _children.Remove(child);_snapshot=null;child.Parent=null;
+        _children.Remove(child);child.Parent=null;InvalidateChildren();
     }
     public void QueueFree()
     {
@@ -115,16 +158,21 @@ public class Node:GodotObject
         if(Freed)return;
         if(Parent is {} p)p.RemoveChild(this);else if(Tree is not null)SceneLifecycle.Exit(this);
         foreach(var child in Children){child.Parent=null;child.Release();}
-        _children.Clear();_snapshot=null;Freed=true;Queued=false;
+        _children.Clear();_snapshot=null;_publicChildren=null;Freed=true;Queued=false;
     }
-    public T GetNode<T>(string path) where T:Node
+    public T? GetNodeOrNull<T>(string path) where T:Node=>FindNode(path) as T;
+    public T GetNode<T>(string path) where T:Node=>(T)(FindNode(path)??throw new KeyNotFoundException(path));
+    private Node? FindNode(string path)
     {
-        Node n=this;
+        Node? n=this;
         foreach(string part in path.Split('/'))
-            n=part switch { "."=>n, ".."=>n.Parent??throw new KeyNotFoundException(path),
-                _ when part.StartsWith('%')=>FindOwnedUnique(n,part[1..])??(n.Owner is {} o?FindOwnedUnique(o,part[1..]):null)??throw new KeyNotFoundException(path),
-                _=>n._children.SingleOrDefault(c=>c.Name==part)??throw new KeyNotFoundException(path) };
-        return (T)n;
+        {
+            if(n is null)return null;
+            n=part switch { "."=>n, ".."=>n.Parent,
+                _ when part.StartsWith('%')=>FindOwnedUnique(n,part[1..])??(n.Owner is {} o?FindOwnedUnique(o,part[1..]):null),
+                _=>n._children.Find(c=>c.Name==part) };
+        }
+        return n;
     }
     private static Node? FindOwnedUnique(Node owner,string name)
     {
@@ -174,13 +222,18 @@ internal static class SceneLifecycle
     {
         if(node.Tree==tree)return;
         node.Tree=tree;
+        if(node is Control control)control.PrepareVisibility();
         if(node is Camera2D camera)tree.AddCamera(camera);
         if(node is CanvasItem canvas)canvas.QueueRedraw();
         node._EnterTree();
+        if(node.Tree!=tree)return;
+        tree.NotifyNodeAdded(node);
         foreach(var n in node.Children)if(n.Parent==node)Enter(n,tree);
     }
     private static void Ready(Node node,SceneTree tree)
     {
+        if(node.Tree!=tree)return;
+        node.ReadyInTree=true;
         foreach(var n in node.Children)if(n.Parent==node&&n.Tree==tree)Ready(n,tree);
         if(node.Tree==tree&&!node.ReadyNotified)
         {
@@ -189,6 +242,7 @@ internal static class SceneLifecycle
             if(node is AnimatedSprite2D sprite)sprite.StartIfAutomatic();
             if(node is AnimationPlayer animation)animation.StartIfAutomatic();
             node._Ready();
+            if(node.Tree==tree)node.NotifyReady();
         }
     }
     internal static void Exit(Node node)
@@ -197,8 +251,10 @@ internal static class SceneLifecycle
         for(int i=children.Count-1;i>=0;i--)
             if(children[i].Parent==node&&children[i].Tree==node.Tree)Exit(children[i]);
         node._ExitTree();node.NotifyTreeExiting();
+        if(node is Control control)control.ReleaseFocus();
         if(node is Camera2D camera)node.Tree?.RemoveCamera(camera);
-        node.Tree=null;
+        node.Tree?.NotifyNodeRemoved(node);
+        node.Tree=null;node.ReadyInTree=false;
     }
 }
 
@@ -221,25 +277,5 @@ public class Texture2D(string asset,int width,int height,string resourcePath="")
 public class Sprite2D : Node2D
 {
     public Texture2D? Texture {get;set;}
-    public ShaderMaterial? Material {get;set;}
     public bool Centered {get;set;}=true;
-}
-public sealed class ShaderMaterial
-{
-    private readonly Dictionary<string,int> _indexes;
-    public string ShaderId { get; }
-    public float[] Values { get; }=new float[4];
-    public ShaderMaterial(string id,string[] names,float[] defaults)
-    {
-        ShaderId=id;
-        if(names.Length>4||defaults.Length!=names.Length) throw new InvalidDataException("Invalid shader ABI");
-        _indexes=names.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
-        defaults.CopyTo(Values,0);
-    }
-    public void SetShaderParameter(string parameter,float value)
-    {
-        if(!float.IsFinite(value) || !_indexes.TryGetValue(parameter,out int slot))
-            throw new ArgumentException($"Shader {ShaderId}: invalid shader parameter {parameter}");
-        Values[slot]=value;
-    }
 }

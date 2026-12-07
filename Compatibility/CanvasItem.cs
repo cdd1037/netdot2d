@@ -15,9 +15,28 @@ public class CanvasItem:Node
         bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null);
     private Transform2D? _drawTransform;
     private bool _dirty=true,_drawing;
+    private long _themeStamp=-1;
     private List<Rectangle>? _rectangles;
     private int _z;
+    private bool _zAsRelative=true;
+    public bool ZAsRelative {get=>_zAsRelative;set{if(_zAsRelative!=value){_zAsRelative=value;Tree?.Changed();}}}
     public int ZIndex {get=>_z;set{if(_z==value)return;_z=value;Tree?.Changed();}}
+    public Material? Material {get;set;}
+    public bool UseParentMaterial {get;set;}
+    public Color Modulate {get;set;}=Colors.White;
+    public Color SelfModulate {get;set;}=Colors.White;
+    public Material? ResolveMaterial()
+    {
+        CanvasItem? item=this;
+        while(item?.UseParentMaterial==true)item=item.Parent as CanvasItem;
+        return item?.Material;
+    }
+    public Color ResolveModulation()
+    {
+        var tint=SelfModulate*Modulate;
+        for(var p=Parent as CanvasItem;p is not null;p=p.Parent as CanvasItem)tint*=p.Modulate;
+        return tint;
+    }
     public enum TextureFilterEnum { ParentNode,Nearest,Linear,NearestWithMipmaps,LinearWithMipmaps,NearestWithMipmapsAnisotropic,LinearWithMipmapsAnisotropic }
     public TextureFilterEnum TextureFilter {get;set;}
     public bool UsesLinearTextureFilter()
@@ -36,6 +55,7 @@ public class CanvasItem:Node
         return false;
     }
     public virtual void _Draw(){}
+    internal virtual void DrawBuiltIn(){}
     public void QueueRedraw()=>_dirty=true;
     public void DrawSetTransform(Vector2 position,float rotation=0,Vector2? scale=null)=>
         DrawSetTransformMatrix(new(rotation,scale??Vector2.One,0,position));
@@ -67,7 +87,14 @@ public class CanvasItem:Node
         ArgumentNullException.ThrowIfNull(styleBox);
         switch(styleBox)
         {
-            case StyleBoxFlat flat:DrawRect(rect,flat.BgColor);break;
+            case StyleBoxFlat flat:
+                foreach(var piece in flat.GetPieces(rect.Size))
+                {
+                    var tint=piece.Border?flat.BorderColor:flat.BgColor;
+                    if(tint.A>0&&(piece.Border||flat.DrawCenter))
+                        DrawRect(piece.Rect with {Position=rect.Position+flat.ExpandedOffset+piece.Rect.Position},tint);
+                }
+                break;
             case StyleBoxTexture texture:
                 var (image,regions)=texture.SliceRegions(rect);
                 if(image is not null)
@@ -105,9 +132,10 @@ public class CanvasItem:Node
     }
     public IReadOnlyList<Rectangle> DrawList()
     {
-        if(!_dirty)return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
+        if(!_dirty&&_themeStamp==Theme.VisualRevision)return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
+        _themeStamp=Theme.VisualRevision;
         _dirty=false;_rectangles?.Clear();_drawTransform=null;_drawing=true;
-        try{_Draw();}finally{_drawing=false;}
+        try{DrawBuiltIn();_Draw();}finally{_drawing=false;}
         return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
     }
 }

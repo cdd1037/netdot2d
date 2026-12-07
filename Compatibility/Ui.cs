@@ -1,11 +1,6 @@
 namespace Godot;
-public class Control:CanvasItem
+public partial class Control:CanvasItem
 {
-    public Font GetThemeFont(StringName name,StringName themeType=default)
-    {
-        if(name.Value!="font")throw new NotSupportedException($"Unsupported theme font: {name}");
-        return CaptionFont??Tree?.ProjectFont??SceneTree.Active?.ProjectFont??throw new InvalidOperationException("No theme font is bound");
-    }
     public Font? CaptionFont {get;set;}
     public string AccessibilityName {get;set;}="";
     public string TooltipText {get;set;}="";
@@ -21,8 +16,32 @@ public class Control:CanvasItem
     public Vector2 Minimum {get=>_minimum;set{if(_minimum!=value){_minimum=value;InvalidateLayout();}}}
     internal virtual Vector2 Intrinsic=>default;
     public Vector2 CustomMinimumSize {get=>Minimum;set=>Minimum=value;}
-    private bool _visible=true;
-    public bool Visible {get=>_visible;set{if(_visible!=value){_visible=value;InvalidateLayout();}}}
+    private bool _visible=true,_parentVisible=true;
+    public bool Visible
+    {
+        get=>_visible;
+        set
+        {
+            if(_visible==value)return;
+            _visible=value;InvalidateLayout();
+            if(Tree is not null)NotifyVisibility(_parentVisible);
+        }
+    }
+    public event Action? VisibilityChanged;
+    internal void PrepareVisibility()=>_parentVisible=Parent is not Control parent||parent.IsVisibleInTree();
+    private void NotifyVisibility(bool propagate)
+    {
+        bool visible=IsVisibleInTree();
+        if(!visible)ReleaseFocus();
+        VisibilityChanged?.Invoke();
+        if(propagate)
+            foreach(var child in Children.OfType<Control>())
+            {
+                if(child.Parent!=this||!child.IsInsideTree()||child._parentVisible==visible)continue;
+                child._parentVisible=visible;
+                if(child.Visible)child.NotifyVisibility(true);
+            }
+    }
     public void Show()=>Visible=true;
     public void Hide()=>Visible=false;
     public event Action<InputEvent>? GuiInput;
@@ -34,6 +53,22 @@ public class Control:CanvasItem
     }
     public void AcceptEvent()=>GetViewport()?.SetInputAsHandled();
     public enum MouseFilterEnum { Stop,Pass,Ignore }
+    public enum MouseBehaviorRecursiveEnum { Inherited,Disabled,Enabled }
+    private MouseBehaviorRecursiveEnum _mouseBehavior;
+    public MouseBehaviorRecursiveEnum MouseBehaviorRecursive
+    {
+        get=>_mouseBehavior;
+        set{if(_mouseBehavior!=value){_mouseBehavior=value;InvalidateLayout();}}
+    }
+    public MouseFilterEnum GetMouseFilterWithOverride()
+    {
+        for(Control? p=this;p is not null;p=p.Parent as Control)
+        {
+            if(p._mouseBehavior==MouseBehaviorRecursiveEnum.Disabled)return MouseFilterEnum.Ignore;
+            if(p._mouseBehavior==MouseBehaviorRecursiveEnum.Enabled)break;
+        }
+        return MouseFilter;
+    }
     private MouseFilterEnum _mouseFilter=MouseFilterEnum.Stop;
     public MouseFilterEnum MouseFilter {get=>_mouseFilter;set{if(_mouseFilter!=value){_mouseFilter=value;InvalidateLayout();}}}
     private bool _hovered;
@@ -46,10 +81,11 @@ public class Control:CanvasItem
         if(IsFreed)return;
         if(hovered)MouseEntered?.Invoke();else MouseExited?.Invoke();
     }
-    public bool IsVisibleInTree()=>Visible&&(Parent is not Control c||c.IsVisibleInTree());
+    public bool IsVisibleInTree()=>Visible&&(Tree is null?(Parent is not Control c||c.IsVisibleInTree()):_parentVisible);
     public int HorizontalFlags {get;set;}=1;
     public int VerticalFlags {get;set;}=1;
     public float Stretch {get;set;}=1;
+    public float SizeFlagsStretchRatio {get=>Stretch;set{if(float.IsFinite(value)&&value>0){Stretch=value;InvalidateLayout();}}}
     private Vector2 _position,_size;
     private Vector2 AnchorSpace=>Parent is Control c?c.Size:Tree?.ViewportSize??default;
     public Vector2 Position
@@ -82,9 +118,12 @@ public class Control:CanvasItem
     public GrowDirection GrowHorizontal {get;set;}=GrowDirection.End;
     public GrowDirection GrowVertical {get;set;}=GrowDirection.End;
     public Vector2 GlobalPosition=>Parent is Control c?c.GlobalPosition+Position:Position;
-    public FocusModeEnum FocusMode{get;set;}
+    private FocusModeEnum _focusMode;
+    public FocusModeEnum FocusMode
+    {get=>_focusMode;set{if(_focusMode!=value){_focusMode=value;if(value==FocusModeEnum.None)ReleaseFocus();}}}
     public bool HasFocus()=>UiFocus?.Focused==this;
     public void GrabFocus()=>UiFocus?.Set(this);
+    public void ReleaseFocus()=>UiFocus?.Clear(this);
     public event Action? FocusEntered;
     public event Action? FocusExited;
     public void _Focus(bool entered){if(entered)FocusEntered?.Invoke();else FocusExited?.Invoke();}
@@ -104,52 +143,37 @@ public class Control:CanvasItem
         return clip;
     }
     public bool HasVisiblePoint(float x,float y)=>HasPoint(x,y)&&(AncestorClip()?.Contains(x,y)??true);
-    public bool HasPoint(float x,float y)
-    {
-        var p=GlobalPosition;
-        return x>=p.X&&y>=p.Y&&x<p.X+Size.X&&y<p.Y+Size.Y;
-    }
+    public Rect2 GetRect()=>new(Position,Size);
+    public virtual bool _HasPoint(Vector2 point)=>new Rect2(Vector2.Zero,Size).HasPoint(point);
+    public bool HasPoint(float x,float y)=>_HasPoint(new Vector2(x,y)-GlobalPosition);
 }
 public class Button:BaseButton
 {
-    public string Text {get;set;}="";
+    private string _text="";
+    private static readonly string[] ButtonStates=["normal","hover","pressed","hover_pressed","disabled"];
+    public bool HasThemeCaption=>UsesThemedText&&this is not (OptionButton or MenuButton);
+    public string Text {get=>_text;set{if(_text!=value){_text=value;InvalidateLayout();QueueRedraw();}}}
     public HorizontalAlignment Alignment {get;set;}=HorizontalAlignment.Center;
     public bool Flat {get;set;}
     private Texture2D? _icon;
     private bool _expandIcon;
-    private Dictionary<string,StyleBox>? _styles;
-    private Dictionary<string,Color>? _colors;
-    private Dictionary<string,int>? _constants;
     public Texture2D? Icon {get=>_icon;set{if(_icon!=value){_icon=value;InvalidateLayout();}}}
     public bool ExpandIcon {get=>_expandIcon;set{if(_expandIcon!=value){_expandIcon=value;InvalidateLayout();}}}
     public HorizontalAlignment IconAlignment {get;set;}
-    public void AddThemeStyleboxOverride(StringName name,StyleBox stylebox)
-    {
-        ArgumentNullException.ThrowIfNull(stylebox);
-        (_styles??=new(StringComparer.Ordinal))[name.Value]=stylebox;InvalidateLayout();
-    }
-    public void RemoveThemeStyleboxOverride(StringName name)
-    {if(_styles?.Remove(name.Value)==true)InvalidateLayout();}
-    public void AddThemeConstantOverride(StringName name,int value)
-    {(_constants??=new(StringComparer.Ordinal))[name.Value]=value;InvalidateLayout();}
-    public void RemoveThemeConstantOverride(StringName name)
-    {if(_constants?.Remove(name.Value)==true)InvalidateLayout();}
-    public void AddThemeColorOverride(StringName name,Color value)=>(_colors??=new(StringComparer.Ordinal))[name.Value]=value;
-    public void RemoveThemeColorOverride(StringName name)=>_colors?.Remove(name.Value);
-    public StyleBox? StyleOverride(string state)=>_styles?.GetValueOrDefault(state);
+    public StyleBox? StyleOverride(string state)=>FindStyleBox(state);
     public Vector2 FitIcon(Vector2 available)
     {
         if(_icon is not {} texture)return default;
         var raw=texture.GetSize();
         if(raw.X<=0||raw.Y<=0)return default;
         float fit=_expandIcon?MathF.Min(available.X/raw.X,available.Y/raw.Y):1;
-        int maxWidth=_constants?.GetValueOrDefault("icon_max_width")??0;
+        int maxWidth=GetThemeConstant("icon_max_width");
         if(maxWidth>0)fit=MathF.Min(fit,maxWidth/raw.X);
         return new(MathF.Round(raw.X*fit,MidpointRounding.AwayFromZero),MathF.Round(raw.Y*fit,MidpointRounding.AwayFromZero));
     }
     public Color IconTint(string state)
     {
-        if(_colors?.TryGetValue("icon_"+state+"_color",out var color)==true)return color;
+        if(FindThemeColor("icon_"+state+"_color") is {} color)return color;
         return state=="disabled"?new Color(1,1,1,.4f):Colors.White;
     }
     internal override Vector2 Intrinsic
@@ -157,13 +181,14 @@ public class Button:BaseButton
         get
         {
             var margins=Vector2.Zero;
-            if(_styles is not null)
-                foreach(var (name,style) in _styles)
-                    if(name!="focus")
-                    {
-                        var m=style.GetMinimumSize();margins=new(MathF.Max(margins.X,m.X),MathF.Max(margins.Y,m.Y));
-                    }
-            return margins+(!_expandIcon?FitIcon(default):default);
+            foreach(var state in ButtonStates)
+                if(FindStyleBox(state) is {} style)
+                {
+                    var m=style.GetMinimumSize();margins=new(MathF.Max(margins.X,m.X),MathF.Max(margins.Y,m.Y));
+                }
+            var text=HasThemeCaption&&FindThemeFont() is {} font&&Text.Length>0?
+                font.GetStringSize(Text.Replace('\n',' ').Replace('\r',' '),fontSize:GetThemeFontSize("font_size")):default;
+            return margins+(!_expandIcon?FitIcon(default):default)+text;
         }
     }
 }
@@ -180,7 +205,7 @@ public abstract class BoxContainer(bool vertical):Container
     private int _separation=4;
     public int Separation
     {
-        get=>_separation;
+        get=>FindThemeConstant("separation")??_separation;
         set{if(_separation!=value){_separation=value;InvalidateLayout();}}
     }
 }
@@ -192,11 +217,17 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
     public Control? Focused {get;private set;}
     public void Attach(){foreach(var c in controls)c.UiFocus=this;}
     public void Retain(Control? c){if(c is not null&&controls.Contains(c))Focused=c;}
+    internal void Clear(Control c)
+    {
+        if(Focused!=c)return;
+        Focused=null;c._Focus(false);
+    }
     public void Set(Control c,bool allowDisabled=false)
     {
         if(c.FocusMode==Control.FocusModeEnum.None||c==Focused||!c.IsVisibleInTree()||!c.CanProcess()||
             !allowDisabled&&c is BaseButton {Disabled:true})return;
         var old=Focused;Focused=c;old?._Focus(false);c._Focus(true);
+        if(Focused==c)c.GetViewport()?.NotifyGuiFocusChanged(c);
         for(var p=c.Parent;p is not null;p=p.Parent)
             if(p is ScrollContainer {FollowFocus:true} scroll)scroll.EnsureControlVisible(c);
     }
@@ -239,6 +270,20 @@ public static partial class Layout2D
             space=c.Size;
             if(node is ScrollContainer scroll){SortScroll(scroll);return;}
             if(node is HFlowContainer flow){SortFlow(flow);return;}
+            if(node is TabContainer tabs)
+            {
+                if(tabs.GetCurrentTabControl() is {} page)
+                {
+                    var margins=tabs.Body?.GetMinimumSize()??default;
+                    var offset=tabs.Body?.GetOffset()??default;
+                    var header=new Vector2(0,tabs.HeaderHeight);
+                    page.SetLayoutPosition(offset+header);
+                    page.SetLayoutSize(Max(Measure(page),tabs.Size-margins-header));
+                    Walk(page,page.Size,true);
+                }
+                foreach(var child in tabs.Children)if(child is not Control)Walk(child,tabs.Size,false);
+                return;
+            }
             if(node is BoxContainer box){Sort(box);return;}
             if(node is MarginContainer or CenterContainer or GridContainer or PanelContainer){SortCommon(c);return;}
         }
@@ -247,6 +292,13 @@ public static partial class Layout2D
     private static Vector2 Measure(Control node)
     {
         if(node is ScrollContainer scroll)return Max(node.Minimum,MeasureScroll(scroll));
+        if(node is TabContainer tabs)
+        {
+            var min=Vector2.Zero;
+            foreach(var page in tabs.Pages)
+                if(page.Visible||tabs.UseHiddenTabsForMinSize)min=Max(min,Measure(page));
+            return Max(node.Minimum,min+(tabs.Body?.GetMinimumSize()??default)+new Vector2(0,tabs.HeaderHeight));
+        }
         if(node is HFlowContainer flow)
         {
             float width=0;foreach(var child in ChildrenOf(flow))width=MathF.Max(width,Measure(child).X);

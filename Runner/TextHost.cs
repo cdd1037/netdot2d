@@ -119,7 +119,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
             if(l.IsFreed){var t=_labels[l].Texture;if(t!=0)Gpu.s2_free_texture(gpu,t);_labels.Remove(l);}
             else if(l.IsInsideTree()&&l.IsVisibleInTree())
             {
-                if(l is Label {LabelSettings:not null})ReleaseLabelTexture(_labels[l]);
+                if(l is Label label&&(label.LabelSettings is not null||label.UsesThemedText)||l is Button {HasThemeCaption:true})ReleaseLabelTexture(_labels[l]);
                 else EnsureTexture(l);
             }
         }
