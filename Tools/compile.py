@@ -94,6 +94,23 @@ void main(){
  s2_out=COLOR;
 }
 """
+TILES_VERTEX=HEADER+"""
+layout(set=1,binding=0,std140) uniform TileCanvas {vec4 canvas; vec4 basis;};
+layout(location=0) in vec4 rect;
+layout(location=1) in vec4 tex_region;
+layout(location=0) out vec2 s2_uv;
+layout(location=1) out vec4 s2_color;
+void main(){
+ const vec2 corners[6]=vec2[6](vec2(0,0),vec2(1,0),vec2(0,1),vec2(0,1),vec2(1,0),vec2(1,1));
+ vec2 corner=corners[gl_VertexIndex];
+ s2_uv=tex_region.xy+corner*tex_region.zw;
+ s2_color=vec4(1);
+ vec2 local=rect.xy+corner*rect.zw;
+ vec2 p=(mat2(basis.xy,basis.zw)*local+canvas.zw)/canvas.xy;
+ gl_Position=vec4(2*p.x-1,1-2*p.y,0,1);
+}
+"""
+
 class Compiler:
     def __init__(self):
         s=self.s=C.CDLL(ctypes.util.find_library('shaderc') or 'libshaderc.so.1')
@@ -120,6 +137,10 @@ class Compiler:
 def run(root):
     # Parse every external shader before writing the manifest.
     collected=[("default","builtin",([],[],{},0))]
+    scene=json.loads((root/"scene.json").read_text())
+    node_lists=[scene["Nodes"],*(scene.get("Scenes") or {}).values()]
+    if any(n.get("Tiles") and n["Tiles"]["Cells"] for nodes in node_lists for n in nodes):
+        collected.append(("tiles","builtin tiles",([],[],{},0)))
     for p in sorted((root/"shader-source").glob("*.gdshader")):
         path=p.with_suffix(".path").read_text()
         collected.append((p.stem,path,parse(p.read_text(),path)))
@@ -128,7 +149,7 @@ def run(root):
     try:
         for key,path,(names,defaults,bodies,blend) in collected:
             for i,suffix in enumerate(("vert","frag")):
-                c.compile(i,stage_source(names,bodies,i==0),path,strpath(program,key,suffix))
+                c.compile(i,TILES_VERTEX if i==0 and key=="tiles" else stage_source(names,bodies,i==0),path,strpath(program,key,suffix))
             (program/(key+".json")).write_text(json.dumps(dict(Blend=blend,Names=names,Defaults=defaults),separators=(",",":"),allow_nan=False))
             print("SHADER",path,"uniforms",len(names))
     finally:c.close()

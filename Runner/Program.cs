@@ -11,7 +11,7 @@ try
     string dir=Path.GetFullPath(args[0]);
     var pack=JsonSerializer.Deserialize(File.ReadAllBytes(Path.Combine(dir,"scene.json")),PackJson.Default.ScenePack)
         ??throw new InvalidDataException("empty pack");
-    if(pack.Version!=3 || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
+    if(pack.Version!=4 || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
         throw new InvalidDataException("unsupported pack or viewport");
     string? capture=args.Length>=2?Path.GetFullPath(args[1]):null;
     using var run=new PlayerHost(pack,dir,capture is null);
@@ -26,7 +26,7 @@ catch(Exception e) when (e is IOException or ArgumentException or InvalidDataExc
 
 namespace Slim2D.Runner
 {
-    internal sealed unsafe class Assets(nint host,string directory) : IDisposable
+    internal sealed unsafe partial class Assets(nint host,string directory) : IDisposable
     {
         private readonly Dictionary<string,(nint Handle,Texture2D Texture)> _textures=[];
         private readonly Dictionary<string,(nint Handle,ShaderDescriptor Desc)> _programs=[];
@@ -59,7 +59,7 @@ namespace Slim2D.Runner
 
         public (nint Handle,ShaderDescriptor Desc) Program(string key)
         {
-            if(key!="default" && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
+            if(key is not ("default" or "tiles") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
             if(_programs.TryGetValue(key,out var p))return p;
             string file=Path.Combine(directory,"programs",key);
             var desc=JsonSerializer.Deserialize(File.ReadAllBytes(file+".json"),PackJson.Default.ShaderDescriptor)
@@ -70,7 +70,7 @@ namespace Slim2D.Runner
             if(!IsSpirv(vertex)||!IsSpirv(fragment))throw new InvalidDataException("invalid SPIR-V header");
             fixed(byte* v=vertex,f=fragment)
             {
-                nint h=Gpu.s2_pipeline(host,v,vertex.Length,f,fragment.Length,desc.Blend);
+                nint h=Gpu.s2_pipeline_v2(host,v,vertex.Length,f,fragment.Length,desc.Blend,key=="tiles"?1:0);
                 if(h==0)throw Gpu.Fail($"pipeline {key}");
                 _programs.Add(key,p=(h,desc));
             }
@@ -92,17 +92,18 @@ namespace Slim2D.Runner
         }
         public void Dispose()
         {
+            foreach(var map in _tileMaps.Values)if(map.Buffer!=0)Gpu.s2_free_tiles(host,map.Buffer);
             foreach(var v in _programs.Values)Gpu.s2_free_pipeline(host,v.Handle);
             foreach(var v in _textures.Values)Gpu.s2_free_texture(host,v.Handle);
         }
     }
 
-    internal sealed unsafe class PlayerHost : IDisposable
+    internal sealed unsafe partial class PlayerHost : IDisposable
     {
         private readonly nint _gpu;
         private readonly Assets _assets;
         private readonly nint _white;
-        private readonly ScenePack _pack;
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TileMapLayer,TileMesh> _tiles=new();
         private Node[] _nodes=[];
         private Node[] _ordered=[];
         private Button? _armed,_keyArmed;
@@ -121,7 +122,7 @@ namespace Slim2D.Runner
 #endif
         public PlayerHost(ScenePack pack,string directory,bool live)
         {
-            _pack=pack;_width=pack.Width;_height=pack.Height;
+            _width=pack.Width;_height=pack.Height;
             _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
                 a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code)).ToArray())));
             _loop=new(pack.PhysicsHz);Input.UseState(_input);
@@ -163,7 +164,7 @@ namespace Slim2D.Runner
                 if((i==0&&r.Parent!=-1)||(i>0&&(r.Parent<0||r.Parent>=i)))throw new InvalidDataException("bad parent index");
                 Node n=r.Script!=null?Bindings.Create(r,_assets):r.Kind switch
                 {
-                    "Node"=>new Node(),"Node2D"=>new Node2D(),"Camera2D"=>new Camera2D(),"CanvasLayer"=>new CanvasLayer(),"Sprite2D"=>new Sprite2D(),"Button"=>new Button(),"Control"=>new Control(),"HBoxContainer"=>new HBoxContainer(),"VBoxContainer"=>new VBoxContainer(),
+                    "Node"=>new Node(),"Node2D"=>new Node2D(),"Camera2D"=>new Camera2D(),"TileMapLayer"=>new TileMapLayer(),"CanvasLayer"=>new CanvasLayer(),"Sprite2D"=>new Sprite2D(),"Button"=>new Button(),"Control"=>new Control(),"HBoxContainer"=>new HBoxContainer(),"VBoxContainer"=>new VBoxContainer(),
 #if SLIM2D_TEXT
                     "Label"=>new Label(),
 #endif
@@ -183,6 +184,13 @@ namespace Slim2D.Runner
                     camera.Enabled=v.Enabled;camera.Zoom=new(v.ZoomX,v.ZoomY);
                     camera.Offset=new(v.OffsetX,v.OffsetY);camera.AnchorMode=(Camera2D.AnchorModeEnum)v.Anchor;
                     camera.IgnoreRotation=v.IgnoreRotation;
+                }
+                if(n is TileMapLayer map&&r.Tiles is {} tiles)
+                {
+                    map.Enabled=tiles.Enabled;map.Visible=tiles.Visible;
+                    var mesh=_assets.TileMap(tiles);
+                    map.Bind(new(tiles.Width,tiles.Height),mesh.Cells);
+                    _tiles.Add(map,mesh);
                 }
                 if(n is Sprite2D s)
                 {
@@ -367,6 +375,11 @@ namespace Slim2D.Runner
                 string key="default";nint texture=_white;
                 for(int i=0;i<8;i++)paint[i]=i<4?1:0;
                 var transform=Transform2D.Identity;
+                if(n is TileMapLayer {Enabled:true,Visible:true} map&&_tiles.TryGetValue(map,out var mesh))
+                {
+                    if(mesh.Buffer!=0)PaintTiles(mesh,map.HasCanvasLayer()?map.GlobalTransform:view*map.GlobalTransform,_assets.Program("tiles").Handle);
+                    continue;
+                }
                 if(n is Sprite2D {Texture:{} a} s)
                 {
                     transform=s.GlobalTransform;

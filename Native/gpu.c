@@ -81,7 +81,7 @@ fail:
 }
 void s2_free_texture(Host *a,SDL_GPUTexture *t){SDL_ReleaseGPUTexture(a->gpu,t);}
 
-SDL_GPUGraphicsPipeline *s2_pipeline(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode){
+SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced){
     SDL_GPUShaderCreateInfo s={.code=v,.code_size=vsz,.entrypoint="main",.format=SDL_GPU_SHADERFORMAT_SPIRV,
         .stage=SDL_GPU_SHADERSTAGE_VERTEX,.num_uniform_buffers=1};
     SDL_GPUShader *vs=SDL_CreateGPUShader(a->gpu,&s);if(!vs)return NULL;
@@ -98,6 +98,12 @@ SDL_GPUGraphicsPipeline *s2_pipeline(Host *a,const uint8_t *v,int vsz,const uint
     color.blend_state.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
     SDL_GPUGraphicsPipelineCreateInfo p={.vertex_shader=vs,.fragment_shader=fs,.primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .target_info={.color_target_descriptions=&color,.num_color_targets=1}};
+    const SDL_GPUVertexBufferDescription instances={.slot=0,.pitch=8*sizeof(float),.input_rate=SDL_GPU_VERTEXINPUTRATE_INSTANCE};
+    const SDL_GPUVertexAttribute attributes[]={
+        {.location=0,.buffer_slot=0,.format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,.offset=0},
+        {.location=1,.buffer_slot=0,.format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,.offset=4*sizeof(float)}};
+    if(instanced)p.vertex_input_state=(SDL_GPUVertexInputState){
+        .vertex_buffer_descriptions=&instances,.num_vertex_buffers=1,.vertex_attributes=attributes,.num_vertex_attributes=2};
     SDL_GPUGraphicsPipeline *out=SDL_CreateGPUGraphicsPipeline(a->gpu,&p);
     SDL_ReleaseGPUShader(a->gpu,fs);SDL_ReleaseGPUShader(a->gpu,vs);
     return out;
@@ -115,6 +121,42 @@ void s2_draw_affine(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const f
     SDL_PushGPUVertexUniformData(a->command,0,geo,sizeof geo);
     SDL_PushGPUFragmentUniformData(a->command,0,paint,8*sizeof(float));
     SDL_DrawGPUPrimitives(a->pass,6,1,0,0);
+}
+SDL_GPUBuffer *s2_tiles(Host *a,const float *instances,int count){
+    const uint32_t size=8u*sizeof(float)*count;
+    SDL_GPUBufferCreateInfo info={.usage=SDL_GPU_BUFFERUSAGE_VERTEX,.size=size};
+    SDL_GPUBuffer *buffer=SDL_CreateGPUBuffer(a->gpu,&info);
+    if(!buffer)return NULL;
+    SDL_GPUTransferBufferCreateInfo upload={.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,.size=size};
+    SDL_GPUTransferBuffer *staging=SDL_CreateGPUTransferBuffer(a->gpu,&upload);
+    if(!staging)goto fail;
+    void *data=SDL_MapGPUTransferBuffer(a->gpu,staging,false);
+    if(!data)goto fail;
+    memcpy(data,instances,size);SDL_UnmapGPUTransferBuffer(a->gpu,staging);
+    SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(a->gpu);
+    if(!cmd)goto fail;
+    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTransferBufferLocation src={.transfer_buffer=staging,.offset=0};
+    SDL_GPUBufferRegion dst={.buffer=buffer,.offset=0,.size=size};
+    SDL_UploadToGPUBuffer(copy,&src,&dst,false);SDL_EndGPUCopyPass(copy);
+    if(!SDL_SubmitGPUCommandBuffer(cmd))goto fail;
+    SDL_ReleaseGPUTransferBuffer(a->gpu,staging);return buffer;
+fail:
+    if(staging)SDL_ReleaseGPUTransferBuffer(a->gpu,staging);
+    SDL_ReleaseGPUBuffer(a->gpu,buffer);return NULL;
+}
+void s2_free_tiles(Host *a,SDL_GPUBuffer *buffer){SDL_ReleaseGPUBuffer(a->gpu,buffer);}
+void s2_draw_tiles(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *texture,SDL_GPUBuffer *buffer,int start,int count,const float *affine){
+    const float geo[]={a->width,a->height,affine[4],affine[5],affine[0],affine[1],affine[2],affine[3]};
+    const float paint[]={1,1,1,1,0,0,0,0};
+    SDL_GPUTextureSamplerBinding sampler={.texture=texture,.sampler=a->sampler};
+    SDL_GPUBufferBinding tiles={.buffer=buffer,.offset=8u*sizeof(float)*start};
+    SDL_BindGPUGraphicsPipeline(a->pass,p);
+    SDL_BindGPUFragmentSamplers(a->pass,0,&sampler,1);
+    SDL_BindGPUVertexBuffers(a->pass,0,&tiles,1);
+    SDL_PushGPUVertexUniformData(a->command,0,geo,sizeof geo);
+    SDL_PushGPUFragmentUniformData(a->command,0,paint,sizeof paint);
+    SDL_DrawGPUPrimitives(a->pass,6,count,0,0);
 }
 int s2_end(Host *a,uint8_t *rgba){
     SDL_EndGPURenderPass(a->pass);

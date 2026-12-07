@@ -25,7 +25,7 @@ public partial class Export : Node
             foreach(string path in args.Skip(2))
                 if(!extra.TryAdd(path,ExportScene(path)))throw new InvalidDataException($"duplicate scene path {path}");
             var scenes=extra.ToDictionary(c=>c.Key,c=>c.Value,StringComparer.Ordinal);
-            var pack=new ScenePack(3,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
+            var pack=new ScenePack(4,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
                 (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),nodes,ReadActions(),
                 (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes);
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
@@ -113,6 +113,8 @@ public partial class Export : Node
                 string n=s.GetNodePropertyName(i,j);
                 bool known=n=="script" || node switch
                 {
+                    TileMapLayer => NodeTransformProperty(n)||n is "tile_set" or "tile_map_data" or "enabled" or "visible" or "rendering_quadrant_size" ||
+                        (n is "collision_enabled" or "navigation_enabled" or "occlusion_enabled" && !s.GetNodePropertyValue(i,j).AsBool()),
                     Camera2D => NodeTransformProperty(n)||n is "enabled" or "zoom" or "offset" or "anchor_mode" or "ignore_rotation",
                     Sprite2D => NodeTransformProperty(n)||n is "texture" or "centered" or "material",
                     Node2D => NodeTransformProperty(n),
@@ -140,7 +142,7 @@ public partial class Export : Node
     {
         string here=$"{path}/{n.Name}";
         string kind=n.GetClass();
-        if(kind is not ("Node" or "Node2D" or "Camera2D" or "Sprite2D" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "Label" or "AudioStreamPlayer"))
+        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "Label" or "AudioStreamPlayer"))
             throw new InvalidDataException($"{here}: unsupported node {kind}");
         if(n is Control && parent>=0 && n.GetParent() is not (CanvasLayer or Control))
             throw new InvalidDataException($"{here}: Control requires a Control or CanvasLayer parent");
@@ -182,8 +184,54 @@ public partial class Export : Node
         _nodes.Add(new(parent,n.Name,kind,script,pos.X,pos.Y,size.X,size.Y,n is CanvasLayer layer?layer.Layer:0,
             n is Sprite2D s ? Asset(s.Texture,here) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D sp ? ReadMaterial(sp,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c) : null,n is Label l?ReadLabel(l,here):null,
             n is Node2D transformed?new(transformed.Rotation,transformed.Scale.X,transformed.Scale.Y,transformed.Skew):null,
-            n is Camera2D camera?new(camera.Enabled,camera.Zoom.X,camera.Zoom.Y,camera.Offset.X,camera.Offset.Y,(int)camera.AnchorMode,camera.IgnoreRotation):null));
+            n is Camera2D camera?new(camera.Enabled,camera.Zoom.X,camera.Zoom.Y,camera.Offset.X,camera.Offset.Y,(int)camera.AnchorMode,camera.IgnoreRotation):null,
+            n is TileMapLayer tiles?ReadTiles(tiles,here):null));
         foreach(var child in n.GetChildren())Visit(child,index,here);
+    }
+    private TileMapRecord ReadTiles(TileMapLayer layer,string path)
+    {
+        var map=layer.TileSet;
+        var occupied=layer.GetUsedCells();
+        if(map is null)
+        {
+            if(occupied.Count!=0)throw new InvalidDataException($"{path}: missing TileSet");
+            return new(0,0,layer.Enabled,layer.Visible,[],[]);
+        }
+        if(map.TileShape!=TileSet.TileShapeEnum.Square)
+            throw new InvalidDataException($"{path}: only orthogonal TileSet grids are supported");
+        var size=map.TileSize;
+        var defs=new List<TileRecord>();
+        var lookup=new Dictionary<(int,Vector2I,int),int>();
+        var atlases=new Dictionary<int,string>();
+        var cells=new List<int>(checked(occupied.Count*3));
+        foreach(var xy in occupied.OrderBy(p=>p.Y).ThenBy(p=>p.X))
+        {
+            int source=layer.GetCellSourceId(xy),alt=layer.GetCellAlternativeTile(xy);
+            var uv=layer.GetCellAtlasCoords(xy);
+            var key=(source,uv,alt);
+            if(!lookup.TryGetValue(key,out int def))
+            {
+                string here=$"{path}: cell {xy}";
+                if(!map.HasSource(source)||map.GetSource(source) is not TileSetAtlasSource atlas||
+                    !atlas.HasTile(uv)||layer.GetCellTileData(xy) is not {} tile)
+                    throw new InvalidDataException($"{here}: only atlas tiles are supported");
+                var region=atlas.GetTileTextureRegion(uv,0);
+                if(atlas.GetTileAnimationFramesCount(uv)!=1||region.Size!=size||
+                    tile.TextureOrigin!=Vector2I.Zero||tile.Transpose||layer.IsCellTransposed(xy)||
+                    tile.Material is not null||tile.ZIndex!=0||tile.Modulate!=Colors.White)
+                    throw new InvalidDataException($"{here}: requires an unanimated cell-sized tile with default origin, material, modulation and Z, without transpose");
+                if(!atlases.TryGetValue(source,out var asset))
+                {
+                    asset=Asset(atlas.Texture,here)??throw new InvalidDataException($"{here}: missing atlas PNG");
+                    atlases.Add(source,asset);
+                }
+                lookup.Add(key,def=defs.Count);
+                defs.Add(new(asset,source,uv.X,uv.Y,alt,region.Position.X,region.Position.Y,
+                    tile.FlipH!=layer.IsCellFlippedH(xy),tile.FlipV!=layer.IsCellFlippedV(xy)));
+            }
+            cells.Add(xy.X);cells.Add(xy.Y);cells.Add(def);
+        }
+        return new(size.X,size.Y,layer.Enabled,layer.Visible,defs.ToArray(),cells.ToArray());
     }
     private string? Asset(Texture2D? t,string here)
     {
