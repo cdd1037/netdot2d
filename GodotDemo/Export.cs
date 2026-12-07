@@ -14,26 +14,40 @@ public partial class Export : Node
         try
         {
             var args=OS.GetCmdlineUserArgs();
-            if(args.Length!=2 || !args[0].StartsWith("res://",StringComparison.Ordinal))
-                throw new ArgumentException("Usage: -- res://Main.tscn OUTPUT_DIRECTORY");
+            if(args.Length<2 || !args[0].StartsWith("res://",StringComparison.Ordinal))
+                throw new ArgumentException("Usage: -- res://Main.tscn OUTPUT_DIRECTORY [res://Extra.tscn ...]");
             _out=Path.GetFullPath(args[1]);
             if(Directory.Exists(_out) && Directory.EnumerateFileSystemEntries(_out).Any())
                 throw new IOException("Output directory must be empty");
             Directory.CreateDirectory(_out);
-            var scene=ResourceLoader.Load<PackedScene>(args[0]) ?? throw new IOException(args[0]);
-            CheckScene(scene.GetState(), new());
-            // Resolve inheritance / overrides with the reference engine, without entering its tree.
-            var root=scene.Instantiate();
-            try { CheckProperties(scene.GetState(),root,new()); Visit(root,-1,args[0]); } finally { root.Free(); }
-            var pack=new ScenePack(2,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
-                (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),_nodes.ToArray(),ReadActions(),
-                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64());
+            var nodes=ExportScene(args[0]);
+            var extra=new SortedDictionary<string,NodeRecord[]>(StringComparer.Ordinal);
+            foreach(string path in args.Skip(2))
+                if(!extra.TryAdd(path,ExportScene(path)))throw new InvalidDataException($"duplicate scene path {path}");
+            var scenes=extra.ToDictionary(c=>c.Key,c=>c.Value,StringComparer.Ordinal);
+            var pack=new ScenePack(3,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
+                (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),nodes,ReadActions(),
+                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes);
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
             WriteBindings();
-            GD.Print($"PACK nodes={_nodes.Count} scripts={_scripts.Count}");
+            GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count}");
             GetTree().Quit();
         }
         catch(Exception e){ GD.PushError(e.Message); GetTree().Quit(1); }
+    }
+    private NodeRecord[] ExportScene(string path)
+    {
+        if(!path.StartsWith("res://",StringComparison.Ordinal)||!path.EndsWith(".tscn",StringComparison.Ordinal))
+            throw new InvalidDataException($"expected project scene path: {path}");
+        var scene=ResourceLoader.Load<PackedScene>(path)??throw new IOException(path);
+        CheckScene(scene.GetState(),new());
+        var root=scene.Instantiate();
+        try
+        {
+            CheckProperties(scene.GetState(),root,new());_nodes.Clear();Visit(root,-1,path);
+            return _nodes.ToArray();
+        }
+        finally{root.Free();}
     }
     private static ActionRecord[] ReadActions()
     {
@@ -99,8 +113,9 @@ public partial class Export : Node
                 string n=s.GetNodePropertyName(i,j);
                 bool known=n=="script" || node switch
                 {
-                    Sprite2D => n is "position" or "texture" or "centered" or "material",
-                    Node2D => n=="position",
+                    Camera2D => NodeTransformProperty(n)||n is "enabled" or "zoom" or "offset" or "anchor_mode" or "ignore_rotation",
+                    Sprite2D => NodeTransformProperty(n)||n is "texture" or "centered" or "material",
+                    Node2D => NodeTransformProperty(n),
                     CanvasLayer => n=="layer",
                     AudioStreamPlayer => n is "stream" or "volume_db",
                     Control => n is "anchor_left" or "anchor_top" or "anchor_right" or "anchor_bottom" or
@@ -120,14 +135,17 @@ public partial class Export : Node
             }
         }
     }
+    private static bool NodeTransformProperty(string name)=>name is "position" or "rotation" or "scale" or "skew";
     private void Visit(Node n,int parent,string path)
     {
         string here=$"{path}/{n.Name}";
         string kind=n.GetClass();
-        if(kind is not ("Node2D" or "Sprite2D" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "Label" or "AudioStreamPlayer"))
+        if(kind is not ("Node" or "Node2D" or "Camera2D" or "Sprite2D" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "Label" or "AudioStreamPlayer"))
             throw new InvalidDataException($"{here}: unsupported node {kind}");
         if(n is Control && parent>=0 && n.GetParent() is not (CanvasLayer or Control))
             throw new InvalidDataException($"{here}: Control requires a Control or CanvasLayer parent");
+        if(n is Node2D && n.GetParent() is Control)
+            throw new InvalidDataException($"{here}: Node2D under Control is unsupported");
         string? script=null;
         var fields=new Dictionary<string,ExportField>(StringComparer.Ordinal);
         if(n.GetScript().AsGodotObject() is Script source)
@@ -162,7 +180,9 @@ public partial class Export : Node
         Vector2 size = n is Button btn ? btn.Size : Vector2.Zero;
         int index=_nodes.Count;
         _nodes.Add(new(parent,n.Name,kind,script,pos.X,pos.Y,size.X,size.Y,n is CanvasLayer layer?layer.Layer:0,
-            n is Sprite2D s ? Asset(s.Texture,here) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D sp ? ReadMaterial(sp,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c) : null,n is Label l?ReadLabel(l,here):null));
+            n is Sprite2D s ? Asset(s.Texture,here) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D sp ? ReadMaterial(sp,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c) : null,n is Label l?ReadLabel(l,here):null,
+            n is Node2D transformed?new(transformed.Rotation,transformed.Scale.X,transformed.Scale.Y,transformed.Skew):null,
+            n is Camera2D camera?new(camera.Enabled,camera.Zoom.X,camera.Zoom.Y,camera.Offset.X,camera.Offset.Y,(int)camera.AnchorMode,camera.IgnoreRotation):null));
         foreach(var child in n.GetChildren())Visit(child,index,here);
     }
     private string? Asset(Texture2D? t,string here)

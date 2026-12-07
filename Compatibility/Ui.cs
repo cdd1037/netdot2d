@@ -41,6 +41,7 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
 {
     public Control? Focused {get;private set;}
     public void Attach(){foreach(var c in controls)c.UiFocus=this;}
+    public void Retain(Control? c){if(c is not null&&controls.Contains(c))Focused=c;}
     public void Set(Control c)
     {
         if(c.FocusMode==Control.FocusModeEnum.None||c==Focused)return;

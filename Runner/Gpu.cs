@@ -12,7 +12,7 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial nint s2_pipeline(nint h,byte* v,int vsz,byte* f,int fsz,int mode);
     [LibraryImport(Lib)] internal static partial void s2_free_pipeline(nint h,nint p);
     [LibraryImport(Lib)] internal static partial int s2_begin(nint h);
-    [LibraryImport(Lib)] internal static partial void s2_draw(nint h,nint p,nint t,float* rect,float* paint);
+    [LibraryImport(Lib)] internal static partial void s2_draw_affine(nint h,nint p,nint t,float* rect,float* paint,float* affine);
     [LibraryImport(Lib)] internal static partial int s2_end(nint h,byte* readback);
     [LibraryImport(Lib)] internal static partial int s2_poll(nint h,float* xy,int* codes);
     [LibraryImport(Lib)] internal static partial int s2_resize(nint h,int w,int ht);

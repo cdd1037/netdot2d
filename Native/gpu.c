@@ -108,8 +108,8 @@ int s2_begin(Host *a){
     SDL_GPUColorTargetInfo target={.texture=a->target,.clear_color={0,0,0,1},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
     a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);return 1;
 }
-void s2_draw(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint){
-    float geo[12]={rect[0],rect[1],rect[2],rect[3],a->width,a->height,0,0,paint[4],paint[5],paint[6],paint[7]};
+void s2_draw_affine(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine){
+    float geo[16]={rect[0],rect[1],rect[2],rect[3],a->width,a->height,affine[4],affine[5],paint[4],paint[5],paint[6],paint[7],affine[0],affine[1],affine[2],affine[3]};
     SDL_GPUTextureSamplerBinding binding={.texture=t,.sampler=a->sampler};
     SDL_BindGPUGraphicsPipeline(a->pass,p);SDL_BindGPUFragmentSamplers(a->pass,0,&binding,1);
     SDL_PushGPUVertexUniformData(a->command,0,geo,sizeof geo);

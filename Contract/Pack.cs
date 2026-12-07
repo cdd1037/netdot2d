@@ -1,8 +1,11 @@
 using System.Text.Json.Serialization;
 namespace Slim2D.Pack;
-public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60);
+public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null);
 public sealed record NodeRecord(int Parent,string Name,string Kind,string? Script,float X,float Y,
-    float Width,float Height,int Layer,string? Texture,bool Centered,Dictionary<string,ExportField> Fields,MaterialRecord? Material = null,AudioRecord? Audio = null,UiRecord? Ui=null,LabelRecord? Label=null);
+    float Width,float Height,int Layer,string? Texture,bool Centered,Dictionary<string,ExportField> Fields,MaterialRecord? Material = null,AudioRecord? Audio = null,UiRecord? Ui=null,LabelRecord? Label=null,
+    TransformRecord? Transform=null,CameraRecord? Camera=null);
+public sealed record TransformRecord(float Rotation,float ScaleX,float ScaleY,float Skew);
+public sealed record CameraRecord(bool Enabled,float ZoomX,float ZoomY,float OffsetX,float OffsetY,int Anchor,bool IgnoreRotation);
 public sealed record ExportField(string Kind,int Number,string? Asset);
 [JsonSerializable(typeof(ScenePack))]
 [JsonSerializable(typeof(ShaderDescriptor))]

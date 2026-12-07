@@ -1,0 +1,107 @@
+namespace Godot;
+
+public enum Error { Ok,Failed,Unavailable,CantOpen=19 }
+public sealed class PackedScene(Func<Node> instantiate)
+{
+    public Node Instantiate()=>instantiate();
+    public T Instantiate<T>() where T:Node=>(T)Instantiate();
+}
+public static class ResourceLoader
+{
+    public static T? Load<T>(string path) where T:class=>SceneTree.Active?.GetScene(path) as T;
+}
+public readonly record struct Callable(Action Handler)
+{
+    public static Callable From(Action a)=>new(a);
+    public void CallDeferred()=>(SceneTree.Active??throw new InvalidOperationException("no active tree")).Defer(Handler);
+}
+public sealed class SceneTree : IDisposable
+{
+    private readonly Func<string,PackedScene?> _loader;
+    private readonly Queue<Action> _deferred=[];
+    private readonly Queue<Node> _free=[];
+    private Node? _pending;
+    private readonly List<Camera2D> _cameras=[];
+    internal Camera2D? Camera {get;private set;}
+    public Vector2 ViewportSize {get;set;}
+    internal void AddCamera(Camera2D camera){_cameras.Add(camera);SelectCamera();}
+    internal void RemoveCamera(Camera2D camera){_cameras.Remove(camera);SelectCamera();}
+    internal void MakeCurrent(Camera2D camera)
+    {
+        if(camera.Enabled&&_cameras.Contains(camera))Camera=camera;
+    }
+    internal void SelectCamera()
+    {
+        if(Camera is {Enabled:true} current&&_cameras.Contains(current))return;
+        Camera=_cameras.FirstOrDefault(c=>c.Enabled);
+    }
+    public Transform2D CanvasTransform => Camera?.View(ViewportSize)??Transform2D.Identity;
+    public static SceneTree? Active {get;private set;}
+    public Node Root {get;}
+    public Node? CurrentScene{get;private set;}
+    public long Revision{get;private set;}
+    public event Action? SceneChanged;
+    public Action<Node>? PrepareAttach{get;set;}
+    public bool QuitRequested{get;private set;}
+    public int ExitCode{get;private set;}
+    public SceneTree(Func<string,PackedScene?> loader)
+    {
+        _loader=loader;Active=this;
+        Root=new(){Name="root",Tree=this};
+    }
+    public void Quit(int exitCode=0){QuitRequested=true;ExitCode=exitCode;}
+    internal void Changed()=>Revision++;
+    internal PackedScene? GetScene(string path)=>_loader(path);
+    internal void Defer(Action a)=>_deferred.Enqueue(a);
+    internal void Queue(Node n)=>_free.Enqueue(n);
+    public void Start(Node scene)
+    {
+        if(CurrentScene is not null)throw new InvalidOperationException("already started");
+        CurrentScene=scene;Root.AddChild(scene);
+    }
+    public Error ChangeSceneToFile(string path)
+    {
+        var scene=_loader(path);
+        return scene is null?Error.CantOpen:ChangeSceneToPacked(scene);
+    }
+    public Error ChangeSceneToPacked(PackedScene? scene)
+    {
+        if(scene is null)return Error.CantOpen;
+        var incoming=scene.Instantiate();
+        _pending?.Release();
+        _pending=incoming;
+        if(CurrentScene is {} old)
+        {
+            CurrentScene=null;
+            Root.RemoveChild(old);
+            _free.Enqueue(old);
+        }
+        return Error.Ok;
+    }
+    public void Flush()
+    {
+        int budget=1024;
+        while(_deferred.TryDequeue(out var a))
+        {
+            if(--budget<0)throw new InvalidOperationException("deferred call budget exceeded");
+            a();
+        }
+        while(_free.TryDequeue(out var node))
+        {
+            if(CurrentScene==node)CurrentScene=null;
+            node.Release();
+        }
+        if(_pending is {} incoming)
+        {
+            _pending=null;CurrentScene=incoming;Root.AddChild(incoming);
+            if(CurrentScene==incoming)SceneChanged?.Invoke();
+        }
+    }
+    public void Dispose()
+    {
+        Root.Release();_pending?.Release();
+        while(_free.TryDequeue(out var node))node.Release();
+        _deferred.Clear();CurrentScene=null;
+        if(Active==this)Active=null;
+    }
+}

@@ -5,19 +5,19 @@ using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 
-if(args.Length is <1 or >4){Console.Error.WriteLine("Usage: Slim2D.Runner PACK_DIR [OUTPUT_PPM [--ui|--text|MIX_F32] [MIX_F32]]");return 2;}
+if(args.Length is <1 or >4){Console.Error.WriteLine("Usage: Slim2D.Runner PACK_DIR [OUTPUT_PPM [--ui|--text|--scenes|MIX_F32] [MIX_F32]]");return 2;}
 try
 {
     string dir=Path.GetFullPath(args[0]);
     var pack=JsonSerializer.Deserialize(File.ReadAllBytes(Path.Combine(dir,"scene.json")),PackJson.Default.ScenePack)
         ??throw new InvalidDataException("empty pack");
-    if(pack.Version!=2 || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
+    if(pack.Version!=3 || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
         throw new InvalidDataException("unsupported pack or viewport");
     string? capture=args.Length>=2?Path.GetFullPath(args[1]):null;
     using var run=new PlayerHost(pack,dir,capture is null);
     string? mode=args.Length>=3?args[2]:null;
-    run.Run(capture,args.Length==4?Path.GetFullPath(args[3]):mode is not (null or "--ui" or "--text")?Path.GetFullPath(mode):null,mode=="--ui",mode=="--text");
-    return 0;
+    run.Run(capture,args.Length==4?Path.GetFullPath(args[3]):mode is not (null or "--ui" or "--text" or "--scenes")?Path.GetFullPath(mode):null,mode=="--ui",mode=="--text",mode=="--scenes");
+    return run.ExitCode;
 }
 catch(Exception e) when (e is IOException or ArgumentException or InvalidDataException or JsonException or KeyNotFoundException)
 {
@@ -110,7 +110,9 @@ namespace Slim2D.Runner
         private readonly ActionState _input;
         private readonly FrameLoop _loop;
         private int _width,_height;
-        private bool _started;
+        private SceneTree? _tree;
+        private long _sceneRevision=-1;
+        public int ExitCode=>_tree?.ExitCode??0;
 #if SLIM2D_TEXT
         private TextHost? _text;
 #endif
@@ -129,34 +131,39 @@ namespace Slim2D.Runner
             try
             {
                 Console.WriteLine($"GPU {Gpu.String(Gpu.s2_driver(_gpu))}");
+                var records=pack.Nodes.Concat((pack.Scenes??new()).Values.SelectMany(n=>n)).ToArray();
                 _white=_assets.CreateTexture(1,1,[255,255,255,255]);_assets.Program("default");
 #if SLIM2D_AUDIO
-                if(pack.Nodes.Any(n=>n.Audio is not null))_audio=new AudioHost(directory);
+                if(records.Any(n=>n.Audio is not null))_audio=new AudioHost(directory);
 #else
-                if(pack.Nodes.Any(n=>n.Audio is not null))throw new InvalidDataException("Audio pack requires the audio build");
+                if(records.Any(n=>n.Audio is not null))throw new InvalidDataException("Audio pack requires the audio build");
 #endif
 #if SLIM2D_TEXT
-                if(pack.Nodes.Any(r=>r.Label is not null))_text=new TextHost(_gpu,_assets,directory);
+                if(records.Any(r=>r.Label is not null))_text=new TextHost(_gpu,_assets,directory);
 #else
-                if(pack.Nodes.Any(r=>r.Label is not null))throw new InvalidDataException("Label pack requires the text build");
+                if(records.Any(r=>r.Label is not null))throw new InvalidDataException("Label pack requires the text build");
 #endif
-                BuildNodes();
+                _tree=new(path=>pack.Scenes?.TryGetValue(path,out var nodes)==true?
+                    new PackedScene(()=>BuildNodes(nodes)):null){ViewportSize=new(_width,_height)};
+                _tree.PrepareAttach=_=>RefreshTree();
+                _tree.Start(BuildNodes(pack.Nodes));
+                RefreshTree();
 #if SLIM2D_AUDIO
                 if(live)_audio?.Start();
 #endif
             }
             catch { Dispose();throw; }
         }
-        private void BuildNodes()
+        private Node BuildNodes(NodeRecord[] records)
         {
             var nodes=new List<Node>();
-            for(int i=0;i<_pack.Nodes.Length;i++)
+            for(int i=0;i<records.Length;i++)
             {
-                var r=_pack.Nodes[i];
+                var r=records[i];
                 if((i==0&&r.Parent!=-1)||(i>0&&(r.Parent<0||r.Parent>=i)))throw new InvalidDataException("bad parent index");
                 Node n=r.Script!=null?Bindings.Create(r,_assets):r.Kind switch
                 {
-                    "Node2D"=>new Node2D(),"CanvasLayer"=>new CanvasLayer(),"Sprite2D"=>new Sprite2D(),"Button"=>new Button(),"Control"=>new Control(),"HBoxContainer"=>new HBoxContainer(),"VBoxContainer"=>new VBoxContainer(),
+                    "Node"=>new Node(),"Node2D"=>new Node2D(),"Camera2D"=>new Camera2D(),"CanvasLayer"=>new CanvasLayer(),"Sprite2D"=>new Sprite2D(),"Button"=>new Button(),"Control"=>new Control(),"HBoxContainer"=>new HBoxContainer(),"VBoxContainer"=>new VBoxContainer(),
 #if SLIM2D_TEXT
                     "Label"=>new Label(),
 #endif
@@ -166,7 +173,17 @@ namespace Slim2D.Runner
                     _=>throw new InvalidDataException($"{r.Name}: unsupported node {r.Kind}")
                 };
                 n.Attach(r.Name,i==0?null:nodes[r.Parent]);
-                if(n is Node2D d)d.Position=new(r.X,r.Y);
+                if(n is Node2D d)
+                {
+                    d.Position=new(r.X,r.Y);
+                    if(r.Transform is {} t){d.Rotation=t.Rotation;d.Scale=new(t.ScaleX,t.ScaleY);d.Skew=t.Skew;}
+                }
+                if(n is Camera2D camera&&r.Camera is {} v)
+                {
+                    camera.Enabled=v.Enabled;camera.Zoom=new(v.ZoomX,v.ZoomY);
+                    camera.Offset=new(v.OffsetX,v.OffsetY);camera.AnchorMode=(Camera2D.AnchorModeEnum)v.Anchor;
+                    camera.IgnoreRotation=v.IgnoreRotation;
+                }
                 if(n is Sprite2D s)
                 {
                     s.Texture=_assets.Load(r.Texture);s.Centered=r.Centered;
@@ -197,12 +214,23 @@ namespace Slim2D.Runner
 #endif
                 nodes.Add(n);
             }
-            _nodes=nodes.ToArray();_ordered=_nodes.OrderBy(Layer).ToArray();
-            _focus=new(_nodes.OfType<Control>().ToArray());_focus.Attach();
-            Layout2D.Arrange(_nodes[0],new(_width,_height));
-            SceneLifecycle.Start(_nodes[0]);_started=true;
+            return nodes[0];
         }
-        public void Run(string? capture,string? audioCapture,bool uiCheck,bool textCheck)
+        private void RefreshTree()
+        {
+            if(_sceneRevision==_tree!.Revision)return;
+            _sceneRevision=_tree.Revision;
+            var nodes=new List<Node>();
+            static void Flatten(Node n,List<Node> into){into.Add(n);foreach(var c in n.Children)Flatten(c,into);}
+            foreach(var child in _tree.Root.Children)Flatten(child,nodes);
+            _nodes=nodes.ToArray();_ordered=_nodes.OrderBy(Layer).ToArray();
+            var previous=_focus?.Focused;
+            _focus=new(_nodes.OfType<Control>().ToArray());_focus.Attach();_focus.Retain(previous);
+            if(_armed!=null&&!_nodes.Contains(_armed))_armed=null;
+            if(_keyArmed!=null&&!_nodes.Contains(_keyArmed))_keyArmed=null;
+            Layout2D.Arrange(_tree.Root,new(_width,_height));
+        }
+        public void Run(string? capture,string? audioCapture,bool uiCheck,bool textCheck,bool sceneCheck)
         {
             if(audioCapture is not null)
             {
@@ -214,7 +242,15 @@ namespace Slim2D.Runner
             }
             if(capture is not null)
             {
-                if(textCheck)
+                if(sceneCheck)
+                {
+                    for(int i=0;i<30&&!_tree!.QuitRequested;i++)
+                    {
+                        _loop.Tick(_tree.Root,_input,1.0/60);_tree.Flush();RefreshTree();
+                    }
+                    if(!_tree!.QuitRequested)throw new InvalidDataException("scene check did not finish");
+                }
+                else if(textCheck)
                 {
 #if SLIM2D_TEXT
                     var demo=_nodes[0].GetNode<Demo.TextProbe>("TextLayer/Example");
@@ -252,7 +288,7 @@ namespace Slim2D.Runner
             float* xy=stackalloc float[2];
             int* code=stackalloc int[3];
             long last=System.Diagnostics.Stopwatch.GetTimestamp();
-            while(true)
+            while(!_tree!.QuitRequested)
             {
 #if SLIM2D_AUDIO
                 _audio?.PumpSignals();
@@ -278,7 +314,8 @@ namespace Slim2D.Runner
                     }
                 }
                 long now=System.Diagnostics.Stopwatch.GetTimestamp();
-                _loop.Tick(_nodes[0],_input,(now-last)/(double)System.Diagnostics.Stopwatch.Frequency);
+                _loop.Tick(_tree.Root,_input,(now-last)/(double)System.Diagnostics.Stopwatch.Frequency);
+                _tree.Flush();RefreshTree();
                 last=now;
                 Paint(null);
             }
@@ -301,7 +338,8 @@ namespace Slim2D.Runner
             if(width is <1 or >4096||height is <1 or >4096)return;
             if(Gpu.s2_resize(_gpu,width,height)==0)throw Gpu.Fail("resize");
             _width=width;_height=height;
-            Layout2D.Arrange(_nodes[0],new(width,height));
+            _tree!.ViewportSize=new(width,height);
+            Layout2D.Arrange(_tree.Root,_tree.ViewportSize);
         }
         private void Key(int kind)
         {
@@ -322,17 +360,19 @@ namespace Slim2D.Runner
             if(Gpu.s2_begin(_gpu)==0)throw Gpu.Fail("begin");
             float* rect=stackalloc float[4];
             float* paint=stackalloc float[8];
+            float* affine=stackalloc float[6];
+            var view=_tree!.CanvasTransform;
             foreach(var n in _ordered)
             {
                 string key="default";nint texture=_white;
                 for(int i=0;i<8;i++)paint[i]=i<4?1:0;
+                var transform=Transform2D.Identity;
                 if(n is Sprite2D {Texture:{} a} s)
                 {
-                    var pos=s.Position;
-                    for(var p=s.Parent;p is not null&&p is not CanvasLayer;p=p.Parent)
-                        if(p is Node2D d)pos+=d.Position;
-                    rect[0]=pos.X-(s.Centered?a.GetWidth()/2f:0);
-                    rect[1]=pos.Y-(s.Centered?a.GetHeight()/2f:0);
+                    transform=s.GlobalTransform;
+                    if(!s.HasCanvasLayer())transform=view*transform;
+                    rect[0]=s.Centered?-a.GetWidth()/2f:0;
+                    rect[1]=s.Centered?-a.GetHeight()/2f:0;
                     rect[2]=a.GetWidth();rect[3]=a.GetHeight();texture=_assets.Get(a);
                     if(s.Material is {} m)
                     {
@@ -356,13 +396,15 @@ namespace Slim2D.Runner
                     paint[0]=paint[1]=paint[2]=(b==_armed||b==_keyArmed?90f:b.HasFocus()?75f:50f)/255f;
                 }
                 else continue;
-                Gpu.s2_draw(_gpu,_assets.Program(key).Handle,texture,rect,paint);
+                affine[0]=transform.X.X;affine[1]=transform.X.Y;affine[2]=transform.Y.X;affine[3]=transform.Y.Y;
+                affine[4]=transform.Origin.X;affine[5]=transform.Origin.Y;
+                Gpu.s2_draw_affine(_gpu,_assets.Program(key).Handle,texture,rect,paint,affine);
             }
             if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");
         }
         public void Dispose()
         {
-            if(_started)SceneLifecycle.Exit(_nodes[0]);
+            _tree?.Dispose();
 #if SLIM2D_AUDIO
             _audio?.Dispose();
 #endif

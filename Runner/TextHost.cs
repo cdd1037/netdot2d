@@ -49,7 +49,15 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
         _labels.Add(label,new(record,font));
         label.LineCount=()=>{Ensure(label);return _labels[label].Lines;};
     }
-    public void Prepare(){foreach(var l in _labels.Keys)Ensure(l);}
+    public void Prepare()
+    {
+        // Keep off-tree instances, but release departed scenes' text surfaces.
+        foreach(var l in _labels.Keys)
+        {
+            if(l.IsFreed){var t=_labels[l].Texture;if(t!=0)Gpu.s2_free_texture(gpu,t);_labels.Remove(l);}
+            else if(l.IsInsideTree())Ensure(l);
+        }
+    }
     public (nint Handle,float[] Tint) Get(Label l)=>(_labels[l].Texture,_labels[l].Record.Color);
     private void Ensure(Label l)
     {

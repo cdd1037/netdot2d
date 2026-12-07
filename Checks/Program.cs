@@ -17,16 +17,48 @@ state.Reset();                 // e.g. lost window focus.
 loop.Tick(root,state,1.0/30);  // exactly 2 physics calls, one release edge.
 Check(!Input.IsActionPressed("go")&&root.ProcessUp==1&&root.FixedUp==1&&root.FixedSteps==4,"reset and fixed cadence");
 state.Mouse(1,true);state.Mouse(1,false); // A short tap between frames retains both edges.
-loop.Tick(root,state,1.0/60);
-Check(root.FireTap==1,"short mouse press/release");
+loop.Tick(root,state,1.0/120);
+Check(root.FireTap==1 && root.FixedFireTap==0 && !Input.IsActionPressed("fire"),"idle short tap with no fixed tick");
+loop.Tick(root,state,1.0/30);
+Check(root.FireTap==1 && root.FixedFireTap==1 && root.FixedSteps==6,"tap persists for exactly one of two fixed ticks");
 root.SetProcess(false);root.SetPhysicsProcess(false);
 loop.Tick(root,state,1.0/60);
-Check(root.FixedSteps==5 && root.Frames==5,"processing disabled");
+Check(root.FixedSteps==6 && root.Frames==6,"processing disabled");
 Console.WriteLine("PASS input edges, multiple bindings, focus reset, short mouse tap and fixed cadence");
+var affine=new Transform2D(.8f,new Vector2(-2,3),.25f,new Vector2(12,14));
+var pivot=new Node2D{Transform=affine};
+var child=new Node2D{Position=new(4,-3),Rotation=-.5f};
+pivot.AddChild(child);
+var checkPoint=new Vector2(0.75f,-6.25f);
+Near(pivot.ToGlobal(checkPoint),affine*checkPoint,"affine setter with skew and reflection");
+Near(child.ToGlobal(checkPoint),affine*(child.Transform*checkPoint),"affine composition");
+Near(child.ToLocal(child.ToGlobal(checkPoint)),checkPoint,"affine inverse");
+child.GlobalPosition=new(26,101);
+Near(child.GlobalPosition,new(26,101),"global position setter");
+using(var tree=new SceneTree(_=>null){ViewportSize=new(320,200)})
+{
+    var old=new Node2D();
+    var camera=new Camera2D{Position=new(30,40),Zoom=new(2,3)};
+    old.AddChild(camera);tree.Start(old);
+    Check(camera.IsCurrent(),"scene camera installed");
+    Near(tree.CanvasTransform*camera.GlobalPosition,new(160,100),"center camera map");
+    var incoming=new Node2D();
+    var next=new Camera2D{Position=new(-5,0)};
+    incoming.AddChild(next);
+    tree.ChangeSceneToPacked(new PackedScene(()=>incoming));
+    Check(!camera.IsCurrent()&&tree.CanvasTransform==Transform2D.Identity,"camera cleared on scene detach");
+    tree.Flush();
+    Check(next.IsCurrent()&&camera.IsFreed,"new scene camera installed");
+    tree.ViewportSize=new(448,264);
+    Near(tree.CanvasTransform*next.GlobalPosition,new(224,132),"viewport resize recenter");
+}
+Console.WriteLine("PASS affine composition/inverse, camera handoff at scene changes, and viewport recenter");
+static void Near(Vector2 actual,Vector2 expected,string what)=>
+    Check(MathF.Abs(actual.X-expected.X)<.0001f&&MathF.Abs(actual.Y-expected.Y)<.0001f,what);
 static void Check(bool ok,string what){if(!ok)throw new InvalidOperationException(what);}
 sealed class Probe:Node
 {
-    public int ProcessDown,ProcessUp,FixedDown,FixedUp,FixedSteps,Frames,FireTap;
+    public int ProcessDown,ProcessUp,FixedDown,FixedUp,FixedSteps,Frames,FireTap,FixedFireTap;
     public override void _Process(double delta)
     {
         if(Engine.IsInPhysicsFrame())throw new InvalidOperationException("process in physics");
@@ -39,6 +71,7 @@ sealed class Probe:Node
     {
         if(!Engine.IsInPhysicsFrame()||Math.Abs(delta-1.0/60)>1e-10)throw new InvalidOperationException("fixed delta");
         FixedSteps++;
+        if(Input.IsActionJustPressed("fire")&&Input.IsActionJustReleased("fire"))FixedFireTap++;
         if(Input.IsActionJustPressed("go"))FixedDown++;
         if(Input.IsActionJustReleased("go"))FixedUp++;
     }

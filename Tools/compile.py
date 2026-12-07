@@ -65,17 +65,17 @@ def stage_source(names,bodies,is_vertex,default=False):
     piece=f"#line {line}\n{body}\n#line 10000\n"
     if is_vertex:
         return HEADER+"""
-layout(set=1,binding=0,std140) uniform Geometry {vec4 s2_rect; vec4 s2_canvas; vec4 s2_values;};
+layout(set=1,binding=0,std140) uniform Geometry {vec4 s2_rect; vec4 s2_canvas; vec4 s2_values; vec4 s2_basis;};
 layout(location=0) out vec2 s2_uv;
 layout(location=1) out vec4 s2_color;
 vec2 VERTEX; vec2 UV; vec4 COLOR;
 """+defs+"void s2_user(){\n"+piece+"""}
 void main(){
  const vec2 corners[6]=vec2[6](vec2(0,0),vec2(1,0),vec2(0,1),vec2(0,1),vec2(1,0),vec2(1,1));
- UV=corners[gl_VertexIndex];VERTEX=UV*s2_rect.zw;COLOR=vec4(1);
+ UV=corners[gl_VertexIndex];VERTEX=s2_rect.xy+UV*s2_rect.zw;COLOR=vec4(1);
  s2_user();
  s2_uv=UV;s2_color=COLOR;
- vec2 p=(VERTEX+s2_rect.xy)/s2_canvas.xy;
+ vec2 p=(mat2(s2_basis.xy,s2_basis.zw)*VERTEX+s2_canvas.zw)/s2_canvas.xy;
  gl_Position=vec4(2*p.x-1,1-2*p.y,0,1);
 }
 """

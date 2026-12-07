@@ -5,28 +5,77 @@ public sealed class ExportAttribute : Attribute;
 
 public readonly record struct Vector2(float X, float Y)
 {
+    public static Vector2 Zero => default;
+    public static Vector2 One => new(1,1);
+    public static Vector2 operator -(Vector2 a, Vector2 b)=>new(a.X-b.X,a.Y-b.Y);
+    public static Vector2 operator *(Vector2 a,float b)=>new(a.X*b,a.Y*b);
     public static Vector2 operator +(Vector2 a,Vector2 b)=>new(a.X+b.X,a.Y+b.Y);
 }
 
 public static class GD
 {
     public static void Print(string message)=>Console.WriteLine(message);
+    public static T? Load<T>(string path) where T:class=>ResourceLoader.Load<T>(path);
 }
 
 public class Node
 {
-    public string Name {get;private set;}="";
+    public string Name {get;set;}="";
+    internal SceneTree? Tree;
+    internal bool Freed,Queued;
+    public SceneTree? GetTree()=>Tree;
+    public bool IsInsideTree()=>Tree is not null;
+    public bool IsQueuedForDeletion()=>Queued;
+    public bool IsFreed=>Freed;
+    public int GetChildCount()=>_children.Count;
     public Node? Parent {get;private set;}
     public Node? GetParent()=>Parent;
     public T? GetParent<T>() where T:Node=>Parent as T;
-    public IReadOnlyList<Node> Children=>_children;
+    public IReadOnlyList<Node> Children=>_snapshot??=_children.ToArray();
+    private Node[]? _snapshot;
     private readonly List<Node> _children=[];
     internal bool ReadyNotified;
     public void Attach(string name,Node? parent)
     {
-        if(string.IsNullOrEmpty(name)||name.Contains('/')||Name!=""||parent?._children.Any(c=>c.Name==name)==true)
+        if(Freed||Parent is not null||Tree is not null||string.IsNullOrEmpty(name)||name.Contains('/')||
+           parent?._children.Any(c=>c.Name==name)==true)
             throw new InvalidOperationException($"Invalid child name or attachment: {name}");
-        Name=name; Parent=parent; parent?._children.Add(this);
+        for(var p=parent;p is not null;p=p.Parent)if(p==this)throw new InvalidOperationException("node cycle");
+        Name=name;Parent=parent;
+        if(parent is not null){parent._children.Add(this);parent._snapshot=null;}
+    }
+    public void AddChild(Node child)
+    {
+        ArgumentNullException.ThrowIfNull(child);
+        string name=string.IsNullOrEmpty(child.Name)?child.GetType().Name:child.Name;
+        string unique=name;
+        for(int n=2;_children.Any(c=>c.Name==unique);n++)unique=$"{name}{n}";
+        child.Attach(unique,this);
+        if(Tree is {} tree)
+        {
+            tree.Changed();
+            tree.PrepareAttach?.Invoke(child);
+            SceneLifecycle.Start(child,tree);
+        }
+    }
+    public void RemoveChild(Node child)
+    {
+        if(child.Parent!=this)throw new InvalidOperationException("not a child");
+        if(Tree is {} tree){SceneLifecycle.Exit(child);tree.Changed();}
+        _children.Remove(child);_snapshot=null;child.Parent=null;
+    }
+    public void QueueFree()
+    {
+        if(Queued||Freed)return;
+        var target=Tree??SceneTree.Active??throw new InvalidOperationException("no active scene tree");
+        Queued=true;target.Queue(this);
+    }
+    internal void Release()
+    {
+        if(Freed)return;
+        if(Parent is {} p)p.RemoveChild(this);else if(Tree is not null)SceneLifecycle.Exit(this);
+        foreach(var child in Children){child.Parent=null;child.Release();}
+        _children.Clear();_snapshot=null;Freed=true;Queued=false;
     }
     public T GetNode<T>(string path) where T:Node
     {
@@ -49,31 +98,37 @@ public class Node
     public bool IsPhysicsProcessing()=>WantsPhysics;
 }
 
-public static class SceneLifecycle
+internal static class SceneLifecycle
 {
-    public static void Start(Node root)
+    internal static void Start(Node root,SceneTree tree)
     {
-        Enter(root); Ready(root);
+        Enter(root,tree);Ready(root,tree);
     }
-    private static void Enter(Node node)
+    private static void Enter(Node node,SceneTree tree)
     {
+        if(node.Tree==tree)return;
+        node.Tree=tree;
+        if(node is Camera2D camera)tree.AddCamera(camera);
         node._EnterTree();
-        foreach(var n in node.Children)Enter(n);
+        foreach(var n in node.Children)if(n.Parent==node)Enter(n,tree);
     }
-    private static void Ready(Node node)
+    private static void Ready(Node node,SceneTree tree)
     {
-        foreach(var n in node.Children)Ready(n);
-        if(!node.ReadyNotified){node.ReadyNotified=true;node._Ready();}
+        foreach(var n in node.Children)if(n.Parent==node&&n.Tree==tree)Ready(n,tree);
+        if(node.Tree==tree&&!node.ReadyNotified){node.ReadyNotified=true;node._Ready();}
     }
-    public static void Exit(Node node)
+    internal static void Exit(Node node)
     {
-        for(int i=node.Children.Count-1;i>=0;i--)Exit(node.Children[i]);
+        var children=node.Children;
+        for(int i=children.Count-1;i>=0;i--)
+            if(children[i].Parent==node&&children[i].Tree==node.Tree)Exit(children[i]);
         node._ExitTree();
+        if(node is Camera2D camera)node.Tree?.RemoveCamera(camera);
+        node.Tree=null;
     }
 }
 
 public class CanvasLayer : Node { public int Layer {get;set;} }
-public class Node2D : Node { public Vector2 Position {get;set;} }
 public sealed class Texture2D(string asset,int width,int height)
 {
     public string Asset {get;}=asset;

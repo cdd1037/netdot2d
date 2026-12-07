@@ -40,3 +40,11 @@ cd ./dist/full && ./Slim2D.Runner ./pack
 ### 游戏基础：输入和帧循环
 
 已导出 project.godot 中声明的 InputMap，支持常用逻辑键、物理键、左/右/中鼠标键；实现按住、按下/松开边沿、GetAxis/GetVector、窗口失焦清理。固定步长独立于显示帧，可运行无物理引擎的 _PhysicsProcess；限制积压，过载时不追完历史步长。手柄、触摸、组合修饰键和默认未声明的 ui_* 动作尚未同步。Checks 项目验证细粒度语义，input_x11.py 用隔离 X11 窗口测试官方与独立 JIT 实际键鼠。
+
+场景基础已补：导出命令可在入口场景和输出目录后附加需要动态加载的 res://*.tscn，运行端可用 GD.Load<PackedScene>()、Instantiate、AddChild、QueueFree、Callable.CallDeferred 和 SceneTree.ChangeSceneToFile。未显式打包的场景不在运行端解析。测试以同一份 C# 跑标题页、独立对象实例、延迟删除、连续覆盖待切换场景、关卡重开。Node 是小范围兼容，不支持任意资源动态解析、反射方法名调用或完整通知系统。
+
+### 游戏基础：Node2D 与 Camera2D
+
+Node2D 支持父子仿射变换（平移、旋转、缩放、斜切），支持坐标互转及设置世界位置。Sprite2D 在本地坐标执行 shader 顶点代码，再应用节点和相机矩阵。Camera2D 支持父节点跟随、缩放、偏移、中心或左上角锚点、可选旋转和当前相机切换；CanvasLayer 上的 HUD 独立于相机。首轮未接平滑、边界限制、拖拽边距和自定义 Viewport。当前按逻辑视口大小计算，不改变字体的实际栅格分辨率。
+
+GPU 几何接口已更新，旧资源包需用新版导出器重导，GPU shim 需重编；SDL 本身可沿用。运行 `Checks/camera_x11.sh` 可用同一份 C# 与官方 Godot 做相机坐标和画面对照。

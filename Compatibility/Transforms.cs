@@ -1,0 +1,111 @@
+namespace Godot;
+
+public readonly record struct Transform2D(Vector2 X, Vector2 Y, Vector2 Origin)
+{
+    public static Transform2D Identity => new(new(1,0),new(0,1),default);
+    public Transform2D(float rotation,Vector2 scale,float skew,Vector2 position) : this(
+        Direction(rotation)*scale.X,Perpendicular(rotation+skew)*scale.Y,position) {}
+    public Transform2D(float rotation,Vector2 position) : this(rotation,Vector2.One,0,position) {}
+    private static Vector2 Direction(float angle)=>new(MathF.Cos(angle),MathF.Sin(angle));
+    private static Vector2 Perpendicular(float angle)=>new(-MathF.Sin(angle),MathF.Cos(angle));
+    public float Determinant()=>X.X*Y.Y-X.Y*Y.X;
+    public Vector2 BasisXform(Vector2 v)=>X*v.X+Y*v.Y;
+    public static Vector2 operator *(Transform2D a,Vector2 point)=>a.BasisXform(point)+a.Origin;
+    public static Transform2D operator *(Transform2D a,Transform2D b)=>
+        new(a.BasisXform(b.X),a.BasisXform(b.Y),a*b.Origin);
+    public Transform2D AffineInverse()
+    {
+        float inv=1/Determinant();
+        var basis=new Transform2D(new(Y.Y*inv,-X.Y*inv),new(-Y.X*inv,X.X*inv),default);
+        return basis with {Origin=basis.BasisXform(Origin)*-1};
+    }
+}
+
+public class Node2D : Node
+{
+    public Vector2 Position {get;set;}
+    public float Rotation {get;set;}
+    public float RotationDegrees {get=>Rotation*(180/MathF.PI);set=>Rotation=value*(MathF.PI/180);}
+    private Vector2 _scale=Vector2.One;
+    public Vector2 Scale
+    {
+        get=>_scale;
+        set=>_scale=new(Nonzero(value.X),Nonzero(value.Y));
+    }
+    public float Skew {get;set;}
+    private static float Nonzero(float x)=>MathF.Abs(x)<0.00001f?(x<0?-0.00001f:0.00001f):x;
+    public Transform2D Transform
+    {
+        get=>new(Rotation,Scale,Skew,Position);
+        set
+        {
+            var x=value.X;var y=value.Y;
+            float sign=value.Determinant()<0?-1:1;
+            Rotation=MathF.Atan2(x.Y,x.X);
+            Scale=new(MathF.Sqrt(x.X*x.X+x.Y*x.Y),sign*MathF.Sqrt(y.X*y.X+y.Y*y.Y));
+            Skew=MathF.Atan2(sign*(x.X*y.Y-x.Y*y.X),sign*(x.X*y.X+x.Y*y.Y))-MathF.PI/2;
+            Position=value.Origin;
+        }
+    }
+    // A plain Node or CanvasLayer breaks transform inheritance, as in Godot.
+    public Transform2D GlobalTransform
+    {
+        get=>Parent is Node2D p?p.GlobalTransform*Transform:Transform;
+        set=>Transform=Parent is Node2D p?p.GlobalTransform.AffineInverse()*value:value;
+    }
+    public Vector2 GlobalPosition
+    {
+        get=>GlobalTransform.Origin;
+        set=>Position=Parent is Node2D p?p.ToLocal(value):value;
+    }
+    public float GlobalRotation
+    {
+        get {var x=GlobalTransform.X;return MathF.Atan2(x.Y,x.X);}
+    }
+    public Vector2 ToGlobal(Vector2 point)=>GlobalTransform*point;
+    public Vector2 ToLocal(Vector2 point)=>GlobalTransform.AffineInverse()*point;
+    public Transform2D GetCanvasTransform()
+    {
+        return HasCanvasLayer()?Transform2D.Identity:Tree?.CanvasTransform??Transform2D.Identity;
+    }
+    public bool HasCanvasLayer()
+    {
+        for(var n=Parent;n is not null;n=n.Parent)
+            if(n is CanvasLayer)return true;
+        return false;
+    }
+    public Transform2D GetGlobalTransformWithCanvas()=>GetCanvasTransform()*GlobalTransform;
+}
+
+public class Camera2D : Node2D
+{
+    public enum AnchorModeEnum { FixedTopLeft,DragCenter }
+    public AnchorModeEnum AnchorMode {get;set;}=AnchorModeEnum.DragCenter;
+    public Vector2 Offset {get;set;}
+    public bool IgnoreRotation {get;set;}=true;
+    private Vector2 _zoom=Vector2.One;
+    public Vector2 Zoom
+    {
+        get=>_zoom;
+        set
+        {
+            if(!float.IsFinite(value.X)||!float.IsFinite(value.Y)||MathF.Abs(value.X)<0.00001f||MathF.Abs(value.Y)<0.00001f)
+                throw new ArgumentException("Camera2D.Zoom must be finite and nonzero");
+            _zoom=value;
+        }
+    }
+    private bool _enabled=true;
+    public bool Enabled {get=>_enabled;set{if(_enabled==value)return;_enabled=value;Tree?.SelectCamera();}}
+    public bool IsCurrent()=>Tree?.Camera==this;
+    public void MakeCurrent()=>Tree?.MakeCurrent(this);
+    public Vector2 GetTargetPosition()=>GlobalPosition;
+    public Vector2 GetScreenCenterPosition()=>
+        Tree is {} tree?ScreenToWorld(tree.ViewportSize)*(tree.ViewportSize*0.5f):default;
+    public void ForceUpdateScroll(){} // Canvas transforms are computed from current node state on access.
+    internal Transform2D View(Vector2 size)=>ScreenToWorld(size).AffineInverse();
+    private Transform2D ScreenToWorld(Vector2 size)
+    {
+        var map=new Transform2D(IgnoreRotation?0:GlobalRotation,new(1/Zoom.X,1/Zoom.Y),0,GlobalPosition+Offset);
+        return AnchorMode==AnchorModeEnum.FixedTopLeft?map:map with {Origin=map.Origin-map.BasisXform(size*0.5f)};
+    }
+}

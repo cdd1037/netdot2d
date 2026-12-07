@@ -123,13 +123,13 @@ public sealed class FrameLoop
     private static void Dispatch(Node root,ActionState input,double delta,bool physics)
     {
         input.Enter(physics);
-        try {Walk(root,delta,physics);}
+        try {Walk(root,root.Tree,delta,physics);}
         finally{input.Leave();}
     }
-    private static void Walk(Node n,double delta,bool physics)
+    private static void Walk(Node n,SceneTree? tree,double delta,bool physics)
     {
         if(physics) {if(n.WantsPhysics)n._PhysicsProcess(delta);}
         else if(n.WantsProcess)n._Process(delta);
-        foreach(var child in n.Children)Walk(child,delta,physics);
+        if(n.Tree==tree)foreach(var child in n.Children)if(child.Parent==n&&child.Tree==tree)Walk(child,tree,delta,physics);
     }
 }
