@@ -1,0 +1,14 @@
+config_version=5
+[application]
+config/name="Slim2D dual-target demo"
+run/main_scene="res://Mainline.tscn"
+config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
+[display]
+window/size/viewport_width=320
+window/size/viewport_height=200
+[dotnet]
+project/assembly_name="Demo"
+[rendering]
+renderer/rendering_method="gl_compatibility"
+textures/default_filters/use_nearest_mipmap_filter=false
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)

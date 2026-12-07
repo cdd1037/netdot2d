@@ -1,0 +1,8 @@
+.godot/
+bin/
+obj/
+*.uid
+*.import
+dist/
+
+.slim-cache/

@@ -1,0 +1,278 @@
+using Godot;
+using Slim2D.Pack;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+public partial class Export : Node
+{
+    private readonly SortedDictionary<string,SortedDictionary<string,string>> _scripts = new(StringComparer.Ordinal);
+    private readonly List<NodeRecord> _nodes=[];
+    private string _out = "";
+    public override void _Ready()
+    {
+        try
+        {
+            var args=OS.GetCmdlineUserArgs();
+            if(args.Length!=2 || !args[0].StartsWith("res://",StringComparison.Ordinal))
+                throw new ArgumentException("Usage: -- res://Main.tscn OUTPUT_DIRECTORY");
+            _out=Path.GetFullPath(args[1]);
+            if(Directory.Exists(_out) && Directory.EnumerateFileSystemEntries(_out).Any())
+                throw new IOException("Output directory must be empty");
+            Directory.CreateDirectory(_out);
+            var scene=ResourceLoader.Load<PackedScene>(args[0]) ?? throw new IOException(args[0]);
+            CheckScene(scene.GetState(), new());
+            // Resolve inheritance / overrides with the reference engine, without entering its tree.
+            var root=scene.Instantiate();
+            try { CheckProperties(scene.GetState(),root,new()); Visit(root,-1,args[0]); } finally { root.Free(); }
+            var pack=new ScenePack(2,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
+                (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),_nodes.ToArray());
+            File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
+            WriteBindings();
+            GD.Print($"PACK nodes={_nodes.Count} scripts={_scripts.Count}");
+            GetTree().Quit();
+        }
+        catch(Exception e){ GD.PushError(e.Message); GetTree().Quit(1); }
+    }
+    private static void CheckScene(SceneState s,HashSet<ulong> seen)
+    {
+        if(!seen.Add(s.GetInstanceId()))return;
+        if(s.GetConnectionCount()!=0)throw new InvalidDataException($"{s.GetPath()}: editor-wired signals are unsupported; connect from C#");
+        if(s.GetBaseSceneState() is { } b)CheckScene(b,seen);
+        for(int i=0;i<s.GetNodeCount();i++)
+        {
+            if(s.GetNodeInstance(i) is { } p)CheckScene(p.GetState(),seen);
+            for(int j=0;j<s.GetNodePropertyCount(i);j++)
+            {
+                string name=s.GetNodePropertyName(i,j);
+                var value=s.GetNodePropertyValue(i,j);
+                if(name=="script" && value.VariantType!=Variant.Type.Nil && value.AsGodotObject() is not CSharpScript)
+                    throw new InvalidDataException($"{s.GetPath()}:{s.GetNodePath(i)}: only C# scripts are supported");
+            }
+        }
+    }
+    private static void CheckProperties(SceneState s,Node root,HashSet<(ulong,ulong)> seen)
+    {
+        if(!seen.Add((s.GetInstanceId(),root.GetInstanceId())))return;
+        if(s.GetBaseSceneState() is { } b)CheckProperties(b,root,seen);
+        for(int i=0;i<s.GetNodeCount();i++)
+        {
+            var path=s.GetNodePath(i);
+            var node=root.GetNodeOrNull<Node>(path)??throw new InvalidDataException($"{s.GetPath()}:{path}: missing node");
+            if(s.GetNodeInstance(i) is { } p)CheckProperties(p.GetState(),node,seen);
+            for(int j=0;j<s.GetNodePropertyCount(i);j++)
+            {
+                string n=s.GetNodePropertyName(i,j);
+                bool known=n=="script" || node switch
+                {
+                    Sprite2D => n is "position" or "texture" or "centered" or "material",
+                    Node2D => n=="position",
+                    CanvasLayer => n=="layer",
+                    AudioStreamPlayer => n is "stream" or "volume_db",
+                    Control => n is "anchor_left" or "anchor_top" or "anchor_right" or "anchor_bottom" or
+                        "offset_left" or "offset_top" or "offset_right" or "offset_bottom" or
+                        "layout_mode" or "anchors_preset" or "custom_minimum_size" or "focus_mode" or
+                        "size_flags_horizontal" or "size_flags_vertical" or "size_flags_stretch_ratio" ||
+                        (n=="mouse_filter" && s.GetNodePropertyValue(i,j).AsInt64()==2) ||
+                        (node is BoxContainer && n=="theme_override_constants/separation") ||
+                        (node is Button && n=="text" && s.GetNodePropertyValue(i,j).AsString()=="") ||
+                        (node is Label && n is "text" or "horizontal_alignment" or "vertical_alignment" or "autowrap_mode" or
+                          "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or
+                          "theme_override_constants/line_spacing" or "theme_override_colors/font_color"),
+                    _=>false
+                };
+                if(!known && node.GetType().GetProperty(n,BindingFlags.Public|BindingFlags.Instance)?.IsDefined(typeof(ExportAttribute),true)!=true)
+                    throw new InvalidDataException($"{s.GetPath()}:{path}: unsupported property {n}");
+            }
+        }
+    }
+    private void Visit(Node n,int parent,string path)
+    {
+        string here=$"{path}/{n.Name}";
+        string kind=n.GetClass();
+        if(kind is not ("Node2D" or "Sprite2D" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "Label" or "AudioStreamPlayer"))
+            throw new InvalidDataException($"{here}: unsupported node {kind}");
+        if(n is Control && parent>=0 && n.GetParent() is not (CanvasLayer or Control))
+            throw new InvalidDataException($"{here}: Control requires a Control or CanvasLayer parent");
+        string? script=null;
+        var fields=new Dictionary<string,ExportField>(StringComparer.Ordinal);
+        if(n.GetScript().AsGodotObject() is Script source)
+        {
+            if(source is not CSharpScript)throw new InvalidDataException($"{here}: only C# scripts are supported");
+            var type=n.GetType();
+            script=type.FullName ?? throw new InvalidDataException(here);
+            if(!script.Split('.').All(IsId)||type.GetConstructor(Type.EmptyTypes) is null || type.IsAbstract || !type.IsPublic)
+                throw new InvalidDataException($"{here}: unsupported C# script class {script}");
+            if(type.GetFields(BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance).Any(f=>f.IsDefined(typeof(ExportAttribute),true)))
+                throw new InvalidDataException($"{here}: [Export] fields not supported; use a public property");
+            var map=new SortedDictionary<string,string>(StringComparer.Ordinal);
+            foreach(var prop in type.GetProperties(BindingFlags.Public|BindingFlags.Instance)
+                         .Where(p=>p.IsDefined(typeof(ExportAttribute),true)).OrderBy(p=>p.Name,StringComparer.Ordinal))
+            {
+                if(!IsId(prop.Name)||prop.SetMethod?.IsPublic!=true)
+                    throw new InvalidDataException($"{here}: unsupported export setter {prop.Name}");
+                object? v=prop.GetValue(n);
+                if(prop.PropertyType==typeof(int))
+                {
+                    fields.Add(prop.Name,new("int",(int)v!,null));map.Add(prop.Name,"Number");
+                }
+                else if(prop.PropertyType==typeof(Texture2D))
+                {
+                    fields.Add(prop.Name,new("texture",0,Asset((Texture2D?)v,here)));map.Add(prop.Name,"Texture");
+                }
+                else throw new InvalidDataException($"{here}:{prop.Name}: unsupported C# export type {prop.PropertyType.Name}");
+            }
+            _scripts.TryAdd(script,map);
+        }
+        Vector2 pos = n is Node2D n2 ? n2.Position : n is Button b ? b.Position : Vector2.Zero;
+        Vector2 size = n is Button btn ? btn.Size : Vector2.Zero;
+        int index=_nodes.Count;
+        _nodes.Add(new(parent,n.Name,kind,script,pos.X,pos.Y,size.X,size.Y,n is CanvasLayer layer?layer.Layer:0,
+            n is Sprite2D s ? Asset(s.Texture,here) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D sp ? ReadMaterial(sp,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c) : null,n is Label l?ReadLabel(l,here):null));
+        foreach(var child in n.GetChildren())Visit(child,index,here);
+    }
+    private string? Asset(Texture2D? t,string here)
+    {
+        if(t is null)return null;
+        string p=t.ResourcePath;
+        if(!p.StartsWith("res://",StringComparison.Ordinal) || !p.EndsWith(".png",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"{here}: texture must be external PNG: {p}");
+        // CPU decode via Godot. The narrow profile does not reproduce arbitrary texture import transformations.
+        using var options=new ConfigFile();
+        if(options.Load(p+".import")!=Error.Ok || options.GetValue("remap","importer","").AsString()!="texture")
+            throw new InvalidDataException($"{here}: missing texture import metadata for {p}");
+        foreach(var (key,expected) in TextureImportProfile)
+            if(options.GetValue("params",key).ToString()!=expected)
+                throw new InvalidDataException($"{here}: unsupported import setting {p}:{key}");
+        using var image=new Image();
+        if(image.LoadPngFromBuffer(Godot.FileAccess.GetFileAsBytes(p))!=Error.Ok || image.IsEmpty() || image.GetWidth()!=t.GetWidth() || image.GetHeight()!=t.GetHeight())
+            throw new InvalidDataException($"{here}: unsupported imported texture dimensions: {p}");
+        image.Convert(Image.Format.Rgba8);
+        byte[] pixels=image.GetData();
+        byte[] rgba=new byte[8+pixels.Length];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(rgba,image.GetWidth());
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(rgba.AsSpan(4),image.GetHeight());
+        pixels.CopyTo(rgba,8);
+        string name=Convert.ToHexString(SHA256.HashData(rgba)).ToLowerInvariant()+".rgba";
+        string d=Path.Combine(_out,"textures"); Directory.CreateDirectory(d);
+        File.WriteAllBytes(Path.Combine(d,name),rgba);
+        return name;
+    }
+    private LabelRecord ReadLabel(Label l,string here)
+    {
+        string path=l.GetThemeFont("font").ResourcePath;
+        if(!path.StartsWith("res://",StringComparison.Ordinal)||
+           !path.EndsWith(".ttf",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"{here}: Label needs an explicit external TTF font");
+        int px=l.GetThemeFontSize("font_size");
+        if(px is <6 or >128 || (int)l.HorizontalAlignment is <0 or >2 || (int)l.VerticalAlignment is <0 or >2)
+            throw new InvalidDataException($"{here}: unsupported font size or alignment");
+        byte[] bytes=Godot.FileAccess.GetFileAsBytes(path);
+        if(bytes.Length==0)throw new InvalidDataException($"{here}: missing font {path}");
+        string key=Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()+".ttf";
+        string dir=Path.Combine(_out,"fonts"); Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir,key),bytes);
+        var c=l.GetThemeColor("font_color");
+        return new(l.Text,key,px,l.GetThemeConstant("line_spacing"),(int)l.AutowrapMode,
+            (int)l.HorizontalAlignment,(int)l.VerticalAlignment,[c.R,c.G,c.B,c.A]);
+    }
+    private static UiRecord ReadUi(Control c)
+    {
+        Vector2 minimum=c is BoxContainer ? c.CustomMinimumSize : c.GetCombinedMinimumSize();
+        return new([c.AnchorLeft,c.AnchorTop,c.AnchorRight,c.AnchorBottom],
+            [c.OffsetLeft,c.OffsetTop,c.OffsetRight,c.OffsetBottom],minimum.X,minimum.Y,
+            (int)c.SizeFlagsHorizontal,(int)c.SizeFlagsVertical,c.SizeFlagsStretchRatio,(int)c.FocusMode,
+            c is BoxContainer b ? b.GetThemeConstant("separation") : 0);
+    }
+    private AudioRecord ReadAudio(AudioStreamPlayer a,string here)
+    {
+        var s=a.Stream;
+        if(s is null)return new(null,null,0,0,false,0,0,0,a.VolumeDb);
+        if(s is AudioStreamWav wav)
+        {
+            if(wav.Format==AudioStreamWav.FormatEnum.Format16Bits)return Wav(wav,here,a.VolumeDb);
+            string path=wav.ResourcePath;
+            if(path.StartsWith("res://")&&path.EndsWith(".wav",StringComparison.OrdinalIgnoreCase))
+            {
+                using var cfg=new ConfigFile();
+                if(cfg.Load(path+".import")==Error.Ok)
+                {
+                    var options=new Godot.Collections.Dictionary();
+                    foreach(string key in cfg.GetSectionKeys("params"))options[key]=cfg.GetValue("params",key);
+                    options["compress/mode"]=0;
+                    using var pcm=AudioStreamWav.LoadFromBuffer(Godot.FileAccess.GetFileAsBytes(path),options);
+                    if(pcm is not null)return Wav(pcm,here,a.VolumeDb);
+                }
+            }
+        }
+        if(s is AudioStreamOggVorbis ogg && ogg.ResourcePath.StartsWith("res://") &&
+            ogg.ResourcePath.EndsWith(".ogg",StringComparison.OrdinalIgnoreCase))
+            return new(AudioFile(Godot.FileAccess.GetFileAsBytes(ogg.ResourcePath),"ogg"),"ogg",0,0,
+                       ogg.Loop,0,0,ogg.LoopOffset,a.VolumeDb);
+        throw new InvalidDataException($"{here}: only 16-bit PCM WAV and external Ogg Vorbis are supported");
+    }
+    private AudioRecord Wav(AudioStreamWav wav,string here,float volume)
+    {
+        if(wav.Format!=AudioStreamWav.FormatEnum.Format16Bits ||
+            wav.LoopMode is not (AudioStreamWav.LoopModeEnum.Disabled or AudioStreamWav.LoopModeEnum.Forward))
+            throw new InvalidDataException($"{here}: only PCM16 and forward WAV loops are supported");
+        return new(AudioFile(wav.Data,"pcm16"),"pcm16",wav.MixRate,wav.Stereo?2:1,
+                   wav.LoopMode==AudioStreamWav.LoopModeEnum.Forward,wav.LoopBegin,wav.LoopEnd,0,volume);
+    }
+    private string AudioFile(byte[] bytes,string ext)
+    {
+        if(bytes.Length==0)throw new InvalidDataException("empty audio asset");
+        string name=Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()+"."+ext;
+        string dir=Path.Combine(_out,"audio");Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir,name),bytes);return name;
+    }
+    private MaterialRecord? ReadMaterial(Sprite2D s,string here)
+    {
+        if(s.Material is null)return null;
+        if(s.Centered || s.Material is not ShaderMaterial {Shader:{} shader} mat)
+            throw new InvalidDataException($"{here}: only ShaderMaterial on uncentered Sprite2D is supported");
+        string path=shader.ResourcePath;
+        if(!path.StartsWith("res://",StringComparison.Ordinal) || !path.EndsWith(".gdshader",StringComparison.Ordinal))
+            throw new InvalidDataException($"{here}: shader must be an external .gdshader");
+        byte[] src=Godot.FileAccess.GetFileAsBytes(path);
+        if(src.Length==0)throw new InvalidDataException($"{here}: empty shader {path}");
+        string key=Convert.ToHexString(SHA256.HashData(src)).ToLowerInvariant();
+        string dir=Path.Combine(_out,"shader-source"); Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir,key+".gdshader"),src);
+        File.WriteAllText(Path.Combine(dir,key+".path"),path);
+        var values=new Dictionary<string,float>(StringComparer.Ordinal);
+        foreach(var item in shader.GetShaderUniformList())
+        {
+            var u=item.AsGodotDictionary();
+            var name=u["name"].AsString();
+            if(u["type"].AsInt64()!=(int)Variant.Type.Float)
+                throw new InvalidDataException($"{here}:{path}: only float shader uniforms supported: {name}");
+            var value=mat.GetShaderParameter(name);
+            if(value.VariantType!=Variant.Type.Nil)values[name]=(float)value.AsDouble();
+        }
+        return new(key,values);
+    }
+    private static readonly (string,string)[] TextureImportProfile = [
+        ("compress/mode","0"), ("compress/normal_map","0"), ("compress/channel_pack","0"),
+        ("mipmaps/generate","false"), ("roughness/mode","0"), ("process/premult_alpha","false"),
+        ("process/normal_map_invert_y","false"), ("process/size_limit","0"),
+        ("process/channel_remap/red","0"), ("process/channel_remap/green","1"),
+        ("process/channel_remap/blue","2"), ("process/channel_remap/alpha","3")];
+    private static bool IsId(string s)=>s.Length>0 && (char.IsAsciiLetter(s[0])||s[0]=='_') &&
+        s.All(c=>char.IsAsciiLetterOrDigit(c)||c=='_');
+    private void WriteBindings()
+    {
+        using var writer=File.CreateText(Path.Combine(_out,"Bindings.g.cs"));
+        writer.WriteLine("#nullable enable\nusing System.IO;\nusing Godot;\nusing Slim2D.Pack;\nnamespace Slim2D.Runner;\ninternal static class Bindings {\n public static Node Create(NodeRecord r, Assets a) {\n switch(r.Script) {");
+        foreach(var (script,fields) in _scripts)
+        {
+            writer.WriteLine($"case \"{script}\": {{ var n=new global::{string.Join('.',script.Split('.').Select(s=>"@"+s))}();");
+            foreach(var (property,kind) in fields)
+                writer.WriteLine(kind=="Number"
+                    ? $" n.@{property}=r.Fields[\"{property}\"].Number;"
+                    : $" n.@{property}=a.Load(r.Fields[\"{property}\"].Asset);");
+            writer.WriteLine(" return n; }");
+        }
+        writer.WriteLine("default: throw new InvalidDataException(r.Name+\": unknown script \"+r.Script);\n }\n }\n}");
+    }
+}

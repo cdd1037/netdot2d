@@ -1,0 +1,12 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://Base.tscn" id="1"]
+[ext_resource type="Texture2D" path="res://assets/skin.png" id="2"]
+
+[node name="Player" instance=ExtResource("1")]
+position = Vector2(32, 24)
+Step = 17
+Skin = ExtResource("2")
+
+[node name="Sprite" parent="." index="0"]
+position = Vector2(40, 28)

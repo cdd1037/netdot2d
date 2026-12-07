@@ -1,0 +1,143 @@
+#if SLIM2D_TEXT
+using Godot;
+using Slim2D.Pack;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Slim2D.Runner;
+internal static unsafe partial class FontNative
+{
+    private const string Lib="slim2d_text";
+    [LibraryImport(Lib)] internal static partial nint s2_font_open(byte* source,int bytes,int point);
+    [LibraryImport(Lib)] internal static partial void s2_font_close(nint font);
+    [LibraryImport(Lib)] internal static partial void s2_font_metrics(nint font,out int asc,out int desc);
+    [LibraryImport(Lib)] internal static partial int s2_font_measure(nint font,byte* text,int bytes);
+    [LibraryImport(Lib)] internal static partial int s2_font_paint(nint font,byte* text,int bytes,int x,int y,int w,int h,byte* rgba);
+}
+
+internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):IDisposable
+{
+    private readonly Dictionary<(string,int),nint> _fonts=[];
+    private readonly Dictionary<Label,LabelState> _labels=[];
+    private sealed class LabelState(LabelRecord record,nint font)
+    {
+        public LabelRecord Record=record;
+        public nint Font=font,Texture;
+        public (string Text,int Width,int Height,int Wrap,int Horizontal,int Vertical)? Layout;
+        public int Lines;
+    }
+    public void Bind(Label label,LabelRecord record)
+    {
+        if(record.Size is <6 or >128 || record.Color.Length!=4||record.Color.Any(c=>!float.IsFinite(c)) ||
+           record.Spacing is <0 or >64 || record.Wrap is <0 or >3 ||
+           record.Horizontal is <0 or >2||record.Vertical is <0 or >2)
+            throw new InvalidDataException("invalid Label settings");
+        var key=record.Font;
+        if(key.Length!=68||!key.EndsWith(".ttf",StringComparison.Ordinal)||key[..64].Any(c=>!char.IsAsciiHexDigitLower(c)))
+            throw new InvalidDataException("invalid font key");
+        if(!_fonts.TryGetValue((key,record.Size),out nint font))
+        {
+            byte[] data=File.ReadAllBytes(Path.Combine(directory,"fonts",key));
+            fixed(byte* p=data)font=FontNative.s2_font_open(p,data.Length,record.Size);
+            if(font==0)throw new InvalidDataException($"font could not be loaded: {key}");
+            _fonts.Add((key,record.Size),font);
+        }
+        label.Text=record.Text;label.AutowrapMode=(TextServer.AutowrapMode)record.Wrap;
+        label.HorizontalAlignment=(HorizontalAlignment)record.Horizontal;
+        label.VerticalAlignment=(VerticalAlignment)record.Vertical;
+        _labels.Add(label,new(record,font));
+        label.LineCount=()=>{Ensure(label);return _labels[label].Lines;};
+    }
+    public void Prepare(){foreach(var l in _labels.Keys)Ensure(l);}
+    public (nint Handle,float[] Tint) Get(Label l)=>(_labels[l].Texture,_labels[l].Record.Color);
+    private void Ensure(Label l)
+    {
+        var state=_labels[l];
+        var layout=(Text:l.Text,Width:(int)MathF.Ceiling(l.Size.X),Height:(int)MathF.Ceiling(l.Size.Y),
+            Wrap:(int)l.AutowrapMode,Horizontal:(int)l.HorizontalAlignment,Vertical:(int)l.VerticalAlignment);
+        if(state.Layout==layout)return;
+        if(layout.Text.Length>4096 || layout.Width is <0 or >4096 || layout.Height is <0 or >4096 ||
+            (long)layout.Width*layout.Height>4194304)throw new InvalidDataException("Label exceeds text profile");
+        var lines=Wrap(layout.Text,layout.Width,layout.Wrap,state.Font);
+        if(state.Texture!=0){Gpu.s2_free_texture(gpu,state.Texture);state.Texture=0;}
+        state.Lines=lines.Count;
+        if(layout.Width>0&&layout.Height>0&&layout.Text.Length>0)
+        {
+            FontNative.s2_font_metrics(state.Font,out int asc,out int desc);
+            int step=asc+desc+state.Record.Spacing,total=step*lines.Count-state.Record.Spacing;
+            int spare=Math.Max(0,layout.Height-total);
+            int y=asc+(layout.Vertical==1?spare/2:layout.Vertical==2?spare:0);
+            byte[] rgba=new byte[4*layout.Width*layout.Height];int missing=0;
+            fixed(byte* pixels=rgba)
+            foreach(string line in lines)
+            {
+                var text=Encoding.UTF8.GetBytes(line);
+                fixed(byte* p=text)
+                {
+                    int width=(FontNative.s2_font_measure(state.Font,p,text.Length)+63)/64;
+                    int gap=Math.Max(0,layout.Width-width);
+                    int x=layout.Horizontal==1?gap/2:layout.Horizontal==2?gap:0;
+                    missing+=FontNative.s2_font_paint(state.Font,p,text.Length,x,y,layout.Width,layout.Height,pixels);
+                }
+                y+=step;
+            }
+            if(missing!=0)Console.Error.WriteLine($"Label {l.Name}: {missing} glyphs absent in explicit font");
+            state.Texture=assets.CreateTexture(layout.Width,layout.Height,rgba);
+        }
+        state.Layout=layout;
+    }
+    private static int Measure(nint font,string text)
+    {
+        byte[] bytes=Encoding.UTF8.GetBytes(text);
+        fixed(byte* b=bytes)return FontNative.s2_font_measure(font,b,bytes.Length);
+    }
+    private static List<string> Wrap(string text,int width,int mode,nint font)
+    {
+        List<string> result=[];
+        foreach(string line in text.Replace("\r\n","\n",StringComparison.Ordinal).Split('\n'))
+        {
+            if(mode==0||width<=0||line.Length==0){result.Add(line);continue;}
+            int[] starts=StringInfo.ParseCombiningCharacters(line);
+            int total=starts.Length;
+            for(int start=0;start<total;)
+            {
+                int Cut(int end)=>end>=total?line.Length:starts[end];
+                int lo=start+1,hi=total,best=start;
+                while(lo<=hi)
+                {
+                    int mid=(lo+hi)/2;
+                    if(Measure(font,line[starts[start]..Cut(mid)])<=width*64)
+                    {best=mid;lo=mid+1;}else hi=mid-1;
+                }
+                int end=best==start?start+1:best;
+                if(mode is 2 or 3 && end<total)
+                {
+                    int legal=end;
+                    while(legal>start && !BreakAfter(line[starts[legal-1]],line[starts[legal]]))legal--;
+                    if(legal>start)end=legal;
+                    else if(mode==2)
+                        while(end<total && !BreakAfter(line[starts[end-1]],line[starts[end]]))end++;
+                }
+                result.Add(line[starts[start]..Cut(end)].TrimEnd(' '));
+                start=end;
+                while(start<total&&line[starts[start]]==' ')start++;
+            }
+        }
+        return result;
+    }
+    private static bool BreakAfter(char a,char b)
+    {
+        const string noStart="，。！？；：、）】》〉」』…,.!?;:)]";
+        const string noEnd="（【《〈「『([";
+        return !noStart.Contains(b)&&!noEnd.Contains(a)&&
+            (char.IsWhiteSpace(a)||Cjk(a)||Cjk(b));
+    }
+    private static bool Cjk(char c)=>c is >= '\u2e80' and <= '\u9fff' or >= '\uff00' and <= '\uffef';
+    public void Dispose()
+    {
+        foreach(var s in _labels.Values)if(s.Texture!=0)Gpu.s2_free_texture(gpu,s.Texture);
+        foreach(nint f in _fonts.Values)FontNative.s2_font_close(f);
+    }
+}
+#endif
