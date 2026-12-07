@@ -44,7 +44,35 @@ public class InputEventMouseMotion:InputEventMouse
 
 public class Viewport:Node
 {
-    private bool _inputHandled;
+    private bool _inputHandled,_queryingDrag;
+    private Variant _dragData;
+    private Control? _pendingDragPreview;
+    public bool GuiIsDragging()=>_dragData.VariantType!=Variant.Type.Nil;
+    public Variant GuiGetDragData()=>_dragData;
+    public void SetGuiDragPreview(Control preview)
+    {
+        if(!_queryingDrag||preview.IsInsideTree()||preview.Parent is not null||preview.IsFreed)
+            throw new InvalidOperationException("drag preview must be detached and set during _GetDragData");
+        if(_pendingDragPreview!=preview)_pendingDragPreview?.Free();
+        _pendingDragPreview=preview;
+    }
+    public bool BeginGuiDrag(Control source,Vector2 local,out Control? preview)
+    {
+        preview=null;
+        if(_queryingDrag||GuiIsDragging())return false;
+        _queryingDrag=true;
+        try
+        {
+            _dragData=source._GetDragData(local);
+            if(!GuiIsDragging())return false;
+            preview=_pendingDragPreview;_pendingDragPreview=null;return true;
+        }
+        finally
+        {
+            _pendingDragPreview?.Free();_pendingDragPreview=null;_queryingDrag=false;
+        }
+    }
+    public void EndGuiDrag()=>_dragData=default;
     public Vector2 MousePosition {get;set;}
     public Func<Control?>? FocusOwner {get;set;}
     public Vector2 GetMousePosition()=>MousePosition;

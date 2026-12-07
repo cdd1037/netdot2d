@@ -30,7 +30,10 @@ public static class GD
 
 public class GodotObject
 {
-    public static bool IsInstanceValid(GodotObject? item)=>item is not (null or Node {IsFreed:true} or ImageTexture {Disposed:true});
+    private static long _nextId;
+    private readonly ulong _instanceId=(ulong)Interlocked.Increment(ref _nextId);
+    public ulong GetInstanceId()=>_instanceId;
+    public static bool IsInstanceValid(GodotObject? item)=>item is not (null or Node {IsFreed:true} or ImageTexture {Disposed:true} or TreeItem {Current:false});
 }
 
 public class Node:GodotObject
@@ -264,7 +267,15 @@ public class CanvasLayer : Node { public int Layer {get;set;} }
 public class Texture2D(string asset,int width,int height,string resourcePath=""):GodotObject,IDisposable
 {
     public string Asset {get;}=asset;
-    public string ResourcePath {get;}=resourcePath;
+    public string ResourcePath {get;private set;}=resourcePath;
+    public void TakeOverPath(string path)
+    {
+        if(!path.StartsWith("res://",StringComparison.Ordinal)||path[6..].Split('/').Any(p=>p is "" or "." or "..")||
+            path.Contains('\\')||path.AsSpan(6).Contains(':'))
+            throw new ArgumentException("expected a canonical res:// path",nameof(path));
+        var tree=SceneTree.Active??throw new InvalidOperationException("resource aliases require an active scene");
+        tree.NameTexture(this,ResourcePath,path);ResourcePath=path;
+    }
     public Vector2 GetSize()=>new(GetWidth(),GetHeight());
     public virtual int GetWidth()=>width;
     public virtual int GetHeight()=>height;

@@ -374,6 +374,9 @@ uintptr_t s2_window_handle(Host*h){
     return (uintptr_t)SDL_GetNumberProperty(p,SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0);
 #endif
 }
+char *s2_clipboard_get(void){return SDL_GetClipboardText();}
+void s2_clipboard_free(char *text){SDL_free(text);}
+int s2_clipboard_set(const char *text){return SDL_SetClipboardText(text);}
 int s2_text_session(Host *h,int enabled){
     return h->window&&(enabled?SDL_StartTextInput(h->window):SDL_StopTextInput(h->window));
 }

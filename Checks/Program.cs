@@ -443,6 +443,96 @@ Console.WriteLine("PASS pointer capture preview, toggle, drag-out and disabled d
     Check(first.GetShaderParameter("gain").VariantType==Variant.Type.Nil,"clearing material restores default program");
 }
 Console.WriteLine("PASS named shader identity, typed float uniforms and per-material state");
+using(var richTree=new SceneTree(_=>null))
+{
+    var font=new FontFile("font",sz=>(sz*.75f,sz*.25f),(line,sz,width)=>line.Length*sz*.5f);
+    richTree.BindProjectFont(font,font);
+    var rich=new RichTextLabel {BbcodeEnabled=true,FitContent=true,AutowrapMode=TextServer.AutowrapMode.Off};
+    richTree.Start(rich);
+    using var image=Image.CreateEmpty(8,12,false,Image.Format.Rgba8);
+    using var icon=ImageTexture.CreateFromImage(image);
+    icon.TakeOverPath("res://icon.tres");
+    rich.Text="[color=#123456]AB[/color][img width=10 height=12]res://icon.tres[/img]\n[lb]C[rb]";
+    Check(rich.GetParsedText()=="AB \n[C]"&&rich.GetTotalCharacterCount()==7&&rich.GetLineCount()==2,"BBCode characters and image slot");
+    Check(rich.GetContentWidth()==26&&rich.DrawList().Any(r=>r.Texture==icon),"exact layout width and inline image record");
+    rich.VisibleCharacters=1;
+    Check(rich.DrawList().Single().Text?.Line=="A","scalar character reveal");
+    icon.TakeOverPath("res://renamed.tres");
+    Check(GD.Load<Texture2D>("res://icon.tres")==null&&GD.Load<Texture2D>("res://renamed.tres")==icon,"managed texture alias moves");
+    icon.Dispose();
+    Check(GD.Load<Texture2D>("res://renamed.tres")==null,"disposed texture alias invalidated");
+    rich.VisibleCharacters=-1;
+    rich.Text="甲乙丙丁";rich.Size=new(16,100);rich.AutowrapMode=TextServer.AutowrapMode.WordSmart;
+    Check(rich.GetLineCount()==2&&rich.GetLineRange(0)==new Vector2I(0,1)&&rich.GetLineRange(1)==new Vector2I(2,4),"wrapped CJK line ranges");
+}
+Console.WriteLine("PASS styled runs, inline images, reveal, resource alias lifetime and wrapped ranges");
+using(var splitTree=new SceneTree(_=>null){ViewportSize=new(320,200)})
+{
+    var split=new HSplitContainer{Size=new(300,150),SplitOffsets=[220]};
+    var left=new Control{CustomMinimumSize=new(210,0)};
+    var right=new Control{CustomMinimumSize=new(40,10),SizeFlagsHorizontal=Control.SizeFlags.ExpandFill};
+    split.AddChild(left);split.AddChild(right);splitTree.Start(split);
+    Layout2D.Arrange(splitTree.Root,splitTree.ViewportSize);
+    Check(left.Size.X==220&&right.Position.X==232&&split._HasPoint(new(221,5))&&!split._HasPoint(new(100,5)),"two-pane split and grip hit area");
+    split.SetSplitOffset(0,500);Layout2D.Arrange(splitTree.Root,splitTree.ViewportSize);
+    Check(right.Size.X==40&&right.Position.X==260,"right pane minimum clamps divider");
+    right.Hide();Layout2D.Arrange(splitTree.Root,splitTree.ViewportSize);
+    Check(left.Size.X==300&&!split._HasPoint(new(221,5)),"a single visible pane fills the split");
+}
+Console.WriteLine("PASS split pane minimums, explicit offset and single-pane layout");
+using(var editTree=new SceneTree(_=>null))
+{
+    var edit=new TextEdit{Size=new(180,100)};
+    editTree.Start(edit);
+    int changed=0,set=0;edit.TextChanged+=()=>changed++;edit.TextSet+=()=>set++;
+    edit.Text="甲\r\nÅ😀";
+    Check(edit.GetLineCount()==2&&edit.GetLine(1)=="Å😀"&&set==1&&changed==0,"silent programmatic multiline set");
+    edit.SetCaretLine(1);edit.SetCaretColumn(3);
+    edit.EditKey(new InputEventKey{Keycode=Key.Backspace,Pressed=true});
+    edit.EditKey(new InputEventKey{Keycode=Key.Backspace,Pressed=true});
+    Check(edit.Text=="甲\n"&&edit.GetCaretColumn()==0&&changed==0,"grapheme deletions and deferred signal");
+    editTree.Flush();Check(changed==1,"text changed batches within one frame");
+    edit.Select(0,0,1,0);
+    edit.EditKey(new InputEventKey{Keycode=Key.C,CtrlPressed=true,Pressed=true});
+    Check(DisplayServer.ClipboardGet()=="甲\n","multiline selection copies full contents");
+    DisplayServer.ClipboardSet("開戰\n城池");
+    edit.EditKey(new InputEventKey{Keycode=Key.V,CtrlPressed=true,Pressed=true});
+    Check(edit.Text=="開戰\n城池"&&edit.GetCaretLine()==1&&edit.GetCaretColumn()==2,"clipboard replaces cross-line selection");
+    edit.Undo();Check(edit.Text=="甲\n"&&edit.HasSelection(),"undo restores text and caret selection");
+    edit.Redo();Check(edit.Text=="開戰\n城池","redo reapplies clipboard edit");
+    edit.Editable=false;edit.CommitText("X");Check(edit.Text=="開戰\n城池","read-only text ignores commits");
+}
+Console.WriteLine("PASS multiline graphemes, edit coalescing, clipboard, selection and undo/redo");
+using(var rosterTree=new SceneTree(_=>null){ViewportSize=new(320,200)})
+{
+    var tree=new Tree{Columns=3,HideRoot=true,ColumnTitlesVisible=true,Size=new(210,82),SelectMode=Tree.SelectModeEnum.Row};
+    rosterTree.Start(tree);var rootItem=tree.CreateItem();var group=tree.CreateItem(rootItem);group.SetText(0,"軍團");
+    var leaf=tree.CreateItem(group);leaf.SetText(0,"武將");leaf.SetMetadata(0,123);leaf.SetTooltipText(0,"武將 [123]");
+    var next=tree.CreateItem(rootItem);next.SetText(0,"其他");
+    int rows=0;tree.ItemSelected+=()=>rows++;
+    leaf.Select(0);leaf.Select(1);
+    Check(tree.GetSelected()==leaf&&leaf.IsSelected(1)&&rows==1&&leaf.GetParent()==group&&leaf.GetMetadata(0).AsInt32()==123,"row and identity");
+    Check(tree.GetItemAreaRect(leaf).HasArea(),"open branch has layout");
+    group.Collapsed=true;Check(!tree.GetItemAreaRect(leaf).HasArea(),"collapsed branch has no layout or pick area");
+    group.Visible=false;Check(!tree.GetItemAreaRect(group).HasArea()&&tree.GetItemAreaRect(next).HasArea(),"filter visibility moves rows");
+    tree.SelectMode=Tree.SelectModeEnum.Single;leaf.SetSelectable(0,false);int cells=0;tree.CellSelected+=()=>cells++;
+    leaf.Select(0);leaf.Select(2);Check(tree.GetSelectedColumn()==2&&cells==1,"cell activation skips disabled cell");
+    tree.Clear();Check(!GodotObject.IsInstanceValid(leaf)&&tree.GetRoot()==null&&tree.GetSelected()==null,"clear invalidates item handles");
+}
+Console.WriteLine("PASS tree metadata, row and cell selection, collapse, filter and clear");
+using(var dragTree=new SceneTree(_=>null))
+{
+    var probe=new DragSourceProbe();dragTree.Start(probe);
+    Check(!dragTree.Root.BeginGuiDrag(probe,new(2,3),out var preview)&&preview==null&&probe.Preview!.IsFreed,"rejected payload disposes pending preview");
+    probe.Offer=true;
+    Check(dragTree.Root.BeginGuiDrag(probe,new(2,3),out preview)&&preview==probe.Preview&&!preview!.IsInsideTree(),"accepted payload transfers preview ownership");
+    var data=dragTree.Root.GuiGetDragData().AsGodotDictionary();
+    Check(data["source"].AsGodotObject()==probe&&data["id"].AsInt32()==120&&dragTree.Root.GuiIsDragging(),"typed local drag payload");
+    preview!.Free();dragTree.Root.EndGuiDrag();Check(!dragTree.Root.GuiIsDragging(),"drag end clears viewport payload");
+    var stroke=probe.DrawList().Single();
+    Check(stroke.Rect.Size==new Vector2(5,2)&&stroke.LocalTransform is {} transform&&transform*new Vector2(5,0)==new Vector2(5,7),"oriented line records exact geometry");
+}
+Console.WriteLine("PASS drag payload lifecycle and oriented insertion stroke geometry");
 var launchPack=Path.Combine(Path.GetTempPath(),"slim pack","fixture");
 ProjectSettings.ConfigurePaths(launchPack,"custom/project");
 Check(ProjectSettings.GlobalizePath("res://")==launchPack&&
@@ -500,4 +590,17 @@ sealed class ManagedStyleProbe(Texture2D texture):StyleBox
     public Rid Saved {get;private set;}
     public override void _Draw(Rid canvas,Rect2 rect)
     {Saved=canvas;texture.DrawRectRegion(canvas,rect,new Rect2(Vector2.Zero,texture.GetSize()));}
+}
+
+sealed class DragSourceProbe:Control
+{
+    public bool Offer;
+    public Control? Preview;
+    public override Variant _GetDragData(Vector2 atPosition)
+    {
+        Preview=new Control();SetDragPreview(Preview);
+        if(!Offer)return default;
+        return new Godot.Collections.Dictionary {["source"]=this,["id"]=120};
+    }
+    public override void _Draw()=>DrawLine(new(2,3),new(5,7),Colors.White,2);
 }

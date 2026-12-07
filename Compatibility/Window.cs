@@ -23,6 +23,8 @@ public interface IWindowBackend
     float ScreenScale(int screen);
     nint NativeHandle {get;}
     bool SetMouseMode(Input.MouseModeEnum mode);
+    string ClipboardText {get=>"";set{}}
+
 }
 
 public class Window:Viewport
@@ -68,6 +70,12 @@ public static class DisplayServer
     private static IWindowBackend? Backend=>SceneTree.Active?.Root.Backend;
     private static IWindowBackend? AtWindow(int id)=>Backend is {} b&&(id==0||id==b.Id)?b:null;
     public static string GetName()=>Backend?.Driver??"headless";
+    public static string ClipboardGet()=>Backend?.ClipboardText??SceneTree.Active?.ClipboardText??"";
+    public static void ClipboardSet(string text)
+    {
+        if(Backend is {} backend)backend.ClipboardText=text;
+        else if(SceneTree.Active is {} tree)tree.ClipboardText=text;
+    }
     public static Rect2I ScreenGetUsableRect(int screen=-1)=>Backend?.UsableRect(screen)??default;
     public static float ScreenGetScale(int screen=-1)=>Backend?.ScreenScale(screen)??1;
     public static int GetScreenFromRect(Rect2I rect)=>Backend?.ScreenFrom(rect)??-1;

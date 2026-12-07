@@ -431,6 +431,7 @@ namespace Slim2D.Runner
                 long now=System.Diagnostics.Stopwatch.GetTimestamp();
                 _loop.Tick(_tree.Root,_input,(now-last)/(double)System.Diagnostics.Stopwatch.Frequency);
                 _tree.Flush();RefreshTree();
+                if(_tree.Root.GuiIsDragging()&&!DragSourceIsAvailable())FinishGuiDrag();
                 last=now;
                 if(_layoutRevision!=Control.LayoutRevision)
                 {
@@ -505,7 +506,7 @@ namespace Slim2D.Runner
                 if(n is Control control)
                 {
                     var clipping=control.AncestorClip();
-                    if(control is ItemList)clipping=clipping?.Intersect(control.Bounds)??control.Bounds;
+                    if(control is ItemList or RichTextLabel or TextEdit or Tree)clipping=clipping?.Intersect(control.Bounds)??control.Bounds;
                     if(control.IsVisibleInTree()&&SetClip(clipping,ref activeClip))
                     {
                         PaintControl(control,surface,rect,paint,affine);

@@ -59,6 +59,16 @@ internal sealed unsafe class SdlWindow(nint host):IWindowBackend
         var rect=stackalloc int[4];return Gpu.s2_window_screen_info(host,screen,rect);
     }
     public nint NativeHandle=>Gpu.s2_window_handle(host);
+    public string ClipboardText
+    {
+        get
+        {
+            nint text=Gpu.s2_clipboard_get();
+            if(text==0)return "";
+            try{return Gpu.String(text);}finally{Gpu.s2_clipboard_free(text);}
+        }
+        set{if(Gpu.s2_clipboard_set(value)==0)throw Gpu.Fail("clipboard");}
+    }
     public bool SetMouseMode(Input.MouseModeEnum mode)=>
         mode is >=Input.MouseModeEnum.Visible and <=Input.MouseModeEnum.ConfinedHidden&&
         Gpu.s2_window_write(host,3,(int)mode,0)!=0;

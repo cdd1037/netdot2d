@@ -269,6 +269,7 @@ public static partial class Layout2D
             }
             space=c.Size;
             if(node is ScrollContainer scroll){SortScroll(scroll);return;}
+            if(node is HSplitContainer split){SortSplit(split);return;}
             if(node is HFlowContainer flow){SortFlow(flow);return;}
             if(node is TabContainer tabs)
             {
@@ -292,6 +293,15 @@ public static partial class Layout2D
     private static Vector2 Measure(Control node)
     {
         if(node is ScrollContainer scroll)return Max(node.Minimum,MeasureScroll(scroll));
+        if(node is HSplitContainer split)
+        {
+            float x=0,y=0;int paneCount=0;
+            foreach(var pane in ChildrenOf(split))
+            {
+                var min=Measure(pane);x+=min.X;y=MathF.Max(y,min.Y);paneCount++;
+            }
+            return Max(node.Minimum,new(x+Math.Max(0,paneCount-1)*split.Separation,y));
+        }
         if(node is TabContainer tabs)
         {
             var min=Vector2.Zero;
@@ -315,6 +325,21 @@ public static partial class Layout2D
         if(count>1) main+=(count-1)*box.Separation;
         var v=Point(main,cross,box.Vertical);
         return new(Math.Max(v.X,box.Minimum.X),Math.Max(v.Y,box.Minimum.Y));
+    }
+    private static void SortSplit(HSplitContainer split)
+    {
+        var panes=ChildrenOf(split).ToArray();
+        if(panes.Length<2)
+        {
+            split.ClearGrip();
+            if(panes.Length==1)Place(panes[0],Vector2.Zero,split.Size);
+            return;
+        }
+        if(panes.Length>2)throw new NotSupportedException("only a two-pane HSplitContainer is supported");
+        float left=split.Repartition(panes[0],panes[1],Measure(panes[0]).X,Measure(panes[1]).X);
+        float rightStart=left+split.Separation;
+        Place(panes[0],Vector2.Zero,new(left,split.Size.Y));
+        Place(panes[1],new(rightStart,0),new(MathF.Max(0,split.Size.X-rightStart),split.Size.Y));
     }
     private static Vector2 ScrollContent(ScrollContainer scroll)
     {

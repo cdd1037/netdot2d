@@ -28,6 +28,9 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial int s2_window_write(nint h,int operation,int a,int b);
     [LibraryImport(Lib)] internal static partial nint s2_window_handle(nint h);
     [LibraryImport(Lib)] internal static partial int s2_poll_v6(nint h,float* xy,int* codes,out nint text);
+    [LibraryImport(Lib)] internal static partial nint s2_clipboard_get();
+    [LibraryImport(Lib)] internal static partial void s2_clipboard_free(nint text);
+    [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial int s2_clipboard_set(string text);
     [LibraryImport(Lib)] internal static partial int s2_text_session(nint h,int enabled);
     [LibraryImport(Lib)] internal static partial int s2_resize(nint h,int w,int ht);
     internal static string String(nint p)=>Marshal.PtrToStringUTF8(p)??"unknown";

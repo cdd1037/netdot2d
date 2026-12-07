@@ -4,6 +4,7 @@ public readonly record struct Rect2(Vector2 Position,Vector2 Size)
 {
     public Rect2(float x,float y,float width,float height):this(new(x,y),new(width,height)){}
     public Vector2 End=>Position+Size;
+    public Vector2 GetCenter()=>Position+Size/2;
     public bool HasPoint(Vector2 point)=>point.X>=Position.X&&point.Y>=Position.Y&&point.X<End.X&&point.Y<End.Y;
     public bool HasArea()=>Size.X>0&&Size.Y>0;
 }
@@ -109,6 +110,17 @@ public class CanvasItem:Node
         if(!_drawing)throw new InvalidOperationException("DrawRect is only available from _Draw");
         if(antialiased||!filled&&width< -1)throw new NotSupportedException("antialiased/custom-width outside the canvas profile");
         if(rect.HasArea())(_rectangles??=[]).Add(new(rect,color,filled,width<0?1:width,LocalTransform:_drawTransform));
+    }
+    public void DrawLine(Vector2 from,Vector2 to,Color color,float width=-1,bool antialiased=false)
+    {
+        if(!_drawing)throw new InvalidOperationException("DrawLine is only available from _Draw");
+        if(antialiased)throw new NotSupportedException("antialiased canvas line");
+        var d=to-from;float length=MathF.Sqrt(d.X*d.X+d.Y*d.Y);
+        if(!float.IsFinite(length)||length<=0||!float.IsFinite(width)||width==0)return;
+        float stroke=width<0?1:width;
+        var direction=d/length;
+        var transform=(_drawTransform??Transform2D.Identity)*new Transform2D(direction,new(-direction.Y,direction.X),from);
+        (_rectangles??=[]).Add(new(new(0,-stroke/2,length,stroke),color,true,0,LocalTransform:transform));
     }
     public void DrawTexture(Texture2D texture,Vector2 position,Color? modulate=null)=>
         DrawTextureRect(texture,new Rect2(position,texture.GetSize()),false,modulate);

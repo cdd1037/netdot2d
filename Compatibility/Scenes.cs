@@ -26,6 +26,7 @@ public sealed class SceneTree : IDisposable
     private readonly List<Tween> _tweens=[];
     private readonly List<SceneTreeTimer> _timers=[];
     public bool Paused {get;set;}
+    internal string ClipboardText {get;set;}="";
     public Tween CreateTween(){var tween=new Tween();_tweens.Add(tween);return tween;}
     public SceneTreeTimer CreateTimer(double timeSec,bool processAlways=true,bool processInPhysics=false,bool ignoreTimeScale=false)
     {
@@ -103,8 +104,25 @@ public sealed class SceneTree : IDisposable
     {
         ProjectFont=font;_projectFontResource=resource;
     }
+    private readonly Dictionary<string,WeakReference<Texture2D>> _namedManagedTextures=new(StringComparer.Ordinal);
+    internal void NameTexture(Texture2D texture,string oldPath,string path)
+    {
+        if(_namedManagedTextures.TryGetValue(oldPath,out var old)&&old.TryGetTarget(out var previous)&&previous==texture)
+            _namedManagedTextures.Remove(oldPath);
+        if(_namedManagedTextures.Count>=4096)
+            foreach(var key in _namedManagedTextures.Where(p=>!p.Value.TryGetTarget(out var item)||!GodotObject.IsInstanceValid(item)).Select(p=>p.Key).ToArray())
+                _namedManagedTextures.Remove(key);
+        if(_namedManagedTextures.Count>=4096&&!_namedManagedTextures.ContainsKey(path))
+            throw new InvalidOperationException("managed texture path count exceeds profile limit");
+        _namedManagedTextures[path]=new(texture);
+    }
     internal object? GetResource(string path)
     {
+        if(_namedManagedTextures.TryGetValue(path,out var alias))
+        {
+            if(alias.TryGetTarget(out var texture)&&GodotObject.IsInstanceValid(texture))return texture;
+            _namedManagedTextures.Remove(path);
+        }
         if(_projectFontResource is { } font&&font.ResourcePath==path)return font;
         if(_projectFontResource is FontVariation variation&&variation.BaseFont.ResourcePath==path)return variation.BaseFont;
         return (object?)GetScene(path)??(object?)_loadTexture?.Invoke(path)??_loadShader?.Invoke(path);
@@ -158,7 +176,7 @@ public sealed class SceneTree : IDisposable
     {
         Root.Release();_pending?.Release();
         while(_free.TryDequeue(out var node))node.Release();
-        _deferred.Clear();
+        _deferred.Clear();_namedManagedTextures.Clear();
         foreach(var tween in _tweens)tween.Kill();
         _tweens.Clear();_timers.Clear();CurrentScene=null;
         if(Active==this)Active=null;

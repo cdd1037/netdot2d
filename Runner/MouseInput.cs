@@ -23,6 +23,7 @@ internal sealed unsafe partial class PlayerHost
 
     private void ResetPointer()
     {
+        FinishGuiDrag();
         ClearHover();
         var held=_input.MouseMask;
         _input.Reset();
@@ -52,7 +53,7 @@ internal sealed unsafe partial class PlayerHost
         @event.AltPressed=(mods&4)!=0;@event.MetaPressed=(mods&8)!=0;
         view.BeginInput();
         DispatchNodeInput(@event,InputPhase.Raw);
-        if(globalOnly)return;
+        if(globalOnly||GuiDragInput(@event,view.IsInputHandled()))return;
         if(!view.IsInputHandled())
         {
             SyncInputLayout();
@@ -129,12 +130,15 @@ internal sealed unsafe partial class PlayerHost
                 {
                     _mouseFocus=target;_mouseFocusButtons|=InputEventMouse.MaskFor(button.ButtonIndex);
                     if(button.ButtonIndex==MouseButton.Left)
+                    {
+                        _dragPress=new(target,point);
                         for(var p=target;p is not null;p=p.Parent as Control)
                         {
                             if(p.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore)continue;
                             if(p.FocusMode!=Control.FocusModeEnum.None){_focus.Set(p,allowDisabled:true);break;}
                             if(p.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Stop)break;
                         }
+                    }
                 }
             }
             else target=ReleaseMouseFocus(button.ButtonIndex);

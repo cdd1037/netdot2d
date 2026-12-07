@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Godot;
 
-public class LineEdit:Control
+public class LineEdit:Control,ITextInputControl
 {
     private string _text="",_placeholder="";
     private int _caret,_anchor,_scroll;

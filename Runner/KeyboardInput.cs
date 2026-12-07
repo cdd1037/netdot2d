@@ -31,6 +31,8 @@ internal sealed unsafe partial class PlayerHost
         SyncInputLayout();
         var view=_tree!.Root;view.BeginInput();
         DispatchNodeInput(@event,InputPhase.Raw);
+        if(!view.IsInputHandled()&&down&&key==(int)Godot.Key.Escape&&view.GuiIsDragging())
+        {FinishGuiDrag();view.SetInputAsHandled();}
         if(!view.IsInputHandled())
         {
             SyncInputLayout();
@@ -51,8 +53,8 @@ internal sealed unsafe partial class PlayerHost
     }
     private static bool IsUiAcceptKey(Godot.Key code)=>code is Godot.Key.Enter or Godot.Key.KpEnter or Godot.Key.Space;
     private bool _textInput;
-    private LineEdit? ActiveTextEdit()=>_focus?.Focused is LineEdit {Editable:true} edit&&
-        edit.IsInsideTree()&&edit.IsVisibleInTree()&&edit.CanProcess()&&_tree?.Root.HasFocus()==true?edit:null;
+    private ITextInputControl? ActiveTextEdit()=>_focus?.Focused is { } control&&control is ITextInputControl {Editable:true} edit&&
+        control.IsInsideTree()&&control.IsVisibleInTree()&&control.CanProcess()&&_tree?.Root.HasFocus()==true?edit:null;
     private void RefreshTextInput()
     {
         bool active=ActiveTextEdit() is not null;
