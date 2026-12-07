@@ -21,10 +21,12 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
 {
     private readonly Dictionary<string,nint> _fonts=[];
     public float RasterScale {get;set;}=1;
-    private readonly Dictionary<Label,LabelState> _labels=[];
-    private sealed class LabelState(LabelRecord record,nint font)
+    private readonly Dictionary<Control,LabelState> _labels=[];
+    private sealed class LabelState(LabelRecord record,nint font,Func<string> content,Func<int> wrap,Func<int> horizontal,Func<int> vertical, Func<int> inset)
     {
         public LabelRecord Record=record;
+        public Func<string> Content=content;
+        public Func<int> Wrap=wrap,Horizontal=horizontal,Vertical=vertical,Inset=inset;
         public nint Font=font,Texture;
         public (string Text,int Width,int Height,int Wrap,int Horizontal,int Vertical)? Layout;
         public List<string> Lines=[];
@@ -33,12 +35,29 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
     }
     public void Bind(Label label,LabelRecord record)
     {
+        label.Text=record.Text;label.AutowrapMode=(TextServer.AutowrapMode)record.Wrap;
+        label.HorizontalAlignment=(HorizontalAlignment)record.Horizontal;
+        label.VerticalAlignment=(VerticalAlignment)record.Vertical;
+        BindText(label,record,()=>label.Text,()=>(int)label.AutowrapMode,()=>(int)label.HorizontalAlignment,()=>(int)label.VerticalAlignment,()=>0);
+        label.LineCount=()=>{EnsureLayout(label,_labels[label]);return _labels[label].Lines.Count;};
+    }
+    public void BindCaption(Control control,LabelRecord record)
+    {
+        switch(control)
+        {
+            case Button b:BindText(b,record,()=>b.Text,()=>0,()=>(int)b.Alignment,()=>1,()=>b is CheckBox?21:3);break;
+            case ProgressBar bar:BindText(bar,record,()=>bar.ShowPercentage?Math.Round((bar.MaxValue==bar.MinValue?1:bar.Ratio)*100,MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)+"%":"",()=>0,()=>1,()=>1,()=>0);break;
+        }
+    }
+    private void BindText(Control control,LabelRecord record,Func<string> content,Func<int> wrap,Func<int> horizontal,Func<int> vertical,Func<int> inset)
+    {
         if(record.Size is <6 or >128 || record.Color.Length!=4||record.Color.Any(c=>!float.IsFinite(c)) ||
            record.Spacing is <0 or >64 || record.Wrap is <0 or >3 ||
            record.Horizontal is <0 or >2||record.Vertical is <0 or >2)
             throw new InvalidDataException("invalid Label settings");
         var key=record.Font;
-        if(key.Length!=68||!key.EndsWith(".ttf",StringComparison.Ordinal)||key[..64].Any(c=>!char.IsAsciiHexDigitLower(c)))
+        if(key.Length is not (68 or 70) || key[64..] is not (".ttf" or ".woff2") ||
+           key[..64].Any(c=>!char.IsAsciiHexDigitLower(c)))
             throw new InvalidDataException("invalid font key");
         if(!_fonts.TryGetValue(key,out nint font))
         {
@@ -47,11 +66,7 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
             if(font==0)throw new InvalidDataException($"font could not be loaded: {key}");
             _fonts.Add(key,font);
         }
-        label.Text=record.Text;label.AutowrapMode=(TextServer.AutowrapMode)record.Wrap;
-        label.HorizontalAlignment=(HorizontalAlignment)record.Horizontal;
-        label.VerticalAlignment=(VerticalAlignment)record.Vertical;
-        _labels.Add(label,new(record,font));
-        label.LineCount=()=>{EnsureLayout(label,_labels[label]);return _labels[label].Lines.Count;};
+        _labels.Add(control,new(record,font,content,wrap,horizontal,vertical,inset));
     }
     public void Prepare()
     {
@@ -59,18 +74,18 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
         foreach(var l in _labels.Keys)
         {
             if(l.IsFreed){var t=_labels[l].Texture;if(t!=0)Gpu.s2_free_texture(gpu,t);_labels.Remove(l);}
-            else if(l.IsInsideTree())EnsureTexture(l);
+            else if(l.IsInsideTree()&&l.IsVisibleInTree())EnsureTexture(l);
         }
     }
-    public (nint Handle,float[] Tint) Get(Label l)=>(_labels[l].Texture,_labels[l].Record.Color);
+    public (nint Handle,float[]? Tint) Get(Control l)=>_labels.TryGetValue(l,out var s)?(s.Texture,s.Record.Color):default;
     private static void Size(nint font,int height)
     {
         if(FontNative.s2_font_size(font,height)==0)throw new InvalidDataException($"invalid font pixel size: {height}");
     }
-    private static void EnsureLayout(Label l,LabelState state)
+    private static void EnsureLayout(Control l,LabelState state)
     {
-        var layout=(Text:l.Text,Width:(int)MathF.Ceiling(l.Size.X),Height:(int)MathF.Ceiling(l.Size.Y),
-            Wrap:(int)l.AutowrapMode,Horizontal:(int)l.HorizontalAlignment,Vertical:(int)l.VerticalAlignment);
+        var layout=(Text:state.Content(),Width:(int)MathF.Ceiling(l.Size.X),Height:(int)MathF.Ceiling(l.Size.Y),
+            Wrap:state.Wrap(),Horizontal:state.Horizontal(),Vertical:state.Vertical());
         if(state.Layout==layout)return;
         if(layout.Text.Length>4096 || layout.Width is <0 or >4096 || layout.Height is <0 or >4096 ||
             (long)layout.Width*layout.Height>4194304)throw new InvalidDataException("Label exceeds text profile");
@@ -80,7 +95,7 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
         FontNative.s2_font_metrics(state.Font,out state.Ascender,out state.Descender);
         state.Layout=layout;state.RasterSize=0;
     }
-    private void EnsureTexture(Label l)
+    private void EnsureTexture(Control l)
     {
         var state=_labels[l];
         EnsureLayout(l,state);
@@ -104,8 +119,10 @@ internal sealed unsafe class TextHost(nint gpu,Assets assets,string directory):I
             fixed(byte* pixels=rgba)
             for(int i=0;i<state.Lines.Count;i++)
             {
-                int gap=Math.Max(0,layout.Width-state.Widths[i]);
-                int x=layout.Horizontal==1?gap/2:layout.Horizontal==2?gap:0;
+                int inset=state.Inset();
+                int right=l is CheckButton?30:inset;
+                int gap=Math.Max(0,layout.Width-state.Widths[i]-inset-right);
+                int x=inset+(layout.Horizontal==1?gap/2:layout.Horizontal==2?gap:0);
                 byte[] text=Encoding.UTF8.GetBytes(state.Lines[i]);
                 fixed(byte* p=text)
                     missing+=FontNative.s2_font_paint(state.Font,p,text.Length,Physical(x,raster,point),Physical(y,raster,point),width,height,pixels);

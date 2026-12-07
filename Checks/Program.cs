@@ -69,6 +69,47 @@ using(var tree=new SceneTree(_=>null))
     Check(idle&&!tween.IsValid(),"default idle tween completed");
 }
 Console.WriteLine("PASS Tween midpoint, exact destination, idle completion");
+using(var tree=new SceneTree(_=>null))
+{
+    var world=new Probe();
+    var menu=new Probe{ProcessMode=Node.ProcessModeEnum.Always};
+    var frozen=new Probe{ProcessMode=Node.ProcessModeEnum.Disabled};
+    var gated=new Probe{ProcessMode=Node.ProcessModeEnum.WhenPaused};
+    world.AddChild(menu);world.AddChild(frozen);frozen.AddChild(gated);tree.Start(world);
+    var time=new FrameLoop(60);
+    var timer=tree.CreateTimer(.01,processAlways:false);
+    var alwaysTimer=tree.CreateTimer(.01);
+    bool finished=false,always=false;
+    timer.Timeout+=()=>finished=true;
+    alwaysTimer.Timeout+=()=>always=true;
+    tree.Paused=true;time.Tick(tree.Root,state,1.0/60);
+    Check(world.Frames==0&&menu.Frames==1&&frozen.Frames==0&&gated.Frames==1&&always&&!finished,"pause dispatch and timer modes");
+    tree.Paused=false;time.Tick(tree.Root,state,1.0/60);
+    Check(world.Frames==1&&menu.Frames==2&&gated.Frames==1&&finished,"resume dispatch");
+}
+Console.WriteLine("PASS scene pause, inherited processing and pause-aware timers");
+using(var tree=new SceneTree(_=>null))
+{
+    var scroll=new ScrollContainer
+    {
+        HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,
+        VerticalScrollMode=ScrollContainer.ScrollMode.ShowNever,
+        Offsets=[20,10,100,80],
+        FollowFocus=true
+    };
+    var content=new Control{CustomMinimumSize=new(60,160),HorizontalFlags=3};
+    var inner=new Control{ClipContents=true,Offsets=[0,70,40,110]};
+    var button=new Button{Offsets=[-5,-10,55,50]};
+    tree.Start(scroll);scroll.AddChild(content);content.AddChild(inner);inner.AddChild(button);
+    Layout2D.Arrange(tree.Root,new(320,200));
+    Check(!scroll.GetVScrollBar().Visible&&scroll.GetVScrollBar().Page==70,"hidden scrollbar retains content page");
+    Check(scroll.ScrollWheel(0,-1,false),"hidden vertical scrollbar scrolls");
+    scroll.ScrollVertical=65;
+    Check(content.Position.Y==-65&&button.AncestorClip()==new UiRect(20,15,40,40),"composed clipping follows scroll");
+    Check(!button.HasVisiblePoint(18,25)&&button.HasVisiblePoint(25,25),"clipped input geometry");
+    scroll.ScrollVertical=int.MaxValue;Check(scroll.ScrollVertical==90,"vertical scroll clamps to content");
+}
+Console.WriteLine("PASS hidden scrollbar, bounds clamping and nested input/render clip");
 static void Near(Vector2 actual,Vector2 expected,string what)=>
     Check(MathF.Abs(actual.X-expected.X)<.0001f&&MathF.Abs(actual.Y-expected.Y)<.0001f,what);
 static void Check(bool ok,string what){if(!ok)throw new InvalidOperationException(what);}

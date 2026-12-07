@@ -1,0 +1,95 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://CommonUiProbe.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/base.png" id="2"]
+[ext_resource type="FontFile" path="res://assets/Slim2D-CJK-Test.ttf" id="3"]
+
+[sub_resource type="StyleBoxFlat" id="PanelStyle"]
+bg_color = Color(0.2, 0.4, 0.6, 1)
+
+[node name="CommonUi" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("1")
+
+[node name="Margin" type="MarginContainer" parent="."]
+offset_left = 8.0
+offset_top = 8.0
+offset_right = 148.0
+offset_bottom = 76.0
+theme_override_constants/margin_left = 6
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 4
+
+[node name="Grid" type="GridContainer" parent="Margin"]
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 4
+theme_override_constants/v_separation = 2
+
+[node name="Color" type="ColorRect" parent="Margin/Grid"]
+layout_mode = 2
+custom_minimum_size = Vector2(20, 12)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+color = Color(0.8, 0.2, 0.4, 1)
+
+[node name="Center" type="CenterContainer" parent="Margin/Grid"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Picture" type="TextureRect" parent="Margin/Grid/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(24, 16)
+texture = ExtResource("2")
+stretch_mode = 3
+flip_h = true
+
+[node name="Square" type="Panel" parent="Margin/Grid"]
+layout_mode = 2
+custom_minimum_size = Vector2(20, 12)
+theme_override_styles/panel = SubResource("PanelStyle")
+
+[node name="Check" type="CheckButton" parent="."]
+offset_left = 12.0
+offset_top = 88.0
+offset_right = 145.0
+offset_bottom = 119.0
+theme_override_fonts/font = ExtResource("3")
+text = "你好"
+
+[node name="Box" type="CheckBox" parent="."]
+offset_left = 154.0
+offset_top = 88.0
+offset_right = 250.0
+offset_bottom = 119.0
+text = "Box"
+
+[node name="Horizontal" type="HSlider" parent="."]
+offset_left = 18.0
+offset_top = 126.0
+offset_right = 158.0
+offset_bottom = 147.0
+step = 25.0
+
+[node name="Vertical" type="VSlider" parent="."]
+offset_left = 225.0
+offset_top = 126.0
+offset_right = 247.0
+offset_bottom = 186.0
+step = 25.0
+
+[node name="Progress" type="ProgressBar" parent="."]
+offset_left = 12.0
+offset_top = 167.0
+offset_right = 154.0
+offset_bottom = 194.0
+value = 25.0
+
+[node name="Go" type="Button" parent="."]
+offset_left = 172.0
+offset_top = 28.0
+offset_right = 260.0
+offset_bottom = 64.0
+text = "Ready"

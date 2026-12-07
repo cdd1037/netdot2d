@@ -23,17 +23,18 @@ public sealed class SceneTree : IDisposable
     private Node? _pending;
     private readonly List<Tween> _tweens=[];
     private readonly List<SceneTreeTimer> _timers=[];
+    public bool Paused {get;set;}
     public Tween CreateTween(){var tween=new Tween();_tweens.Add(tween);return tween;}
     public SceneTreeTimer CreateTimer(double timeSec,bool processAlways=true,bool processInPhysics=false,bool ignoreTimeScale=false)
     {
         if(!double.IsFinite(timeSec)||timeSec<0)throw new ArgumentOutOfRangeException(nameof(timeSec));
-        var timer=new SceneTreeTimer(timeSec,processInPhysics);_timers.Add(timer);return timer;
+        var timer=new SceneTreeTimer(timeSec,processInPhysics,processAlways);_timers.Add(timer);return timer;
     }
     internal void AdvanceScheduled(double delta,bool physics)
     {
         int timerCount=_timers.Count;
         for(int i=0;i<timerCount;i++)
-            if(_timers[i].Physics==physics&&!_timers[i].Advance(delta))
+            if(_timers[i].Physics==physics&&(!Paused||_timers[i].ProcessAlways)&&!_timers[i].Advance(delta))
             {_timers.RemoveAt(i--);timerCount--;}
         int tweenCount=_tweens.Count;
         for(int i=0;i<tweenCount;i++)

@@ -28,7 +28,7 @@ cd ./dist/full && ./Slim2D.Runner ./pack
 - 场景树、节点生命周期、精灵、CanvasLayer、锚点、HBox/VBox、按钮焦点与激活。UI 用简化主题；不宣称像素级复刻。
 - 外部 canvas_item .gdshader 子集：顶点位置、片元、UV、COLOR、主纹理与四个 float uniform。导出为 Vulkan SPIR-V，运行时可改 shader 参数。尚无多纹理、屏幕读取、灯光或 C# 内联 Shader.Code。
 - PCM16 WAV 与 Ogg Vorbis，48 kHz 混音、动态音量、停止、完成和循环；无总线、特效和 2D 定位。
-- Label 支持动态文本、单一显式 TTF、基础 CJK 换行和横纵对齐。FreeType/HarfBuzz 负责栅格化与 shaping，当前缓存整块文字纹理。换行是基础标点规则，未实现完整 Unicode 分行、字体回退、富文本、IME 或双向文本。样例字体只有示例字形，正常项目需给自己的字体。
+- Label 支持动态文本、单一显式 TTF 或官方固定版本的默认字体、基础 CJK 换行和横纵对齐。FreeType/HarfBuzz 负责栅格化与 shaping，当前缓存整块文字纹理。换行是基础标点规则，未实现完整 Unicode 分行、字体回退、富文本、IME 或双向文本。样例字体只有示例字形，正常项目需给自己的字体。
 - 不做 GDScript、2D 物理、3D、XR、原生插件和官方程序集二进制兼容。独立端当前验证 Linux x64 / Vulkan 软件驱动；未验证 Windows、macOS 或 Wayland。
 
 ## 验证
@@ -41,7 +41,7 @@ cd ./dist/full && ./Slim2D.Runner ./pack
 
 已导出 project.godot 中声明的 InputMap，支持常用逻辑键、物理键、左/右/中鼠标键；实现按住、按下/松开边沿、GetAxis/GetVector、窗口失焦清理。固定步长独立于显示帧，可运行无物理引擎的 _PhysicsProcess；限制积压，过载时不追完历史步长。手柄、触摸、组合修饰键和默认未声明的 ui_* 动作尚未同步。Checks 项目验证细粒度语义，input_x11.py 用隔离 X11 窗口测试官方与独立 JIT 实际键鼠。
 
-场景基础已补：导出命令可在入口场景和输出目录后附加需要动态加载的 res://*.tscn，运行端可用 GD.Load<PackedScene>()、Instantiate、AddChild、QueueFree、Callable.CallDeferred 和 SceneTree.ChangeSceneToFile。未显式打包的场景不在运行端解析。测试以同一份 C# 跑标题页、独立对象实例、延迟删除、连续覆盖待切换场景、关卡重开。Node 是小范围兼容，不支持任意资源动态解析、反射方法名调用或完整通知系统。
+场景基础已补：导出命令可在入口场景和输出目录后附加需要动态加载的 res://*.tscn，运行端可用 GD.Load<PackedScene>()、Instantiate、AddChild、QueueFree、Callable.CallDeferred 和 SceneTree.ChangeSceneToFile。入口场景自动可重载；其余未显式打包的场景不在运行端解析。测试以同一份 C# 跑标题页、独立对象实例、延迟删除、连续覆盖待切换场景、关卡重开。Node 是小范围兼容，不支持任意资源动态解析、反射方法名调用或完整通知系统。
 
 ### 游戏基础：Node2D 与 Camera2D
 
@@ -68,6 +68,22 @@ GPU 几何接口已更新，旧资源包需用新版导出器重导，GPU shim �
 ### 游戏基础：帧动画、Tween 与属性动画
 
 - 支持 AnimatedSprite2D / SpriteFrames，含 PNG、无边距的整数 AtlasTexture 区域、独立帧时长、Autoplay、前后播放、暂停、停止、循环及相关信号。AtlasTexture 帧在导出时按内容去重。暂不支持 AnimatedSprite2D 的材质覆盖或 LocalToScene 的可变资源。
-- Tween 支持 Node2D 常用变换属性及向量分量，串行／并行、回调／间隔、部分缓动、循环、暂停与完成信号。使用固定属性映射，不依赖反射。SceneTree.CreateTimer 可用单次信号及帧／固定帧阶段；全局时间缩放和树暂停尚未支持。
+- Tween 支持 Node2D 常用变换属性及向量分量，串行／并行、回调／间隔、部分缓动、循环、暂停与完成信号。使用固定属性映射，不依赖反射。SceneTree.CreateTimer 可用单次信号及帧／固定帧阶段；全局时间缩放尚未支持；场景暂停遵循计时器的 processAlways 和 Tween 的绑定节点处理模式。
 - AnimationPlayer 的窄范围实现支持已有编辑器动画库、Node2D 连续变换轨道、线性／最近插值、自动播放与手动 Seek。曲线键、方法／音频／离散轨道及跨片段混合均不在本批。
 - `Checks/foundation.sh` 验证同一 C# 帧动画、Tween 和属性轨道；有 X11 DISPLAY 时另做图集帧逐像素对照。
+
+### 常用控件
+
+支持 ColorRect、静态纯色 Panel、TextureRect（缩放／原尺寸／等比及居中、翻转）、MarginContainer、CenterContainer 和 GridContainer。Grid/Margin/Center 复用 Control 的 anchors / minimum / size flags；不覆盖 RTL、主题资源的全部布局约束。CheckButton/CheckBox 支持按下、释放、切换和禁用；HSlider/VSlider 支持拖动、方向键、滚轮和步长；ProgressBar 支持四种填充方向与可选百分比。程序可以通过各自 C# 属性和事件更新状态。
+
+按钮和进度文字使用与 Label 相同的可选文字模块：从场景已配置的 TTF 或固定版本 Godot 的 Open Sans 默认字库导出，后者同时携带 OFL。无字体和文字依赖的包可以继续使用无文字按钮；空按钮计划在运行时显示文本时，需在场景中指定字体。主题为简化渲染，暂不支持皮肤、ButtonGroup、TextureRect 平铺／裁切适配、指数 Range、任意焦点路径和复杂文本输入。运行 `Checks/common_controls.sh` 可验证两个运行时的布局、点击、拖动、键盘和滚轮。
+
+### 完整样例：Signal Trail
+
+官方 Godot 编辑器打开 `GodotDemo`，运行 `Expedition/Title.tscn`。这是同一份 C# 和场景的双运行时样例：开始新游戏、键盘探索地图与回收信标、暂停后调整移动速度、存档回标题、关闭程序后继续。A/D/W/S 移动，P 暂停；设置滑条支持鼠标滚轮，按钮支持鼠标。
+
+在可用的 X11 显示上运行 `Checks/expedition.sh`。它为两个运行时各开两个真实窗口进程，在隔离的用户数据目录里验证键鼠、暂停冻结、重开和存档字节。未使用条件编译或 Slim2D 专用业务脚本。早期对照暴露的兼容缺口已在运行时补齐：入口场景可按原路径重载、节点处理模式随树暂停、默认 Label 字体可导出，以及 Linux 下 `user://` 与官方项目路径一致。样例写入采用普通 .NET 原子替换；并未实现完整 Godot FileAccess、树暂停下所有音频行为或平台通用存档。
+
+### 常用控件：ScrollContainer
+
+支持横纵滚动、滚轮和 Shift+滚轮、滚动条拖动和翻页点击、C# 滚动值与 EnsureControlVisible、FollowFocus。控件裁剪参与绘制和鼠标命中，支持嵌套裁剪；继续使用逻辑坐标和 Canvas Items 像素映射。Auto/ShowAlways/ShowNever/Reserve 与禁用模式保留各自布局语义。滚动条使用简化主题，提供基础 Range 接口；触摸惯性、触控板平滑滚动、RTL 和复杂主题不在本批。用 `Checks/scroll.sh` 在 X11 下与官方窗口对照。

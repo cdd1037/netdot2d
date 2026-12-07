@@ -1,0 +1,153 @@
+namespace Godot;
+
+public readonly record struct Color(float R,float G,float B,float A=1);
+public static class Colors
+{
+    public static Color White=>new(1,1,1);
+    public static Color Black=>new(0,0,0);
+    public static Color Transparent=>default;
+    public static Color Red=>new(1,0,0);
+    public static Color Green=>new(0,1,0);
+    public static Color Blue=>new(0,0,1);
+}
+
+public class ColorRect:Control { public Color Color {get;set;}=Colors.White; }
+public class Panel:Control { public Color Background {get;set;}=new(.18f,.18f,.18f); }
+public class TextureRect:Control
+{
+    public enum ExpandModeEnum { KeepSize,IgnoreSize,FitWidth,FitWidthProportional,FitHeight,FitHeightProportional }
+    public enum StretchModeEnum { Scale,Tile,Keep,KeepCentered,KeepAspect,KeepAspectCentered,KeepAspectCovered }
+    private Texture2D? _texture;
+    public Texture2D? Texture {get=>_texture;set{if(_texture!=value){_texture=value;InvalidateLayout();}}}
+    private ExpandModeEnum _expand;
+    public ExpandModeEnum ExpandMode {get=>_expand;set{if(_expand!=value){_expand=value;InvalidateLayout();}}}
+    public StretchModeEnum StretchMode {get;set;}
+    public bool FlipH {get;set;}
+    public bool FlipV {get;set;}
+    internal override Vector2 Intrinsic=>ExpandMode==ExpandModeEnum.KeepSize&&Texture is {} t?new(t.GetWidth(),t.GetHeight()):default;
+}
+public class MarginContainer:Container
+{
+    public int MarginLeft {get;set;}
+    public int MarginTop {get;set;}
+    public int MarginRight {get;set;}
+    public int MarginBottom {get;set;}
+}
+public class CenterContainer:Container { public bool UseTopLeft {get;set;} }
+public class GridContainer:Container
+{
+    private int _columns=1;
+    public int Columns {get=>_columns;set{int n=Math.Clamp(value,1,1024);if(n!=_columns){_columns=n;InvalidateLayout();}}}
+    public int HSeparation {get;set;}=4;
+    public int VSeparation {get;set;}=4;
+}
+
+public class BaseButton:Control
+{
+    public BaseButton()=>FocusMode=FocusModeEnum.All;
+    public enum ActionModeEnum { Press,Release }
+    public bool Disabled {get;set;}
+    public bool ToggleMode {get;set;}
+    public ActionModeEnum ActionMode {get;set;}=ActionModeEnum.Release;
+    private bool _pressed,_momentary;
+    public bool ButtonPressed
+    {
+        get=>ToggleMode?_pressed:_momentary;
+        set { if(ToggleMode&&_pressed!=value){_pressed=value;if(!Disabled){_Toggled(value);Toggled?.Invoke(value);}} }
+    }
+    public bool IsPressed()=>ButtonPressed;
+    public void SetPressedNoSignal(bool pressed){if(ToggleMode)_pressed=pressed;}
+    public event Action? ButtonDown,ButtonUp,Pressed;
+    public event Action<bool>? Toggled;
+    public virtual void _Pressed(){}
+    public virtual void _Toggled(bool toggledOn){}
+    public void EmitDown(){if(!Disabled){_momentary=true;ButtonDown?.Invoke();if(ActionMode==ActionModeEnum.Press)EmitPressed();}}
+    public void EmitUp(bool activate)
+    {
+        if(!_momentary)return;
+        if(!Disabled&&activate&&ActionMode==ActionModeEnum.Release)EmitPressed();
+        _momentary=false;
+        if(!Disabled)ButtonUp?.Invoke();
+    }
+    public void EmitPressed()
+    {
+        if(Disabled)return;
+        if(ToggleMode)
+        {
+            _pressed=!_pressed;_Toggled(_pressed);Toggled?.Invoke(_pressed);
+        }
+        _Pressed();Pressed?.Invoke();
+    }
+}
+
+public class CheckButton:Button { public CheckButton()=>ToggleMode=true; }
+public class CheckBox:Button { public CheckBox()=>ToggleMode=true; }
+
+public class Range:Control
+{
+    private double _min,_max=100,_step=1,_page,_value;
+    public double MinValue {get=>_min;set{if(!double.IsFinite(value))return;_min=value;if(_max<_min)_max=_min;Value=_value;}}
+    public double MaxValue {get=>_max;set{if(!double.IsFinite(value))return;_max=value;if(_min>_max)_min=_max;Value=_value;}}
+    public double Step {get=>_step;set { if(double.IsFinite(value)&&value>=0)_step=value; }}
+    public double Page {get=>_page;set {if(double.IsFinite(value)){_page=Math.Max(0,value);Value=_value;}}}
+    public bool Rounded {get;set;}
+    public bool AllowGreater {get;set;}
+    public bool AllowLesser {get;set;}
+    public double Value {get=>_value;set=>Store(value,true);}
+    public double Ratio
+    {
+        get=>_max>_min?Math.Clamp((_value-_min)/(_max-_min),0,1):1;
+        set=>Value=_min+Math.Clamp(value,0,1)*(_max-_min);
+    }
+    private double Upper=>Math.Max(_min,_max-_page);
+    public event Action<double>? ValueChanged;
+    protected void NotifyValueChanged()=>ValueChanged?.Invoke(Value);
+    public void SetValueNoSignal(double value)=>Store(value,false);
+    private void Store(double value,bool signal)
+    {
+        if(!double.IsFinite(value))return;
+        if(_step>0)value=Math.Floor((value-_min)/_step+.5)*_step+_min;
+        if(Rounded)value=Math.Round(value,MidpointRounding.AwayFromZero);
+        if(!AllowGreater)value=Math.Min(value,Upper);
+        if(!AllowLesser)value=Math.Max(value,_min);
+        if(Math.Abs(value-_value)<=1e-9)return;
+        _value=value;if(signal)ValueChanged?.Invoke(value);
+    }
+}
+public class Slider(bool vertical=false):Range
+{
+    public bool Vertical {get;}=vertical;
+    public bool Editable {get;set;}=true;
+    public bool Scrollable {get;set;}=true;
+    public int TickCount {get;set;}
+    public bool TicksOnBorders {get;set;}
+    public bool CenterGrabber {get;set;}=true;
+    public float GrabberSpan {get;set;}=12;
+    public event Action? DragStarted;
+    public event Action<bool>? DragEnded;
+    private double _startRatio,_dragRatio;
+    private float _pressAt;
+    public Slider():this(false){}
+    private float Span=>Vertical?Size.Y:Size.X;
+    private float Travel=>Math.Max(1,Span-(CenterGrabber?0:GrabberSpan));
+    private float Pointer(float x,float y)=>Vertical?y-GlobalPosition.Y:x-GlobalPosition.X;
+    public void BeginDrag(float x,float y)
+    {
+        _startRatio=Ratio;_pressAt=Pointer(x,y); DragStarted?.Invoke();
+        double position=(_pressAt-(CenterGrabber?0:GrabberSpan*.5f))/Travel;
+        double before=Value;
+        Ratio=Vertical?1-position:position;_dragRatio=Ratio;
+        if(before==Value)NotifyValueChanged();
+    }
+    public void MoveDrag(float x,float y)=>Ratio=_dragRatio+(Pointer(x,y)-_pressAt)/Travel*(Vertical?-1:1);
+    public void EndDrag()=>DragEnded?.Invoke(Math.Abs(_startRatio-Ratio)>1e-6);
+}
+public class HSlider():Slider(false);
+public class VSlider():Slider(true);
+public class ProgressBar:Range
+{
+    public enum FillModeEnum { BeginToEnd,EndToBegin,TopToBottom,BottomToTop }
+    public int FillMode {get;set;}
+    public bool ShowPercentage {get;set;}=true;
+    public ProgressBar()=>Step=.01;
+}

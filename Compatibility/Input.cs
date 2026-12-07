@@ -133,17 +133,20 @@ public sealed class FrameLoop
     }
     private static void Walk(Node n,SceneTree? tree,double delta,bool physics)
     {
-        if(tree is not null)
+        if(tree is null||n.CanProcess())
         {
-            if(n is Timer timer)timer.Advance(delta,physics);
-            if(!physics&&n is AnimatedSprite2D sprite)sprite.Advance(delta);
-            if(n is AnimationPlayer animation&&animation.CallbackModeProcess==
-               (physics?AnimationMixer.AnimationCallbackModeProcess.Physics:AnimationMixer.AnimationCallbackModeProcess.Idle))
-                animation.Advance(delta);
+            if(tree is not null)
+            {
+                if(n is Timer timer)timer.Advance(delta,physics);
+                if(!physics&&n is AnimatedSprite2D sprite)sprite.Advance(delta);
+                if(n is AnimationPlayer animation&&animation.CallbackModeProcess==
+                   (physics?AnimationMixer.AnimationCallbackModeProcess.Physics:AnimationMixer.AnimationCallbackModeProcess.Idle))
+                    animation.Advance(delta);
+            }
+            if(n.Tree!=tree)return;
+            if(physics) {if(n.WantsPhysics)n._PhysicsProcess(delta);}
+            else if(n.WantsProcess)n._Process(delta);
         }
-        if(n.Tree!=tree)return;
-        if(physics) {if(n.WantsPhysics)n._PhysicsProcess(delta);}
-        else if(n.WantsProcess)n._Process(delta);
         if(n.Tree==tree)foreach(var child in n.Children)if(child.Parent==n&&child.Tree==tree)Walk(child,tree,delta,physics);
     }
 }

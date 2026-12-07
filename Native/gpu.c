@@ -13,6 +13,7 @@ typedef struct {
     SDL_GPURenderPass *pass;
     uint32_t width,height;
     bool claimed;
+    SDL_Keymod mods;
 } Host;
 
 const char *s2_error(void){return SDL_GetError();}
@@ -253,13 +254,28 @@ int s2_poll(Host *h,float *xy,int *codes){
         if(e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED){
             int w,ht;s2_pixel_size(h,&w,&ht);xy[0]=w;xy[1]=ht;return 4;
         }
-        if(e.type==SDL_EVENT_WINDOW_FOCUS_LOST)return 11;
+        if(e.type==SDL_EVENT_WINDOW_FOCUS_LOST){h->mods=SDL_KMOD_NONE;return 11;}
         if(e.type==SDL_EVENT_KEY_DOWN||e.type==SDL_EVENT_KEY_UP){
+            h->mods=e.key.mod;
             if(e.key.repeat)continue;
             codes[0]=game_key(e.key.key);
             codes[1]=physical_key(e.key.scancode);
             codes[2]=((e.key.mod&SDL_KMOD_SHIFT)?1:0)|(e.key.key==SDLK_KP_ENTER?2:0);
             return e.type==SDL_EVENT_KEY_DOWN?9:10;
+        }
+        if(e.type==SDL_EVENT_MOUSE_MOTION||e.type==SDL_EVENT_MOUSE_WHEEL){
+            int w,ht;
+            if(!SDL_GetWindowSize(h->window,&w,&ht)||w<=0||ht<=0)continue;
+            if(e.type==SDL_EVENT_MOUSE_MOTION){
+                xy[0]=e.motion.x*h->width/w;xy[1]=e.motion.y*h->height/ht;
+                return 12;
+            }
+            int y=e.wheel.integer_y,x=e.wheel.integer_x;
+            if(!x&&!y)continue;
+            int sign=e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-1:1;
+            codes[0]=sign*y;codes[1]=sign*x;codes[2]=(h->mods&SDL_KMOD_SHIFT)?1:0;
+            xy[0]=e.wheel.mouse_x*h->width/w;xy[1]=e.wheel.mouse_y*h->height/ht;
+            return 13;
         }
         if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP){
             codes[0]=e.button.button==SDL_BUTTON_LEFT?1:e.button.button==SDL_BUTTON_RIGHT?2:

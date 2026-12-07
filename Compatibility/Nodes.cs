@@ -22,6 +22,21 @@ public class Node
 {
     public string Name {get;set;}="";
     internal SceneTree? Tree;
+    public enum ProcessModeEnum { Inherit,Pausable,WhenPaused,Always,Disabled }
+    public ProcessModeEnum ProcessMode {get;set;}
+    public bool CanProcess()
+    {
+        if(Tree is not {} tree)return false;
+        var mode=ProcessMode;
+        for(var p=Parent;mode==ProcessModeEnum.Inherit&&p is not null;p=p.Parent)mode=p.ProcessMode;
+        return mode switch
+        {
+            ProcessModeEnum.Always=>true,
+            ProcessModeEnum.Disabled=>false,
+            ProcessModeEnum.WhenPaused=>tree.Paused,
+            _=>!tree.Paused
+        };
+    }
     internal bool Freed,Queued;
     public SceneTree? GetTree()=>Tree;
     public Tween CreateTween()=>(Tree??throw new InvalidOperationException("CreateTween requires a node in the tree")).CreateTween().BindNode(this);

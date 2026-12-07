@@ -27,7 +27,7 @@ public partial class Export : Node
             var scenes=extra.ToDictionary(c=>c.Key,c=>c.Value,StringComparer.Ordinal);
             var pack=new ScenePack(5,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
                 (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),nodes,ReadActions(),
-                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas());
+                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0]);
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
             WriteBindings();
             GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count}");
@@ -48,6 +48,13 @@ public partial class Export : Node
             return _nodes.ToArray();
         }
         finally{root.Free();}
+    }
+    private static string ReadUserData()
+    {
+        string relative=Path.GetRelativePath(OS.GetDataDir(),OS.GetUserDataDir()).Replace('\\','/');
+        if(Path.IsPathRooted(relative)||relative.Split('/').Any(p=>p is "." or ".."))
+            throw new InvalidDataException("project.godot: custom user data directory is outside the platform data root");
+        return relative;
     }
     private static CanvasRecord? ReadCanvas()
     {
@@ -124,7 +131,7 @@ public partial class Export : Node
             for(int j=0;j<s.GetNodePropertyCount(i);j++)
             {
                 string n=s.GetNodePropertyName(i,j);
-                bool known=n=="script" || node switch
+                bool known=n is "script" or "process_mode" || node switch
                 {
                     TileMapLayer => NodeTransformProperty(n)||n is "tile_set" or "tile_map_data" or "enabled" or "visible" or "rendering_quadrant_size" ||
                         (n is "collision_enabled" or "navigation_enabled" or "occlusion_enabled" && !s.GetNodePropertyValue(i,j).AsBool()),
@@ -141,9 +148,9 @@ public partial class Export : Node
                         "offset_left" or "offset_top" or "offset_right" or "offset_bottom" or
                         "layout_mode" or "anchors_preset" or "custom_minimum_size" or "focus_mode" or
                         "size_flags_horizontal" or "size_flags_vertical" or "size_flags_stretch_ratio" ||
-                        (n=="mouse_filter" && s.GetNodePropertyValue(i,j).AsInt64()==2) ||
+                        n is "mouse_filter" or "visible" ||
+                        CommonUiProperty((Control)node,n,s.GetNodePropertyValue(i,j)) ||
                         (node is BoxContainer && n=="theme_override_constants/separation") ||
-                        (node is Button && n=="text" && s.GetNodePropertyValue(i,j).AsString()=="") ||
                         (node is Label && n is "text" or "horizontal_alignment" or "vertical_alignment" or "autowrap_mode" or
                           "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or
                           "theme_override_constants/line_spacing" or "theme_override_colors/font_color"),
@@ -159,7 +166,7 @@ public partial class Export : Node
     {
         string here=$"{path}/{n.Name}";
         string kind=n.GetClass();
-        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "Label" or "AudioStreamPlayer" or "Timer" or "AnimationPlayer"))
+        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "Label" or "AudioStreamPlayer" or "Timer"))
             throw new InvalidDataException($"{here}: unsupported node {kind}");
         if(n is Control && parent>=0 && n.GetParent() is not (CanvasLayer or Control))
             throw new InvalidDataException($"{here}: Control requires a Control or CanvasLayer parent");
@@ -199,13 +206,13 @@ public partial class Export : Node
         Vector2 size = n is Button btn ? btn.Size : Vector2.Zero;
         int index=_nodes.Count;
         _nodes.Add(new(parent,n.Name,kind,script,pos.X,pos.Y,size.X,size.Y,n is CanvasLayer layer?layer.Layer:0,
-            n is Sprite2D s ? Asset(s.Texture,here) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D sp ? ReadMaterial(sp,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c) : null,n is Label l?ReadLabel(l,here):null,
+            n is Sprite2D s ? Asset(s.Texture,here) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D sp ? ReadMaterial(sp,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c,here) : null,n is Label l?ReadLabel(l,here):null,
             n is Node2D transformed?new(transformed.Rotation,transformed.Scale.X,transformed.Scale.Y,transformed.Skew):null,
             n is Camera2D camera?new(camera.Enabled,camera.Zoom.X,camera.Zoom.Y,camera.Offset.X,camera.Offset.Y,(int)camera.AnchorMode,camera.IgnoreRotation):null,
             n is TileMapLayer tiles?ReadTiles(tiles,here):null,
             n is Godot.Timer timer?new(timer.WaitTime,(int)timer.ProcessCallback,timer.OneShot,timer.Autostart,timer.IgnoreTimeScale):null,
             n is AnimatedSprite2D animated?ReadAnimation(animated,here):null,
-            n is AnimationPlayer animationPlayer?ReadAnimationPlayer(animationPlayer,here):null));
+            n is AnimationPlayer animationPlayer?ReadAnimationPlayer(animationPlayer,here):null,(int)n.ProcessMode));
         foreach(var child in n.GetChildren())Visit(child,index,here);
     }
     private TileMapRecord ReadTiles(TileMapLayer layer,string path)
@@ -367,30 +374,117 @@ public partial class Export : Node
     }
     private LabelRecord ReadLabel(Label l,string here)
     {
-        string path=l.GetThemeFont("font").ResourcePath;
-        if(!path.StartsWith("res://",StringComparison.Ordinal)||
-           !path.EndsWith(".ttf",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"{here}: Label needs an explicit external TTF font");
-        int px=l.GetThemeFontSize("font_size");
-        if(px is <6 or >128 || (int)l.HorizontalAlignment is <0 or >2 || (int)l.VerticalAlignment is <0 or >2)
-            throw new InvalidDataException($"{here}: unsupported font size or alignment");
-        byte[] bytes=Godot.FileAccess.GetFileAsBytes(path);
-        if(bytes.Length==0)throw new InvalidDataException($"{here}: missing font {path}");
-        string key=Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()+".ttf";
-        string dir=Path.Combine(_out,"fonts"); Directory.CreateDirectory(dir);
-        File.WriteAllBytes(Path.Combine(dir,key),bytes);
-        var c=l.GetThemeColor("font_color");
-        return new(l.Text,key,px,l.GetThemeConstant("line_spacing"),(int)l.AutowrapMode,
-            (int)l.HorizontalAlignment,(int)l.VerticalAlignment,[c.R,c.G,c.B,c.A]);
+        if((int)l.VerticalAlignment is <0 or >2)
+            throw new InvalidDataException($"{here}: unsupported vertical alignment");
+        return Caption(l,here,l.Text,(int)l.HorizontalAlignment) with {
+            Spacing=l.GetThemeConstant("line_spacing"),Wrap=(int)l.AutowrapMode,Vertical=(int)l.VerticalAlignment
+        };
     }
-    private static UiRecord ReadUi(Control c)
+    private static bool CommonUiProperty(Control c,string key,Variant value) =>
+        (c is ColorRect&&key=="color") ||
+        (c is TextureRect&&key is "texture" or "expand_mode" or "stretch_mode" or "flip_h" or "flip_v") ||
+        (c is Panel&&key=="theme_override_styles/panel") ||
+        (c is MarginContainer&&key is "theme_override_constants/margin_left" or "theme_override_constants/margin_top" or
+            "theme_override_constants/margin_right" or "theme_override_constants/margin_bottom") ||
+        (c is CenterContainer&&key=="use_top_left") ||
+        (c is GridContainer&&key is "columns" or "theme_override_constants/h_separation" or "theme_override_constants/v_separation") ||
+        (c is BaseButton&&key is "disabled" or "toggle_mode" or "button_pressed" or "action_mode") ||
+        (c is Button&&key is "text" or "alignment" or "flat" or "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or "theme_override_colors/font_color") ||
+        (c is Godot.Range&&key is "min_value" or "max_value" or "step" or "page" or "value" or "rounded" or "allow_greater" or "allow_lesser") ||
+        (c is Slider&&key is "editable" or "scrollable" or "ticks" or "ticks_on_borders" or "theme_override_constants/center_grabber") ||
+        (c is ProgressBar&&key is "fill_mode" or "show_percentage" or "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or "theme_override_colors/font_color") ||
+        (c is ScrollContainer&&key is "scroll_horizontal" or "scroll_vertical" or "follow_focus" or
+            "horizontal_scroll_mode" or "vertical_scroll_mode" or "scroll_horizontal_by_default" or
+            "scroll_horizontal_custom_step" or "scroll_vertical_custom_step") ||
+        key=="mouse_force_pass_scroll_events" ||
+        (key=="clip_contents"&&(c is not ScrollContainer||value.AsBool()));
+    private static float[] Rgba(Color c)=>[c.R,c.G,c.B,c.A];
+    private LabelRecord Caption(Control c,string here,string text,int alignment)
     {
-        Vector2 minimum=c is BoxContainer ? c.CustomMinimumSize : c.GetCombinedMinimumSize();
+        Font font=c.GetThemeFont("font");
+        string path=font.ResourcePath;
+        byte[] bytes=path.StartsWith("res://",StringComparison.Ordinal)&&path.EndsWith(".ttf",StringComparison.OrdinalIgnoreCase)
+            ?Godot.FileAccess.GetFileAsBytes(path):font is FontFile raw?raw.Data:[];
+        int px=c.GetThemeFontSize("font_size");
+        if(bytes.Length==0||px is <6 or >128||alignment is <0 or >2)
+            throw new InvalidDataException($"{here}: caption needs a TTF font at 6–128 px");
+        string sha=Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        string dir=Path.Combine(_out,"fonts"); Directory.CreateDirectory(dir);
+        bool builtIn=path.Length==0;
+        if(builtIn)
+        {
+            // The pinned official Godot build embeds Open Sans Semibold as WOFF2.
+            if(sha!="55809808749613ed9ef9ad4f61424a14d2aa265d74369ad43403b9761aa6bac4")
+                throw new InvalidDataException($"{here}: unknown built-in font; use an explicit external TTF");
+            string license=Path.Combine(dir,"OpenSans-OFL.txt");
+            if(!File.Exists(license))
+            {
+                using var notice=typeof(Export).Assembly.GetManifestResourceStream("Slim2D.OpenSansOFL")
+                    ??throw new InvalidDataException("missing Open Sans font license");
+                using var file=File.Create(license);
+                notice.CopyTo(file);
+            }
+        }
+        else if(!path.StartsWith("res://",StringComparison.Ordinal)||!path.EndsWith(".ttf",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"{here}: use an explicit external TTF");
+        string key=sha+(builtIn?".woff2":".ttf");
+        string output=Path.Combine(dir,key);
+        if(!File.Exists(output))File.WriteAllBytes(output,bytes);
+        return new(text,key,px,0,0,alignment,1,Rgba(c.GetThemeColor("font_color")));
+    }
+    private UiRecord ReadUi(Control c,string here)
+    {
+        Vector2 minimum=c is BoxContainer or MarginContainer or CenterContainer or GridContainer or ScrollContainer or TextureRect
+            ?c.CustomMinimumSize:c.GetCombinedMinimumSize();
+        CommonUiRecord? common=null;
+        switch(c)
+        {
+            case ColorRect color:
+                common=new(Color:Rgba(color.Color));break;
+            case ScrollContainer scroll:
+                common=new(Scroll:new(scroll.ScrollHorizontal,scroll.ScrollVertical,(int)scroll.HorizontalScrollMode,(int)scroll.VerticalScrollMode,
+                    scroll.FollowFocus,scroll.ScrollHorizontalByDefault,
+                    scroll.GetHScrollBar().GetCombinedMinimumSize().Y,scroll.GetVScrollBar().GetCombinedMinimumSize().X,
+                    scroll.GetThemeConstant("scrollbar_h_separation"),scroll.GetThemeConstant("scrollbar_v_separation"),
+                    scroll.ScrollHorizontalCustomStep,scroll.ScrollVerticalCustomStep));break;
+            case Panel panel:
+                if(panel.GetThemeStylebox("panel") is not StyleBoxFlat flat||
+                   (panel.HasThemeStyleboxOverride("panel")&&
+                    (flat.BorderWidthTop!=0||flat.BorderWidthBottom!=0||flat.BorderWidthLeft!=0||flat.BorderWidthRight!=0||
+                    flat.CornerRadiusTopLeft!=0||flat.CornerRadiusTopRight!=0||flat.CornerRadiusBottomLeft!=0||flat.CornerRadiusBottomRight!=0||
+                    flat.ShadowSize!=0||!flat.DrawCenter)))
+                    throw new InvalidDataException($"{here}: Panel supports a flat background without custom borders, corners or shadow");
+                common=new(Color:Rgba(flat.BgColor));break;
+            case TextureRect image:
+                if((int)image.ExpandMode is <0 or >1||(int)image.StretchMode is <0 or 1 or >5)
+                    throw new InvalidDataException($"{here}: unsupported TextureRect expand/stretch mode");
+                common=new(Image:new(Asset(image.Texture,here),(int)image.ExpandMode,(int)image.StretchMode,image.FlipH,image.FlipV));break;
+            case MarginContainer m:
+                common=new(Container:new(Margins:new[]{"margin_left","margin_top","margin_right","margin_bottom"}
+                    .Select(p=>m.GetThemeConstant(p)).ToArray()));break;
+            case CenterContainer center:
+                common=new(Container:new(TopLeft:center.UseTopLeft));break;
+            case GridContainer grid:
+                common=new(Container:new(Columns:grid.Columns,HSeparation:grid.GetThemeConstant("h_separation"),VSeparation:grid.GetThemeConstant("v_separation")));break;
+            case Button button:
+                // Keep the previous text-free, dependency-free path for empty ordinary buttons.
+                common=new(Button:new(button.Text,(int)button.Alignment,button.Flat,button.Disabled,button.ToggleMode,button.ButtonPressed,(int)button.ActionMode),
+                    Caption:button.Text.Length==0&&!button.HasThemeFontOverride("font")?null:Caption(button,here,button.Text,(int)button.Alignment));break;
+            case Slider slider:
+                var icon=slider.GetThemeIcon("grabber");
+                common=new(Range:ReadRange(slider) with {Editable=slider.Editable,Scrollable=slider.Scrollable,Ticks=slider.TickCount,TicksOnBorders=slider.TicksOnBorders,
+                    CenterGrabber=slider.GetThemeConstant("center_grabber")!=0,Grabber=slider is VSlider?icon.GetHeight():icon.GetWidth()});
+                break;
+            case ProgressBar bar:
+                common=new(Range:ReadRange(bar) with {Percentage=bar.ShowPercentage,Fill=(int)bar.FillMode},
+                    Caption:bar.ShowPercentage?Caption(bar,here,"",1):null);break;
+        }
         return new([c.AnchorLeft,c.AnchorTop,c.AnchorRight,c.AnchorBottom],
             [c.OffsetLeft,c.OffsetTop,c.OffsetRight,c.OffsetBottom],minimum.X,minimum.Y,
             (int)c.SizeFlagsHorizontal,(int)c.SizeFlagsVertical,c.SizeFlagsStretchRatio,(int)c.FocusMode,
-            c is BoxContainer b ? b.GetThemeConstant("separation") : 0);
+            c is BoxContainer b ? b.GetThemeConstant("separation") : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents);
     }
+    private static RangeUiRecord ReadRange(Godot.Range r)=>new(r.MinValue,r.MaxValue,r.Step,r.Page,r.Value,r.Rounded,r.AllowGreater,r.AllowLesser);
     private AudioRecord ReadAudio(AudioStreamPlayer a,string here)
     {
         var s=a.Stream;

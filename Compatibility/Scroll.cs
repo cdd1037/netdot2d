@@ -1,0 +1,131 @@
+namespace Godot;
+
+public class Container : Control;
+
+public readonly record struct UiRect(float X,float Y,float Width,float Height)
+{
+    public float Right=>X+Width;
+    public float Bottom=>Y+Height;
+    public bool Empty=>Width<=0||Height<=0;
+    public bool Contains(float x,float y)=>x>=X&&y>=Y&&x<Right&&y<Bottom;
+    public UiRect Intersect(UiRect r)
+    {
+        float x=MathF.Max(X,r.X),y=MathF.Max(Y,r.Y);
+        return new(x,y,MathF.Max(0,MathF.Min(Right,r.Right)-x),MathF.Max(0,MathF.Min(Bottom,r.Bottom)-y));
+    }
+}
+public class ScrollBar : Range
+{
+    internal ScrollBar(){Visible=false;Step=0.01;}
+    public double CustomStep {get;set;}=-1;
+    public double ScrollLimit=>Math.Max(MinValue,MaxValue-Page);
+}
+public sealed class VScrollBar:ScrollBar;
+public sealed class HScrollBar:ScrollBar;
+
+public class ScrollContainer:Container
+{
+    public enum ScrollMode { Disabled,Auto,ShowAlways,ShowNever,Reserve,MaximizeFirst }
+    private readonly HScrollBar _h=new();
+    private readonly VScrollBar _v=new();
+    private ScrollMode _horizontal=ScrollMode.Auto,_vertical=ScrollMode.Auto;
+    private int _beforeX,_beforeY;
+    private bool _laidOut,_arranging;
+    private int _requestedX,_requestedY;
+    public ScrollContainer()
+    {
+        ClipContents=true;
+        _h.ValueChanged+=_=>ApplyOffset();
+        _v.ValueChanged+=_=>ApplyOffset();
+    }
+    public ScrollMode HorizontalScrollMode {get=>_horizontal;set{if(_horizontal!=value){_horizontal=value;InvalidateLayout();}}}
+    public ScrollMode VerticalScrollMode {get=>_vertical;set{if(_vertical!=value){_vertical=value;InvalidateLayout();}}}
+    public int ScrollHorizontal {get=>_laidOut?(int)_h.Value:_requestedX;set{_requestedX=value;if(_laidOut)_h.Value=_horizontal==ScrollMode.Disabled?0:value;}}
+    public int ScrollVertical {get=>_laidOut?(int)_v.Value:_requestedY;set{_requestedY=value;if(_laidOut)_v.Value=_vertical==ScrollMode.Disabled?0:value;}}
+    public bool FollowFocus {get;set;}
+    public bool ScrollHorizontalByDefault {get;set;}
+    public double ScrollHorizontalCustomStep {get=>_h.CustomStep;set=>_h.CustomStep=value;}
+    public double ScrollVerticalCustomStep {get=>_v.CustomStep;set=>_v.CustomStep=value;}
+    public HScrollBar GetHScrollBar()=>_h;
+    public VScrollBar GetVScrollBar()=>_v;
+    public Vector2 ViewSize {get;private set;}
+    public float HThickness {get;set;}=12;
+    public float VThickness {get;set;}=12;
+    public float HSeparation {get;set;}
+    public float VSeparation {get;set;}
+    public UiRect ViewRect=>new(GlobalPosition.X,GlobalPosition.Y,ViewSize.X,ViewSize.Y);
+    public UiRect BarRect(bool vertical)
+    {
+        var p=GlobalPosition;
+        return vertical?new(p.X+Size.X-VThickness,p.Y,VThickness,Math.Max(0,Size.Y-(_h.Visible?HThickness:0))):
+            new(p.X,p.Y+Size.Y-HThickness,Math.Max(0,Size.X-(_v.Visible?VThickness:0)),HThickness);
+    }
+    internal static bool Shows(ScrollMode mode,float content,float viewport)=>mode==ScrollMode.ShowAlways||
+        (mode is ScrollMode.Auto or ScrollMode.Reserve or ScrollMode.MaximizeFirst)&&content>viewport;
+    internal void SetExtents(Vector2 content)
+    {
+        int targetX=ScrollHorizontal,targetY=ScrollVertical;
+        _arranging=true;
+        _h.Visible=Shows(_horizontal,content.X,Size.X);
+        _v.Visible=Shows(_vertical,content.Y,Size.Y);
+        ViewSize=new(Math.Max(0,Size.X-(_v.Visible||_vertical==ScrollMode.Reserve?VThickness+HSeparation:0)),
+            Math.Max(0,Size.Y-(_h.Visible||_horizontal==ScrollMode.Reserve?HThickness+VSeparation:0)));
+        _h.MaxValue=content.X;_h.Page=Math.Max(0,Size.X-(_v.Visible?VThickness:0));
+        _v.MaxValue=content.Y;_v.Page=Math.Max(0,Size.Y-(_h.Visible?HThickness:0));
+        _laidOut=true;
+        ScrollHorizontal=targetX;ScrollVertical=targetY;
+        _beforeX=ScrollHorizontal;_beforeY=ScrollVertical;
+        _arranging=false;
+    }
+    private void ApplyOffset()
+    {
+        if(!_laidOut||_arranging)return;
+        int x=ScrollHorizontal,y=ScrollVertical;
+        foreach(var node in Children)if(node is Control c&&c.Visible)
+            c.Position-=new Vector2(x-_beforeX,y-_beforeY);
+        _beforeX=x;_beforeY=y;
+    }
+    public bool ScrollWheel(int horizontal,int vertical,bool shift)
+    {
+        bool preferH=ScrollHorizontalByDefault!=shift;
+        bool hVisible=_h.Visible||_horizontal==ScrollMode.ShowNever;
+        bool vVisible=_v.Visible||_vertical==ScrollMode.ShowNever;
+        if(vertical!=0)
+        {
+            if((preferH&&_horizontal!=ScrollMode.Disabled)||!vVisible)
+                return MoveWheel(false,-vertical);
+            return MoveWheel(true,-vertical);
+        }
+        if(horizontal!=0)
+        {
+            if((preferH&&_vertical!=ScrollMode.Disabled)||!hVisible)
+                return MoveWheel(true,horizontal);
+            return MoveWheel(false,horizontal);
+        }
+        return false;
+    }
+    private bool MoveWheel(bool vertical,int amount)
+    {
+        if((vertical?_vertical:_horizontal)==ScrollMode.Disabled)return false;
+        ScrollBar b=vertical?_v:_h;
+        double before=b.Value;b.Value+=amount*b.Page/8;
+        return before!=b.Value;
+    }
+    public void EnsureControlVisible(Control control)
+    {
+        UiRect? target=control.Bounds;
+        bool ancestor=false;
+        for(var n=control.Parent;n is not null;n=n.Parent)
+        {
+            if(n==this){ancestor=true;break;}
+            if(n is ScrollContainer sc)target=target?.Intersect(sc.ViewRect);
+            else if(n is Control {ClipContents:true} c)target=target?.Intersect(c.Bounds);
+        }
+        if(!ancestor||target is not {} rect||rect.Empty)return;
+        var view=ViewRect;
+        static float Delta(float begin,float end,float span)=>
+            end-begin<span?(begin<0?begin:MathF.Max(0,end-span)):(begin>0?begin:MathF.Min(0,end-span));
+        ScrollHorizontal+=(int)MathF.Round(Delta(rect.X-view.X,rect.Right-view.X,view.Width));
+        ScrollVertical+=(int)MathF.Round(Delta(rect.Y-view.Y,rect.Bottom-view.Y,view.Height));
+    }
+}

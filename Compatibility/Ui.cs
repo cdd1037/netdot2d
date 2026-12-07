@@ -4,7 +4,17 @@ public class Control:Node
     public enum FocusModeEnum { None,Click,All }
     public float[] Anchors {get;set;}=[0,0,0,0];
     public float[] Offsets {get;set;}=[0,0,0,0];
-    public Vector2 Minimum {get;set;}
+    public static long LayoutRevision {get;private set;}
+    internal static void InvalidateLayout()=>LayoutRevision++;
+    private Vector2 _minimum;
+    public Vector2 Minimum {get=>_minimum;set{if(_minimum!=value){_minimum=value;InvalidateLayout();}}}
+    internal virtual Vector2 Intrinsic=>default;
+    public Vector2 CustomMinimumSize {get=>Minimum;set=>Minimum=value;}
+    private bool _visible=true;
+    public bool Visible {get=>_visible;set{if(_visible!=value){_visible=value;InvalidateLayout();}}}
+    public enum MouseFilterEnum { Stop,Pass,Ignore }
+    public MouseFilterEnum MouseFilter {get;set;}=MouseFilterEnum.Stop;
+    public bool IsVisibleInTree()=>Visible&&(Parent is not Control c||c.IsVisibleInTree());
     public int HorizontalFlags {get;set;}=1;
     public int VerticalFlags {get;set;}=1;
     public float Stretch {get;set;}=1;
@@ -18,18 +28,33 @@ public class Control:Node
     public event Action? FocusExited;
     public void _Focus(bool entered){if(entered)FocusEntered?.Invoke();else FocusExited?.Invoke();}
     internal UiFocus? UiFocus {get;set;}
+    public bool ClipContents {get;set;}
+    public bool MouseForcePassScrollEvents {get;set;}=true;
+    public UiRect Bounds=>new(GlobalPosition.X,GlobalPosition.Y,Size.X,Size.Y);
+    public UiRect? AncestorClip()
+    {
+        UiRect? clip=null;
+        for(var p=Parent as Control;p is not null;p=p.Parent as Control)if(p.ClipContents)
+        {
+            UiRect rect=p is ScrollContainer scroll?scroll.ViewRect:p.Bounds;
+            clip=clip?.Intersect(rect)??rect;
+        }
+        return clip;
+    }
+    public bool HasVisiblePoint(float x,float y)=>HasPoint(x,y)&&(AncestorClip()?.Contains(x,y)??true);
     public bool HasPoint(float x,float y)
     {
         var p=GlobalPosition;
         return x>=p.X&&y>=p.Y&&x<p.X+Size.X&&y<p.Y+Size.Y;
     }
 }
-public class Button:Control
+public class Button:BaseButton
 {
-    public event Action? Pressed;
-    public void EmitPressed()=>Pressed?.Invoke();
+    public string Text {get;set;}="";
+    public HorizontalAlignment Alignment {get;set;}=HorizontalAlignment.Center;
+    public bool Flat {get;set;}
 }
-public abstract class BoxContainer(bool vertical):Control
+public abstract class BoxContainer(bool vertical):Container
 {
     public bool Vertical {get;}=vertical;
     public int Separation {get;set;}=4;
@@ -44,12 +69,14 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
     public void Retain(Control? c){if(c is not null&&controls.Contains(c))Focused=c;}
     public void Set(Control c)
     {
-        if(c.FocusMode==Control.FocusModeEnum.None||c==Focused)return;
+        if(c.FocusMode==Control.FocusModeEnum.None||c==Focused||!c.IsVisibleInTree()||!c.CanProcess()||c is BaseButton {Disabled:true})return;
         var old=Focused;Focused=c;old?._Focus(false);c._Focus(true);
+        for(var p=c.Parent;p is not null;p=p.Parent)
+            if(p is ScrollContainer {FollowFocus:true} scroll)scroll.EnsureControlVisible(c);
     }
     public void Tab(bool reverse)
     {
-        var candidates=controls.Where(c=>c.FocusMode==Control.FocusModeEnum.All).ToArray();
+        var candidates=controls.Where(c=>c.FocusMode==Control.FocusModeEnum.All&&c.IsVisibleInTree()&&c.CanProcess()&&c is not BaseButton {Disabled:true}).ToArray();
         if(candidates.Length==0)return;
         int i=Array.IndexOf(candidates,Focused);
         Set(candidates[i<0?(reverse?candidates.Length-1:0):
@@ -57,7 +84,7 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
     }
 }
 
-public static class Layout2D
+public static partial class Layout2D
 {
     public static void Arrange(Node root,Vector2 viewport)=>Walk(root,viewport,false);
     private static void Walk(Node node,Vector2 space,bool boxManaged)
@@ -72,15 +99,19 @@ public static class Layout2D
                 c.Size=new(Math.Max(min.X,a[2]*space.X+o[2]-left),Math.Max(min.Y,a[3]*space.Y+o[3]-top));
             }
             space=c.Size;
+            if(node is ScrollContainer scroll){SortScroll(scroll);return;}
             if(node is BoxContainer box){Sort(box);return;}
+            if(node is MarginContainer or CenterContainer or GridContainer){SortCommon(c);return;}
         }
         foreach(var child in node.Children)Walk(child,space,false);
     }
     private static Vector2 Measure(Control node)
     {
-        if(node is not BoxContainer box)return node.Minimum;
+        if(node is ScrollContainer scroll)return Max(node.Minimum,MeasureScroll(scroll));
+        if(node is not BoxContainer box)
+            return Max(node.Minimum,MeasureCommon(node));
         float main=0,cross=0;int count=0;
-        foreach(var child in box.Children.OfType<Control>())
+        foreach(var child in ChildrenOf(box))
         {
             var min=Measure(child);main+=Axis(min,box.Vertical);
             cross=Math.Max(cross,Axis(min,!box.Vertical));count++;
@@ -89,13 +120,40 @@ public static class Layout2D
         var v=Point(main,cross,box.Vertical);
         return new(Math.Max(v.X,box.Minimum.X),Math.Max(v.Y,box.Minimum.Y));
     }
+    private static Vector2 ScrollContent(ScrollContainer scroll)
+    {
+        Vector2 size=default;
+        foreach(var child in ChildrenOf(scroll))size=Max(size,Measure(child));
+        return size;
+    }
+    private static Vector2 MeasureScroll(ScrollContainer scroll)
+    {
+        var c=ScrollContent(scroll);
+        var h=scroll.HorizontalScrollMode;var v=scroll.VerticalScrollMode;
+        float minX=h is ScrollContainer.ScrollMode.Disabled or ScrollContainer.ScrollMode.MaximizeFirst?c.X:0;
+        float minY=v is ScrollContainer.ScrollMode.Disabled or ScrollContainer.ScrollMode.MaximizeFirst?c.Y:0;
+        if(minX>0&&(ScrollContainer.Shows(v,c.Y,scroll.Size.Y)||v==ScrollContainer.ScrollMode.Reserve))minX+=scroll.VThickness+scroll.HSeparation;
+        if(minY>0&&(ScrollContainer.Shows(h,c.X,scroll.Size.X)||h==ScrollContainer.ScrollMode.Reserve))minY+=scroll.HThickness+scroll.VSeparation;
+        return new(minX,minY);
+    }
+    private static void SortScroll(ScrollContainer scroll)
+    {
+        scroll.SetExtents(ScrollContent(scroll));
+        foreach(var child in ChildrenOf(scroll))
+        {
+            var m=Measure(child);
+            var room=new Vector2((child.HorizontalFlags&2)!=0?Math.Max(m.X,scroll.ViewSize.X):m.X,
+                (child.VerticalFlags&2)!=0?Math.Max(m.Y,scroll.ViewSize.Y):m.Y);
+            Place(child,new(-scroll.ScrollHorizontal,-scroll.ScrollVertical),room);
+        }
+    }
     private static float Axis(Vector2 v,bool vertical)=>vertical?v.Y:v.X;
     private static Vector2 Point(float main,float cross,bool vertical)=>vertical?new(cross,main):new(main,cross);
     private static int Flags(Control c,bool vertical)=>vertical?c.VerticalFlags:c.HorizontalFlags;
 
     private static void Sort(BoxContainer b)
     {
-        var children=b.Children.OfType<Control>().ToArray();
+        var children=ChildrenOf(b);
         int count=children.Length;
         if(count==0)return;
         var minima=children.Select(Measure).ToArray();

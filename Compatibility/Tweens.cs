@@ -2,7 +2,8 @@ namespace Godot;
 
 public sealed class SceneTreeTimer
 {
-    internal SceneTreeTimer(double time,bool physics){TimeLeft=time;Physics=physics;}
+    internal SceneTreeTimer(double time,bool physics,bool processAlways){TimeLeft=time;Physics=physics;ProcessAlways=processAlways;}
+    internal bool ProcessAlways {get;}
     internal bool Physics {get;}
     public double TimeLeft {get;set;}
     public event Action? Timeout;
@@ -66,7 +67,7 @@ public sealed class Tween
     {
         if(_bound?.IsFreed==true)Kill();
         if(_done)return false;
-        if(!_running||_bound is not null&&_bound.GetTree()!=tree)return true;
+        if(!_running||_bound is not null&&(_bound.GetTree()!=tree||!_bound.CanProcess())||_bound is null&&tree.Paused)return true;
         if(_groups.Count==0){Kill();return false;}
         _started=true;delta*=_speed;
         for(int guard=0;!_done&&_running&&guard<1024;guard++)

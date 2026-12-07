@@ -26,3 +26,15 @@ fire={
 "deadzone":0.2,
 "events":[Object(InputEventMouseButton,"button_index":1)]
 }
+trail_up={
+"deadzone":0.2,
+"events":[Object(InputEventKey,"physical_keycode":87)]
+}
+trail_down={
+"deadzone":0.2,
+"events":[Object(InputEventKey,"physical_keycode":83)]
+}
+trail_pause={
+"deadzone":0.2,
+"events":[Object(InputEventKey,"physical_keycode":80)]
+}
