@@ -71,7 +71,7 @@ internal sealed unsafe partial class PlayerHost
                 s.Editable=range.Editable;s.Scrollable=range.Scrollable;s.TickCount=Math.Clamp(range.Ticks,0,1024);
                 s.TicksOnBorders=range.TicksOnBorders;s.CenterGrabber=range.CenterGrabber;s.GrabberSpan=range.Grabber;
             }
-            if(control is ProgressBar p){p.ShowPercentage=range.Percentage;p.FillMode=range.Fill;}
+            if(control is ProgressBar p){p.ShowPercentage=range.Percentage;p.FillMode=range.Fill;p.Indeterminate=range.Indeterminate;}
         }
 #if SLIM2D_TEXT
         if(record.Caption is {} caption)_text!.BindCaption(control,caption);
@@ -315,9 +315,20 @@ internal sealed unsafe partial class PlayerHost
                 Slide(mark-handle/2,0,handle,cross,Grey(s.Editable?s.HasFocus()?.86f:.69f:.43f));
                 break;
             case ProgressBar progress:
-                Rect(0,0,size.X,size.Y,Grey(.21f));
-                var ratio=(float)progress.Ratio;
                 var fill=new Color(.30f,.59f,.80f);
+                if(progress.FindStyleBox("background") is {} background)PaintBox(background,new(Vector2.Zero,size));
+                else Rect(0,0,size.X,size.Y,Grey(.21f));
+                if(progress.Indeterminate)
+                {
+                    var moving=progress.IndeterminateFill();
+                    if(moving.HasArea())
+                    {
+                        if(progress.FindStyleBox("fill") is {} barStyle)PaintBox(barStyle,moving);
+                        else Rect(moving.Position.X,moving.Position.Y,moving.Size.X,moving.Size.Y,fill);
+                    }
+                    break;
+                }
+                var ratio=(float)progress.Ratio;
                 if(progress.FillMode==1)Rect(size.X*(1-ratio),0,size.X*ratio,size.Y,fill);
                 else if(progress.FillMode==2)Rect(0,0,size.X,size.Y*ratio,fill);
                 else if(progress.FillMode==3)Rect(0,size.Y*(1-ratio),size.X,size.Y*ratio,fill);

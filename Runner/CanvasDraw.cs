@@ -20,7 +20,9 @@ internal sealed unsafe partial class PlayerHost
             }
             return _assets.Program(shaderAsset.ProgramId).Handle;
         }
-        int? blend=(material as CanvasItemMaterial)?.BlendMode switch
+        return _assets.Program(tiles?"tiles":"default",Blend(material)).Handle;
+    }
+    private static int? Blend(Material? material)=>(material as CanvasItemMaterial)?.BlendMode switch
         {
             null or CanvasItemMaterial.BlendModeEnum.Mix=>null,
             CanvasItemMaterial.BlendModeEnum.Add=>1,
@@ -29,8 +31,6 @@ internal sealed unsafe partial class PlayerHost
             CanvasItemMaterial.BlendModeEnum.PremultAlpha=>5,
             _=>throw new NotSupportedException("unsupported canvas blend mode")
         };
-        return _assets.Program(tiles?"tiles":"default",blend).Handle;
-    }
     private static void SetTint(float* paint,Color color)
     {
         paint[0]=color.R;paint[1]=color.G;paint[2]=color.B;paint[3]=color.A;
@@ -38,17 +38,27 @@ internal sealed unsafe partial class PlayerHost
     private void PaintDrawList(CanvasItem item,Transform2D transform,float* rect,float* paint,float* affine)
     {
         var commands=item.DrawList();
+        var solids=GetSolidBatch(item,commands);
         if(commands.Count==0)return;
         var program=CanvasPipeline(item,paint);
         var modulation=item.ResolveModulation();
         var previous=transform;
         ApplyTransform(transform);
+        int solidOffset=0;
         for(int i=0;i<commands.Count;i++)
         {
             var cmd=commands[i];
             var current=cmd.LocalTransform is {} local?transform*local:transform;
             if(current!=previous){ApplyTransform(current);previous=current;}
             SetTint(paint,cmd.Color*modulation);
+            if(cmd.Geometry is {} geometry)
+            {
+                var material=item.ResolveMaterial();
+                if(material is ShaderMaterial {Shader:not null})throw new NotSupportedException("external shader on solid mesh");
+                Gpu.s2_draw_solid(_gpu,_assets.Program("solid",Blend(material)).Handle,solids,solidOffset,geometry.Length,affine,paint);
+                solidOffset+=geometry.Length;
+                continue;
+            }
             var (p,s)=cmd.Rect;
             if(cmd.Text is {} text)
             {

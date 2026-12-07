@@ -17,6 +17,16 @@ public static class Input
 {
     internal static ActionState State {get;private set;}=new([]);
     public static void UseState(ActionState state)=>State=state;
+    public enum CursorShape { Arrow,Ibeam,PointingHand,Cross,Wait,Busy,Drag,CanDrop,Forbidden,Vsize,Hsize,Bdiagsize,Fdiagsize,Move,Vsplit,Hsplit,Help }
+    public static CursorShape GetCurrentCursorShape()=>SceneTree.Active?.Root.CurrentCursorShape??CursorShape.Arrow;
+    public static void SetCustomMouseCursor(Texture2D? image,CursorShape shape=CursorShape.Arrow,Vector2 hotspot=default)
+    {
+        if(!Enum.IsDefined(shape))throw new ArgumentOutOfRangeException(nameof(shape));
+        if(image is not null&&(!float.IsFinite(hotspot.X)||!float.IsFinite(hotspot.Y)||hotspot.X<0||hotspot.Y<0||
+            hotspot.X>=image.GetWidth()||hotspot.Y>=image.GetHeight()))throw new ArgumentOutOfRangeException(nameof(hotspot));
+        if(SceneTree.Active?.Root.Backend is {} backend&&!backend.SetCustomCursor(image,shape,new((int)hotspot.X,(int)hotspot.Y)))
+            GD.PushWarning("Could not set the native mouse cursor.");
+    }
     public enum MouseModeEnum { Visible,Hidden,Captured,Confined,ConfinedHidden }
     public static MouseModeEnum MouseMode
     {
@@ -160,6 +170,7 @@ public sealed class FrameLoop
             {
                 if(n is Timer timer)timer.Advance(delta,physics);
                 if(!physics&&n is AnimatedSprite2D sprite)sprite.Advance(delta);
+                if(!physics&&n is ProgressBar progress)progress.AdvanceIndeterminate(delta);
                 if(n is AnimationPlayer animation&&animation.CallbackModeProcess==
                    (physics?AnimationMixer.AnimationCallbackModeProcess.Physics:AnimationMixer.AnimationCallbackModeProcess.Idle))
                     animation.Advance(delta);

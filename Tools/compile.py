@@ -148,6 +148,23 @@ void main(){
 }
 """
 
+SOLID_VERTEX=HEADER+"""
+layout(set=1,binding=0,std140) uniform SolidCanvas {vec4 canvas; vec4 basis;};
+layout(location=0) in vec4 vertex;
+layout(location=0) out float coverage;
+void main(){
+ vec2 p=(mat2(basis.xy,basis.zw)*vertex.xy+canvas.zw)/canvas.xy;
+ gl_Position=vec4(2*p.x-1,1-2*p.y,0,1);
+ coverage=vertex.z;
+}
+"""
+SOLID_FRAGMENT=HEADER+"""
+layout(set=3,binding=0,std140) uniform SolidPaint {vec4 tint;};
+layout(location=0) in float coverage;
+layout(location=0) out vec4 color;
+void main(){ color=vec4(tint.rgb, tint.a * coverage); }
+"""
+
 class Compiler:
     def __init__(self):
         s=self.s=C.CDLL(ctypes.util.find_library('shaderc') or 'libshaderc.so.1')
@@ -173,7 +190,7 @@ class Compiler:
 
 def run(root):
     # Parse every external shader before writing the manifest.
-    collected=[("default","builtin",([],[],[],[],[],{},[],0))]
+    collected=[(key,"builtin "+key,([],[],[],[],[],{},[],0)) for key in ("default","solid")]
     scene=json.loads((root/"scene.json").read_text())
     node_lists=[scene["Nodes"],*(scene.get("Scenes") or {}).values()]
     if any(n.get("Tiles") and n["Tiles"]["Cells"] for nodes in node_lists for n in nodes):
@@ -186,7 +203,10 @@ def run(root):
     try:
         for key,path,(names,defaults,vector_names,vector_kinds,vector_defaults,bodies,helpers,blend) in collected:
             for i,suffix in enumerate(("vert","frag")):
-                c.compile(i,TILES_VERTEX if i==0 and key=="tiles" else stage_source(names,vector_names,vector_kinds,bodies,helpers,i==0),path,strpath(program,key,suffix))
+                if key=="solid":source=(SOLID_VERTEX,SOLID_FRAGMENT)[i]
+                elif i==0 and key=="tiles":source=TILES_VERTEX
+                else:source=stage_source(names,vector_names,vector_kinds,bodies,helpers,i==0)
+                c.compile(i,source,path,strpath(program,key,suffix))
             (program/(key+".json")).write_text(json.dumps(dict(Blend=blend,Names=names,Defaults=defaults,VectorNames=vector_names,VectorKinds=vector_kinds,VectorDefaults=vector_defaults),separators=(",",":"),allow_nan=False))
             print("SHADER",path,"uniforms",len(names)+len(vector_names))
     finally:c.close()

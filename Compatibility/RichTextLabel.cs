@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -16,6 +17,35 @@ public partial class RichTextLabel:Control
     private float _layoutWidth=-1;
     private Font? _layoutFont;
 
+    private bool _selectable,_selecting;
+    private int _anchor,_active;
+    public bool SelectionEnabled
+    {
+        get=>_selectable;
+        set
+        {
+            if(value==_selectable)return;
+            _selectable=value;
+            FocusMode=value?FocusModeEnum.All:FocusModeEnum.None;
+            if(!value){Deselect();_selecting=false;}
+        }
+    }
+    public RichTextLabel()=>FocusExited+=()=>{_selecting=false;Deselect();};
+    public string GetSelectedText()
+    {
+        if(!_selectable||_anchor==_active)return "";
+        var plain=GetParsedText();
+        int a=TextOffset(plain,Math.Min(_anchor,_active)),b=TextOffset(plain,Math.Max(_anchor,_active));
+        return plain[a..b];
+    }
+    public void SelectAll(){if(_selectable){_anchor=0;_active=GetTotalCharacterCount();QueueRedraw();}}
+    public void Deselect(){if(_anchor!=_active){_anchor=_active;QueueRedraw();}}
+    private static int TextOffset(string s,int runeCount)
+    {
+        int at=0;
+        foreach(var rune in s.EnumerateRunes()){if(runeCount--<=0)break;at+=rune.Utf16SequenceLength;}
+        return at;
+    }
     public string Text {get=>_text;set{ArgumentNullException.ThrowIfNull(value);if(_text!=value){_text=value;Changed();}}}
     public bool BbcodeEnabled {get=>_bbcode;set{if(_bbcode!=value){_bbcode=value;Changed();}}}
     public bool FitContent {get=>_fit;set{if(_fit!=value){_fit=value;Changed();}}}
@@ -24,7 +54,7 @@ public partial class RichTextLabel:Control
     public TextServer.AutowrapMode AutowrapMode {get=>_wrap;set{if(_wrap!=value){_wrap=value;Changed();}}}
     public TextServer.VisibleCharactersBehavior VisibleCharactersBehavior {get;set;}=TextServer.VisibleCharactersBehavior.CharsBeforeShaping;
     public int VisibleCharacters {get=>_visibleCharacters;set{_visibleCharacters=value;QueueRedraw();}}
-    private void Changed(){_document=null;InvalidateLayout();QueueRedraw();}
+    private void Changed(){_document=null;_anchor=_active=0;_selecting=false;InvalidateLayout();QueueRedraw();}
     internal override Vector2 Intrinsic=>_fit?new(_wrap==TextServer.AutowrapMode.Off?GetContentWidth():0,GetContentHeight()):default;
     public string GetParsedText()=>GetDocument().Plain;
     public int GetTotalCharacterCount()=>GetDocument().Characters;
@@ -45,12 +75,81 @@ public partial class RichTextLabel:Control
     }
     public override void _GuiInput(InputEvent input)
     {
+        if(_selectable)
+        {
+            if(input is InputEventKey {Pressed:true} key&&(key.CtrlPressed||key.MetaPressed)&&!key.AltPressed)
+            {
+                if(key.Keycode==Key.A){SelectAll();AcceptEvent();return;}
+                if(key.Keycode==Key.C)
+                {
+                    string text=GetSelectedText();
+                    if(text.Length>0)DisplayServer.ClipboardSet(text);
+                    AcceptEvent();return;
+                }
+            }
+            if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left} button)
+            {
+                if(button.Pressed)
+                {
+                    _selecting=true;
+                    int at=FindTextPosition(button.Position);
+                    if(!button.ShiftPressed)_anchor=at;
+                    _active=at;
+                    GrabFocus();
+                }
+                else if(_selecting){_active=FindTextPosition(button.Position);_selecting=false;}
+                QueueRedraw();AcceptEvent();return;
+            }
+            if(input is InputEventMouseMotion motion&&_selecting)
+            {
+                if((motion.ButtonMask&MouseButtonMask.Left)==0)_selecting=false;
+                else _active=FindTextPosition(motion.Position);
+                QueueRedraw();AcceptEvent();return;
+            }
+        }
+
         if(!_scroll||input is not InputEventMouseButton {Pressed:true} wheel||wheel.ButtonIndex is not (MouseButton.WheelUp or MouseButton.WheelDown))return;
         float before=_scrollY;
         _scrollY=Math.Clamp((_follow?MathF.Max(0,GetContentHeight()-Size.Y):_scrollY)+
             (wheel.ButtonIndex==MouseButton.WheelUp?-1:1)*(float)wheel.Factor*32,0,MathF.Max(0,GetContentHeight()-Size.Y));
         _follow=false;
         if(before!=_scrollY){QueueRedraw();AcceptEvent();}
+    }
+
+    private float ScrollFor(Document doc)=>_scroll?Math.Clamp(_follow?doc.Height-Size.Y:_scrollY,0,MathF.Max(0,doc.Height-Size.Y)):0;
+    private static float TextWidth(Run run,Font font,int count)=>run.Image is not null?
+        (count>0?run.Size.X:0):font.GetStringSize(run.Text[..TextOffset(run.Text,count)],fontSize:run.Style.Size).X;
+    private int FindTextPosition(Vector2 at)
+    {
+        var doc=GetDocument();
+        if(doc.Font is not {} font)return 0;
+        float y=at.Y+ScrollFor(doc);
+        if(y<0)return 0;
+        if(y>=doc.Height)return doc.Characters;
+        var line=doc.Lines.FirstOrDefault(l=>y<l.Y+l.Advance)??doc.Lines[^1];
+        int offset=line.Start;
+        foreach(var run in line.Runs)
+        {
+            if(at.X<run.X)return offset;
+            if(at.X<=run.X+TextWidth(run,font,run.Count))
+            {
+                if(run.Image is not null)return offset+(at.X-run.X>=run.Size.X*.5f?1:0);
+                int[] ends=StringInfo.ParseCombiningCharacters(run.Text);
+                int limit=ends.Length,lo=0,hi=limit;
+                float WidthAt(int end)=>font.GetStringSize(run.Text[..(end==limit?run.Text.Length:ends[end])],fontSize:run.Style.Size).X;
+                float x=at.X-run.X;
+                while(lo<hi)
+                {
+                    int mid=(lo+hi)/2;
+                    if(x<(WidthAt(mid)+WidthAt(mid+1))*.5f)hi=mid;
+                    else lo=mid+1;
+                }
+                int chars=lo==limit?run.Text.Length:ends[lo];
+                return offset+run.Text[..chars].EnumerateRunes().Count();
+            }
+            offset+=run.Count;
+        }
+        return offset;
     }
 
     private readonly record struct Style(int Size,Color Color,int Outline,Color OutlineColor);
@@ -212,7 +311,9 @@ public partial class RichTextLabel:Control
     {
         var doc=GetDocument();
         if(doc.Font is not {} font)return;
-        float scroll=_scroll?Math.Clamp(_follow?doc.Height-Size.Y:_scrollY,0,MathF.Max(0,doc.Height-Size.Y)):0;
+        float scroll=ScrollFor(doc);
+        int from=_selectable?Math.Min(_anchor,_active):0,to=_selectable?Math.Max(_anchor,_active):0;
+        var highlight=FindThemeColor("selection_color")??new Color(.2f,.44f,.68f,.8f);
         var shadow=FindThemeColor("font_shadow_color")??Colors.Transparent;
         var shadowOffset=new Vector2(GetThemeConstant("shadow_offset_x"),GetThemeConstant("shadow_offset_y"));
         foreach(var line in doc.Lines)
@@ -221,9 +322,18 @@ public partial class RichTextLabel:Control
             if(atY>=Size.Y&&Size.Y>0)break;
             int remaining=Math.Max(0,(_visibleCharacters<0?int.MaxValue:_visibleCharacters)-line.Start);
             if(atY+line.Height<=0)continue;
+            int position=line.Start;
             foreach(var run in line.Runs)
             {
                 if(remaining<=0)break;
+                int start=Math.Clamp(from-position,0,Math.Min(run.Count,remaining));
+                int end=Math.Clamp(to-position,0,Math.Min(run.Count,remaining));
+                if(end>start)
+                {
+                    float left=TextWidth(run,font,start),right=TextWidth(run,font,end);
+                    DrawRect(new(run.X+left,atY,right-left,line.Height),highlight);
+                }
+                position+=run.Count;
                 var baseline=new Vector2(run.X,atY+line.Ascent);var style=run.Style;
                 if(run.Image is {} image)
                 {

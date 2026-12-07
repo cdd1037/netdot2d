@@ -9,6 +9,13 @@ internal sealed unsafe partial class PlayerHost
     private readonly List<Control> _nextHover=[];
     private long _hoverLayout=-1,_hoverTree=-1;
 
+    private void UpdateCursorShape()
+    {
+        if(_tree is not {} tree)return;
+        var target=_mouseFocus??_hovered.LastOrDefault();
+        tree.Root.SetCursorShape(target is null?Input.CursorShape.Arrow:(Input.CursorShape)target.MouseDefaultCursorShape);
+    }
+
     private void TrackHover(Vector2 point)
     {
         _hoverPixels=_surface.Transform*point;

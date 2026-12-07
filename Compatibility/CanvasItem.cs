@@ -7,6 +7,7 @@ public record struct Rect2(Vector2 Position,Vector2 Size)
     public readonly Vector2 GetCenter()=>Position+Size/2;
     public readonly bool HasPoint(Vector2 point)=>point.X>=Position.X&&point.Y>=Position.Y&&point.X<End.X&&point.Y<End.Y;
     public readonly bool HasArea()=>Size.X>0&&Size.Y>0;
+    public readonly bool Encloses(Rect2 b)=>Position.X<=b.Position.X&&Position.Y<=b.Position.Y&&End.X>=b.End.X&&End.Y>=b.End.Y;
     public readonly Rect2 Abs()=>new(new Vector2(MathF.Min(Position.X,End.X),MathF.Min(Position.Y,End.Y)),Size.Abs());
     public readonly Rect2 Intersection(Rect2 b)
     {
@@ -30,11 +31,11 @@ public record struct Rect2(Vector2 Position,Vector2 Size)
     }
 }
 
-public class CanvasItem:Node
+public partial class CanvasItem:Node
 {
     public sealed record CanvasText(Font Font,Vector2 Baseline,string Line,HorizontalAlignment Alignment,float Width,int Size,int Outline);
     public readonly record struct Rectangle(Rect2 Rect,Color Color,bool Filled,float Width,Texture2D? Texture=null,Rect2? Source=null,
-        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null);
+        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null);
     private Transform2D? _drawTransform;
     private bool _dirty=true,_drawing;
     private long _themeStamp=-1;
@@ -235,10 +236,11 @@ public class CanvasItem:Node
         if(TextureRegions.Resolve(texture,rect,source,clip,out var image,out var dest,out var region,out bool filterClip))
             (_rectangles??=[]).Add(new(dest,modulate??Colors.White,true,0,image,region,filterClip));
     }
+    public long DrawRevision {get;private set;}
     public IReadOnlyList<Rectangle> DrawList()
     {
         if(!_dirty&&_themeStamp==Theme.VisualRevision)return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
-        _themeStamp=Theme.VisualRevision;
+        _themeStamp=Theme.VisualRevision;DrawRevision++;
         _dirty=false;_rectangles?.Clear();_drawTransform=null;_drawing=true;
         try{DrawBuiltIn();_Notification(NotificationDraw);Draw?.Invoke();_Draw();}finally{_drawing=false;}
         return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();

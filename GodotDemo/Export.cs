@@ -171,7 +171,7 @@ public partial class Export : Node
                         "offset_left" or "offset_top" or "offset_right" or "offset_bottom" or
                         "layout_mode" or "anchors_preset" or "grow_horizontal" or "grow_vertical" or "custom_minimum_size" or "focus_mode" or
                         "size_flags_horizontal" or "size_flags_vertical" or "size_flags_stretch_ratio" ||
-                        n is "mouse_filter" or "visible" ||
+                        n is "mouse_filter" or "visible" or "rotation" or "scale" or "pivot_offset" ||
                         CommonUiProperty((Control)node,n,s.GetNodePropertyValue(i,j)) ||
                         (node is BoxContainer && n is "theme_override_constants/separation" or "alignment") ||
                         (node is Label && n is "text" or "horizontal_alignment" or "vertical_alignment" or "autowrap_mode" or
@@ -445,7 +445,7 @@ public partial class Export : Node
         (c is Button&&key is "text" or "alignment" or "flat" or "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or "theme_override_colors/font_color") ||
         (c is Godot.Range&&key is "min_value" or "max_value" or "step" or "page" or "value" or "rounded" or "allow_greater" or "allow_lesser") ||
         (c is Slider&&key is "editable" or "scrollable" or "ticks" or "ticks_on_borders" or "theme_override_constants/center_grabber") ||
-        (c is ProgressBar&&key is "fill_mode" or "show_percentage" or "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or "theme_override_colors/font_color") ||
+        (c is ProgressBar&&key is "fill_mode" or "show_percentage" or "indeterminate" or "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or "theme_override_colors/font_color") ||
         (c is ScrollContainer&&key is "scroll_horizontal" or "scroll_vertical" or "follow_focus" or
             "horizontal_scroll_mode" or "vertical_scroll_mode" or "scroll_horizontal_by_default" or
             "scroll_horizontal_custom_step" or "scroll_vertical_custom_step") ||
@@ -572,13 +572,14 @@ public partial class Export : Node
                     CenterGrabber=slider.GetThemeConstant("center_grabber")!=0,Grabber=slider is VSlider?icon.GetHeight():icon.GetWidth()});
                 break;
             case ProgressBar bar:
-                common=new(Range:ReadRange(bar) with {Percentage=bar.ShowPercentage,Fill=(int)bar.FillMode},
-                    Caption:bar.ShowPercentage?Caption(bar,here,"",1):null);break;
+                common=new(Range:ReadRange(bar) with {Percentage=bar.ShowPercentage,Fill=(int)bar.FillMode,Indeterminate=bar.Indeterminate},
+                    Caption:bar.ShowPercentage&&!bar.Indeterminate?Caption(bar,here,"",1):null);break;
         }
         return new([c.AnchorLeft,c.AnchorTop,c.AnchorRight,c.AnchorBottom],
             [c.OffsetLeft,c.OffsetTop,c.OffsetRight,c.OffsetBottom],minimum.X,minimum.Y,
             (int)c.SizeFlagsHorizontal,(int)c.SizeFlagsVertical,c.SizeFlagsStretchRatio,(int)c.FocusMode,
-            c is BoxContainer b ? b.GetThemeConstant("separation") : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents,(int)c.GrowHorizontal,(int)c.GrowVertical,c is BoxContainer box?(int)box.Alignment:0);
+            c is BoxContainer b ? b.GetThemeConstant("separation") : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents,(int)c.GrowHorizontal,(int)c.GrowVertical,c is BoxContainer box?(int)box.Alignment:0,
+            c.Rotation,c.Scale.X,c.Scale.Y,c.PivotOffset.X,c.PivotOffset.Y);
     }
     private static RangeUiRecord ReadRange(Godot.Range r)=>new(r.MinValue,r.MaxValue,r.Step,r.Page,r.Value,r.Rounded,r.AllowGreater,r.AllowLesser);
     private AudioRecord ReadAudio(AudioStreamPlayer a,string here)

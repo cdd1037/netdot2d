@@ -14,8 +14,68 @@ typedef struct {
     uint32_t width,height;
     bool claimed;
     SDL_Keymod mods;
+    SDL_Cursor *standard_cursor[17],*custom_cursor[17];
+    int cursor_shape;
 } Host;
 
+int s2_open_file_dialog(Host *h,SDL_DialogFileCallback callback,void *userdata,const char *title,
+        const char *directory,int folder,int multiple,const SDL_DialogFileFilter *filters,int count){
+    if(!h||!h->window||!callback)return 0;
+    SDL_PropertiesID props=SDL_CreateProperties();
+    if(!props)return 0;
+    bool ok=SDL_SetPointerProperty(props,SDL_PROP_FILE_DIALOG_WINDOW_POINTER,h->window)&&
+        SDL_SetBooleanProperty(props,SDL_PROP_FILE_DIALOG_MANY_BOOLEAN,multiple!=0)&&
+        (!title||!*title||SDL_SetStringProperty(props,SDL_PROP_FILE_DIALOG_TITLE_STRING,title))&&
+        (!directory||!*directory||SDL_SetStringProperty(props,SDL_PROP_FILE_DIALOG_LOCATION_STRING,directory))&&
+        (count==0||(SDL_SetPointerProperty(props,SDL_PROP_FILE_DIALOG_FILTERS_POINTER,(void *)filters)&&
+                     SDL_SetNumberProperty(props,SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER,count)));
+    if(ok)SDL_ShowFileDialogWithProperties(folder?SDL_FILEDIALOG_OPENFOLDER:SDL_FILEDIALOG_OPENFILE,callback,userdata,props);
+    SDL_DestroyProperties(props);
+    return ok?1:0;
+}
+
+static bool apply_cursor(Host *h,int shape){
+    const SDL_SystemCursor mapping[]={
+        SDL_SYSTEM_CURSOR_DEFAULT,SDL_SYSTEM_CURSOR_TEXT,SDL_SYSTEM_CURSOR_POINTER,SDL_SYSTEM_CURSOR_CROSSHAIR,
+        SDL_SYSTEM_CURSOR_WAIT,SDL_SYSTEM_CURSOR_PROGRESS,SDL_SYSTEM_CURSOR_MOVE,SDL_SYSTEM_CURSOR_POINTER,
+        SDL_SYSTEM_CURSOR_NOT_ALLOWED,SDL_SYSTEM_CURSOR_NS_RESIZE,SDL_SYSTEM_CURSOR_EW_RESIZE,
+        SDL_SYSTEM_CURSOR_NWSE_RESIZE,SDL_SYSTEM_CURSOR_NESW_RESIZE,SDL_SYSTEM_CURSOR_MOVE,
+        SDL_SYSTEM_CURSOR_NS_RESIZE,SDL_SYSTEM_CURSOR_EW_RESIZE,SDL_SYSTEM_CURSOR_DEFAULT
+    };
+    SDL_Cursor *cursor=h->custom_cursor[shape];
+    if(!cursor&&shape!=0){
+        cursor=h->standard_cursor[shape];
+        if(!cursor)h->standard_cursor[shape]=cursor=SDL_CreateSystemCursor(mapping[shape]);
+    }
+    return SDL_SetCursor(cursor?cursor:SDL_GetDefaultCursor());
+}
+int s2_cursor_shape(Host *h,int shape){
+    if(!h||!h->window||shape<0||shape>=17)return 0;
+    if(!apply_cursor(h,shape))return 0;
+    h->cursor_shape=shape;
+    return 1;
+}
+int s2_cursor_texture(Host *h,int shape,const uint8_t *pixels,int w,int ht,int x,int y){
+    if(!h||!h->window||shape<0||shape>=17)return 0;
+    SDL_Cursor *cursor=NULL;
+    if(pixels){
+        if(w<1||w>256||ht<1||ht>256||x<0||x>=w||y<0||y>=ht)return 0;
+        SDL_Surface *surface=SDL_CreateSurfaceFrom(w,ht,SDL_PIXELFORMAT_RGBA32,(void *)pixels,w*4);
+        if(!surface)return 0;
+        cursor=SDL_CreateColorCursor(surface,x,y);
+        SDL_DestroySurface(surface);
+        if(!cursor)return 0;
+    }
+    SDL_Cursor *old=h->custom_cursor[shape];
+    h->custom_cursor[shape]=cursor;
+    if(shape==h->cursor_shape&&!apply_cursor(h,shape)){
+        h->custom_cursor[shape]=old;
+        if(cursor)SDL_DestroyCursor(cursor);
+        return 0;
+    }
+    if(old)SDL_DestroyCursor(old);
+    return 1;
+}
 const char *s2_error(void){return SDL_GetError();}
 const char *s2_driver(Host *h){return SDL_GetGPUDeviceDriver(h->gpu);}
 void s2_close(Host *h){
@@ -27,6 +87,13 @@ void s2_close(Host *h){
         if(h->target)SDL_ReleaseGPUTexture(h->gpu,h->target);
         if(h->claimed)SDL_ReleaseWindowFromGPUDevice(h->gpu,h->window);
         SDL_DestroyGPUDevice(h->gpu);
+    }
+    if(h->window){
+        SDL_SetCursor(SDL_GetDefaultCursor());
+        for(int i=0;i<17;i++){
+            if(h->standard_cursor[i])SDL_DestroyCursor(h->standard_cursor[i]);
+            if(h->custom_cursor[i])SDL_DestroyCursor(h->custom_cursor[i]);
+        }
     }
     if(h->window)SDL_DestroyWindow(h->window);
     SDL_Quit();
@@ -90,7 +157,7 @@ SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const u
     SDL_GPUShaderCreateInfo s={.code=v,.code_size=vsz,.entrypoint="main",.format=SDL_GPU_SHADERFORMAT_SPIRV,
         .stage=SDL_GPU_SHADERSTAGE_VERTEX,.num_uniform_buffers=1};
     SDL_GPUShader *vs=SDL_CreateGPUShader(a->gpu,&s);if(!vs)return NULL;
-    s.code=f;s.code_size=fsz;s.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;s.num_samplers=1;
+    s.code=f;s.code_size=fsz;s.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;s.num_samplers=instanced==2?0:1;
     SDL_GPUShader *fs=SDL_CreateGPUShader(a->gpu,&s);
     if(!fs){SDL_ReleaseGPUShader(a->gpu,vs);return NULL;}
     SDL_GPUColorTargetDescription color={.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
@@ -109,12 +176,12 @@ SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const u
     color.blend_state.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
     SDL_GPUGraphicsPipelineCreateInfo p={.vertex_shader=vs,.fragment_shader=fs,.primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .target_info={.color_target_descriptions=&color,.num_color_targets=1}};
-    const SDL_GPUVertexBufferDescription instances={.slot=0,.pitch=8*sizeof(float),.input_rate=SDL_GPU_VERTEXINPUTRATE_INSTANCE};
+    const SDL_GPUVertexBufferDescription instances={.slot=0,.pitch=8*sizeof(float),.input_rate=instanced==2?SDL_GPU_VERTEXINPUTRATE_VERTEX:SDL_GPU_VERTEXINPUTRATE_INSTANCE};
     const SDL_GPUVertexAttribute attributes[]={
         {.location=0,.buffer_slot=0,.format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,.offset=0},
         {.location=1,.buffer_slot=0,.format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,.offset=4*sizeof(float)}};
     if(instanced)p.vertex_input_state=(SDL_GPUVertexInputState){
-        .vertex_buffer_descriptions=&instances,.num_vertex_buffers=1,.vertex_attributes=attributes,.num_vertex_attributes=2};
+        .vertex_buffer_descriptions=&instances,.num_vertex_buffers=1,.vertex_attributes=attributes,.num_vertex_attributes=instanced==2?1:2};
     SDL_GPUGraphicsPipeline *out=SDL_CreateGPUGraphicsPipeline(a->gpu,&p);
     SDL_ReleaseGPUShader(a->gpu,fs);SDL_ReleaseGPUShader(a->gpu,vs);
     return out;
@@ -191,6 +258,14 @@ void s2_draw_tiles_v2(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *texture
     SDL_PushGPUVertexUniformData(a->command,0,geo,sizeof geo);
     SDL_PushGPUFragmentUniformData(a->command,0,paint,sizeof paint);
     SDL_DrawGPUPrimitives(a->pass,6,count,0,0);
+}
+void s2_draw_solid(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *buffer,int start,int count,const float *affine,const float *tint){
+    const float geo[]={a->width,a->height,affine[4],affine[5],affine[0],affine[1],affine[2],affine[3]};
+    SDL_GPUBufferBinding binding={.buffer=buffer,.offset=8u*sizeof(float)*start};
+    SDL_BindGPUGraphicsPipeline(a->pass,p);SDL_BindGPUVertexBuffers(a->pass,0,&binding,1);
+    SDL_PushGPUVertexUniformData(a->command,0,geo,sizeof geo);
+    SDL_PushGPUFragmentUniformData(a->command,0,tint,4*sizeof(float));
+    SDL_DrawGPUPrimitives(a->pass,count,1,0,0);
 }
 int s2_end(Host *a,uint8_t *rgba){
     SDL_EndGPURenderPass(a->pass);

@@ -86,7 +86,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
         switch(control)
         {
             case Button b:BindText(b,record,()=>b.Text,()=>0,()=>(int)b.Alignment,()=>1,()=>b is CheckBox?21:3);break;
-            case ProgressBar bar:BindText(bar,record,()=>bar.ShowPercentage?Math.Round((bar.MaxValue==bar.MinValue?1:bar.Ratio)*100,MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)+"%":"",()=>0,()=>1,()=>1,()=>0);break;
+            case ProgressBar bar:BindText(bar,record,()=>bar.ShowPercentage&&!bar.Indeterminate?Math.Round((bar.MaxValue==bar.MinValue?1:bar.Ratio)*100,MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)+"%":"",()=>0,()=>1,()=>1,()=>0);break;
         }
     }
     private void BindText(Control control,LabelRecord record,Func<string> content,Func<int> wrap,Func<int> horizontal,Func<int> vertical,Func<int> inset)

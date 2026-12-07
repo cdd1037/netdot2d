@@ -135,6 +135,7 @@ public sealed class SceneTree : GodotObject,IDisposable
         Root=new(){Name="root",Tree=this,ReadyInTree=true};
     }
     public void Quit(int exitCode=0){QuitRequested=true;ExitCode=exitCode;}
+    public Func<FileDialogRequest,Action<FileDialogResult>,bool>? ShowNativeFileDialog {get;set;}
     internal void Changed()=>Revision++;
     public void NotifyApplicationFocus(bool focused)
     {

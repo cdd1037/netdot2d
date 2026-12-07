@@ -88,7 +88,7 @@ namespace Slim2D.Runner
 
         public (nint Handle,ShaderDescriptor Desc) Program(string key,int? blend=null)
         {
-            if(key is not ("default" or "tiles") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
+            if(key is not ("default" or "tiles" or "solid") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
             if(_programs.TryGetValue((key,blend),out var p))return p;
             string file=Path.Combine(directory,"programs",key);
             var desc=JsonSerializer.Deserialize(File.ReadAllBytes(file+".json"),PackJson.Default.ShaderDescriptor)
@@ -99,7 +99,7 @@ namespace Slim2D.Runner
             if(!IsSpirv(vertex)||!IsSpirv(fragment))throw new InvalidDataException("invalid SPIR-V header");
             fixed(byte* v=vertex,f=fragment)
             {
-                nint h=Gpu.s2_pipeline_v2(host,v,vertex.Length,f,fragment.Length,blend??desc.Blend,key=="tiles"?1:0);
+                nint h=Gpu.s2_pipeline_v2(host,v,vertex.Length,f,fragment.Length,blend??desc.Blend,key=="tiles"?1:key=="solid"?2:0);
                 if(h==0)throw Gpu.Fail($"pipeline {key}");
                 _programs.Add((key,blend),p=(h,desc));
             }
@@ -233,7 +233,12 @@ namespace Slim2D.Runner
                     return _audio;
                 };
 #endif
-                if(live)_tree.Root.Backend=new SdlWindow(_gpu);
+                if(live)
+                {
+                    _tree.Root.Backend=new SdlWindow(_gpu,_assets);
+                    _tree.ShowNativeFileDialog=new NativeFileDialog(_gpu,_frames).Show;
+                }
+                _tree.NodeRemoved+=ReleaseSolidBatch;
                 _tree.Root.FocusOwner=()=>_focus?.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
                 _tree.PrepareAttach=_=>RefreshTree();
                 _tree.Start(BuildNodes(pack.Nodes));
@@ -312,6 +317,7 @@ namespace Slim2D.Runner
                     {
                         if(u.Anchors.Length!=4||u.Offsets.Length!=4)throw new InvalidDataException("invalid UI geometry");
                         c.Anchors=u.Anchors;c.Offsets=u.Offsets;c.Minimum=new(u.MinWidth,u.MinHeight);
+                        c.Scale=new(u.ScaleX,u.ScaleY);c.Rotation=u.Rotation;c.PivotOffset=new(u.PivotX,u.PivotY);
                         c.HorizontalFlags=u.Horizontal;c.VerticalFlags=u.Vertical;c.Stretch=u.Stretch;
                         c.FocusMode=(Control.FocusModeEnum)u.FocusMode;
                         c.Visible=u.Visible;c.MouseFilter=(Control.MouseFilterEnum)u.Mouse;
@@ -471,6 +477,7 @@ namespace Slim2D.Runner
                     _layoutRevision=Control.LayoutRevision;
                 }
                 RefreshHover();
+                UpdateCursorShape();
                 Paint(null);
             }
         }
@@ -603,6 +610,7 @@ namespace Slim2D.Runner
 #if SLIM2D_TEXT
             _text?.Dispose();
 #endif
+            ClearSolidBatches();
             _assets.Dispose();
             if(_white!=0)Gpu.s2_free_texture(_gpu,_white);
             Gpu.s2_close(_gpu);

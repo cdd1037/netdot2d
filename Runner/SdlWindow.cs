@@ -2,7 +2,7 @@ using Godot;
 
 namespace Slim2D.Runner;
 
-internal sealed unsafe class SdlWindow(nint host):IWindowBackend
+internal sealed unsafe class SdlWindow(nint host,Assets assets):IWindowBackend
 {
     private readonly record struct State(Vector2I Position,Vector2I Size,Vector2I BorderStart,Vector2I BorderEnd,
         Window.ModeEnum Mode,bool Focus,int Id);
@@ -68,6 +68,15 @@ internal sealed unsafe class SdlWindow(nint host):IWindowBackend
             try{return Gpu.String(text);}finally{Gpu.s2_clipboard_free(text);}
         }
         set{if(Gpu.s2_clipboard_set(value)==0)throw Gpu.Fail("clipboard");}
+    }
+    public bool SetCursor(Input.CursorShape shape)=>Gpu.s2_cursor_shape(host,(int)shape)!=0;
+    public bool SetCustomCursor(Texture2D? texture,Input.CursorShape shape,Vector2I hotspot)
+    {
+        if(texture is null)return Gpu.s2_cursor_texture(host,(int)shape,null,0,0,0,0)!=0;
+        int w=texture.GetWidth(),h=texture.GetHeight();
+        if(w is <1 or >256||h is <1 or >256)return false;
+        var rgba=assets.CursorPixels(texture);
+        fixed(byte* p=rgba)return Gpu.s2_cursor_texture(host,(int)shape,p,w,h,hotspot.X,hotspot.Y)!=0;
     }
     public bool SetMouseMode(Input.MouseModeEnum mode)=>
         mode is >=Input.MouseModeEnum.Visible and <=Input.MouseModeEnum.ConfinedHidden&&

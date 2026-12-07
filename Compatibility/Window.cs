@@ -23,6 +23,8 @@ public interface IWindowBackend
     float ScreenScale(int screen);
     nint NativeHandle {get;}
     bool SetMouseMode(Input.MouseModeEnum mode);
+    bool SetCursor(Input.CursorShape shape)=>true;
+    bool SetCustomCursor(Texture2D? texture,Input.CursorShape shape,Vector2I hotspot)=>false;
     string ClipboardText {get=>"";set{}}
 
 }
@@ -44,6 +46,12 @@ public class Window:Viewport
     public int GetWindowId()=>Backend?.Id??0;
     public virtual bool IsEmbedded()=>false;
     public bool HasFocus()=>Backend?.Focused==true;
+    public Input.CursorShape CurrentCursorShape {get;private set;}
+    public void SetCursorShape(Input.CursorShape shape)
+    {
+        if(shape==CurrentCursorShape)return;
+        if(Backend?.SetCursor(shape)!=false)CurrentCursorShape=shape;
+    }
     public Input.MouseModeEnum MouseMode {get;private set;}
     public void SetMouseMode(Input.MouseModeEnum mode)
     {

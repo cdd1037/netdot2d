@@ -86,6 +86,8 @@ public partial class Control:CanvasItem
         }
         return MouseFilter;
     }
+    public enum CursorShape { Arrow,Ibeam,PointingHand,Cross,Wait,Busy,Drag,CanDrop,Forbidden,Vsize,Hsize,Bdiagsize,Fdiagsize,Move,Vsplit,Hsplit,Help }
+    public CursorShape MouseDefaultCursorShape {get;set;}
     private MouseFilterEnum _mouseFilter=MouseFilterEnum.Stop;
     public MouseFilterEnum MouseFilter {get=>_mouseFilter;set{if(_mouseFilter!=value){_mouseFilter=value;InvalidateLayout();}}}
     private bool _hovered;
@@ -107,15 +109,16 @@ public partial class Control:CanvasItem
     public Vector2 Position
     {
         get=>_position;
-        set
-        {
-            if(_position==value)return;
-            var space=AnchorSpace;var end=value+_size;
-            Offsets=[value.X-Anchors[0]*space.X,value.Y-Anchors[1]*space.Y,
-                end.X-Anchors[2]*space.X,end.Y-Anchors[3]*space.Y];
-            SetLayoutPosition(value);InvalidateLayout();
-        }
+        set{if(_position!=value)SetScriptPosition(value);}
     }
+    private void SetScriptPosition(Vector2 value)
+    {
+        var space=AnchorSpace;var end=value+_size;
+        Offsets=[value.X-Anchors[0]*space.X,value.Y-Anchors[1]*space.Y,
+            end.X-Anchors[2]*space.X,end.Y-Anchors[3]*space.Y];
+        SetLayoutPosition(value);InvalidateLayout();
+    }
+    internal void PositionAfterReparent(Vector2 global)=>SetScriptPosition(ParentCanvasItemTransform.AffineInverse()*global-InternalTransform.Origin);
     public Vector2 Size
     {
         get=>_size;
@@ -133,11 +136,38 @@ public partial class Control:CanvasItem
     public enum GrowDirection { Begin,End,Both }
     public GrowDirection GrowHorizontal {get;set;}=GrowDirection.End;
     public GrowDirection GrowVertical {get;set;}=GrowDirection.End;
-    protected override Transform2D LocalCanvasTransform=>new(0,Position);
+    private Vector2 _scale=Vector2.One,_pivot;
+    private float _rotation;
+    public Vector2 Scale
+    {
+        get=>_scale;
+        set
+        {
+            if(!float.IsFinite(value.X)||!float.IsFinite(value.Y))throw new ArgumentOutOfRangeException(nameof(value));
+            static float Safe(float v)=>MathF.Abs(v)<1e-5f?MathF.CopySign(1e-5f,v):v;
+            var next=new Vector2(Safe(value.X),Safe(value.Y));
+            if(_scale!=next){_scale=next;InvalidateLayout();}
+        }
+    }
+    public Vector2 PivotOffset {get=>_pivot;set{if(_pivot!=value){_pivot=value;InvalidateLayout();}}}
+    public float Rotation {get=>_rotation;set{if(_rotation!=value){_rotation=value;InvalidateLayout();}}}
+    public float RotationDegrees {get=>Rotation*(180/MathF.PI);set=>Rotation=value*(MathF.PI/180);}
+    private Transform2D InternalTransform
+    {
+        get
+        {
+            var basis=new Transform2D(_rotation,_scale,0,Vector2.Zero);
+            return basis with {Origin=_pivot-basis.BasisXform(_pivot)};
+        }
+    }
+    protected override Transform2D LocalCanvasTransform
+    {
+        get{var transform=InternalTransform;return transform with {Origin=transform.Origin+Position};}
+    }
     public Vector2 GlobalPosition
     {
         get=>GetGlobalTransform().Origin;
-        set=>Position=ParentCanvasItemTransform.AffineInverse()*value;
+        set=>Position=ParentCanvasItemTransform.AffineInverse()*value-InternalTransform.Origin;
     }
     private FocusModeEnum _focusMode;
     public FocusModeEnum FocusMode

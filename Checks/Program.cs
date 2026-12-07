@@ -483,8 +483,30 @@ using(var richTree=new SceneTree(_=>null))
     rich.VisibleCharacters=-1;
     rich.Text="甲乙丙丁";rich.Size=new(16,100);rich.AutowrapMode=TextServer.AutowrapMode.WordSmart;
     Check(rich.GetLineCount()==2&&rich.GetLineRange(0)==new Vector2I(0,1)&&rich.GetLineRange(1)==new Vector2I(2,4),"wrapped CJK line ranges");
+    rich.SelectionEnabled=true;
+    rich._GuiInput(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Pressed=true,Position=new(0,0)});
+    rich._GuiInput(new InputEventMouseMotion{ButtonMask=MouseButtonMask.Left,Position=new(8,18)});
+    rich._GuiInput(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Position=new(8,18)});
+    Check(rich.GetSelectedText()=="甲乙丙","wrapped selection spans CJK lines");
+    rich._GuiInput(new InputEventKey{Keycode=Key.C,Pressed=true,CtrlPressed=true});
+    Check(DisplayServer.ClipboardGet()=="甲乙丙","copy selected CJK");
+    rich.Text="new text";Check(rich.GetSelectedText()=="","changing content invalidates selection");
 }
 Console.WriteLine("PASS styled runs, inline images, reveal, resource alias lifetime and wrapped ranges");
+using(var progressTree=new SceneTree(_=>null){ViewportSize=new(320,200)})
+{
+    var strip=new ProgressBar{Size=new(180,16),Indeterminate=true};
+    progressTree.Start(strip);
+    var frame=new FrameLoop(60);
+    frame.Tick(progressTree.Root,state,.2);
+    Check(strip.IndeterminateFill()==new Rect2(8,0,32,16),"progress motion and bounded width");
+    strip.Visible=false;
+    frame.Tick(progressTree.Root,state,.1);
+    Check(strip.IndeterminateFill()==new Rect2(8,0,32,16),"hidden progress does not animate");
+    strip.Indeterminate=false;strip.Indeterminate=true;
+    Check(!strip.IndeterminateFill().HasArea(),"new indeterminate cycle starts empty");
+}
+Console.WriteLine("PASS indeterminate strip motion, hidden state and reset");
 using(var splitTree=new SceneTree(_=>null){ViewportSize=new(320,200)})
 {
     var split=new HSplitContainer{Size=new(300,150),SplitOffsets=[220]};
@@ -596,6 +618,31 @@ foreach(var bad in new[]{"res://../secret","res:///outside","res://C:/outside","
 }
 ProjectSettings.ConfigurePaths(launchPack,null);
 Check(Path.GetFileName(ProjectSettings.GlobalizePath("user://"))=="Slim2D","omitted user path resets default");
+using(var tree=new SceneTree(_=>null))
+{
+    var dialogOwner=new Node();tree.Start(dialogOwner);
+    var picker=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,FileMode=FileDialog.FileModeEnum.OpenFiles,
+        UseNativeDialog=true,Filters=["*.png,*.jpg; 图片"]};
+    FileDialogRequest? captured=null;
+    Action<FileDialogResult>? complete=null;
+    int opens=0,cancels=0;
+    tree.ShowNativeFileDialog=(req,callback)=>{opens++;captured=req;complete=callback;return true;};
+    picker.Canceled+=()=>cancels++;
+    string[] files=[];
+    picker.FilesSelected+=p=>files=p;
+    dialogOwner.AddChild(picker);
+    picker.PopupCentered();picker.PopupCentered();
+    Check(opens==1&&captured is {Multiple:true,ChooseDirectory:false}&&captured.Filters.Single()==("图片","png;jpg"),"dialog request and deduplication");
+    var late=complete!;
+    dialogOwner.RemoveChild(picker);dialogOwner.AddChild(picker);picker.PopupCentered();
+    late(new(["stale.png"]));
+    Check(files.Length==0&&opens==2,"ignore dialog completion after detach/reattach");
+    complete!(new(["甲.png","乙.jpg"]));
+    Check(files.SequenceEqual(new[]{"甲.png","乙.jpg"}),"ordered multiselect");
+    picker.PopupCentered();complete!(new([]));
+    Check(cancels==1,"cancel signal");
+}
+Console.WriteLine("PASS native file dialog filters, stale callback isolation and cancellation");
 Console.WriteLine("PASS pack and user filesystem roots, separator and traversal boundaries");
 static void Near(Vector2 actual,Vector2 expected,string what)=>
     Check(MathF.Abs(actual.X-expected.X)<.0001f&&MathF.Abs(actual.Y-expected.Y)<.0001f,what);

@@ -1,6 +1,6 @@
 namespace Godot;
 
-public readonly record struct Color(float R,float G,float B,float A=1)
+public record struct Color(float R,float G,float B,float A=1)
 {
     public static Color operator *(Color a,Color b)=>new(a.R*b.R,a.G*b.G,a.B*b.B,a.A*b.A);
     public Color(Color color,float alpha):this(color.R,color.G,color.B,alpha){}
@@ -210,5 +210,29 @@ public class ProgressBar:Range
     public enum FillModeEnum { BeginToEnd,EndToBegin,TopToBottom,BottomToTop }
     public int FillMode {get;set;}
     public bool ShowPercentage {get;set;}=true;
+    private bool _indeterminate;
+    private double _progress;
+    public bool Indeterminate {get=>_indeterminate;set{if(_indeterminate!=value){_indeterminate=value;_progress=0;QueueRedraw();}}}
     public ProgressBar()=>Step=.01;
+    internal void AdvanceIndeterminate(double dt)
+    {
+        if(!Indeterminate||!IsVisibleInTree())return;
+        float length=FillMode<2?Size.X:Size.Y,lengthFill=2*MathF.Min(Size.X,Size.Y);
+        if(length<=0||lengthFill<=0)return;
+        _progress+=dt*Math.Max(200,Math.Max(Size.X,Size.Y)*.5f);
+        if(_progress>length+lengthFill)_progress=FillMode is 1 or 3?-lengthFill:0;
+        QueueRedraw();
+    }
+    public Rect2 IndeterminateFill()
+    {
+        float width=2*MathF.Min(Size.X,Size.Y),progress=(float)_progress;
+        Rect2 rect=FillMode switch
+        {
+            1=>new(Size.X-progress,0,width,Size.Y),
+            2=>new(0,progress-width,Size.X,width),
+            3=>new(0,Size.Y-progress,Size.X,width),
+            _=>new(progress-width,0,width,Size.Y)
+        };
+        return new Rect2(Vector2.Zero,Size).Intersection(rect);
+    }
 }

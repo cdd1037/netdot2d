@@ -26,7 +26,7 @@ public record struct Vector2(float X, float Y)
 
 public static partial class Mathf
 {
-    public const float Pi=MathF.PI;
+    public const float Pi=MathF.PI,Tau=MathF.Tau;
     public static float LinearToDb(float linear)=>20*MathF.Log10(linear);
     public static float DbToLinear(float db)=>MathF.Pow(10,db/20);
     public static float DegToRad(float degrees)=>degrees*(MathF.PI/180);
@@ -37,6 +37,7 @@ public static partial class Mathf
 public static class GD
 {
     public static void Print(string message)=>Console.WriteLine(message);
+    public static void PushWarning(string message)=>Console.Error.WriteLine("WARNING: "+message);
     public static void PushError(string message)=>Console.Error.WriteLine(message);
     public static T? Load<T>(string path) where T:class=>ResourceLoader.Load<T>(path);
 }
@@ -164,6 +165,29 @@ public class Node:GodotObject
             tree.Changed();
             tree.PrepareAttach?.Invoke(child);
             SceneLifecycle.Start(child,tree);
+        }
+    }
+    public void Reparent(Node newParent,bool keepGlobalTransform=true)
+    {
+        ArgumentNullException.ThrowIfNull(newParent);
+        var old=Parent??throw new InvalidOperationException("Reparent requires an existing parent");
+        if(newParent==old)return;
+        if(newParent==this||IsAncestorOf(newParent)||newParent.IsFreed||newParent.IsQueuedForDeletion()||IsQueuedForDeletion())
+            throw new InvalidOperationException("invalid reparent target");
+        var transform=keepGlobalTransform&&this is Node2D moved?moved.GlobalTransform:(Transform2D?)null;
+        var position=keepGlobalTransform&&this is Control control?control.GlobalPosition:(Vector2?)null;
+        var kind=_internal;
+        old.RemoveChild(this);
+        newParent.AddChild(this,@internal:kind);
+        if(transform is {} basis&&this is Node2D transformNode)transformNode.GlobalTransform=basis;
+        if(position is {} origin&&this is Control controlNode)controlNode.PositionAfterReparent(origin);
+        ClearForeignOwners(this);
+        Control.InvalidateLayout();
+
+        static void ClearForeignOwners(Node node)
+        {
+            if(node.Owner is {} owner&&!owner.IsAncestorOf(node))node.Owner=null;
+            foreach(var child in node.Children)ClearForeignOwners(child);
         }
     }
     public void RemoveChild(Node child)

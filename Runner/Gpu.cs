@@ -3,6 +3,8 @@ namespace Slim2D.Runner;
 internal static unsafe partial class Gpu
 {
     private const string Lib="slim2d_gpu";
+    [LibraryImport(Lib)] internal static partial int s2_cursor_shape(nint h,int shape);
+    [LibraryImport(Lib)] internal static partial int s2_cursor_texture(nint h,int shape,byte* rgba,int w,int hgt,int x,int y);
     [LibraryImport(Lib)] internal static partial nint s2_error();
     [LibraryImport(Lib)] internal static partial nint s2_driver(nint h);
     [LibraryImport(Lib)] internal static partial nint s2_open(int w,int h,int live);
@@ -20,6 +22,7 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial nint s2_tiles(nint h,float* instances,int count);
     [LibraryImport(Lib)] internal static partial void s2_free_tiles(nint h,nint buffer);
     [LibraryImport(Lib)] internal static partial void s2_draw_tiles_v2(nint h,nint p,nint texture,nint buffer,int start,int count,float* affine,float* tint);
+    [LibraryImport(Lib)] internal static partial void s2_draw_solid(nint h,nint pipeline,nint buffer,int start,int count,float* affine,float* tint);
     [LibraryImport(Lib)] internal static partial int s2_end(nint h,byte* readback);
     [LibraryImport(Lib)] internal static partial nint s2_window_string(nint h,int title);
     [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial int s2_window_title(nint h,string title);

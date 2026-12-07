@@ -38,7 +38,7 @@ public sealed record ShaderDescriptor(int Blend,string[] Names,float[] Defaults,
 public sealed record AudioRecord(string? Asset,string? Codec,int Rate,int Channels,bool Loop,int LoopBegin,int LoopEnd,double LoopOffset,float VolumeDb);
 
 public sealed record UiRecord(float[] Anchors,float[] Offsets,float MinWidth,float MinHeight,int Horizontal,int Vertical,float Stretch,int FocusMode,int Separation,
-    bool Visible=true,int Mouse=0,CommonUiRecord? Common=null,bool Clip=false,bool PassScroll=true,int GrowX=1,int GrowY=1,int BoxAlignment=0);
+    bool Visible=true,int Mouse=0,CommonUiRecord? Common=null,bool Clip=false,bool PassScroll=true,int GrowX=1,int GrowY=1,int BoxAlignment=0,float Rotation=0,float ScaleX=1,float ScaleY=1,float PivotX=0,float PivotY=0);
 public sealed record CommonUiRecord(float[]? Color=null,ImageUiRecord? Image=null,
     ContainerUiRecord? Container=null,ButtonUiRecord? Button=null,RangeUiRecord? Range=null,LabelRecord? Caption=null,ScrollUiRecord? Scroll=null,PanelUiRecord? Panel=null);
 public sealed record PanelUiRecord(float[] Color,float[] Margins);
@@ -48,7 +48,7 @@ public sealed record ContainerUiRecord(int[]? Margins=null,bool TopLeft=false,in
 public sealed record ButtonUiRecord(string Text,int Alignment,bool Flat,bool Disabled,bool Toggle,bool Pressed,int Action);
 public sealed record RangeUiRecord(double Min,double Max,double Step,double Page,double Value,bool Rounded,bool AllowGreater,
     bool AllowLesser,bool Editable=true,bool Scrollable=true,int Ticks=0,bool TicksOnBorders=false,bool CenterGrabber=false,
-    int Grabber=12,bool Percentage=true,int Fill=0);
+    int Grabber=12,bool Percentage=true,int Fill=0,bool Indeterminate=false);
 
 public sealed record LabelRecord(string Text,string Font,int Size,int Spacing,int Wrap,int Horizontal,int Vertical,float[] Color,string? ResourcePath=null,bool ProjectDefault=false,bool ClipText=false,int Overrun=0,int MaxLines=-1);
 
