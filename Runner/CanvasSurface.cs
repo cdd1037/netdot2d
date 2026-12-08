@@ -3,6 +3,14 @@ using NetDot2D.Pack;
 
 namespace NetDot2D.Runtime;
 
+internal readonly record struct WindowPixels(Vector2 Scale)
+{
+    public static WindowPixels Measure(int width,int height,int pointsX,int pointsY)=>
+        new(new(width/(float)pointsX,height/(float)pointsY));
+    public Vector2 ToPixels(Vector2 point)=>new(point.X*Scale.X,point.Y*Scale.Y);
+    public Vector2 ToPoints(Vector2 pixel)=>new(pixel.X/Scale.X,pixel.Y/Scale.Y);
+}
+
 internal readonly record struct CanvasSurface(Vector2 LogicalSize,int X,int Y,int Width,int Height)
 {
     public float ScaleX=>Width/LogicalSize.X;

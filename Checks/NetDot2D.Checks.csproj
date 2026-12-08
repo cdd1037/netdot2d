@@ -9,6 +9,8 @@
   <ItemGroup>
     <Compile Include="*.cs"/>
     <Compile Include="../Runner/ResourceCleanup.cs" Link="ResourceCleanup.cs"/>
+    <Compile Include="../Runner/CanvasSurface.cs" Link="CanvasSurface.cs"/>
+    <Compile Include="../Contract/Pack.cs" Link="Pack.cs"/>
     <ProjectReference Include="../Compatibility/NetDot2D.Compatibility.csproj"/>
   </ItemGroup>
 </Project>

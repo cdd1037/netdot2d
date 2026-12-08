@@ -52,7 +52,7 @@ internal sealed unsafe partial class PlayerHost
         SyncInputLayout();
         var view=_tree!.Root;
         view.MousePosition=@event.Position=@event.GlobalPosition=point;
-        if(!globalOnly)TrackHover(point);
+        if(!globalOnly)TrackHover(_windowPixels.ToPoints(_surface.Transform*point));
         @event.ButtonMask=_input.MouseMask;
         @event.ShiftPressed=(mods&1)!=0;@event.CtrlPressed=(mods&2)!=0;
         @event.AltPressed=(mods&4)!=0;@event.MetaPressed=(mods&8)!=0;

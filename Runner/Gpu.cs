@@ -16,7 +16,7 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial void s2_free_pipeline(nint h,nint p);
     [LibraryImport(Lib)] internal static partial int s2_begin(nint h);
     [LibraryImport(Lib)] internal static partial void s2_scissor(nint h,int x,int y,int w,int height);
-    [LibraryImport(Lib)] internal static partial void s2_pixel_size(nint h,out int w,out int height);
+    [LibraryImport(Lib)] internal static partial void s2_window_extent(nint h,out int pixelsX,out int pixelsY,out int pointsX,out int pointsY);
     [LibraryImport(Lib)] internal static partial void s2_draw_region(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear);
     [LibraryImport(Lib)] internal static partial void s2_draw_vectors(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear);
     [LibraryImport(Lib)] internal static partial void s2_draw_samplers(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear,int vectors,nint* extra,int count,uint linearBits);
@@ -35,7 +35,7 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial void s2_window_read(nint h,int* state);
     [LibraryImport(Lib)] internal static partial int s2_window_write(nint h,int operation,int a,int b);
     [LibraryImport(Lib)] internal static partial nint s2_window_handle(nint h);
-    [LibraryImport(Lib)] internal static partial int s2_poll_v7(nint h,float* xy,int* codes,out nint text);
+    [LibraryImport(Lib)] internal static partial int s2_poll_v8(nint h,float* xy,int* codes,out nint text);
     [LibraryImport(Lib)] internal static partial nint s2_clipboard_get();
     [LibraryImport(Lib)] internal static partial void s2_clipboard_free(nint text);
     [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial int s2_clipboard_set(string text);

@@ -20,6 +20,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private readonly int _baseWidth,_baseHeight;
     private readonly CanvasRecord? _canvas;
     private CanvasSurface _surface;
+    private WindowPixels _windowPixels=new(Vector2.One);
+    private Vector2 WindowToCanvas(Vector2 point)=>_surface.ToLogical(_windowPixels.ToPixels(point));
     private SceneTree? _tree;
     private long _sceneRevision=-1;
     public int ExitCode=>_tree?.ExitCode??0;
@@ -48,8 +50,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _assets=new(_gpu,directory);
         try
         {
-            Gpu.s2_pixel_size(_gpu,out int pixelsX,out int pixelsY);
-            Resize(pixelsX,pixelsY);
+            Gpu.s2_window_extent(_gpu,out int pixelsX,out int pixelsY,out int pointsX,out int pointsY);
+            ResizeOutput(pixelsX,pixelsY,pointsX,pointsY);
             Console.WriteLine($"GPU {Gpu.String(Gpu.s2_driver(_gpu))}");
             var records=pack.Nodes.Concat((pack.Scenes??new()).Values.SelectMany(n=>n)).ToArray();
             _white=_assets.CreateTexture(1,1,[255,255,255,255]);_assets.Program("default");
@@ -219,7 +221,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
 #endif
             int e;
             RefreshTextInput();
-            while((e=Gpu.s2_poll_v7(_gpu,xy,code,out var utf8))!=0)
+            while((e=Gpu.s2_poll_v8(_gpu,xy,code,out var utf8))!=0)
             {
                 if(e is 19 or 20)
                 {
@@ -236,17 +238,17 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                 if(e==17){_tree.Root.RequestClose();if(_tree.QuitRequested)break;continue;}
                 if(e==18){_tree.Root.NotifyFocus(true);_tree.NotifyWindowFocus(true);_tree.NotifyApplicationFocus(true);RefreshTextInput();continue;}
                 if(e is 2 or 3)
-                    MouseButtonEvent((MouseButton)code[0],e==2,_surface.ToLogical(new(xy[0],xy[1])),code[2],doubleClick:code[1]==2);
-                else if(e==4)Resize((int)xy[0],(int)xy[1]);
+                    MouseButtonEvent((MouseButton)code[0],e==2,WindowToCanvas(new(xy[0],xy[1])),code[2],doubleClick:code[1]==2);
+                else if(e==4)ResizeOutput((int)xy[0],(int)xy[1],(int)xy[2],(int)xy[3]);
                 else if(e==12)
-                    MouseMotion(_surface.ToLogical(new(xy[0],xy[1])),new(xy[2],xy[3]),code[2]);
+                    MouseMotion(WindowToCanvas(new(xy[0],xy[1])),_windowPixels.ToPixels(new(xy[2],xy[3])),code[2]);
                 else if(e==13)
                 {
-                    var point=_surface.ToLogical(new(xy[0],xy[1]));
+                    var point=WindowToCanvas(new(xy[0],xy[1]));
                     if(xy[2]!=0)MouseWheel(xy[2]>0?MouseButton.WheelRight:MouseButton.WheelLeft,point,code[2],Math.Abs(xy[2]));
                     if(xy[3]!=0)MouseWheel(xy[3]>0?MouseButton.WheelUp:MouseButton.WheelDown,point,code[2],Math.Abs(xy[3]));
                 }
-                else if(e==15){TrackHover(_surface.ToLogical(new(xy[0],xy[1])));_tree.Root.NotifyMouse(true);}
+                else if(e==15){TrackHover(new(xy[0],xy[1]));_tree.Root.NotifyMouse(true);}
                 else if(e==16){ClearHover();_tree.Root.NotifyMouse(false);}
                 else if(e==11){ResetDevices();_tree.Root.NotifyFocus(false);_tree.NotifyWindowFocus(false);_tree.NotifyApplicationFocus(false);}
                 else if(e is 9 or 10)DispatchKey(code[0],code[1],code[2],(uint)code[3],e==9);
@@ -291,11 +293,17 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         {rgb[j]=data[i];rgb[j+1]=data[i+1];rgb[j+2]=data[i+2];}
         file.Write(rgb);
     }
-    public void Resize(int width,int height)
+    public void Resize(int width,int height)=>ResizeOutput(width,height,width,height);
+    private void ResizeOutput(int width,int height,int pointsX,int pointsY)
     {
-        if(width is <1 or >4096||height is <1 or >4096||(_width==width&&_height==height))return;
-        if(Gpu.s2_resize(_gpu,width,height)==0)throw Gpu.Fail("resize");
+        if(width is <1 or >4096||height is <1 or >4096||pointsX<1||pointsY<1)return;
+        var scale=WindowPixels.Measure(width,height,pointsX,pointsY);
+        bool resized=_width!=width||_height!=height;
+        if(!resized&&_windowPixels==scale)return;
+        if(resized&&Gpu.s2_resize(_gpu,width,height)==0)throw Gpu.Fail("resize");
         _width=width;_height=height;
+        _windowPixels=scale;
+        _lastTextArea=null;
         RecalculateCanvas();
     }
     private void RecalculateCanvas()

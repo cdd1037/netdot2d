@@ -13,9 +13,9 @@ internal sealed unsafe partial class PlayerHost
     private bool IsTooltipBranch(Control control)=>_tooltipLayer?.IsAncestorOf(control)==true;
     private void TickTooltip(double delta)
     {
-        if(_tree is not {} tree||_hoverPixels is not {} pixel||_input.MouseMask!=0||tree.Root.GuiIsDragging())
+        if(_tree is not {} tree||_hoverWindowPoint is not {} windowPoint||_input.MouseMask!=0||tree.Root.GuiIsDragging())
         {ResetTooltip();return;}
-        Vector2 point=_surface.ToLogical(pixel);
+        Vector2 point=WindowToCanvas(windowPoint);
         Control? target=null;string caption="";
         for(int i=_hovered.Count-1;i>=0;i--)
         {

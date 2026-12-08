@@ -34,7 +34,7 @@ NetDot2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场�
 
 Camera2D 的位置平滑只在选定的回调中推进一次，查询画布坐标或调用 `ForceUpdateScroll()` 不额外推进；瞬移可用 `ResetSmoothing()`。相机 Offset 在边界限制之后应用，可以让画面超出边界。
 
-`disabled` 和 `canvas_items` 的 `keep`、`ignore`、`expand` 分数缩放受支持（项目 scale 为 1）。布局、相机和输入用逻辑坐标。文字按实际输出密度重新栅格化，换行仍按逻辑字号计算；节点动画缩放不单独刷新 Label 纹理。不提供 viewport stretch 或整数缩放策略。
+`disabled` 和 `canvas_items` 的 `keep`、`ignore`、`expand` 分数缩放受支持（项目 scale 为 1）。布局、相机和输入用逻辑坐标。鼠标保留窗口坐标，DPI 或像素尺寸变化后会按新比例重新计算命中与悬停。文字按实际输出密度重新栅格化，换行仍按逻辑字号计算；节点动画缩放不单独刷新 Label 纹理。不提供 viewport stretch 或整数缩放策略。
 
 打包字体可以是项目 TTF／OTF、仅包装基础字体的 FontVariation，或配套 OFL 的固定版本 Godot 默认字体。示例字体只含示例字形，游戏应带自己的字体。Linux 可通过 Fontconfig 选择 TTF、OTF 或字体集合；缺字时可按区段退回包内字体，可用 `--bundled-font-only` 关闭系统字体查找。
 

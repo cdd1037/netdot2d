@@ -439,9 +439,12 @@ static int physical_key(SDL_Scancode s){
         default:return game_key(SDL_SCANCODE_TO_KEYCODE(s));
     }
 }
-void s2_pixel_size(Host *h,int *w,int *height){
-    *w=(int)h->width;*height=(int)h->height;
-    if(h->window)SDL_GetWindowSizeInPixels(h->window,w,height);
+void s2_window_extent(Host *h,int *pw,int *ph,int *ww,int *wh){
+    *pw=*ww=(int)h->width;*ph=*wh=(int)h->height;
+    if(h->window){
+        SDL_GetWindowSizeInPixels(h->window,pw,ph);
+        SDL_GetWindowSize(h->window,ww,wh);
+    }
 }
 static int mouse_mods(SDL_Keymod mods){
     return ((mods&SDL_KMOD_SHIFT)?1:0)|((mods&SDL_KMOD_CTRL)?2:0)|
@@ -543,7 +546,7 @@ int s2_text_area(Host *h,int x,int y,int height){
     SDL_Rect rect={(int)((int64_t)x*w/pw),(int)((int64_t)y*ht/ph),1,SDL_max(1,(int)((int64_t)height*ht/ph))};
     return SDL_SetTextInputArea(h->window,&rect,0);
 }
-int s2_poll_v7(Host *h,float *xy,int *codes,const char **text){
+int s2_poll_v8(Host *h,float *xy,int *codes,const char **text){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_EVENT_QUIT)return 1;
@@ -554,14 +557,12 @@ int s2_poll_v7(Host *h,float *xy,int *codes,const char **text){
             *text=e.edit.text;codes[0]=e.edit.start;codes[1]=e.edit.length;return 20;
         }
         if(e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED){
-            int w,ht;s2_pixel_size(h,&w,&ht);xy[0]=w;xy[1]=ht;return 4;
+            int pw,ph,ww,wh;s2_window_extent(h,&pw,&ph,&ww,&wh);
+            xy[0]=pw;xy[1]=ph;xy[2]=ww;xy[3]=wh;return 4;
         }
         if(e.type==SDL_EVENT_WINDOW_MOUSE_LEAVE)return 16;
         if(e.type==SDL_EVENT_WINDOW_MOUSE_ENTER){
-            float x,y;int w,ht;
-            SDL_GetMouseState(&x,&y);
-            if(!SDL_GetWindowSize(h->window,&w,&ht)||w<=0||ht<=0)continue;
-            xy[0]=x*h->width/w;xy[1]=y*h->height/ht;return 15;
+            SDL_GetMouseState(&xy[0],&xy[1]);return 15;
         }
         if(e.type==SDL_EVENT_WINDOW_FOCUS_LOST){h->mods=SDL_KMOD_NONE;return 11;}
         if(e.type==SDL_EVENT_KEY_DOWN||e.type==SDL_EVENT_KEY_UP){
@@ -578,11 +579,9 @@ int s2_poll_v7(Host *h,float *xy,int *codes,const char **text){
             return e.type==SDL_EVENT_KEY_DOWN?9:10;
         }
         if(e.type==SDL_EVENT_MOUSE_MOTION||e.type==SDL_EVENT_MOUSE_WHEEL){
-            int w,ht;
-            if(!SDL_GetWindowSize(h->window,&w,&ht)||w<=0||ht<=0)continue;
             if(e.type==SDL_EVENT_MOUSE_MOTION){
-                xy[0]=e.motion.x*h->width/w;xy[1]=e.motion.y*h->height/ht;
-                xy[2]=e.motion.xrel*h->width/w;xy[3]=e.motion.yrel*h->height/ht;
+                xy[0]=e.motion.x;xy[1]=e.motion.y;
+                xy[2]=e.motion.xrel;xy[3]=e.motion.yrel;
                 codes[2]=mouse_mods(h->mods);
                 return 12;
             }
@@ -590,7 +589,7 @@ int s2_poll_v7(Host *h,float *xy,int *codes,const char **text){
             if(!x&&!y)continue;
             int sign=e.wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-1:1;
             xy[2]=sign*x;xy[3]=sign*y;codes[2]=mouse_mods(h->mods);
-            xy[0]=e.wheel.mouse_x*h->width/w;xy[1]=e.wheel.mouse_y*h->height/ht;
+            xy[0]=e.wheel.mouse_x;xy[1]=e.wheel.mouse_y;
             return 13;
         }
         if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN || e.type==SDL_EVENT_MOUSE_BUTTON_UP){
@@ -598,9 +597,7 @@ int s2_poll_v7(Host *h,float *xy,int *codes,const char **text){
                 e.button.button==SDL_BUTTON_MIDDLE?3:e.button.button==SDL_BUTTON_X1?8:e.button.button==SDL_BUTTON_X2?9:0;
             codes[1]=e.button.clicks;codes[2]=mouse_mods(h->mods);
             if(!codes[0])continue;
-            int w,ht;
-            if(!SDL_GetWindowSize(h->window,&w,&ht)||w<=0||ht<=0)continue;
-            xy[0]=e.button.x*h->width/w;xy[1]=e.button.y*h->height/ht;
+            xy[0]=e.button.x;xy[1]=e.button.y;
             return e.type==SDL_EVENT_MOUSE_BUTTON_DOWN?2:3;
         }
     }

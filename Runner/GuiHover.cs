@@ -4,7 +4,7 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
-    private Vector2? _hoverPixels;
+    private Vector2? _hoverWindowPoint;
     private readonly List<Control> _hovered=[];
     private readonly List<Control> _nextHover=[];
     private long _hoverLayout=-1,_hoverTree=-1;
@@ -18,22 +18,23 @@ internal sealed unsafe partial class PlayerHost
 
     private void TrackHover(Vector2 point)
     {
-        _hoverPixels=_surface.Transform*point;
+        // Keep the stationary pointer in window points so a DPI change can remap it.
+        _hoverWindowPoint=point;
         RefreshHover(force:true);
     }
     private void ClearHover()
     {
-        _hoverPixels=null;
+        _hoverWindowPoint=null;
         UpdateHover(null);
         ResetTooltip();
     }
     private void RefreshHover(bool force=false)
     {
-        if(_hoverPixels is not {} pixels||_tree is null)return;
+        if(_hoverWindowPoint is not {} windowPoint||_tree is null)return;
         long layout=Control.LayoutRevision,tree=_tree.Revision;
         if(!force&&layout==_hoverLayout&&tree==_hoverTree)return;
         _hoverLayout=layout;_hoverTree=tree;
-        var point=_surface.ToLogical(pixels);
+        var point=WindowToCanvas(windowPoint);
         _tree.Root.MousePosition=point;
         UpdateHover(HitMouse(point));
     }

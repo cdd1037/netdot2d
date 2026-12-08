@@ -1,6 +1,22 @@
 using Godot;
 using NetDot2D.Runtime;
 CleanupCheck.Run();
+{
+    var before=CanvasSurface.Fit(new(true),320,200,352,200);
+    var after=CanvasSurface.Fit(new(true),320,200,704,400);
+    var oldPixels=WindowPixels.Measure(352,200,352,200);
+    var newPixels=WindowPixels.Measure(704,400,352,200);
+    var pointer=new Vector2(284,44);
+    Near(before.ToLogical(oldPixels.ToPixels(pointer)),new(268,44),"letterbox hit at 1x");
+    Near(after.ToLogical(newPixels.ToPixels(pointer)),new(268,44),"stationary pointer hit after 2x DPI");
+    Near(newPixels.ToPoints(after.Transform*new Vector2(268,44)),pointer,"IME and window coordinates invert draw position");
+    var scaleOnly=WindowPixels.Measure(704,400,528,320);
+    Near(after.ToLogical(scaleOnly.ToPixels(new(426,70.4f))),new(268,44),"nonuniform point scale with unchanged framebuffer");
+    var odd=CanvasSurface.Fit(new(true),320,200,705,400);
+    Near(odd.ToLogical(new(32,88)),new(-.5f,44),"last pixel of odd letterbox remains outside");
+    Near(odd.ToLogical(new(33,88)),new(0,44),"first viewport pixel at odd letterbox edge");
+}
+Console.WriteLine("PASS window points, fractional DPI, stationary cursor and odd letterbox edges");
 var state=new ActionState([new("go",.2f,[new(1,68),new(0,4194321)]),new("fire",.2f,[new(2,1)])]);
 Input.UseState(state);
 var root=new Probe();
