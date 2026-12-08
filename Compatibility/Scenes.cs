@@ -100,26 +100,13 @@ public sealed class SceneTree : GodotObject,IDisposable
             if((_tweens[i].ProcessMode==Tween.TweenProcessMode.Physics)==physics&&!_tweens[i].Advance(delta,this))
             {_tweens.RemoveAt(i--);tweenCount--;}
     }
-    private readonly List<Camera2D> _cameras=[];
-    internal Camera2D? Camera {get;private set;}
     private Vector2 _viewportSize;
     public Vector2 ViewportSize
     {
         get=>_viewportSize;
         set{if(_viewportSize!=value){_viewportSize=value;Root.EmitSizeChanged();}}
     }
-    internal void AddCamera(Camera2D camera){camera.ResetSmoothing();_cameras.Add(camera);SelectCamera();}
-    internal void RemoveCamera(Camera2D camera){_cameras.Remove(camera);SelectCamera();}
-    internal void MakeCurrent(Camera2D camera)
-    {
-        if(camera.Enabled&&_cameras.Contains(camera))Camera=camera;
-    }
-    internal void SelectCamera()
-    {
-        if(Camera is {Enabled:true} current&&_cameras.Contains(current))return;
-        Camera=_cameras.FirstOrDefault(c=>c.Enabled);
-    }
-    public Transform2D CanvasTransform => Camera?.View(ViewportSize)??Transform2D.Identity;
+    public Transform2D CanvasTransform=>Root.CanvasTransform;
     public static SceneTree? Active {get;private set;}
     public Window Root {get;}
     internal Action<Window>? NativeWindowEntered {get;set;}

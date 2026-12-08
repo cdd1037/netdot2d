@@ -1,0 +1,6 @@
+using Godot;
+
+public partial class ViewportWorld : Node2D
+{
+    public override void _Draw()=>DrawRect(new Rect2(18,22,8,8),Colors.White);
+}

@@ -91,7 +91,7 @@ public partial class CanvasItem:Node
         _=>Transform2D.Identity
     };
     public Transform2D GetGlobalTransform()=>ParentCanvasItemTransform*LocalCanvasTransform;
-    public Transform2D GetCanvasTransform()=>HasCanvasLayer()?Transform2D.Identity:Tree?.CanvasTransform??Transform2D.Identity;
+    public Transform2D GetCanvasTransform()=>HasCanvasLayer()?Transform2D.Identity:GetViewport()?.CanvasTransform??Transform2D.Identity;
     public Transform2D GetGlobalTransformWithCanvas()=>GetCanvasTransform()*GetGlobalTransform();
     public UiRect? AncestorClip()
     {
@@ -140,7 +140,7 @@ public partial class CanvasItem:Node
     }
     public bool HasCanvasLayer()
     {
-        for(var n=Parent;n is not null;n=n.Parent)
+        for(var n=Parent;n is not null&&n is not SubViewport;n=n.Parent)
             if(n is CanvasLayer or PopupPanel or Window {ManagedEmbedded:true} or Window {UsesNativeSurface:true})return true;
         return false;
     }

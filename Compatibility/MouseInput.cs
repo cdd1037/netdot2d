@@ -55,6 +55,9 @@ public class InputEventMouseMotion:InputEventMouse
 
 public class Viewport:Node
 {
+    private bool _guiDisableInput;
+    public bool GuiDisableInput
+    {get=>_guiDisableInput;set{if(_guiDisableInput!=value){_guiDisableInput=value;Control.InvalidateLayout();}}}
     private bool _inputHandled,_queryingDrag;
     private Variant _dragData;
     private Control? _pendingDragPreview;
@@ -86,7 +89,16 @@ public class Viewport:Node
         }
     }
     public void EndGuiDrag()=>_dragData=default;
-    public Transform2D CanvasTransform=>Tree?.CanvasTransform??Transform2D.Identity;
+    private readonly List<Camera2D> _cameras=[];
+    internal Camera2D? Camera {get;private set;}
+    internal void AddCamera(Camera2D camera){camera.ResetSmoothing();_cameras.Add(camera);SelectCamera();}
+    internal void RemoveCamera(Camera2D camera){_cameras.Remove(camera);SelectCamera();}
+    internal void MakeCurrent(Camera2D camera){if(camera.Enabled&&_cameras.Contains(camera))Camera=camera;}
+    internal void SelectCamera()
+    {
+        if(Camera is not {Enabled:true} current||!_cameras.Contains(current))Camera=_cameras.FirstOrDefault(c=>c.Enabled);
+    }
+    public Transform2D CanvasTransform=>Camera?.View(GetVisibleRect().Size)??Transform2D.Identity;
     public Vector2 MousePosition {get;set;}
     public Func<Control?>? FocusOwner {get;set;}
     internal Func<Control?>? HoveredControl {get;set;}
@@ -97,8 +109,12 @@ public class Viewport:Node
     internal void NotifyGuiFocusChanged(Control focus)=>GuiFocusChanged?.Invoke(focus);
     public event Action? SizeChanged;
     internal void EmitSizeChanged()=>SizeChanged?.Invoke();
-    public Rect2 GetVisibleRect()=>new(Vector2.Zero,this is Window {UsesNativeSurface:true} native?
-        new Vector2(native.Size.X,native.Size.Y):Tree?.ViewportSize??default);
+    public Rect2 GetVisibleRect()=>new(Vector2.Zero,this switch
+    {
+        Window {UsesNativeSurface:true} native=>new Vector2(native.Size.X,native.Size.Y),
+        SubViewport offscreen=>new Vector2(offscreen.Size.X,offscreen.Size.Y),
+        _=>Tree?.ViewportSize??default
+    });
     public void BeginInput()=>_inputHandled=false;
     public void SetInputAsHandled()=>_inputHandled=true;
     public bool IsInputHandled()=>_inputHandled;

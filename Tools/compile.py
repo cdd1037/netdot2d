@@ -18,7 +18,7 @@ DECL = re.compile(
     r"|void\s+(?P<stage>vertex|fragment)\s*\(\s*\)\s*\{"
     r"|(?P<helper>(?:bool|float|int|vec[234])\s+(?P<helpername>[A-Za-z_]\w*)\s*\([^(){};]*\))\s*\{)"
 )
-BLOCKED = re.compile(r"\b(?:LIGHT\w*|SCREEN_MATRIX|INSTANCE_CUSTOM|VERTEX_ID|FRAGCOORD|textureLod)\b")
+BLOCKED = re.compile(r"\b(?:LIGHT\w*|SCREEN_MATRIX|INSTANCE_CUSTOM|VERTEX_ID|FRAGCOORD)\b")
 MATRIX = re.compile(r"\bCANVAS_MATRIX\s*\*\s*MODEL_MATRIX\b")
 RANGE = re.compile(r"hint_range\s*\(\s*"+NUMBER+r"\s*,\s*"+NUMBER+r"(?:\s*,\s*"+NUMBER+r")?\s*\)")
 INTEGER = re.compile(r"[-+]?\d+")
@@ -75,13 +75,16 @@ def parse(src, path):
             hint=(m["hint"] or "").strip()
             hints=[h.strip() for h in hint.split(",") if h.strip()]
             if kind=="sampler2D":
-                filters={"filter_nearest","filter_linear"}
-                if default or len(samplers)>=4 or len(set(hints))!=len(hints) or len(filters.intersection(hints))>1 or any(h not in filters|{"repeat_disable","hint_screen_texture"} for h in hints):
+                filters={"filter_nearest","filter_linear","filter_nearest_mipmap","filter_linear_mipmap"}
+                mipmaps=any(h.endswith("_mipmap") for h in hints)
+                screen="hint_screen_texture" in hints
+                if (default or len(samplers)>=4 or len(set(hints))!=len(hints) or len(filters.intersection(hints))>1
+                    or any(h not in filters|{"repeat_disable","hint_screen_texture"} for h in hints) or mipmaps and not screen):
                     raise ValueError(f"{path}: unsupported sampler2D declaration {name}")
-                if "hint_screen_texture" in hints:
+                if screen:
                     if screen_sampler>=0: raise ValueError(f"{path}: multiple screen texture samplers")
                     screen_sampler=len(samplers)
-                samplers.append((name,"filter_nearest" not in hints))
+                samplers.append((name,not any(h.startswith("filter_nearest") for h in hints),mipmaps))
                 continue
             if hint and not (kind=="vec4" and hint=="source_color" or kind in ("float","int") and RANGE.fullmatch(hint)):
                 raise ValueError(f"{path}: unsupported uniform hints for {name}")
@@ -136,13 +139,15 @@ def parse(src, path):
                 name=blocked[0] if blocked else "preprocessor"
                 location=begin+(blocked.start() if blocked else body.index("#"))
                 raise ValueError(f"{path}:{src.count(chr(10),0,location)+1}: unsupported {name}")
-            if m["stage"]=="vertex" and re.search(r"\b(?:discard|SCREEN_UV|SCREEN_PIXEL_SIZE|TEXTURE_PIXEL_SIZE)\b",body):
+            if m["stage"]=="vertex" and re.search(r"\b(?:discard|SCREEN_UV|SCREEN_PIXEL_SIZE|TEXTURE_PIXEL_SIZE|textureLod)\b",body):
                 raise ValueError(f"{path}: fragment-only builtin used in vertex")
             if m["helper"]:
                 helper_names.add(tag)
                 helpers.append(f'#line {src.count(chr(10),0,begin)+1}\n{m["helper"]}{{{body}}}\n')
             else:
                 bodies[tag]=(body,src.count("\n",0,begin)+1)
+    if screen_sampler<0 and re.search(r"\btextureLod\b",src):
+        raise ValueError(f"{path}: textureLod requires a screen sampler")
     if shader_type is None: raise ValueError(f"{path}: missing shader_type")
     modes=modes or []
     blend_modes={"blend_mix":0,"blend_add":1,"blend_disabled":2}
@@ -167,7 +172,7 @@ def stage_source(names,vector_names,vector_kinds,bodies,helpers,is_vertex,sample
     varying_defs="".join(f"layout(location={i+2}) {direction} {kind} {name};\n"
                          for i,(name,kind) in enumerate(varyings))
     sampler_defs="".join(f"layout(set=2,binding={i+1}) uniform sampler2D {name};\n"
-                          for i,(name,_) in enumerate(samplers))
+                          for i,(name,_,_) in enumerate(samplers))
     defs="".join(f"#define {name} s2_values[{i}]\n" for i,name in enumerate(names))
     vector_member=" vec4 s2_vectors[6];" if vector_names or external else ""
     if external: vector_member+="vec4 s2_frame; vec4 s2_vertex_color;" if is_vertex else "vec4 s2_frame;"
@@ -323,7 +328,7 @@ float s2_cross(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
                 elif i==0 and key=="tiles":source=TILES_VERTEX
                 else:source=stage_source(names,vector_names,vector_kinds,bodies,helpers,i==0,samplers,varyings,external)
                 c.compile(i,source,path,strpath(program,key,suffix))
-            (program/(key+".json")).write_text(json.dumps(dict(Blend=blend,Names=names,Defaults=defaults,VectorNames=vector_names,VectorKinds=vector_kinds,VectorDefaults=vector_defaults,SamplerNames=[n for n,_ in samplers],SamplerLinear=[linear for _,linear in samplers],CanvasBuiltins=external,ScreenSampler=screen_sampler),separators=(",",":"),allow_nan=False))
+            (program/(key+".json")).write_text(json.dumps(dict(Blend=blend,Names=names,Defaults=defaults,VectorNames=vector_names,VectorKinds=vector_kinds,VectorDefaults=vector_defaults,SamplerNames=[n for n,_,_ in samplers],SamplerLinear=[linear for _,linear,_ in samplers],CanvasBuiltins=external,ScreenSampler=screen_sampler,ScreenMipmaps=screen_sampler>=0 and samplers[screen_sampler][2]),separators=(",",":"),allow_nan=False))
             print("SHADER",path,"uniforms",len(names)+len(vector_names)+len(samplers))
     finally:c.close()
 def strpath(out,key,stage): return out/(key+"."+stage+".spv")

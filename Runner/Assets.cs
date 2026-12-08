@@ -84,7 +84,7 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
     private Shader CreateShader(string path,string id)
     {
         var desc=Program(id).Desc;
-        return new Shader(path,id,desc.Names,desc.Defaults,desc.VectorNames,desc.VectorKinds,desc.VectorDefaults,desc.SamplerNames,desc.SamplerLinear,desc.CanvasBuiltins,desc.ScreenSampler);
+        return new Shader(path,id,desc.Names,desc.Defaults,desc.VectorNames,desc.VectorKinds,desc.VectorDefaults,desc.SamplerNames,desc.SamplerLinear,desc.CanvasBuiltins,desc.ScreenSampler,desc.ScreenMipmaps);
     }
     public ShaderMaterial Material(MaterialRecord meta)
     {

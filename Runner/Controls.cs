@@ -166,7 +166,7 @@ internal sealed unsafe partial class PlayerHost
         var button=_armed;var slider=_drag;var scroll=_barDrag?.Owner;bool owned=button is not null||slider is not null||_barDrag is not null||_standaloneDrag is not null;
         _armed=null;_barDrag=null;_standaloneDrag=null;_drag=null;
         scroll?.EndScrollGesture();
-        if(button is not null)button.EmitUp(activate&&button.IsVisibleInTree()&&button.CanProcess()&&button.HasVisiblePoint(point.X,point.Y));
+        if(button is not null)button.EmitUp(activate&&InputViewport.GetVisibleRect().HasPoint(point)&&button.IsVisibleInTree()&&button.CanProcess()&&button.HasVisiblePoint(point.X,point.Y));
         if(slider is {Editable:true})slider.EndDrag();
         return owned;
     }
@@ -302,6 +302,10 @@ internal sealed unsafe partial class PlayerHost
                     if(frame.Window.FrameHeaderHeight is >0 and var titleHeight)
                         Rect(0,-titleHeight,size.X,titleHeight,new Color(.20f,.22f,.28f));
                 }
+                break;
+            case SubViewportContainer {ChildViewport:{} viewport} container:
+                var viewportSize=container.Stretch?container.Size:viewport.GetTexture().GetSize();
+                Rect(0,0,viewportSize.X,viewportSize.Y,Colors.White,viewTexture:viewport.GetTexture());
                 break;
             case ColorRect color:Rect(0,0,size.X,size.Y,color.Color);break;
             case PanelContainer container:PaintBox(container.Style,new(Vector2.Zero,size));break;

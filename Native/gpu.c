@@ -6,14 +6,14 @@
 
 typedef struct {
     SDL_GPUDevice *gpu;
-    bool shared_device;
+    bool shared_device,transparent_target;
     SDL_Window *window;
     SDL_GPUTexture *target,*screen_snapshot;
-    SDL_GPUSampler *sampler,*linear_sampler;
+    SDL_GPUSampler *sampler,*linear_sampler,*screen_mip_samplers[2];
     SDL_GPUSampler *repeating[2][2]; /* [repeat/mirror][nearest/linear] */
     uint64_t epoch;
     float canvas_time;
-    bool screen_captured,scissor_set;
+    bool screen_captured,screen_mipped,screen_mips_ready,scissor_set;
     SDL_Rect scissor;
     SDL_GPUCommandBuffer *command;
     SDL_GPURenderPass *pass;
@@ -92,6 +92,7 @@ void s2_close(Host *h){
         if(!h->shared_device&&h->linear_sampler)SDL_ReleaseGPUSampler(h->gpu,h->linear_sampler);
         if(h->target)SDL_ReleaseGPUTexture(h->gpu,h->target);
         if(h->screen_snapshot)SDL_ReleaseGPUTexture(h->gpu,h->screen_snapshot);
+        for(int i=0;i<2;i++)if(h->screen_mip_samplers[i])SDL_ReleaseGPUSampler(h->gpu,h->screen_mip_samplers[i]);
         for(int i=0;i<2;i++)for(int j=0;j<2;j++)
             if(h->repeating[i][j])SDL_ReleaseGPUSampler(h->gpu,h->repeating[i][j]);
         if(h->claimed)SDL_ReleaseWindowFromGPUDevice(h->gpu,h->window);
@@ -140,12 +141,27 @@ error: {
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }}
 int s2_resize(Host *a,int w,int h);
-Host *s2_open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
-    if(!root||!root->window){SDL_SetError("Child window requires a live parent");return NULL;}
+static Host *shared_host(Host *root){
     Host *a=calloc(1,sizeof *a);
     if(!a){SDL_OutOfMemory();return NULL;}
     a->shared_device=true;a->gpu=root->gpu;a->epoch=root->epoch;
     a->sampler=root->sampler;a->linear_sampler=root->linear_sampler;
+    return a;
+}
+Host *s2_open_offscreen(Host *root,int w,int h){
+    if(!root||!root->gpu){SDL_SetError("Offscreen viewport requires a GPU device");return NULL;}
+    Host *a=shared_host(root);
+    if(!a)return NULL;
+    if(s2_resize(a,w,h))return a;
+    char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
+    s2_close(a);SDL_SetError("%s",message);return NULL;
+}
+SDL_GPUTexture *s2_target(Host *a){return a->target;}
+void s2_target_transparent(Host *a,int transparent){a->transparent_target=transparent!=0;}
+Host *s2_open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
+    if(!root||!root->window){SDL_SetError("Child window requires a live parent");return NULL;}
+    Host *a=shared_host(root);
+    if(!a)return NULL;
     SDL_PropertiesID props=SDL_CreateProperties();
     if(!props)goto error;
     bool ok=SDL_SetStringProperty(props,SDL_PROP_WINDOW_CREATE_TITLE_STRING,title)&&
@@ -237,9 +253,9 @@ SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const u
 void s2_free_pipeline(Host *a,SDL_GPUGraphicsPipeline *p){SDL_ReleaseGPUGraphicsPipeline(a->gpu,p);}
 int s2_begin(Host *a){
     if(!(a->command=SDL_AcquireGPUCommandBuffer(a->gpu)))return 0;
-    SDL_GPUColorTargetInfo target={.texture=a->target,.clear_color={0,0,0,1},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
+    SDL_GPUColorTargetInfo target={.texture=a->target,.clear_color={0,0,0,a->transparent_target?0.0f:1.0f},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
     a->canvas_time=(float)((SDL_GetTicks()-a->epoch)%3600000)*0.001f;
-    a->screen_captured=false;a->scissor_set=false;
+    a->screen_captured=false;a->screen_mips_ready=false;a->scissor_set=false;
     a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);return 1;
 }
 void s2_scissor(Host *a,int x,int y,int w,int h){
@@ -247,24 +263,77 @@ void s2_scissor(Host *a,int x,int y,int w,int h){
     a->scissor=clip;a->scissor_set=true;
     SDL_SetGPUScissor(a->pass,&clip);
 }
-// Godot canvas screen readers share the first copy in the frame. Never sample
-// the live color target or end/resume an ordinary frame without a screen reader.
-SDL_GPUTexture *s2_screen_texture(Host *a){
-    if(a->screen_captured)return a->screen_snapshot;
-    if(!a->screen_snapshot){
-        SDL_GPUTextureCreateInfo t={.type=SDL_GPU_TEXTURETYPE_2D,.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-            .usage=SDL_GPU_TEXTUREUSAGE_SAMPLER,.width=a->width,.height=a->height,.layer_count_or_depth=1,.num_levels=1};
-        if(!(a->screen_snapshot=SDL_CreateGPUTexture(a->gpu,&t)))return NULL;
-    }
-    SDL_EndGPURenderPass(a->pass);
-    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(a->command);
-    SDL_GPUTextureLocation src={.texture=a->target},dst={.texture=a->screen_snapshot};
-    SDL_CopyGPUTextureToTexture(copy,&src,&dst,a->width,a->height,1,true);
-    SDL_EndGPUCopyPass(copy);
+// Copying or generating mipmaps breaks the draw pass, but must keep pixels and clipping.
+static bool resume_canvas(Host *a){
     SDL_GPUColorTargetInfo target={.texture=a->target,.load_op=SDL_GPU_LOADOP_LOAD,.store_op=SDL_GPU_STOREOP_STORE};
     a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);
+    if(!a->pass)return false;
     if(a->scissor_set)SDL_SetGPUScissor(a->pass,&a->scissor);
-    a->screen_captured=true;
+    return true;
+}
+static void copy_texture(Host *a,SDL_GPUTexture *src,SDL_GPUTexture *dst,int x,int y,int w,int h){
+    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(a->command);
+    SDL_GPUTextureLocation source={.texture=src,.x=x,.y=y},target={.texture=dst,.x=x,.y=y};
+    // A partial explicit copy leaves the rest of the snapshot untouched.
+    bool full=x==0&&y==0&&(uint32_t)w==a->width&&(uint32_t)h==a->height;
+    SDL_CopyGPUTextureToTexture(copy,&source,&target,w,h,1,full);
+    SDL_EndGPUCopyPass(copy);
+}
+static bool screen_snapshot_texture(Host *a,bool mipmaps){
+    if(a->screen_snapshot&&(!mipmaps||a->screen_mipped))return true;
+    uint32_t levels=1;
+    if(mipmaps)for(uint32_t size=SDL_max(a->width,a->height);size>1;size>>=1)levels++;
+    SDL_GPUTextureCreateInfo spec={.type=SDL_GPU_TEXTURETYPE_2D,.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage=SDL_GPU_TEXTUREUSAGE_SAMPLER|(mipmaps?SDL_GPU_TEXTUREUSAGE_COLOR_TARGET:0),
+        .width=a->width,.height=a->height,.layer_count_or_depth=1,.num_levels=levels};
+    SDL_GPUTexture *texture=SDL_CreateGPUTexture(a->gpu,&spec);
+    if(!texture)return false;
+    SDL_GPUTexture *old=a->screen_snapshot;
+    a->screen_snapshot=texture;a->screen_mipped=mipmaps;
+    if(old&&a->screen_captured){
+        // A later mipmap reader must see the same copy (not a newer frame).
+        SDL_EndGPURenderPass(a->pass);
+        copy_texture(a,old,texture,0,0,a->width,a->height);
+        SDL_ReleaseGPUTexture(a->gpu,old);
+        return resume_canvas(a);
+    }
+    if(old)SDL_ReleaseGPUTexture(a->gpu,old);
+    return true;
+}
+int s2_copy_screen(Host *a,int x,int y,int w,int h,int full){
+    if(full){x=0;y=0;w=a->width;h=a->height;}
+    if(w<=0||h<=0)return 1;
+    if(x<0||y<0||w>(int)a->width-x||h>(int)a->height-y)
+        return SDL_SetError("Screen copy exceeds viewport");
+    if(!screen_snapshot_texture(a,false))return 0;
+    SDL_EndGPURenderPass(a->pass);
+    copy_texture(a,a->target,a->screen_snapshot,x,y,w,h);
+    a->screen_captured=true;a->screen_mips_ready=false;
+    return resume_canvas(a);
+}
+// Without an explicit copy, the first screen reader copies the current view.
+SDL_GPUTexture *s2_screen_texture(Host *a,int mip_filter){
+    if(!screen_snapshot_texture(a,mip_filter!=0))return NULL;
+    if(!a->screen_captured&&!s2_copy_screen(a,0,0,0,0,1))return NULL;
+    if(mip_filter){
+        int linear=mip_filter==2;
+        if(!a->screen_mip_samplers[linear]){
+            SDL_GPUFilter filter=linear?SDL_GPU_FILTER_LINEAR:SDL_GPU_FILTER_NEAREST;
+            SDL_GPUSamplerCreateInfo spec={.min_filter=filter,.mag_filter=filter,
+                .mipmap_mode=linear?SDL_GPU_SAMPLERMIPMAPMODE_LINEAR:SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+                .address_mode_u=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,.address_mode_v=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                .address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,.max_lod=16};
+            if(!(a->screen_mip_samplers[linear]=SDL_CreateGPUSampler(a->gpu,&spec)))return NULL;
+        }
+        if(!a->screen_mips_ready){
+            if(a->width>1||a->height>1){
+                SDL_EndGPURenderPass(a->pass);
+                SDL_GenerateMipmapsForGPUTexture(a->command,a->screen_snapshot);
+                if(!resume_canvas(a))return NULL;
+            }
+            a->screen_mips_ready=true;
+        }
+    }
     return a->screen_snapshot;
 }
 static SDL_GPUSampler *canvas_sampler(Host *a,int repeat,int linear){
@@ -295,8 +364,12 @@ static void draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,con
         memcpy(geo+48,paint,4*sizeof(float));
     }
     SDL_GPUTextureSamplerBinding bindings[5]={{.texture=t,.sampler=primary?primary:(linear?a->linear_sampler:a->sampler)}};
-    for(int i=0;i<count;i++)bindings[i+1]=(SDL_GPUTextureSamplerBinding){
-        .texture=extra[i],.sampler=(linear_bits&(1u<<i))?a->linear_sampler:a->sampler};
+    for(int i=0;i<count;i++){
+        bool linear_extra=(linear_bits&(1u<<i))!=0;
+        SDL_GPUSampler *sampler=(linear_bits&(1u<<(8+i)))?a->screen_mip_samplers[linear_extra]:
+            (linear_extra?a->linear_sampler:a->sampler);
+        bindings[i+1]=(SDL_GPUTextureSamplerBinding){.texture=extra[i],.sampler=sampler};
+    }
     SDL_BindGPUGraphicsPipeline(a->pass,p);SDL_BindGPUFragmentSamplers(a->pass,0,bindings,1+count);
     SDL_PushGPUVertexUniformData(a->command,0,geo,(builtin?52:vectors?44:20)*sizeof(float));
     SDL_PushGPUFragmentUniformData(a->command,0,fragment,(builtin?40:vectors?36:12)*sizeof(float));
@@ -409,6 +482,7 @@ int s2_resize(Host *a,int w,int h){
     if(!target)return 0;
     if(a->target)SDL_ReleaseGPUTexture(a->gpu,a->target);
     if(a->screen_snapshot){SDL_ReleaseGPUTexture(a->gpu,a->screen_snapshot);a->screen_snapshot=NULL;}
+    a->screen_captured=a->screen_mipped=a->screen_mips_ready=false;
     a->target=target;a->width=w;a->height=h;return 1;
 }
 // Godot's small supported key set (Key::SPECIAL = 1 << 22).

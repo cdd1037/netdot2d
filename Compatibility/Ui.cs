@@ -417,6 +417,12 @@ public static partial class Layout2D
             });
             return;
         }
+        if(node is SubViewport viewport)
+        {
+            var size=viewport.GetVisibleRect().Size;
+            foreach(var child in viewport.Children)Walk(child,size,false);
+            return;
+        }
         if(node is Window {UsesNativeSurface:true} native)
         {
             Vector2 dimensions=new(native.Size.X,native.Size.Y);
@@ -435,6 +441,8 @@ public static partial class Layout2D
         {
             if(!boxManaged)ArrangeAnchored(c,space);
             space=c.Size;
+            if(c is SubViewportContainer container&&container.ChildViewport is {} rendered)
+                container.UpdateChildSize(rendered);
             if(node is ScrollContainer scroll){SortScroll(scroll);return;}
             if(node is HSplitContainer split){SortSplit(split);return;}
             if(node is HFlowContainer flow){SortFlow(flow);return;}

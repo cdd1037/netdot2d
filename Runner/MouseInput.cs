@@ -31,14 +31,19 @@ internal sealed unsafe partial class PlayerHost
         FinishGuiDrag();
         ClearHover();
         var held=_input.MouseMask;
+        var capturedViewport=_subPointer?.Viewport;
         _input.Reset();
-        _mouseFocus=null;_mouseFocusButtons=0;
+        _mouseFocus=null;_mouseFocusButtons=0;_subPointer=null;_subPointerButtons=0;
         EndLeft(default,false);
         _keyArmed?.EmitUp(false);_keyArmed=null;
         // Give global gesture listeners a release even when the backend loses its mouse grab.
         foreach(var button in new[]{MouseButton.Left,MouseButton.Right,MouseButton.Middle,MouseButton.Xbutton1,MouseButton.Xbutton2})
             if((held&InputEventMouse.MaskFor(button))!=0)
+            {
+                if(capturedViewport?.GetTree()==_tree&&capturedViewport is {} sub)
+                    InSubview(sub,()=>DispatchMouse(new InputEventMouseButton {ButtonIndex=button},sub.MousePosition,0,globalOnly:true));
                 DispatchMouse(new InputEventMouseButton {ButtonIndex=button},InputViewport.MousePosition,0,globalOnly:true);
+            }
     }
     private void SyncInputLayout()
     {
@@ -62,19 +67,25 @@ internal sealed unsafe partial class PlayerHost
         if(!view.IsInputHandled())
         {
             SyncInputLayout();
-            DispatchGuiMouse(@event);
+            if(!ForwardSubviewMouse(@event))DispatchGuiMouse(@event);
+            else view.SetInputAsHandled();
         }
         else if(@event is InputEventMouseButton {Pressed:false} button)
         {
             // An early listener may eat a release, but never leave a GUI drag armed.
-            ReleaseMouseFocus(button.ButtonIndex);
-            if(button.ButtonIndex==MouseButton.Left)EndLeft(point,false);
+            CancelMouseRelease(button,point);
+            ReleaseSubviewPointer(button.ButtonIndex);
         }
         if(!view.IsInputHandled())
         {
             RefreshTree();
             DispatchNodeInput(@event,InputPhase.Unhandled);
         }
+    }
+    private void CancelMouseRelease(InputEventMouseButton button,Vector2 point)
+    {
+        ReleaseMouseFocus(button.ButtonIndex);
+        if(button.ButtonIndex==MouseButton.Left)EndLeft(point,false);
     }
     private enum InputPhase { Raw,Shortcut,UnhandledKey,Unhandled }
     private void DispatchNodeInput(InputEvent @event,InputPhase phase)
@@ -126,7 +137,7 @@ internal sealed unsafe partial class PlayerHost
             if(button.Pressed)
             {
                 target??=HitMouse(point);
-                if(button.ButtonIndex==MouseButton.Left)
+                if(button.ButtonIndex==MouseButton.Left&&_inputSubview is null)
                 {
                     if(target?.GetWindow() is {ManagedEmbedded:true} window)window.Raise();
                     else if(_activeChild is null)_tree!.FocusEmbedded(null);
@@ -136,7 +147,7 @@ internal sealed unsafe partial class PlayerHost
                     _mouseFocus=target;_mouseFocusButtons|=InputEventMouse.MaskFor(button.ButtonIndex);
                     if(button.ButtonIndex==MouseButton.Left)
                     {
-                        _dragPress=new(target,point);
+                        if(_inputSubview is null)_dragPress=new(target,point);
                         for(var p=target;p is not null;p=p.Parent as Control)
                         {
                             if(p.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore)continue;

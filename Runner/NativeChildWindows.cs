@@ -18,9 +18,9 @@ internal sealed unsafe partial class PlayerHost
     private readonly Dictionary<uint,ChildWindow> _childIds=[];
     private readonly Queue<nint> _releasedWindows=[];
     private ChildWindow? _activeChild,_keyboardChild,_pointerChild;
-    private Viewport InputViewport=>_activeChild?.Node??_tree!.Root;
-    private UiFocus _focus=>_activeChild?.Focus??_mainFocus;
-    private bool InCurrentSurface(Node node)=>_tree!.Root.GuiEmbedSubwindows||node.NativeWindowOwner()==_activeChild?.Node;
+    private Viewport InputViewport=>_inputSubview??(Viewport?)_activeChild?.Node??_tree!.Root;
+    private UiFocus _focus=>_inputSubview?.InputFocus??_activeChild?.Focus??_mainFocus;
+    private bool InCurrentSurface(Node node)=>node.GetViewport()==(_activeViewport?.Node??InputViewport);
     private static bool IsNativeUi(Node node)=>node is Control or Godot.Timer or AnimationPlayer or AnimationTree||
         node is not (CanvasItem or CanvasLayer or Viewport or AudioStreamPlayer);
 

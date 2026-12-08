@@ -1,0 +1,21 @@
+using Godot;
+
+public partial class ViewportProbe : Node
+{
+    public override void _Ready()
+    {
+        var root=GetViewport()!;
+        var sub=GetNode<SubViewport>("Hud/Preview/View");
+        var mainCamera=GetNode<Camera2D>("MainCamera");
+        var previewCamera=sub.GetNode<Camera2D>("Camera");
+        var mirror=GetNode<TextureRect>("Hud/Mirror");
+        if(!mainCamera.IsCurrent()||!previewCamera.IsCurrent()||mirror.Texture!=sub.GetTexture())
+            throw new InvalidOperationException("independent cameras and ViewportTexture binding");
+        root.SizeChanged+=()=>
+        {
+            if(root.GetVisibleRect().Size.X>350)
+                GetNode<ColorRect>("Frozen/Tint").Color=new(0,1,0);
+        };
+        GD.Print("SUBVIEW ready independent cameras and bound texture");
+    }
+}

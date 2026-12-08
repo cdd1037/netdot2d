@@ -119,7 +119,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tree.NodeRemoved+=ReleaseSolidBatch;
             _tree.NodeRemoved+=ReleaseTileOverrides;
             _tree.Root.ForceDragRequested=BeginForcedDrag;
-            _tree.Root.HoveredControl=()=>_hovered.LastOrDefault(c=>c.IsInsideTree()&&c.IsVisibleInTree());
+            _tree.Root.HoveredControl=()=>HoveredIn(_tree.Root);
             _tree.Root.FocusOwner=()=>_mainFocus.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
             _tree.PrepareAttach=_=>RefreshTree();
             _tree.Start(BuildNodes(pack.Nodes));
@@ -144,6 +144,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         static void Flatten(Node n,List<Node> into){into.Add(n);foreach(var c in n.Children)Flatten(c,into);}
         foreach(var child in _tree.Root.Children)Flatten(child,nodes);
         _nodes=nodes.ToArray();
+        _viewportNodes=_nodes.OfType<SubViewport>().ToArray();
         var paintNodes=new List<Node>(nodes.Count);
         static bool Behind(Node n)=>n is CanvasItem {ShowBehindParent:true,Parent:CanvasItem};
         static void FlattenPaint(Node n,List<Node> into)
@@ -154,12 +155,21 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         }
         foreach(var child in _tree.Root.Children)FlattenPaint(child,paintNodes);
         _ordered=paintNodes.OrderBy(Layer).ThenBy(CanvasZ).ToArray();
-        if(_tree.Root.GuiEmbedSubwindows)_mainFocus.Rebind(_nodes.OfType<Control>().ToArray());
+        if(_tree.Root.GuiEmbedSubwindows)_mainFocus.Rebind(_nodes.OfType<Control>().Where(c=>c.ProspectiveViewport()==_tree.Root).ToArray());
         else
         {
-            var focusGroups=_nodes.OfType<Control>().ToLookup(c=>c.NativeWindowOwner());
+            var focusGroups=_nodes.OfType<Control>().Where(c=>c.ProspectiveViewport() is not SubViewport).ToLookup(c=>c.NativeWindowOwner());
             _mainFocus.Rebind(focusGroups[null].ToArray());
             foreach(var child in _childWindows.Values.ToArray())child.Focus.Rebind(focusGroups[child.Node].ToArray());
+        }
+        if(_viewportNodes.Length>0)
+        {
+            var subControls=_nodes.OfType<Control>().ToLookup(c=>c.ProspectiveViewport() as SubViewport);
+            foreach(var viewport in _viewportNodes)
+            {
+                viewport.InputFocus.Rebind(subControls[viewport].ToArray());
+                viewport.HoveredControl=()=>HoveredIn(viewport);
+            }
         }
         if(_armed!=null&&!_nodes.Contains(_armed))_armed=null;
         if(_keyArmed!=null&&!_nodes.Contains(_keyArmed))_keyArmed=null;
@@ -254,10 +264,12 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             InChild(_pointerChild,()=>
             {
                 RefreshHover();
-                if(_activeChild is null)TickTooltip(elapsed);
+                if(_activeChild is null&&_hoverSubviewContainer is null)TickTooltip(elapsed);
+                else ResetTooltip();
                 UpdateCursorShape();
             });
             DrainReleasedWindows();
+            PaintOffscreenViewports();
             Paint(null);
             PaintChildren();
             _tree.EmitPostDraw();
@@ -329,6 +341,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     {
         SyncInputLayout();
         var data=new byte[4*_width*_height];
+        PaintOffscreenViewports();
         fixed(byte* b=data)Paint(b);
         _tree?.EmitPostDraw();
         using var file=File.Create(capture);
@@ -400,6 +413,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         ClearSolidBatches();
         _assets.Dispose();
         if(_white!=0)Gpu.s2_free_texture(_gpu,_white);
+        DisposeOffscreenViewports();
         DisposeChildren();
         Gpu.s2_close(_rootGpu);
     }

@@ -25,6 +25,7 @@ internal sealed unsafe partial class PlayerHost
     private void ClearHover()
     {
         _hoverWindowPoint=null;
+        _hoverSubviewContainer=null;
         UpdateHover(null);
         ResetTooltip();
     }
@@ -36,7 +37,19 @@ internal sealed unsafe partial class PlayerHost
         _hoverLayout=layout;_hoverTree=tree;
         var point=WindowToCanvas(windowPoint);
         InputViewport.MousePosition=point;
-        UpdateHover(HitMouse(point));
+        var hit=HitMouse(point);
+        var container=hit as SubViewportContainer;
+        if(TrySubview(container,out var sub,out var transform)&&sub.GetVisibleRect().HasPoint(transform*point))
+        {
+            sub.MousePosition=transform*point;
+            _hoverSubviewContainer=container;
+            InSubview(sub,()=>UpdateHover(HitMouse(sub.MousePosition)));
+        }
+        else
+        {
+            _hoverSubviewContainer=null;
+            UpdateHover(hit);
+        }
     }
     private void UpdateHover(Control? target)
     {

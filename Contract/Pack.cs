@@ -15,7 +15,10 @@ public sealed record ProjectFontRecord(string ResourcePath,string BasePath,strin
 public sealed record CanvasRecord(bool KeepAspect,bool Expand=false);
 public sealed record NodeRecord(int Parent,string Name,string Kind,string? Script,float X,float Y,
     float Width,float Height,int Layer,string? Texture,bool Centered,Dictionary<string,ExportField> Fields,MaterialRecord? Material = null,AudioRecord? Audio = null,UiRecord? Ui=null,LabelRecord? Label=null,
-    TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0,int Owner=-1,bool Unique=false,int Z=0,int TextureFilter=0,bool BehindParent=false,bool ZRelative=true,int Hframes=1,int Vframes=1,int Frame=0,FileDialogRecord? FileDialog=null,int TextureRepeat=0,PressedConnection[]? Pressed=null,AnimationTreeRecord? AnimationTree=null,float SpriteOffsetX=0,float SpriteOffsetY=0,bool Node2DVisible=true,WindowRecord? Window=null);
+    TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0,int Owner=-1,bool Unique=false,int Z=0,int TextureFilter=0,bool BehindParent=false,bool ZRelative=true,int Hframes=1,int Vframes=1,int Frame=0,FileDialogRecord? FileDialog=null,int TextureRepeat=0,PressedConnection[]? Pressed=null,AnimationTreeRecord? AnimationTree=null,float SpriteOffsetX=0,float SpriteOffsetY=0,bool Node2DVisible=true,WindowRecord? Window=null,SubViewportRecord? OffscreenViewport=null,SubViewportContainerRecord? ViewportDisplay=null,int? ViewportTexture=null,BackBufferRecord? BackBuffer=null);
+public sealed record BackBufferRecord(int Mode,float X,float Y,float Width,float Height);
+public sealed record SubViewportRecord(int Width,int Height,bool Transparent,int UpdateMode,bool DisableInput=false);
+public sealed record SubViewportContainerRecord(bool Stretch,int Shrink);
 public sealed record WindowRecord(string Title,int X,int Y,int Width,int Height,bool Visible,bool Borderless,ThemeRecord? Theme=null,string? ThemeType=null,string? TitleFont=null,string? TitleFontPath=null);
 public sealed record AnimationPlayerRecord(string Root,string Autoplay,float Speed,int Process,TrackClipRecord[] Clips,AnimationLibraryBinding[]? Libraries=null);
 public sealed record TrackClipRecord(string Name,double Length,int Loop,ValueTrackRecord[] Tracks);
@@ -39,7 +42,7 @@ public sealed record ExportField(string Kind,int Number,string? Asset,string? Te
 public partial class PackJson : JsonSerializerContext;
 
 public sealed record MaterialRecord(string Shader,Dictionary<string,float> Params,string? SourcePath=null,Dictionary<string,float[]>? VectorParams=null,Dictionary<string,string>? SamplerParams=null,Dictionary<string,int>? IntParams=null,Dictionary<string,bool>? BoolParams=null);
-public sealed record ShaderDescriptor(int Blend,string[] Names,float[] Defaults,string[]? VectorNames=null,string[]? VectorKinds=null,float[]? VectorDefaults=null,string[]? SamplerNames=null,bool[]? SamplerLinear=null,bool CanvasBuiltins=false,int ScreenSampler=-1);
+public sealed record ShaderDescriptor(int Blend,string[] Names,float[] Defaults,string[]? VectorNames=null,string[]? VectorKinds=null,float[]? VectorDefaults=null,string[]? SamplerNames=null,bool[]? SamplerLinear=null,bool CanvasBuiltins=false,int ScreenSampler=-1,bool ScreenMipmaps=false);
 
 public sealed record AudioRecord(string? Asset,string? Codec,int Rate,int Channels,bool Loop,int LoopBegin,int LoopEnd,double LoopOffset,float VolumeDb,string Bus="Master",int Polyphony=0);
 public sealed record AudioBusRecord(string Name,float VolumeDb,bool Muted);

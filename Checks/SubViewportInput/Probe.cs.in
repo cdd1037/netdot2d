@@ -1,0 +1,30 @@
+using Godot;
+
+public partial class SubInputProbe : Control
+{
+    public override void _Ready()
+    {
+        var root=GetTree()!.Root;
+        root.Title="NetDot SubViewport Input";
+        root.Size=new(320,200);
+        root.Position=new(40,50);
+        var inner=GetNode<Button>("Display/Viewport/Inner");
+        var edit=GetNode<LineEdit>("Display/Viewport/Edit");
+        inner.Pressed+=()=>GD.Print("SUBINPUT inner pressed");
+        inner.MouseEntered+=()=>GD.Print("SUBINPUT hover entered");
+        inner.MouseExited+=()=>GD.Print("SUBINPUT hover exited");
+        inner.GuiInput+=input=>
+        {
+            if(input is not InputEventMouseButton {Pressed:true} button)return;
+            if(button.ButtonIndex==MouseButton.Left)
+                GD.Print($"SUBINPUT inner local={Math.Round(button.Position.X)},{Math.Round(button.Position.Y)}");
+            else if(button.ButtonIndex==MouseButton.WheelDown)
+                GD.Print("SUBINPUT inner wheel");
+        };
+        edit.TextChanged+=text=>GD.Print($"SUBINPUT text={text}");
+        GetNode<Button>("Host").Pressed+=()=>GD.Print("SUBINPUT host pressed");
+        GetNode<Button>("Inert/Viewport/Inner").Pressed+=()=>GD.Print("SUBINPUT INERT");
+        root.CloseRequested+=()=>GD.Print("SUBINPUT close");
+        GD.Print("SUBINPUT ready");
+    }
+}

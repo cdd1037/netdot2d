@@ -122,10 +122,10 @@ public class Camera2D : Node2D
         }
     }
     private bool _enabled=true;
-    public bool Enabled {get=>_enabled;set{if(_enabled==value)return;_enabled=value;Tree?.SelectCamera();}}
-    public bool IsCurrent()=>Tree?.Camera==this;
-    public void MakeCurrent()=>Tree?.MakeCurrent(this);
-    public Vector2 GetTargetPosition()=>Target(Tree?.ViewportSize??default);
+    public bool Enabled {get=>_enabled;set{if(_enabled==value)return;_enabled=value;GetViewport()?.SelectCamera();}}
+    public bool IsCurrent()=>GetViewport()?.Camera==this;
+    public void MakeCurrent()=>GetViewport()?.MakeCurrent(this);
+    public Vector2 GetTargetPosition()=>Target(GetViewport()?.GetVisibleRect().Size??default);
     public void ResetSmoothing()=>_smoothed=GetTargetPosition();
     internal void Advance(double delta,bool physics)
     {
@@ -149,7 +149,7 @@ public class Camera2D : Node2D
         return end<min?(min+end)*0.5f:Math.Clamp(origin,min,end);
     }
     public Vector2 GetScreenCenterPosition()=>
-        Tree is {} tree?ScreenToWorld(tree.ViewportSize)*(tree.ViewportSize*0.5f):default;
+        GetViewport() is {} view?ScreenToWorld(view.GetVisibleRect().Size)*(view.GetVisibleRect().Size*0.5f):default;
     // Transforms are evaluated on access; only the selected frame callback advances smoothing.
     public void ForceUpdateScroll(){}
     internal Transform2D View(Vector2 size)=>ScreenToWorld(size).AffineInverse();

@@ -1,0 +1,88 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://SubViewportProbe/ViewportProbe.cs" id="1"]
+[ext_resource type="Script" path="res://SubViewportProbe/ViewportWorld.cs" id="2"]
+
+[sub_resource type="ViewportTexture" id="mirror"]
+resource_local_to_scene = true
+viewport_path = NodePath("Hud/Preview/View")
+
+[sub_resource type="ViewportTexture" id="frozen"]
+resource_local_to_scene = true
+viewport_path = NodePath("Frozen")
+
+[node name="Probe" type="Node"]
+script = ExtResource("1")
+
+[node name="MainCamera" type="Camera2D" parent="."]
+position = Vector2(300, 400)
+
+[node name="Hud" type="CanvasLayer" parent="."]
+
+[node name="Background" type="ColorRect" parent="Hud"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0, 0, 1, 1)
+
+[node name="Preview" type="SubViewportContainer" parent="Hud"]
+offset_left = 20.0
+offset_top = 20.0
+anchor_right = 0.5
+offset_bottom = 100.0
+stretch = true
+stretch_shrink = 2
+
+[node name="View" type="SubViewport" parent="Hud/Preview"]
+transparent_bg = true
+disable_3d = true
+size = Vector2i(70, 40)
+render_target_update_mode = 4
+
+[node name="Camera" type="Camera2D" parent="Hud/Preview/View"]
+position = Vector2(10, 0)
+anchor_mode = 0
+
+[node name="World" type="Node2D" parent="Hud/Preview/View"]
+script = ExtResource("2")
+
+[node name="Overlay" type="CanvasLayer" parent="Hud/Preview/View"]
+layer = 1
+
+[node name="Tint" type="ColorRect" parent="Hud/Preview/View/Overlay"]
+offset_right = 22.0
+offset_bottom = 18.0
+color = Color(0, 1, 0, 0.5)
+
+[node name="RightMarker" type="ColorRect" parent="Hud/Preview/View/Overlay"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -10.0
+offset_top = 20.0
+offset_bottom = 30.0
+color = Color(1, 1, 0, 1)
+
+[node name="Mirror" type="TextureRect" parent="Hud"]
+offset_left = 240.0
+offset_top = 20.0
+offset_right = 306.0
+offset_bottom = 56.0
+texture = SubResource("mirror")
+expand_mode = 1
+
+[node name="FrozenMirror" type="TextureRect" parent="Hud"]
+offset_left = 240.0
+offset_top = 100.0
+offset_right = 280.0
+offset_bottom = 140.0
+texture = SubResource("frozen")
+expand_mode = 1
+
+[node name="Frozen" type="SubViewport" parent="."]
+size = Vector2i(40, 40)
+disable_3d = true
+render_target_update_mode = 1
+
+[node name="Tint" type="ColorRect" parent="Frozen"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(1, 0, 0, 1)

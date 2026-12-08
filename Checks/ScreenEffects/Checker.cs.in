@@ -1,0 +1,12 @@
+using Godot;
+
+public partial class ScreenChecker : Node2D
+{
+    public override void _Draw()
+    {
+        DrawRect(new Rect2(0,0,160,32),Colors.White);
+        for(int y=0;y<32;y++)
+            for(int x=y%2;x<160;x+=2)
+                DrawRect(new Rect2(x,y,1,1),Colors.Black);
+    }
+}

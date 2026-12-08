@@ -81,6 +81,7 @@ public partial class Export : Node
         try
         {
             CheckProperties(scene.GetState(),root,new());_nodes.Clear();_indices.Clear();Visit(root,-1,path);
+            BindViewportTextures(root,path);
             BindConnections(path);
             return _nodes.ToArray();
         }
@@ -181,6 +182,7 @@ public partial class Export : Node
                         or "position_smoothing_enabled" or "position_smoothing_speed" or "process_callback",
                     AnimatedSprite2D => NodeTransformProperty(n)||n is "sprite_frames" or "animation" or "autoplay" or "frame" or
                         "frame_progress" or "speed_scale" or "centered" or "offset" or "flip_h" or "flip_v" or "visible",
+                    BackBufferCopy => NodeTransformProperty(n)||n is "rect" or "copy_mode" or "visible",
                     Sprite2D => NodeTransformProperty(n)||n is "texture" or "centered" or "material" or "hframes" or "vframes" or "frame" or "offset" or "visible",
                     Node2D => NodeTransformProperty(n)||n=="visible",
                     CanvasLayer => n=="layer",
@@ -189,6 +191,7 @@ public partial class Export : Node
                     Godot.Timer => n is "wait_time" or "process_callback" or "one_shot" or "autostart" or "ignore_time_scale",
                     AudioStreamPlayer => n is "stream" or "volume_db" or "bus",
                     FileDialog => n is "title" or "file_mode" or "access" or "filters" or "use_native_dialog",
+                    SubViewport => n is "size" or "transparent_bg" or "render_target_update_mode" or "disable_3d" or "gui_disable_input",
                     Window when node.GetClass()=="Window" => n is "title" or "position" or "size" or "visible" or "borderless" or "theme" or "theme_type_variation",
                     Control => n is "anchor_left" or "anchor_top" or "anchor_right" or "anchor_bottom" or
                         "offset_left" or "offset_top" or "offset_right" or "offset_bottom" or
@@ -196,6 +199,7 @@ public partial class Export : Node
                         "size_flags_horizontal" or "size_flags_vertical" or "size_flags_stretch_ratio" ||
                         n is "mouse_filter" or "visible" or "rotation" or "scale" or "pivot_offset" ||
                         CommonUiProperty((Control)node,n,s.GetNodePropertyValue(i,j)) ||
+                        (node is SubViewportContainer && n is "stretch" or "stretch_shrink") ||
                         (node is BoxContainer && n is "theme_override_constants/separation" or "alignment") ||
                         (node is Label && n is "text" or "horizontal_alignment" or "vertical_alignment" or "autowrap_mode" or
                           "clip_text" or "text_overrun_behavior" or "max_lines_visible" or "label_settings" or
@@ -213,11 +217,17 @@ public partial class Export : Node
     {
         string here=$"{path}/{n.Name}";
         string kind=n.GetClass();
-        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "AnimationTree" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "HSeparator" or "Label" or "OptionButton" or "TabContainer" or "Tree" or "LineEdit" or "HFlowContainer" or "SpinBox" or "TextureButton" or "RichTextLabel" or "FileDialog" or "Window" or "AudioStreamPlayer" or "Timer"))
+        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "AnimationTree" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "HSeparator" or "Label" or "OptionButton" or "TabContainer" or "Tree" or "LineEdit" or "HFlowContainer" or "SpinBox" or "TextureButton" or "RichTextLabel" or "FileDialog" or "Window" or "SubViewport" or "SubViewportContainer" or "BackBufferCopy" or "AudioStreamPlayer" or "Timer"))
             throw new InvalidDataException($"{here}: unsupported node {kind}");
-        if(n is Control control && parent>=0 && n.GetParent() is not (CanvasLayer or Control or Window) &&
+        if(n is Control control && parent>=0 && n.GetParent() is not (CanvasLayer or Control or Window or SubViewport) &&
             (n.GetParent() is not Node2D || control.AnchorLeft!=0||control.AnchorRight!=0||control.AnchorTop!=0||control.AnchorBottom!=0))
             throw new InvalidDataException($"{here}: Control under Node2D requires zero anchors");
+        if(n is SubViewportContainer&&n.GetChildren().OfType<SubViewport>().Count()>1)
+            throw new InvalidDataException($"{here}: only one SubViewport per container is supported");
+        if(n is SubViewport)
+            for(var ancestor=n.GetParent();ancestor is not null;ancestor=ancestor.GetParent())
+                if(ancestor is SubViewport)
+                    throw new InvalidDataException($"{here}: nested SubViewport rendering is not supported");
         if(kind=="Window"&&n.GetChildren().Any(child=>child is not Control))
             throw new InvalidDataException($"{here}: embedded Window requires Control children");
         string? script=null;
@@ -273,7 +283,7 @@ public partial class Export : Node
         Vector2 size = n is Button btn ? btn.Size : Vector2.Zero;
         int index=_nodes.Count;_indices.Add(n,index);
         _nodes.Add(new(parent,n.Name,kind,script,pos.X,pos.Y,size.X,size.Y,n is CanvasLayer layer?layer.Layer:0,
-            n is Sprite2D s ? Asset(s.Texture,here,true) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D or TextureRect or ColorRect or TextureButton ? ReadMaterial((CanvasItem)n,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c,here) : null,n is Label l?ReadLabel(l,here):null,
+            n is Sprite2D s&&s.Texture is not ViewportTexture ? Asset(s.Texture,here,true) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D or TextureRect or ColorRect or TextureButton ? ReadMaterial((CanvasItem)n,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c,here) : null,n is Label l?ReadLabel(l,here):null,
             n is Node2D transformed?new(transformed.Rotation,transformed.Scale.X,transformed.Scale.Y,transformed.Skew):null,
             n is Camera2D camera?new(camera.Enabled,camera.Zoom.X,camera.Zoom.Y,camera.Offset.X,camera.Offset.Y,(int)camera.AnchorMode,camera.IgnoreRotation,
                 camera.LimitEnabled,camera.LimitLeft,camera.LimitTop,camera.LimitRight,camera.LimitBottom,camera.LimitSmoothed,
@@ -288,8 +298,29 @@ public partial class Export : Node
             AnimationTree:n is AnimationTree tree?ReadAnimationTree(tree,here):null,
             SpriteOffsetX:n is Sprite2D sx?sx.Offset.X:0,SpriteOffsetY:n is Sprite2D sy?sy.Offset.Y:0,
             Node2DVisible:n is not Node2D {Visible:false},
-            Window:kind=="Window"&&n is Window win?ReadWindow(win,here):null));
+            Window:kind=="Window"&&n is Window win?ReadWindow(win,here):null,
+            OffscreenViewport:n is SubViewport viewport?new(viewport.Size.X,viewport.Size.Y,viewport.TransparentBg,(int)viewport.RenderTargetUpdateMode,viewport.GuiDisableInput):null,
+            ViewportDisplay:n is SubViewportContainer display?new(display.Stretch,display.StretchShrink):null,
+            BackBuffer:n is BackBufferCopy copy?new((int)copy.CopyMode,copy.Rect.Position.X,copy.Rect.Position.Y,copy.Rect.Size.X,copy.Rect.Size.Y):null));
         foreach(var child in n.GetChildren())Visit(child,index,here);
+    }
+    private void BindViewportTextures(Node root,string scene)
+    {
+        foreach(var (node,index) in _indices)
+        {
+            var texture=node switch
+            {
+                Sprite2D {Texture:ViewportTexture sprite}=>sprite,
+                TextureRect {Texture:ViewportTexture control}=>control,
+                _=>null
+            };
+            if(texture is null)continue;
+            var owner=texture.GetLocalScene()??node.Owner??root;
+            if(owner.GetNodeOrNull<SubViewport>(texture.ViewportPath) is not {} viewport||
+                !_indices.TryGetValue(viewport,out int target))
+                throw new InvalidDataException($"{scene}:{node.Name}: ViewportTexture path '{texture.ViewportPath}' must refer to an exported SubViewport");
+            _nodes[index]=_nodes[index] with {ViewportTexture=target};
+        }
     }
     private WindowRecord ReadWindow(Window window,string here)
     {
@@ -524,6 +555,7 @@ public partial class Export : Node
     private string? Asset(Texture2D? t,string here,bool frameAtlas=false)
     {
         if(t is null)return null;
+        if(t is ViewportTexture)throw new InvalidDataException($"{here}: ViewportTexture requires a Sprite2D or TextureRect");
         if(t is AtlasTexture atlas)
         {
             if(!frameAtlas)throw new InvalidDataException($"{here}: AtlasTexture requires a static sprite or animation frame");
@@ -813,7 +845,7 @@ public partial class Export : Node
             case TextureRect image:
                 if((int)image.ExpandMode is <0 or >1||(int)image.StretchMode is <0 or 1 or >6)
                     throw new InvalidDataException($"{here}: unsupported TextureRect expand/stretch mode");
-                common=new(Image:new(Asset(image.Texture,here),(int)image.ExpandMode,(int)image.StretchMode,image.FlipH,image.FlipV));break;
+                common=new(Image:new(image.Texture is ViewportTexture?null:Asset(image.Texture,here),(int)image.ExpandMode,(int)image.StretchMode,image.FlipH,image.FlipV));break;
             case MarginContainer:
                 var defaults=ThemeDB.GetDefaultTheme();
                 common=new(Container:new(Margins:new[]{"margin_left","margin_top","margin_right","margin_bottom"}

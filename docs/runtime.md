@@ -38,7 +38,15 @@ NetDot2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场�
 
 嵌入窗口支持 `Theme` 和 `ThemeTypeVariation`，可回退到父级及项目主题。使用 Godot 的 `embedded_border`／`embedded_unfocused_border`、标题高度／字体／颜色／描边，以及 `close`、`close_pressed` 图标和偏移。主题和变体可在运行时修改；没有明确配置时保留简洁外观。标题字体使用文本构建。无边框时隐藏装饰，不影响客户区。
 
-项目设置 `display/window/subwindows/embed_subwindows=false` 时，普通 `Window` 在桌面以独立 SDL 子窗打开；默认仍使用嵌入窗口。可同时打开多个主窗口直属的 UI 子窗，每窗有独立交换链、尺寸和焦点，SDL 事件按窗口 ID 分发；所有窗口共享 Vulkan 设备和资源。客户区继续使用 `Theme`，原生边框由系统绘制。关闭子窗发出自己的 `CloseRequested`，游戏可以隐藏或释放该窗，不会退出主循环。首版仅支持 Control 子树，不支持独立地图／相机、嵌套原生窗口、跨窗拖放、原生模态栈或 SubViewport。离屏截图仍只包含主窗口。
+项目设置 `display/window/subwindows/embed_subwindows=false` 时，普通 `Window` 在桌面以独立 SDL 子窗打开；默认仍使用嵌入窗口。可同时打开多个主窗口直属的 UI 子窗，每窗有独立交换链、尺寸和焦点，SDL 事件按窗口 ID 分发；所有窗口共享 Vulkan 设备和资源。客户区继续使用 `Theme`，原生边框由系统绘制。关闭子窗发出自己的 `CloseRequested`，游戏可以隐藏或释放该窗，不会退出主循环。首版仅支持 Control 子树，不支持独立地图／相机、嵌套原生窗口、跨窗拖放或原生模态栈。原生子窗内嵌套 SubViewport 暂未支持。离屏截图仍只包含主窗口。
+
+### SubViewport 离屏画布
+
+支持普通 2D 场景内的 `SubViewport`、`SubViewportContainer`、`SubViewport.GetTexture()`。离屏画布有独立像素尺寸和 Camera2D，与主视口共享 GPU 设备；渲染结果直接作为 GPU 纹理使用。容器能固定尺寸或随布局拉伸，支持 `StretchShrink`。编辑器所设的 `ViewportTexture` 可在 `Sprite2D.Texture` 或 `TextureRect.Texture` 导出；C# 可将 `GetTexture()` 返回的纹理赋给这些节点。支持透明背景和保留上一帧的 `Once`／`Disabled`，`WhenVisible` 检查实际用纹理的可见节点；通过自绘第一次请求更新时，最迟下一帧可见。
+
+容器按自身变换和实际显示比例转发鼠标坐标（含 `StretchShrink` 和控件缩放）；按在子控件上后拖出容器，释放仍交回原子视口。点击容器后，键盘、Tab 和文本输入交给它的子视口。设置 `GuiDisableInput` 可关闭转发，`TextureRect`／`Sprite2D` 上的纯纹理副本不会转发。暂不支持跨视口拖放与焦点导航。
+
+每个容器只挂一个离屏视口；不支持嵌套／循环采样、运行时通过 `ViewportPath` 新绑定、`size_2d_override`、ViewportTexture 作为额外着色器采样器或透明纹理自定义混合。用默认画布材质显示透明离屏结果。
 
 ### 控件主题
 
@@ -56,7 +64,9 @@ Camera2D 的位置平滑只在选定的回调中推进一次，查询画布坐�
 
 现阶段桌面渲染只推荐 Vulkan，已验证目标为 Linux x64／X11。Metal 和 D3D12 暂不接入，后续按平台需求再评估。
 
-外置 `canvas_item` 着色器在导出后经 shaderc 离线编译为 Vulkan SPIR-V。运行时加载已编译的着色器、创建管线并绑定参数；默认发布包不携带编译工具。支持顶点变换、片元、UV／COLOR／TIME、向量与标量 uniform、额外片元采样器，以及同一帧中共享的第一次屏幕拷贝。支持节点上序列化的外置 ShaderMaterial 和 C# 中参数更新。着色器语言仅实现子集，不支持灯光、顶点纹理采样或 `BackBufferCopy`。
+外置 `canvas_item` 着色器在导出后经 shaderc 离线编译为 Vulkan SPIR-V。运行时加载已编译的着色器、创建管线并绑定参数；默认发布包不携带编译工具。支持顶点变换、片元、UV／COLOR／TIME、向量与标量 uniform、额外片元采样器，以及同一帧中共享的第一次屏幕拷贝。支持节点上序列化的外置 ShaderMaterial 和 C# 中参数更新。着色器语言仍为子集，不支持灯光或顶点纹理采样。
+
+同一视口内，默认所有读屏效果共享首个 `hint_screen_texture` 的快照。`BackBufferCopy` 可在节点绘制顺序中刷新整幅画面或指定矩形，后续效果读取更新后的画面。矩形按画布变换后的像素外接矩形裁到视口；读取复制范围外的像素不保证结果。读屏 sampler 支持 `filter_nearest_mipmap`、`filter_linear_mipmap` 和片元阶段的 `textureLod`；GPU 在需要时才生成屏幕 mip 链，每次显式刷新后重新生成。模糊使用 SDL GPU 标准降采样，不复刻 Godot 的模糊权重；普通素材贴图仍不生成 mipmap。
 
 暂不支持运行时从源码编译着色器，包括动态加载原始 `.gdshader` 或在 C# 中设置内联 `Shader.Code`。如果后续需要，可评估随可选组件分发精简版 glslang 做 GLSL → SPIR-V；`.gdshader` 仍需先由 NetDot2D 转成 GLSL。Metal／D3D12 若纳入支持，再按目标后端选择转换工具。
 

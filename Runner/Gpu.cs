@@ -9,6 +9,9 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial nint s2_driver(nint h);
     [LibraryImport(Lib)] internal static partial nint s2_open(int w,int h,int live);
     [LibraryImport(Lib)] internal static partial void s2_close(nint h);
+    [LibraryImport(Lib)] internal static partial nint s2_open_offscreen(nint root,int width,int height);
+    [LibraryImport(Lib)] internal static partial nint s2_target(nint h);
+    [LibraryImport(Lib)] internal static partial void s2_target_transparent(nint h,int transparent);
     [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial nint s2_open_child(nint root,string title,int x,int y,int w,int h,int borderless);
     [LibraryImport(Lib)] internal static partial int s2_child_visible(nint h,int visible);
     [LibraryImport(Lib)] internal static partial int s2_child_bordered(nint h,int bordered);
@@ -24,7 +27,8 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial void s2_draw_region(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear);
     [LibraryImport(Lib)] internal static partial void s2_draw_vectors(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear);
     [LibraryImport(Lib)] internal static partial void s2_draw_samplers(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear,int vectors,nint* extra,int count,uint linearBits);
-    [LibraryImport(Lib)] internal static partial nint s2_screen_texture(nint h);
+    [LibraryImport(Lib)] internal static partial nint s2_screen_texture(nint h,int mipFilter);
+    [LibraryImport(Lib)] internal static partial int s2_copy_screen(nint h,int x,int y,int width,int height,int full);
     [LibraryImport(Lib)] internal static partial int s2_draw_canvas_v2(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear,int vectors,nint* extra,int count,uint linearBits,int repeat);
     [LibraryImport(Lib)] internal static partial void s2_draw_affine(nint h,nint p,nint t,float* rect,float* paint,float* affine);
     [LibraryImport(Lib)] internal static partial nint s2_tiles(nint h,float* instances,int count);

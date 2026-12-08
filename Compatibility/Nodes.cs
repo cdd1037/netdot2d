@@ -132,7 +132,19 @@ public class Node:GodotObject
             if(p is Window {UsesNativeSurface:true} window)return window;
         return null;
     }
-    public Viewport? GetViewport()=>NativeWindowOwner()??Tree?.Root;
+    internal Viewport? SurfaceViewport;
+    public Viewport? GetViewport()=>SurfaceViewport??Tree?.Root;
+    // GUI focus tables are refreshed when a new subtree is attached, just before _EnterTree.
+    internal Viewport? ProspectiveViewport()
+    {
+        for(Node? node=this;node is not null;node=node.Parent)
+        {
+            if(node.GetViewport() is {} entered)return entered;
+            if(node is SubViewport view)return view;
+            if(node is Window {UsesNativeSurface:true} window)return window;
+        }
+        return null;
+    }
     public Window? GetWindow()
     {
         for(Node? p=this;p is not null;p=p.Parent)
@@ -347,9 +359,15 @@ internal static class SceneLifecycle
         if(node.Tree==tree)return;
         if(node is Window window)window.PrepareEmbedded(tree);
         node.Tree=tree;
+        node.SurfaceViewport=node switch
+        {
+            SubViewport viewport=>viewport,
+            Window {UsesNativeSurface:true} nativeWindow=>nativeWindow,
+            _=>node.Parent?.SurfaceViewport??tree.Root
+        };
         if(node is Window {UsesNativeSurface:true} native)tree.NativeWindowEntered?.Invoke(native);
         if(node is CanvasItem item)item.PrepareVisibility();
-        if(node is Camera2D camera)tree.AddCamera(camera);
+        if(node is Camera2D camera)node.GetViewport()?.AddCamera(camera);
         if(node is CanvasItem canvas)canvas.QueueRedraw();
         node._EnterTree();
         if(node.Tree!=tree)return;
@@ -383,9 +401,9 @@ internal static class SceneLifecycle
             if(window.UsesNativeSurface)node.Tree?.NativeWindowExited?.Invoke(window);
         }
         if(node is Control control)control.ReleaseFocus();
-        if(node is Camera2D camera)node.Tree?.RemoveCamera(camera);
+        if(node is Camera2D camera)node.GetViewport()?.RemoveCamera(camera);
         node.Tree?.NotifyNodeRemoved(node);
-        node.Tree=null;node.ReadyInTree=false;
+        node.Tree=null;node.SurfaceViewport=null;node.ReadyInTree=false;
         node.NotifyTreeExited();
     }
 }

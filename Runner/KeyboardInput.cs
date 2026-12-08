@@ -7,14 +7,20 @@ internal sealed unsafe partial class PlayerHost
     private readonly HashSet<(int Logical,int Physical)> _pressedKeys=[],_imeKeys=[];
     private void ResetDevices()
     {
+        var sub=FocusedSubviewContainer()?.ChildViewport;
         ResetPointer();
-        var view=InputViewport;
         foreach(var (key,physical) in _pressedKeys)
         {
-            view.BeginInput();
-            DispatchNodeInput(new InputEventKey {Keycode=(Godot.Key)key,PhysicalKeycode=(Godot.Key)physical},InputPhase.Raw);
+            var release=new InputEventKey {Keycode=(Godot.Key)key,PhysicalKeycode=(Godot.Key)physical};
+            if(sub is not null)InSubview(sub,()=>DispatchRawRelease(release));
+            DispatchRawRelease(release);
         }
         _pressedKeys.Clear();_imeKeys.Clear();
+    }
+    private void DispatchRawRelease(InputEventKey release)
+    {
+        InputViewport.BeginInput();
+        DispatchNodeInput(release,InputPhase.Raw);
     }
     private void DispatchKey(int key,int physical,int flags,uint unicode,bool down)
     {
@@ -33,9 +39,20 @@ internal sealed unsafe partial class PlayerHost
             ShiftPressed=(flags&1)!=0,CtrlPressed=(flags&2)!=0,AltPressed=(flags&4)!=0,MetaPressed=(flags&8)!=0
         };
         SyncInputLayout();
+        if(FocusedSubviewContainer() is {} container&&TrySubview(container,out var viewport,out _))
+        {
+            bool handled=false;
+            InSubview(viewport,()=>handled=DispatchKeyToViewport(@event));
+            if(handled)return;
+        }
+        DispatchKeyToViewport(@event);
+    }
+    private bool DispatchKeyToViewport(InputEventKey @event)
+    {
+        bool down=@event.Pressed;
         var view=InputViewport;view.BeginInput();
         DispatchNodeInput(@event,InputPhase.Raw);
-        if(!view.IsInputHandled()&&down&&key==(int)Godot.Key.Escape&&view.GuiIsDragging())
+        if(!view.IsInputHandled()&&down&&@event.Keycode==Godot.Key.Escape&&view.GuiIsDragging())
         {FinishGuiDrag();view.SetInputAsHandled();}
         if(!view.IsInputHandled())
         {
@@ -48,18 +65,19 @@ internal sealed unsafe partial class PlayerHost
         {
             if(!down&&IsUiAcceptKey(@event.Keycode)&&_keyArmed is {} button)
             { _keyArmed=null;button.EmitUp(false); }
-            return;
+            return true;
         }
         RefreshTree();
         DispatchNodeInput(@event,InputPhase.Shortcut);
         DispatchNodeInput(@event,InputPhase.UnhandledKey);
         DispatchNodeInput(@event,InputPhase.Unhandled);
+        return view.IsInputHandled();
     }
     private static bool IsUiAcceptKey(Godot.Key code)=>code is Godot.Key.Enter or Godot.Key.KpEnter or Godot.Key.Space;
     private ITextInputControl? _textInput;
     private nint _textInputHost;
     private (int X,int Y,int Height)? _lastTextArea;
-    private ITextInputControl? ActiveTextEdit()=>_focus?.Focused is { } control&&control is ITextInputControl {Editable:true} edit&&
+    private ITextInputControl? ActiveTextEdit()=>FocusedInputControl() is { } control&&control is ITextInputControl {Editable:true} edit&&
         control.IsInsideTree()&&control.IsVisibleInTree()&&control.CanProcess()&&
         (_activeChild?.Node??_tree?.Root)?.HasFocus()==true&&_tree!.AllowsModalInput(control)?edit:null;
     private void StopTextInput()
@@ -82,7 +100,10 @@ internal sealed unsafe partial class PlayerHost
         }
         if(active is not Control control)return;
         var area=active.PreeditCaret();
-        var transform=_surface.Transform*control.GetGlobalTransformWithCanvas();
+        var transform=control.GetGlobalTransformWithCanvas();
+        if(control.GetViewport() is SubViewport&&FocusedSubviewContainer() is {} container&&TrySubview(container,out _,out var parentToSubview))
+            transform=parentToSubview.AffineInverse()*transform;
+        transform=_surface.Transform*transform;
         var top=transform*area.Position;var bottom=transform*(area.Position+new Vector2(0,area.Size.Y));
         var location=((int)MathF.Round(top.X),(int)MathF.Floor(MathF.Min(top.Y,bottom.Y)),Math.Max(1,(int)MathF.Ceiling(MathF.Abs(bottom.Y-top.Y))));
         if(_lastTextArea!=location&&Gpu.s2_text_area(_gpu,location.Item1,location.Item2,location.Item3)!=0)_lastTextArea=location;

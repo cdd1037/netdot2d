@@ -26,6 +26,14 @@ internal sealed unsafe partial class PlayerHost
                 d.Position=new(r.X,r.Y);d.Visible=r.Node2DVisible;
                 if(r.Transform is {} t){d.Rotation=t.Rotation;d.Scale=new(t.ScaleX,t.ScaleY);d.Skew=t.Skew;}
             }
+            if(n is BackBufferCopy copy&&r.BackBuffer is {} buffer)
+            {
+                if(buffer.Mode is <0 or >2||!float.IsFinite(buffer.X)||!float.IsFinite(buffer.Y)||
+                    !float.IsFinite(buffer.Width)||!float.IsFinite(buffer.Height))
+                    throw new InvalidDataException("invalid BackBufferCopy");
+                copy.CopyMode=(BackBufferCopy.CopyModeEnum)buffer.Mode;
+                copy.Rect=new(buffer.X,buffer.Y,buffer.Width,buffer.Height);
+            }
             if(n is Camera2D camera&&r.Camera is {} v)
             {
                 camera.Enabled=v.Enabled;camera.Zoom=new(v.ZoomX,v.ZoomY);
@@ -103,9 +111,31 @@ internal sealed unsafe partial class PlayerHost
                 if(embedded.TitleFont is {} fallback)window.DefaultTitleFont=_text!.SceneFont(fallback,embedded.TitleFontPath);
 #endif
             }
+            if(n is SubViewport viewport&&r.OffscreenViewport is {} offscreen)
+            {
+                if(offscreen.UpdateMode is <0 or >4)throw new InvalidDataException("invalid SubViewport update mode");
+                viewport.Size=new(offscreen.Width,offscreen.Height);viewport.TransparentBg=offscreen.Transparent;
+                viewport.RenderTargetUpdateMode=(SubViewport.UpdateMode)offscreen.UpdateMode;viewport.GuiDisableInput=offscreen.DisableInput;
+            }
+            if(n is SubViewportContainer screen&&r.ViewportDisplay is {} display)
+            {
+                screen.Stretch=display.Stretch;screen.StretchShrink=display.Shrink;
+            }
             BindPackedNode(n,r);
             nodes.Add(n);
         }
+        for(int i=0;i<records.Length;i++)
+            if(records[i].ViewportTexture is int source)
+            {
+                if((uint)source>=(uint)nodes.Count||nodes[source] is not SubViewport viewport)
+                    throw new InvalidDataException("invalid ViewportTexture source");
+                switch(nodes[i])
+                {
+                    case Sprite2D sprite:sprite.Texture=viewport.GetTexture();break;
+                    case TextureRect image:image.Texture=viewport.GetTexture();break;
+                    default:throw new InvalidDataException("invalid ViewportTexture consumer");
+                }
+            }
         for(int i=0;i<records.Length;i++)
             if(records[i].Ui?.Common?.Tab is {} tab&&nodes[i] is TabContainer tabs)
             {

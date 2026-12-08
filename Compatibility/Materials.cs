@@ -24,17 +24,18 @@ public sealed class Shader:Resource
     public ReadOnlySpan<bool> SamplerLinear=>_samplerLinear;
     public bool CanvasBuiltins {get;}
     public int ScreenSampler {get;}
-    public Shader(string path,string id,string[] names,float[] defaults,string[]? vectorNames=null,string[]? vectorKinds=null,float[]? vectorDefaults=null,string[]? samplerNames=null,bool[]? samplerLinear=null,bool canvasBuiltins=false,int screenSampler=-1)
+    public bool ScreenMipmaps {get;}
+    public Shader(string path,string id,string[] names,float[] defaults,string[]? vectorNames=null,string[]? vectorKinds=null,float[]? vectorDefaults=null,string[]? samplerNames=null,bool[]? samplerLinear=null,bool canvasBuiltins=false,int screenSampler=-1,bool screenMipmaps=false)
     {
         vectorNames??=[];vectorKinds??=[];vectorDefaults??=[];samplerNames??=[];samplerLinear??=[];
         if(names.Length>4||defaults.Length!=names.Length||defaults.Any(v=>!float.IsFinite(v))||
             vectorNames.Length>6||vectorKinds.Length!=vectorNames.Length||vectorDefaults.Length!=4*vectorNames.Length||
             vectorDefaults.Any(v=>!float.IsFinite(v))||vectorKinds.Any(k=>k is not ("vec2" or "vec3" or "vec4" or "color" or "float" or "int" or "bool"))||
             samplerNames.Length>4||samplerNames.Length!=samplerLinear.Length||
-            screenSampler < -1||screenSampler>=samplerNames.Length||screenSampler>=0&&!canvasBuiltins||
+            screenSampler < -1||screenSampler>=samplerNames.Length||screenSampler>=0&&!canvasBuiltins||screenMipmaps&&screenSampler<0||
             names.Concat(vectorNames).Concat(samplerNames).Distinct(StringComparer.Ordinal).Count()!=names.Length+vectorNames.Length+samplerNames.Length)
             throw new InvalidDataException("Invalid shader ABI");
-        ResourcePath=path;ProgramId=id;CanvasBuiltins=canvasBuiltins;ScreenSampler=screenSampler;
+        ResourcePath=path;ProgramId=id;CanvasBuiltins=canvasBuiltins;ScreenSampler=screenSampler;ScreenMipmaps=screenMipmaps;
         Indexes=names.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
         VectorIndexes=vectorNames.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
         Defaults=(float[])defaults.Clone();VectorDefaults=(float[])vectorDefaults.Clone();

@@ -135,14 +135,18 @@ internal sealed unsafe partial class PlayerHost
             var textures=material.SamplerTextures;
             var filters=material.Shader!.SamplerLinear;
             var handles=stackalloc nint[4];
-            uint bits=0;
+            uint bits=0; // Low bits: linear filtering. Bits 8–11: mip filtering for this sampler.
             for(int i=0;i<textures.Length;i++)
             {
                 if(i==material.Shader.ScreenSampler)
                 {
-                    handles[i]=Gpu.s2_screen_texture(_gpu);
+                    int mipFilter=material.Shader.ScreenMipmaps?(filters[i]?2:1):0;
+                    handles[i]=Gpu.s2_screen_texture(_gpu,mipFilter);
+                    if(mipFilter!=0)bits|=1u<<(8+i);
                     if(handles[i]==0)throw Gpu.Fail("copy canvas for screen shader");
                 }
+                else if(textures[i] is ViewportTexture)
+                    throw new NotSupportedException("ViewportTexture is not supported as an extra shader sampler");
                 else handles[i]=textures[i] is {} texture?_assets.Get(texture):_white;
                 if(filters[i])bits|=1u<<i;
             }
@@ -167,6 +171,33 @@ internal sealed unsafe partial class PlayerHost
     private void SubmitTexture(nint program,CanvasItem item,Texture2D texture,Rect2? source,bool filterClip,float* rect,float* paint,float* affine)
     {
         bool linear=item.UsesLinearTextureFilter();
+        if(texture is ViewportTexture viewport)
+        {
+            if(_activeViewport is not null)
+                throw new NotSupportedException("Sampling a ViewportTexture from inside a SubViewport is not supported");
+            if(viewport.Source is not {} view)return;
+            view.TextureObserved=true;
+            if(view.TargetHandle==0)return;
+            var tint=new Color(paint[0],paint[1],paint[2],paint[3]);
+            if(view.TargetPremultiplied)
+            {
+                if(item.ResolveMaterial() is not null)
+                    throw new NotSupportedException("A transparent ViewportTexture requires the default canvas material");
+                program=_assets.Program("default",5).Handle;
+                SetTint(paint,new(tint.R*tint.A,tint.G*tint.A,tint.B*tint.A,tint.A));
+            }
+            if(source is null&&!linear)DrawAffine(program,item,view.TargetHandle,rect,paint,affine);
+            else
+            {
+                var viewportRegion=source??new Rect2(0,0,viewport.GetWidth(),viewport.GetHeight());
+                var coords=stackalloc float[]{viewportRegion.Position.X/viewport.GetWidth(),viewportRegion.Position.Y/viewport.GetHeight(),
+                    viewportRegion.Size.X/viewport.GetWidth(),viewportRegion.Size.Y/viewport.GetHeight()};
+                var bounds=stackalloc float[]{1,1,-1,-1};
+                DrawShaderQuad(program,item,view.TargetHandle,rect,paint,affine,coords,bounds,linear);
+            }
+            SetTint(paint,tint);
+            return;
+        }
         if(texture is not AtlasTexture&&source is null&&!linear)
         {
             DrawAffine(program,item,_assets.Get(texture),rect,paint,affine);return;
@@ -192,6 +223,32 @@ internal sealed unsafe partial class PlayerHost
         }
         var handle=_assets.Get(texture);
         DrawShaderQuad(program,item,handle,rect,paint,affine,uv,clip,linear);
+    }
+
+    private void CopyBackBuffer(BackBufferCopy copy,Transform2D surface)
+    {
+        if(copy.CopyMode==BackBufferCopy.CopyModeEnum.Disabled)return;
+        if(copy.CopyMode==BackBufferCopy.CopyModeEnum.Viewport)
+        {
+            if(Gpu.s2_copy_screen(_gpu,0,0,0,0,1)==0)throw Gpu.Fail("copy viewport");
+            return;
+        }
+        var rectangle=copy.Rect;
+        if(!rectangle.HasArea())return;
+        var canvas=surface*copy.GetGlobalTransformWithCanvas();
+        var a=canvas*rectangle.Position;var b=canvas*rectangle.End;
+        var c=canvas*new Vector2(rectangle.End.X,rectangle.Position.Y);
+        var d=canvas*new Vector2(rectangle.Position.X,rectangle.End.Y);
+        float left=MathF.Min(MathF.Min(a.X,b.X),MathF.Min(c.X,d.X));
+        float top=MathF.Min(MathF.Min(a.Y,b.Y),MathF.Min(c.Y,d.Y));
+        float right=MathF.Max(MathF.Max(a.X,b.X),MathF.Max(c.X,d.X));
+        float bottom=MathF.Max(MathF.Max(a.Y,b.Y),MathF.Max(c.Y,d.Y));
+        if(!float.IsFinite(left)||!float.IsFinite(top)||!float.IsFinite(right)||!float.IsFinite(bottom))return;
+        int x=(int)Math.Clamp(MathF.Floor(left),_surface.X,_surface.X+_surface.Width);
+        int y=(int)Math.Clamp(MathF.Floor(top),_surface.Y,_surface.Y+_surface.Height);
+        int w=(int)Math.Clamp(MathF.Ceiling(right),_surface.X,_surface.X+_surface.Width)-x;
+        int h=(int)Math.Clamp(MathF.Ceiling(bottom),_surface.Y,_surface.Y+_surface.Height)-y;
+        if(w>0&&h>0&&Gpu.s2_copy_screen(_gpu,x,y,w,h,0)==0)throw Gpu.Fail("copy viewport region");
     }
 
     private void Paint(byte* capture)
@@ -226,7 +283,9 @@ internal sealed unsafe partial class PlayerHost
                 }
                 continue;
             }
-            if(n is not CanvasItem item||!item.IsVisibleInTree()||!SetClip(item.AncestorClip(),ref activeClip))continue;
+            if(n is not CanvasItem item||!item.IsVisibleInTree())continue;
+            if(n is BackBufferCopy copy){CopyBackBuffer(copy,surface);continue;}
+            if(!SetClip(item.AncestorClip(),ref activeClip))continue;
             if(n is Node2D canvas)
             {
                 PaintDrawList(canvas,surface*canvas.GetGlobalTransformWithCanvas(),rect,paint,affine);
