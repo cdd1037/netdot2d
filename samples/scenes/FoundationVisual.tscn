@@ -1,0 +1,11 @@
+[gd_scene format=3]
+[ext_resource type="PackedScene" path="res://scenes/FoundationMain.tscn" id="1"]
+
+[node name="Visual" instance=ExtResource("1")]
+script = null
+
+[node name="Sprite" parent="." index="0"]
+autoplay = ""
+frame = 1
+frame_progress = 0.20
+flip_v = true

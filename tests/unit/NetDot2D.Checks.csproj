@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs"/>
+    <Compile Include="../../src/Runtime/ResourceCleanup.cs" Link="ResourceCleanup.cs"/>
+    <Compile Include="../../src/Runtime/Rendering/CanvasSurface.cs" Link="CanvasSurface.cs"/>
+    <Compile Include="../../src/Contract/Pack.cs" Link="Pack.cs"/>
+    <ProjectReference Include="../../src/Compatibility/NetDot2D.Compatibility.csproj"/>
+  </ItemGroup>
+</Project>

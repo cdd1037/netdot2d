@@ -38,7 +38,7 @@ if [[ "$mode" == aot || "$out" != "$w/run" ]]; then
 fi
 echo "Build workspace: $w"
 mkdir -p "$out"
-for dir in GodotDemo Contract; do python3 "$here/Tools/sync.py" "$here/$dir" "$w/$dir"; done
+"$here/tools/build/stage-sample.sh" "$w"
 project="$w/GodotDemo"
 flags=(); audio=OFF; text=OFF
 case "$profile" in
@@ -56,11 +56,11 @@ if [[ "$text" == ON ]]; then flags+=(-p:NetDot2DText=true); fi
 dotnet build "$project/NetDot2D.Demo.csproj" -m:1 -p:UseSharedCompilation=false
 timeout 90 "$GODOT" --headless --path "$project" --editor --import >"$w/import.log" 2>&1
 pack="$(mktemp -d "$w/scan.XXXXXX")"
-"$GODOT" --headless --path "$project" res://Export.tscn -- "res://$scene.tscn" "$pack"
-python3 "$here/Tools/compile.py" "$pack"
-python3 "$here/Tools/sync.py" "$pack" "$w/pack"
+"$GODOT" --headless --path "$project" res://export/Export.tscn -- "res://scenes/$scene.tscn" "$pack"
+python3 "$here/tools/shaders/compile.py" "$pack"
+python3 "$here/tools/build/sync.py" "$pack" "$w/pack"
 NETDOT2D_NATIVE_DEPS="$mode_deps" NETDOT2D_AUDIO="$audio" NETDOT2D_TEXT="$text" \
-    "$here/Tools/build-native-bridge.sh" "$out/libnetdot2d.so" "$sdl"
+    "$here/tools/native/build-native-bridge.sh" "$out/libnetdot2d.so" "$sdl"
 cp -L "$sdl/libSDL3.so.0" "$out/"
 strip --strip-unneeded "$out/libnetdot2d.so" "$out/libSDL3.so.0"
 
@@ -87,20 +87,20 @@ if [[ "${NETDOT2D_SVG:-OFF}" == ON ]]; then
     cp "$NETDOT2D_GODOT_SRC/thirdparty/thorvg/LICENSE" "$licenses/thorvg.txt"
 fi
 if [[ "$audio" == ON && "${NETDOT2D_MP3:-OFF}" == ON ]]; then
-    cp "$here/Native/vendor/dr_mp3-LICENSE.txt" "$licenses/"
+    cp "$here/src/native/vendor/dr_mp3-LICENSE.txt" "$licenses/"
 fi
-python3 "$here/Tools/sync.py" "$licenses" "$out/licenses"
+python3 "$here/tools/build/sync.py" "$licenses" "$out/licenses"
 if [[ "$mode" == jit ]]; then
-    dotnet build "$here/Runner" -c Release --artifacts-path "$w/build" \
+    dotnet build "$here/src/Runtime" -c Release --artifacts-path "$w/build" \
      -p:NetDot2DPack="$w/pack" "${flags[@]}" -m:1 -p:UseSharedCompilation=false
     cp "$w/build/bin/NetDot2D.Runtime/release/"*.{dll,json} "$out/"
-    cp "$here/Tools/netdot2d" "$out/netdot2d"
+    cp "$here/tools/build/netdot2d" "$out/netdot2d"
 else
-    dotnet publish "$here/Runner" -c Release -r linux-x64 --artifacts-path "$w/aotbuild" \
+    dotnet publish "$here/src/Runtime" -c Release -r linux-x64 --artifacts-path "$w/aotbuild" \
      -p:NetDot2DPack="$w/pack" "${flags[@]}" -m:1 -p:UseSharedCompilation=false \
      -p:PublishAot=true -p:OptimizationPreference=Speed -o "$w/runtime"
     cp "$w/runtime/NetDot2D.Runtime" "$out/netdot2d"
 fi
 # Ship no generated source, shader source or debugging artifacts.
-python3 "$here/Tools/sync.py" "$w/pack" "$out/pack" scene.json programs textures audio fonts
+python3 "$here/tools/build/sync.py" "$w/pack" "$out/pack" scene.json programs textures audio fonts
 find "$out" -type f -printf '%s %P\n' | sort -n

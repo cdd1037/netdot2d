@@ -1,0 +1,141 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/UiStateProbe.cs" id="1"]
+[ext_resource type="Texture2D" path="res://assets/base.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/skin.png" id="3"]
+
+[sub_resource type="StyleBoxFlat" id="Track"]
+bg_color = Color(0.125, 0.125, 0.125, 1)
+content_margin_left = 3.0
+content_margin_right = 3.0
+content_margin_top = 3.0
+content_margin_bottom = 3.0
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="Area"]
+bg_color = Color(0.25, 0.75, 0.25, 1)
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="Hot"]
+bg_color = Color(0.75, 0.5, 0.25, 1)
+anti_aliasing = false
+
+[sub_resource type="StyleBoxEmpty" id="Toggle"]
+content_margin_left = 6.0
+content_margin_right = 10.0
+content_margin_top = 3.0
+content_margin_bottom = 3.0
+
+[sub_resource type="Theme" id="Fixture"]
+HSlider/icons/grabber = ExtResource("2")
+HSlider/icons/grabber_highlight = ExtResource("3")
+HSlider/icons/grabber_disabled = ExtResource("3")
+HSlider/icons/tick = ExtResource("2")
+VSlider/icons/grabber = ExtResource("2")
+VSlider/icons/grabber_highlight = ExtResource("3")
+VSlider/icons/grabber_disabled = ExtResource("3")
+VSlider/icons/tick = ExtResource("2")
+HSlider/styles/slider = SubResource("Track")
+HSlider/styles/grabber_area = SubResource("Area")
+HSlider/styles/grabber_area_highlight = SubResource("Hot")
+VSlider/styles/slider = SubResource("Track")
+VSlider/styles/grabber_area = SubResource("Area")
+VSlider/styles/grabber_area_highlight = SubResource("Hot")
+HSlider/constants/center_grabber = 0
+HSlider/constants/tick_max_size = 4
+HSlider/constants/tick_offset = 2
+HSlider/constants/grabber_offset = 1
+VSlider/constants/center_grabber = 0
+VSlider/constants/tick_max_size = 4
+VSlider/constants/tick_offset = 2
+VSlider/constants/grabber_offset = 1
+CheckButton/styles/normal = SubResource("Toggle")
+CheckButton/styles/pressed = SubResource("Toggle")
+CheckButton/styles/hover = SubResource("Toggle")
+CheckButton/styles/hover_pressed = SubResource("Toggle")
+CheckButton/styles/disabled = SubResource("Toggle")
+CheckButton/styles/focus = SubResource("Toggle")
+CheckBox/styles/normal = SubResource("Toggle")
+CheckBox/styles/pressed = SubResource("Toggle")
+CheckBox/styles/hover = SubResource("Toggle")
+CheckBox/styles/hover_pressed = SubResource("Toggle")
+CheckBox/styles/disabled = SubResource("Toggle")
+CheckBox/styles/focus = SubResource("Toggle")
+CheckButton/icons/checked = ExtResource("2")
+CheckButton/icons/unchecked = ExtResource("3")
+CheckButton/icons/checked_disabled = ExtResource("3")
+CheckButton/icons/unchecked_disabled = ExtResource("2")
+CheckBox/icons/checked = ExtResource("2")
+CheckBox/icons/unchecked = ExtResource("3")
+CheckBox/icons/checked_disabled = ExtResource("3")
+CheckBox/icons/unchecked_disabled = ExtResource("2")
+CheckBox/icons/radio_checked = ExtResource("3")
+CheckBox/icons/radio_unchecked = ExtResource("2")
+CheckBox/icons/radio_checked_disabled = ExtResource("2")
+CheckBox/icons/radio_unchecked_disabled = ExtResource("3")
+CheckButton/constants/check_v_offset = 2
+CheckBox/constants/check_v_offset = -1
+CheckButton/colors/button_checked_color = Color(1, 1, 0.5, 1)
+CheckBox/colors/checkbox_unchecked_color = Color(0.5, 1, 1, 1)
+
+[node name="Root" type="Control"]
+script = ExtResource("1")
+theme = SubResource("Fixture")
+
+[node name="SliderHot" type="HSlider" parent="."]
+offset_left = 22.0
+offset_top = 20.0
+offset_right = 198.0
+offset_bottom = 62.0
+value = 42.0
+ticks = 4
+ticks_on_borders = true
+ticks_position = 3
+
+[node name="SliderPlain" type="HSlider" parent="."]
+offset_left = 22.0
+offset_top = 88.0
+offset_right = 198.0
+offset_bottom = 130.0
+value = 76.0
+ticks = 3
+ticks_on_borders = true
+
+[node name="SliderDisabled" type="VSlider" parent="."]
+offset_left = 212.0
+offset_top = 25.0
+offset_right = 258.0
+offset_bottom = 148.0
+value = 64.0
+editable = false
+ticks = 4
+ticks_position = 3
+
+[node name="SwitchOn" type="CheckButton" parent="."]
+offset_left = 23.0
+offset_top = 152.0
+offset_right = 93.0
+offset_bottom = 183.0
+button_pressed = true
+
+[node name="SwitchOffDisabled" type="CheckButton" parent="."]
+offset_left = 105.0
+offset_top = 152.0
+offset_right = 175.0
+offset_bottom = 183.0
+disabled = true
+
+[node name="BoxOff" type="CheckBox" parent="."]
+offset_left = 175.0
+offset_top = 151.0
+offset_right = 230.0
+offset_bottom = 183.0
+button_pressed = false
+
+[node name="RadioOn" type="CheckBox" parent="."]
+offset_left = 254.0
+offset_top = 150.0
+offset_right = 304.0
+offset_bottom = 184.0
+button_pressed = true
+disabled = true

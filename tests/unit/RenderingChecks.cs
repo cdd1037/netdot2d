@@ -1,0 +1,157 @@
+using Godot;
+
+internal static partial class UnitChecks
+{
+    private static void CameraTransforms(ActionState state)
+    {
+        var affine=new Transform2D(.8f,new Vector2(-2,3),.25f,new Vector2(12,14));
+        var pivot=new Node2D{Transform=affine};
+        var child=new Node2D{Position=new(4,-3),Rotation=-.5f};
+        pivot.AddChild(child);
+        var checkPoint=new Vector2(0.75f,-6.25f);
+        Near(pivot.ToGlobal(checkPoint),affine*checkPoint,"affine setter with skew and reflection");
+        Near(child.ToGlobal(checkPoint),affine*(child.Transform*checkPoint),"affine composition");
+        Near(child.ToLocal(child.ToGlobal(checkPoint)),checkPoint,"affine inverse");
+        child.GlobalPosition=new(26,101);
+        Near(child.GlobalPosition,new(26,101),"global position setter");
+        using(var tree=new SceneTree(_=>null){ViewportSize=new(320,200)})
+        {
+            var old=new Node2D();
+            var camera=new Camera2D{Position=new(30,40),Zoom=new(2,3)};
+            old.AddChild(camera);tree.Start(old);
+            Check(camera.IsCurrent(),"scene camera installed");
+            Near(tree.CanvasTransform*camera.GlobalPosition,new(160,100),"center camera map");
+            var incoming=new Node2D();
+            var next=new Camera2D{Position=new(-5,0)};
+            incoming.AddChild(next);
+            tree.ChangeSceneToPacked(new PackedScene(()=>incoming));
+            Check(!camera.IsCurrent()&&tree.CanvasTransform==Transform2D.Identity,"camera cleared on scene detach");
+            tree.Flush();
+            Check(next.IsCurrent()&&camera.IsFreed,"new scene camera installed");
+            tree.ViewportSize=new(448,264);
+            Near(tree.CanvasTransform*next.GlobalPosition,new(224,132),"viewport resize recenter");
+        }
+        Console.WriteLine("PASS affine composition/inverse, camera handoff at scene changes, and viewport recenter");
+        using(var tree=new SceneTree(_=>null){ViewportSize=new(320,200)})
+        {
+            var camera=new Camera2D{Position=new(100,100),Zoom=new(2,2),LimitLeft=0,LimitTop=0,
+                LimitRight=240,LimitBottom=200,LimitSmoothed=true,PositionSmoothingEnabled=true,
+                PositionSmoothingSpeed=6,ProcessCallback=Camera2D.Camera2DProcessCallback.Physics};
+            tree.Start(camera);
+            var frames=new FrameLoop(60);
+            camera.Position=new(400,160);
+            Near(camera.GetTargetPosition(),new(160,150),"soft limits constrain target");
+            frames.Tick(tree.Root,state,1d/120);
+            Near(camera.GetScreenCenterPosition(),new(100,100),"idle does not advance fixed smoothing");
+            frames.Tick(tree.Root,state,1d/120);
+            Near(camera.GetScreenCenterPosition(),new(106,105),"one fixed smoothing step");
+            camera.ForceUpdateScroll();
+            _=tree.CanvasTransform;
+            Near(camera.GetScreenCenterPosition(),new(106,105),"view reads do not double-step smoothing");
+            camera.ResetSmoothing();
+            Near(camera.GetScreenCenterPosition(),new(160,150),"reset jumps to bounded target");
+            camera.ProcessCallback=Camera2D.Camera2DProcessCallback.Idle;
+            camera.Position=new(80,50);
+            frames.Tick(tree.Root,state,1d/120);
+            Near(camera.GetScreenCenterPosition(),new(156,145),"idle smoothing uses render delta");
+            camera.Offset=new(3,-4);
+            camera.PositionSmoothingEnabled=false;
+            camera.LimitSmoothed=false;
+            camera.LimitRight=100;
+            Near(camera.GetScreenCenterPosition(),new(53,46),"undersized limits center view before applying offset");
+        }
+        Console.WriteLine("PASS camera limits, offset, fixed/idle smoothing and reset");
+    }
+
+    private static void ImagesAndRetainedDraw()
+    {
+        using(var img=Image.CreateFromData(3,2,false,Image.Format.Rgba8,[40,50,60,200,40,50,60,200,40,50,60,200,
+            40,50,60,200,40,50,60,200,40,50,60,200]))
+        {
+            img.Resize(13,17,Image.Interpolation.Lanczos);
+            Check(img.GetData().Chunk(4).All(p=>p.SequenceEqual(new byte[]{40,50,60,200})),"Lanczos preserves constant color and alpha");
+            img.Resize(1,1,Image.Interpolation.Lanczos);
+            Check(img.GetData().SequenceEqual(new byte[]{40,50,60,200}),"downscale maintains pixel layout");
+        }
+        using(var spriteSheet=new Texture2D("sheet",96,44))
+        {
+            var sheet=new Sprite2D {Texture=spriteSheet,Hframes=3,Vframes=2,Frame=4};
+            Check(sheet.GetFrameRegion()==new Rect2(32,22,32,22),"sprite sheet frame uses correct row and column");
+        }
+        Console.WriteLine("PASS scoped image resize and sprite sheet rectangles");
+        var cachedCanvas=new RedrawProbe();
+        Check(cachedCanvas.DrawList().Count==1&&cachedCanvas.DrawList().Count==1&&cachedCanvas.Draws==1,"retained draw tape is reused");
+        cachedCanvas.QueueRedraw();
+        Check(cachedCanvas.DrawList().Count==1&&cachedCanvas.Draws==2,"redraw replaces rather than appends");
+        using(var l8=Image.CreateFromData(1,1,false,Image.Format.L8,[85]))
+        using(var rgb=Image.CreateFromData(1,1,false,Image.Format.Rgb8,[80,45,60]))
+        using(var tex=ImageTexture.CreateFromImage(l8))
+        {
+            Check(tex.Pixels.SequenceEqual(new byte[]{85,85,85,255}),"L8 to RGBA8");
+            tex.Update(rgb);
+            Check(tex.Revision==1&&tex.Pixels.SequenceEqual(new byte[]{80,45,60,255}),"RGB8 update");
+        }
+        Console.WriteLine("PASS retained draw invalidation and raw texture formats");
+    }
+
+    private static void AtlasRegions()
+    {
+        var atlasOwner=new Node();
+        var atlasNode=new Node();
+        using(var scene=new SceneTree(_=>null))
+        {
+            atlasOwner.AddChild(atlasNode);scene.Start(atlasOwner);
+            int exited=0;atlasNode.TreeExiting+=()=>exited++;
+            atlasOwner.RemoveChild(atlasNode);atlasNode.Free();
+            Check(exited==1&&!GodotObject.IsInstanceValid(atlasNode),"tree exit signal and freed state");
+        }
+        using(var physical=new Texture2D("test",20,10))
+        using(var atlas=new AtlasTexture{Atlas=physical,Region=new(5,0,8,10),FilterClip=true})
+        using(var view=new AtlasTexture{Atlas=atlas,Region=new(2,0,4,10)})
+        {
+            Check(TextureRegions.Resolve(view,new(0,0,60,10),new Rect2(-1,0,6,10),false,out var img,out var dst,out var src,out bool clip)
+                &&img==physical&&dst==new Rect2(10,0,40,10)&&src==new Rect2(7,0,4,10)&&clip,"nested partial source and retained clip");
+        }
+        Console.WriteLine("PASS tree-exiting/free and nested atlas geometry");
+    }
+
+    private static void ShaderParameters()
+    {
+        {
+            const string path="res://vision.gdshader";
+            var shader=new Shader(path,"abc",["gain"],[.4f]);
+            using var shaderTree=new SceneTree(_=>null,loadShader:name=>name==path?shader:null);
+            var first=new ShaderMaterial {Shader=GD.Load<Shader>(path)};
+            var second=new ShaderMaterial {Shader=shader};
+            first.SetShaderParameter("gain",.25f);
+            Check(first.GetShaderParameter("gain").AsDouble()==.25f&&second.GetShaderParameter("gain").AsDouble()==.4f&&
+                ReferenceEquals(first.Shader,second.Shader)&&GD.Load<Shader>("res://other.gdshader")==null,"named shader identity and isolated materials");
+            bool rejected=false;
+            try{first.SetShaderParameter("gain","not a number");}
+            catch(ArgumentException){rejected=true;}
+            Check(rejected,"reject unsupported uniform value type");
+            first.Shader=null;
+            Check(first.GetShaderParameter("gain").VariantType==Variant.Type.Nil,"clearing material restores default program");
+        }
+        Console.WriteLine("PASS named shader identity, typed float uniforms and per-material state");
+        {
+            var typed=new Shader("res://typed.gdshader","typed",["gain"],[.5f],["offset","channels","tint","weights"],
+                ["vec2","vec3","color","vec4"],[1,2,0,0,.1f,.2f,.3f,0,0,0,0,1,2,3,4,5]);
+            var a=new ShaderMaterial{Shader=typed};var b=new ShaderMaterial{Shader=typed};
+            a.SetShaderParameter("offset",new Vector2(-3,19));
+            a.SetShaderParameter("channels",new Vector3(1,2,3));
+            a.SetShaderParameter("tint",new Color(.5f,.25f,.75f));
+            a.SetShaderParameter("weights",new Vector4(5,4,3,2));
+            Check(a.VectorValues[..16].SequenceEqual(new float[]{-3,19,0,0,1,2,3,0,.5f,.25f,.75f,1,5,4,3,2})&&
+                b.GetShaderParameter("offset").AsVector2()==new Vector2(1,2)&&
+                b.GetShaderParameter("weights").AsVector4()==new Vector4(2,3,4,5),"typed uniforms use padded slots and independent defaults");
+            var before=a.GetShaderParameter("tint").AsColor();
+            try{a.SetShaderParameter("tint",new Vector3(1,2,3));throw new InvalidOperationException("wrong uniform rank accepted");}
+            catch(ArgumentException){}
+            Check(a.GetShaderParameter("tint").AsColor()==before,"bad uniform assignment is atomic");
+            a.Shader=null;a.Shader=typed;
+            Check(a.GetShaderParameter("offset").AsVector2()==new Vector2(1,2),"switching shader resets vectors");
+        }
+        Console.WriteLine("PASS vec2/vec3/vec4 and source_color defaults, padding and write isolation");
+    }
+}

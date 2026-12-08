@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+ <PropertyGroup Condition="'$(NetDot2DAudio)' == 'true'"><DefineConstants>$(DefineConstants);NETDOT2D_AUDIO</DefineConstants></PropertyGroup>
+ <PropertyGroup Condition="'$(NetDot2DText)' == 'true'"><DefineConstants>$(DefineConstants);NETDOT2D_TEXT</DefineConstants></PropertyGroup>
+ <PropertyGroup>
+   <NetDot2DNodeProfile Condition="'$(NetDot2DNodeProfile)' == ''">full</NetDot2DNodeProfile>
+ </PropertyGroup>
+ <ItemGroup>
+   <CompilerVisibleProperty Include="NetDot2DNodeProfile" />
+   <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="NetDot2DInput" />
+   <ProjectReference Include="../SourceGenerators/NetDot2D.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+   <AdditionalFiles Include="$(NetDot2DPack)/scene.json" NetDot2DInput="pack" Condition="'$(NetDot2DNodeProfile)' == 'scene'" />
+   <AdditionalFiles Include="$(NetDot2DKeepNodes)" NetDot2DInput="keep" Condition="'$(NetDot2DNodeProfile)' == 'scene' and '$(NetDot2DKeepNodes)' != ''" />
+   <ProjectReference Include="../Compatibility/NetDot2D.Compatibility.csproj" />
+   <ProjectReference Include="$(NetDot2DGameProject)" Condition="'$(NetDot2DGameProject)' != ''" />
+   <Compile Include="../Contract/Pack.cs" Link="Pack.cs" />
+   <Compile Include="../../samples/**/*.cs" Exclude="../../samples/export/**;../../samples/scripts/verification/**;../../samples/.godot/**;../../samples/obj/**;../../samples/bin/**" />
+   <Compile Include="$(NetDot2DPack)/Bindings.g.cs" />
+   <Compile Include="$(NetDot2DProbeSources)/*.cs" Condition="'$(NetDot2DProbeSources)' != ''" />
+ </ItemGroup>
+ <Target Name="CheckPack" BeforeTargets="PrepareForBuild">
+   <Error Condition="'$(NetDot2DPack)' == '' Or !Exists('$(NetDot2DPack)/Bindings.g.cs')" Text="Export the Godot demo first and pass -p:NetDot2DPack=/absolute/path."/>
+   <Error Condition="'$(NetDot2DNodeProfile)' == 'scene' and !Exists('$(NetDot2DPack)/scene.json')" Text="Scene node profile requires scene.json in NetDot2DPack."/>
+   <Error Condition="'$(NetDot2DKeepNodes)' != '' and ('$(NetDot2DNodeProfile)' != 'scene' or !Exists('$(NetDot2DKeepNodes)'))" Text="NetDot2DKeepNodes requires scene mode and a readable keep-list file."/>
+ </Target>
+</Project>

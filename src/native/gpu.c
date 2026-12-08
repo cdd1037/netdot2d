@@ -1,0 +1,401 @@
+// Narrow C ABI: SDL structures and bool layout stay in code built against the SDL headers.
+#include "host.h"
+#include <stdlib.h>
+#include <string.h>
+
+const char *s2_error(void){return SDL_GetError();}
+const char *s2_driver(Host *h){return SDL_GetGPUDeviceDriver(h->gpu);}
+void s2_close(Host *h){
+    if(!h)return;
+    if(h->gpu){
+        SDL_WaitForGPUIdle(h->gpu);
+        if(!h->shared_device&&h->sampler)SDL_ReleaseGPUSampler(h->gpu,h->sampler);
+        if(!h->shared_device&&h->linear_sampler)SDL_ReleaseGPUSampler(h->gpu,h->linear_sampler);
+        if(h->target)SDL_ReleaseGPUTexture(h->gpu,h->target);
+        if(h->screen_snapshot)SDL_ReleaseGPUTexture(h->gpu,h->screen_snapshot);
+        for(int i=0;i<2;i++)if(h->screen_mip_samplers[i])SDL_ReleaseGPUSampler(h->gpu,h->screen_mip_samplers[i]);
+        for(int i=0;i<2;i++)for(int j=0;j<2;j++)
+            if(h->repeating[i][j])SDL_ReleaseGPUSampler(h->gpu,h->repeating[i][j]);
+        if(h->claimed)SDL_ReleaseWindowFromGPUDevice(h->gpu,h->window);
+        if(!h->shared_device)SDL_DestroyGPUDevice(h->gpu);
+    }
+    destroy_window(h);
+    if(!h->shared_device)SDL_Quit();
+    free(h);
+}
+static SDL_GPUTexture *create_canvas_target(SDL_GPUDevice *gpu,int w,int h){
+    SDL_GPUTextureCreateInfo t={.type=SDL_GPU_TEXTURETYPE_2D,.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage=SDL_GPU_TEXTUREUSAGE_COLOR_TARGET|SDL_GPU_TEXTUREUSAGE_SAMPLER,
+        .width=w,.height=h,.layer_count_or_depth=1,.num_levels=1};
+    return SDL_CreateGPUTexture(gpu,&t);
+}
+Host *s2_open(int w,int h,int live){
+    Host *a=calloc(1,sizeof *a);
+    if(!a){SDL_OutOfMemory();return NULL;}
+    a->width=w;a->height=h;
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE,"0");
+    SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI,"composition");
+    if(!SDL_Init(SDL_INIT_VIDEO))goto error;
+    if(live && !(a->window=SDL_CreateWindow("NetDot2D SDL3 GPU",w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)))goto error;
+    a->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,false,"vulkan");
+    if(!a->gpu)goto error;
+    if(a->window){
+        if(!SDL_ClaimWindowForGPUDevice(a->gpu,a->window))goto error;
+        a->claimed=true;
+    }
+    if(!(a->target=create_canvas_target(a->gpu,w,h)))goto error;
+    SDL_GPUSamplerCreateInfo s={.min_filter=SDL_GPU_FILTER_NEAREST,.mag_filter=SDL_GPU_FILTER_NEAREST,
+        .address_mode_u=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_v=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE};
+    if(!(a->sampler=SDL_CreateGPUSampler(a->gpu,&s)))goto error;
+    s.min_filter=s.mag_filter=SDL_GPU_FILTER_LINEAR;
+    if(!(a->linear_sampler=SDL_CreateGPUSampler(a->gpu,&s)))goto error;
+    a->epoch=SDL_GetTicks();
+    return a;
+error: {
+    char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
+    s2_close(a);SDL_SetError("%s",message);return NULL;
+}}
+int s2_resize(Host *a,int w,int h);
+static Host *shared_host(Host *root){
+    Host *a=calloc(1,sizeof *a);
+    if(!a){SDL_OutOfMemory();return NULL;}
+    a->shared_device=true;a->gpu=root->gpu;a->epoch=root->epoch;
+    a->sampler=root->sampler;a->linear_sampler=root->linear_sampler;
+    return a;
+}
+Host *s2_open_offscreen(Host *root,int w,int h){
+    if(!root||!root->gpu){SDL_SetError("Offscreen viewport requires a GPU device");return NULL;}
+    Host *a=shared_host(root);
+    if(!a)return NULL;
+    if(s2_resize(a,w,h))return a;
+    char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
+    s2_close(a);SDL_SetError("%s",message);return NULL;
+}
+SDL_GPUTexture *s2_target(Host *a){return a->target;}
+void s2_target_transparent(Host *a,int transparent){a->transparent_target=transparent!=0;}
+Host *s2_open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
+    if(!root||!root->window){SDL_SetError("Child window requires a live parent");return NULL;}
+    Host *a=shared_host(root);
+    if(!a)return NULL;
+    SDL_PropertiesID props=SDL_CreateProperties();
+    if(!props)goto error;
+    bool ok=SDL_SetStringProperty(props,SDL_PROP_WINDOW_CREATE_TITLE_STRING,title)&&
+        SDL_SetNumberProperty(props,SDL_PROP_WINDOW_CREATE_X_NUMBER,x)&&
+        SDL_SetNumberProperty(props,SDL_PROP_WINDOW_CREATE_Y_NUMBER,y)&&
+        SDL_SetNumberProperty(props,SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER,w)&&
+        SDL_SetNumberProperty(props,SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER,h)&&
+        SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN,true)&&
+        SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN,true)&&
+        SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN,true)&&
+        SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN,borderless!=0)&&
+        SDL_SetPointerProperty(props,SDL_PROP_WINDOW_CREATE_PARENT_POINTER,root->window);
+    if(ok)a->window=SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);
+    if(!a->window||!SDL_ClaimWindowForGPUDevice(a->gpu,a->window))goto error;
+    a->claimed=true;
+    int pw=0,ph=0;
+    if(!SDL_GetWindowSizeInPixels(a->window,&pw,&ph)||!s2_resize(a,pw,ph))goto error;
+    return a;
+error:{
+    char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
+    s2_close(a);SDL_SetError("%s",message);return NULL;
+}}
+int s2_child_visible(Host *a,int visible){return visible?SDL_ShowWindow(a->window):SDL_HideWindow(a->window);}
+int s2_child_bordered(Host *a,int bordered){return SDL_SetWindowBordered(a->window,bordered!=0);}
+int s2_child_raise(Host *a){return SDL_RaiseWindow(a->window);}
+SDL_GPUTexture *s2_texture(Host *a,int w,int h,const uint8_t *rgba){
+    SDL_GPUTextureCreateInfo t={.type=SDL_GPU_TEXTURETYPE_2D,.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage=SDL_GPU_TEXTUREUSAGE_SAMPLER,.width=w,.height=h,.layer_count_or_depth=1,.num_levels=1};
+    SDL_GPUTexture *tex=SDL_CreateGPUTexture(a->gpu,&t);
+    if(!tex)return NULL;
+    SDL_GPUTransferBufferCreateInfo info={.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,.size=4u*w*h};
+    SDL_GPUTransferBuffer *buf=SDL_CreateGPUTransferBuffer(a->gpu,&info);
+    if(!buf)goto fail;
+    void *p=SDL_MapGPUTransferBuffer(a->gpu,buf,false);
+    if(!p)goto fail;
+    memcpy(p,rgba,info.size);SDL_UnmapGPUTransferBuffer(a->gpu,buf);
+    SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(a->gpu);
+    if(!cmd)goto fail;
+    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureTransferInfo src={.transfer_buffer=buf,.pixels_per_row=w,.rows_per_layer=h};
+    SDL_GPUTextureRegion dst={.texture=tex,.w=w,.h=h,.d=1};
+    SDL_UploadToGPUTexture(copy,&src,&dst,false);SDL_EndGPUCopyPass(copy);
+    if(!SDL_SubmitGPUCommandBuffer(cmd))goto fail;
+    SDL_ReleaseGPUTransferBuffer(a->gpu,buf);return tex;
+fail:
+    if(buf)SDL_ReleaseGPUTransferBuffer(a->gpu,buf);
+    SDL_ReleaseGPUTexture(a->gpu,tex);return NULL;
+}
+void s2_free_texture(Host *a,SDL_GPUTexture *t){SDL_ReleaseGPUTexture(a->gpu,t);}
+
+SDL_GPUGraphicsPipeline *s2_pipeline_v3(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced,int extra){
+    if(extra<0||extra>4||(instanced&&extra)){SDL_SetError("invalid canvas sampler count");return NULL;}
+    SDL_GPUShaderCreateInfo s={.code=v,.code_size=vsz,.entrypoint="main",.format=SDL_GPU_SHADERFORMAT_SPIRV,
+        .stage=SDL_GPU_SHADERSTAGE_VERTEX,.num_uniform_buffers=1};
+    SDL_GPUShader *vs=SDL_CreateGPUShader(a->gpu,&s);if(!vs)return NULL;
+    s.code=f;s.code_size=fsz;s.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;s.num_samplers=instanced==2?0:1+extra;
+    SDL_GPUShader *fs=SDL_CreateGPUShader(a->gpu,&s);
+    if(!fs){SDL_ReleaseGPUShader(a->gpu,vs);return NULL;}
+    SDL_GPUColorTargetDescription color={.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
+    color.blend_state.enable_blend=mode!=2;
+    color.blend_state.src_color_blendfactor=SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+    color.blend_state.dst_color_blendfactor=mode==1?SDL_GPU_BLENDFACTOR_ONE:SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    color.blend_state.color_blend_op=mode==3?SDL_GPU_BLENDOP_REVERSE_SUBTRACT:SDL_GPU_BLENDOP_ADD;
+    if(mode==3)color.blend_state.dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
+    if(mode==4){
+        color.blend_state.src_color_blendfactor=SDL_GPU_BLENDFACTOR_DST_COLOR;
+        color.blend_state.dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ZERO;
+    }
+    if(mode==5)color.blend_state.src_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
+    color.blend_state.src_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE;
+    color.blend_state.dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    color.blend_state.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
+    SDL_GPUGraphicsPipelineCreateInfo p={.vertex_shader=vs,.fragment_shader=fs,.primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .target_info={.color_target_descriptions=&color,.num_color_targets=1}};
+    const SDL_GPUVertexBufferDescription instances={.slot=0,.pitch=8*sizeof(float),.input_rate=instanced==2?SDL_GPU_VERTEXINPUTRATE_VERTEX:SDL_GPU_VERTEXINPUTRATE_INSTANCE};
+    const SDL_GPUVertexAttribute attributes[]={
+        {.location=0,.buffer_slot=0,.format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,.offset=0},
+        {.location=1,.buffer_slot=0,.format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,.offset=4*sizeof(float)}};
+    if(instanced)p.vertex_input_state=(SDL_GPUVertexInputState){
+        .vertex_buffer_descriptions=&instances,.num_vertex_buffers=1,.vertex_attributes=attributes,.num_vertex_attributes=instanced==2?1:2};
+    SDL_GPUGraphicsPipeline *out=SDL_CreateGPUGraphicsPipeline(a->gpu,&p);
+    SDL_ReleaseGPUShader(a->gpu,fs);SDL_ReleaseGPUShader(a->gpu,vs);
+    return out;
+}
+SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced){
+    return s2_pipeline_v3(a,v,vsz,f,fsz,mode,instanced,0);
+}
+void s2_free_pipeline(Host *a,SDL_GPUGraphicsPipeline *p){SDL_ReleaseGPUGraphicsPipeline(a->gpu,p);}
+int s2_begin(Host *a){
+    if(!(a->command=SDL_AcquireGPUCommandBuffer(a->gpu)))return 0;
+    SDL_GPUColorTargetInfo target={.texture=a->target,.clear_color={0,0,0,a->transparent_target?0.0f:1.0f},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
+    a->canvas_time=(float)((SDL_GetTicks()-a->epoch)%3600000)*0.001f;
+    a->screen_captured=false;a->screen_mips_ready=false;a->scissor_set=false;
+    a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);return 1;
+}
+void s2_scissor(Host *a,int x,int y,int w,int h){
+    const SDL_Rect clip={x,y,w,h};
+    a->scissor=clip;a->scissor_set=true;
+    SDL_SetGPUScissor(a->pass,&clip);
+}
+// Copying or generating mipmaps breaks the draw pass, but must keep pixels and clipping.
+static bool resume_canvas(Host *a){
+    SDL_GPUColorTargetInfo target={.texture=a->target,.load_op=SDL_GPU_LOADOP_LOAD,.store_op=SDL_GPU_STOREOP_STORE};
+    a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);
+    if(!a->pass)return false;
+    if(a->scissor_set)SDL_SetGPUScissor(a->pass,&a->scissor);
+    return true;
+}
+static void copy_texture(Host *a,SDL_GPUTexture *src,SDL_GPUTexture *dst,int x,int y,int w,int h){
+    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(a->command);
+    SDL_GPUTextureLocation source={.texture=src,.x=x,.y=y},target={.texture=dst,.x=x,.y=y};
+    // A partial explicit copy leaves the rest of the snapshot untouched.
+    bool full=x==0&&y==0&&(uint32_t)w==a->width&&(uint32_t)h==a->height;
+    SDL_CopyGPUTextureToTexture(copy,&source,&target,w,h,1,full);
+    SDL_EndGPUCopyPass(copy);
+}
+static bool screen_snapshot_texture(Host *a,bool mipmaps){
+    if(a->screen_snapshot&&(!mipmaps||a->screen_mipped))return true;
+    uint32_t levels=1;
+    if(mipmaps)for(uint32_t size=SDL_max(a->width,a->height);size>1;size>>=1)levels++;
+    SDL_GPUTextureCreateInfo spec={.type=SDL_GPU_TEXTURETYPE_2D,.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage=SDL_GPU_TEXTUREUSAGE_SAMPLER|(mipmaps?SDL_GPU_TEXTUREUSAGE_COLOR_TARGET:0),
+        .width=a->width,.height=a->height,.layer_count_or_depth=1,.num_levels=levels};
+    SDL_GPUTexture *texture=SDL_CreateGPUTexture(a->gpu,&spec);
+    if(!texture)return false;
+    SDL_GPUTexture *old=a->screen_snapshot;
+    a->screen_snapshot=texture;a->screen_mipped=mipmaps;
+    if(old&&a->screen_captured){
+        // A later mipmap reader must see the same copy (not a newer frame).
+        SDL_EndGPURenderPass(a->pass);
+        copy_texture(a,old,texture,0,0,a->width,a->height);
+        SDL_ReleaseGPUTexture(a->gpu,old);
+        return resume_canvas(a);
+    }
+    if(old)SDL_ReleaseGPUTexture(a->gpu,old);
+    return true;
+}
+int s2_copy_screen(Host *a,int x,int y,int w,int h,int full){
+    if(full){x=0;y=0;w=a->width;h=a->height;}
+    if(w<=0||h<=0)return 1;
+    if(x<0||y<0||w>(int)a->width-x||h>(int)a->height-y)
+        return SDL_SetError("Screen copy exceeds viewport");
+    if(!screen_snapshot_texture(a,false))return 0;
+    SDL_EndGPURenderPass(a->pass);
+    copy_texture(a,a->target,a->screen_snapshot,x,y,w,h);
+    a->screen_captured=true;a->screen_mips_ready=false;
+    return resume_canvas(a);
+}
+// Without an explicit copy, the first screen reader copies the current view.
+SDL_GPUTexture *s2_screen_texture(Host *a,int mip_filter){
+    if(!screen_snapshot_texture(a,mip_filter!=0))return NULL;
+    if(!a->screen_captured&&!s2_copy_screen(a,0,0,0,0,1))return NULL;
+    if(mip_filter){
+        int linear=mip_filter==2;
+        if(!a->screen_mip_samplers[linear]){
+            SDL_GPUFilter filter=linear?SDL_GPU_FILTER_LINEAR:SDL_GPU_FILTER_NEAREST;
+            SDL_GPUSamplerCreateInfo spec={.min_filter=filter,.mag_filter=filter,
+                .mipmap_mode=linear?SDL_GPU_SAMPLERMIPMAPMODE_LINEAR:SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+                .address_mode_u=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,.address_mode_v=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+                .address_mode_w=SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,.max_lod=16};
+            if(!(a->screen_mip_samplers[linear]=SDL_CreateGPUSampler(a->gpu,&spec)))return NULL;
+        }
+        if(!a->screen_mips_ready){
+            if(a->width>1||a->height>1){
+                SDL_EndGPURenderPass(a->pass);
+                SDL_GenerateMipmapsForGPUTexture(a->command,a->screen_snapshot);
+                if(!resume_canvas(a))return NULL;
+            }
+            a->screen_mips_ready=true;
+        }
+    }
+    return a->screen_snapshot;
+}
+static SDL_GPUSampler *canvas_sampler(Host *a,int repeat,int linear){
+    if(repeat!=2&&repeat!=3)return linear?a->linear_sampler:a->sampler;
+    SDL_GPUSampler **handle=&a->repeating[repeat-2][linear?1:0];
+    if(!*handle){
+        SDL_GPUFilter filter=linear?SDL_GPU_FILTER_LINEAR:SDL_GPU_FILTER_NEAREST;
+        SDL_GPUSamplerAddressMode wrap=repeat==2?SDL_GPU_SAMPLERADDRESSMODE_REPEAT:SDL_GPU_SAMPLERADDRESSMODE_MIRRORED_REPEAT;
+        SDL_GPUSamplerCreateInfo info={.min_filter=filter,.mag_filter=filter,
+            .address_mode_u=wrap,.address_mode_v=wrap,.address_mode_w=wrap};
+        *handle=SDL_CreateGPUSampler(a->gpu,&info);
+    }
+    return *handle;
+}
+static void draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear,int vectors,SDL_GPUTexture *const *extra,int count,unsigned linear_bits,SDL_GPUSampler *primary,int builtin){
+    const float full[]={0,0,1,1}, no_clip[]={1,1,-1,-1};
+    if(!uv)uv=full;
+    if(!clip)clip=no_clip;
+    float geo[52]={rect[0],rect[1],rect[2],rect[3],a->width,a->height,affine[4],affine[5],paint[4],paint[5],paint[6],paint[7],affine[0],affine[1],affine[2],affine[3],uv[0],uv[1],uv[2],uv[3]};
+    float fragment[40]={paint[0],paint[1],paint[2],paint[3],paint[4],paint[5],paint[6],paint[7],clip[0],clip[1],clip[2],clip[3]};
+    if(vectors){
+        memcpy(geo+20,paint+8,24*sizeof(float));
+        memcpy(fragment+12,paint+8,24*sizeof(float));
+    }
+    if(builtin){
+        geo[44]=fragment[36]=a->canvas_time;
+        fragment[37]=1.0f/a->width;fragment[38]=1.0f/a->height;
+        memcpy(geo+48,paint,4*sizeof(float));
+    }
+    SDL_GPUTextureSamplerBinding bindings[5]={{.texture=t,.sampler=primary?primary:(linear?a->linear_sampler:a->sampler)}};
+    for(int i=0;i<count;i++){
+        bool linear_extra=(linear_bits&(1u<<i))!=0;
+        SDL_GPUSampler *sampler=(linear_bits&(1u<<(8+i)))?a->screen_mip_samplers[linear_extra]:
+            (linear_extra?a->linear_sampler:a->sampler);
+        bindings[i+1]=(SDL_GPUTextureSamplerBinding){.texture=extra[i],.sampler=sampler};
+    }
+    SDL_BindGPUGraphicsPipeline(a->pass,p);SDL_BindGPUFragmentSamplers(a->pass,0,bindings,1+count);
+    SDL_PushGPUVertexUniformData(a->command,0,geo,(builtin?52:vectors?44:20)*sizeof(float));
+    SDL_PushGPUFragmentUniformData(a->command,0,fragment,(builtin?40:vectors?36:12)*sizeof(float));
+    SDL_DrawGPUPrimitives(a->pass,6,1,0,0);
+}
+void s2_draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear){
+    draw_region(a,p,t,rect,paint,affine,uv,clip,linear,0,NULL,0,0,NULL,0);
+}
+void s2_draw_vectors(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear){
+    draw_region(a,p,t,rect,paint,affine,uv,clip,linear,1,NULL,0,0,NULL,0);
+}
+void s2_draw_samplers(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear,int vectors,SDL_GPUTexture *const *extra,int count,unsigned linear_bits){
+    if(count<1||count>4)return;
+    draw_region(a,p,t,rect,paint,affine,uv,clip,linear,vectors,extra,count,linear_bits,NULL,0);
+}
+int s2_draw_canvas_v2(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear,int vectors,SDL_GPUTexture *const *extra,int count,unsigned linear_bits,int repeat){
+    if(count<0||count>4)return 0;
+    SDL_GPUSampler *primary=canvas_sampler(a,repeat,linear);
+    if(!primary)return 0;
+    draw_region(a,p,t,rect,paint,affine,uv,clip,linear,vectors,extra,count,linear_bits,primary,1);
+    return 1;
+}
+void s2_draw_affine(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine){
+    const float uv[]={0,0,1,1};
+    const float clip[]={1,1,-1,-1};
+    s2_draw_region(a,p,t,rect,paint,affine,uv,clip,0);
+}
+SDL_GPUBuffer *s2_tiles(Host *a,const float *instances,int count){
+    const uint32_t size=8u*sizeof(float)*count;
+    SDL_GPUBufferCreateInfo info={.usage=SDL_GPU_BUFFERUSAGE_VERTEX,.size=size};
+    SDL_GPUBuffer *buffer=SDL_CreateGPUBuffer(a->gpu,&info);
+    if(!buffer)return NULL;
+    SDL_GPUTransferBufferCreateInfo upload={.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,.size=size};
+    SDL_GPUTransferBuffer *staging=SDL_CreateGPUTransferBuffer(a->gpu,&upload);
+    if(!staging)goto fail;
+    void *data=SDL_MapGPUTransferBuffer(a->gpu,staging,false);
+    if(!data)goto fail;
+    memcpy(data,instances,size);SDL_UnmapGPUTransferBuffer(a->gpu,staging);
+    SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(a->gpu);
+    if(!cmd)goto fail;
+    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTransferBufferLocation src={.transfer_buffer=staging,.offset=0};
+    SDL_GPUBufferRegion dst={.buffer=buffer,.offset=0,.size=size};
+    SDL_UploadToGPUBuffer(copy,&src,&dst,false);SDL_EndGPUCopyPass(copy);
+    if(!SDL_SubmitGPUCommandBuffer(cmd))goto fail;
+    SDL_ReleaseGPUTransferBuffer(a->gpu,staging);return buffer;
+fail:
+    if(staging)SDL_ReleaseGPUTransferBuffer(a->gpu,staging);
+    SDL_ReleaseGPUBuffer(a->gpu,buffer);return NULL;
+}
+void s2_free_tiles(Host *a,SDL_GPUBuffer *buffer){SDL_ReleaseGPUBuffer(a->gpu,buffer);}
+void s2_draw_tiles_v2(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *texture,SDL_GPUBuffer *buffer,int start,int count,const float *affine,const float *tint){
+    const float geo[]={a->width,a->height,affine[4],affine[5],affine[0],affine[1],affine[2],affine[3]};
+    const float paint[]={tint[0],tint[1],tint[2],tint[3],0,0,0,0,1,1,-1,-1};
+    SDL_GPUTextureSamplerBinding sampler={.texture=texture,.sampler=a->sampler};
+    SDL_GPUBufferBinding tiles={.buffer=buffer,.offset=8u*sizeof(float)*start};
+    SDL_BindGPUGraphicsPipeline(a->pass,p);
+    SDL_BindGPUFragmentSamplers(a->pass,0,&sampler,1);
+    SDL_BindGPUVertexBuffers(a->pass,0,&tiles,1);
+    SDL_PushGPUVertexUniformData(a->command,0,geo,sizeof geo);
+    SDL_PushGPUFragmentUniformData(a->command,0,paint,sizeof paint);
+    SDL_DrawGPUPrimitives(a->pass,6,count,0,0);
+}
+void s2_draw_solid(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *buffer,int start,int count,const float *affine,const float *tint){
+    const float geo[]={a->width,a->height,affine[4],affine[5],affine[0],affine[1],affine[2],affine[3]};
+    SDL_GPUBufferBinding binding={.buffer=buffer,.offset=8u*sizeof(float)*start};
+    SDL_BindGPUGraphicsPipeline(a->pass,p);SDL_BindGPUVertexBuffers(a->pass,0,&binding,1);
+    SDL_PushGPUVertexUniformData(a->command,0,geo,sizeof geo);
+    SDL_PushGPUFragmentUniformData(a->command,0,tint,4*sizeof(float));
+    SDL_DrawGPUPrimitives(a->pass,count,1,0,0);
+}
+int s2_end(Host *a,uint8_t *rgba){
+    SDL_EndGPURenderPass(a->pass);
+    if(rgba){
+        SDL_GPUTransferBufferCreateInfo info={.usage=SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,.size=4*a->width*a->height};
+        SDL_GPUTransferBuffer *buf=SDL_CreateGPUTransferBuffer(a->gpu,&info);
+        if(!buf){SDL_CancelGPUCommandBuffer(a->command);return 0;}
+        SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(a->command);
+        SDL_GPUTextureRegion src={.texture=a->target,.w=a->width,.h=a->height,.d=1};
+        SDL_GPUTextureTransferInfo dst={.transfer_buffer=buf,.pixels_per_row=a->width,.rows_per_layer=a->height};
+        SDL_DownloadFromGPUTexture(copy,&src,&dst);SDL_EndGPUCopyPass(copy);
+        SDL_GPUFence *fence=SDL_SubmitGPUCommandBufferAndAcquireFence(a->command);
+        int ok=fence && SDL_WaitForGPUFences(a->gpu,true,&fence,1);
+        if(ok){const void *p=SDL_MapGPUTransferBuffer(a->gpu,buf,false);if(p){memcpy(rgba,p,info.size);SDL_UnmapGPUTransferBuffer(a->gpu,buf);}else ok=0;}
+        if(fence)SDL_ReleaseGPUFence(a->gpu,fence);
+        SDL_ReleaseGPUTransferBuffer(a->gpu,buf);
+        return ok;
+    }
+    if(a->window){
+        SDL_GPUTexture *swap=NULL;uint32_t w,h;
+        if(!SDL_WaitAndAcquireGPUSwapchainTexture(a->command,a->window,&swap,&w,&h)){
+            SDL_CancelGPUCommandBuffer(a->command);return 0;
+        }
+        if(swap){
+            SDL_GPUBlitInfo b={.source={.texture=a->target,.w=a->width,.h=a->height},.destination={.texture=swap,.w=w,.h=h},
+                .load_op=SDL_GPU_LOADOP_DONT_CARE,.filter=SDL_GPU_FILTER_NEAREST};
+            SDL_BlitGPUTexture(a->command,&b);
+        }
+    }
+    return SDL_SubmitGPUCommandBuffer(a->command);
+}
+int s2_resize(Host *a,int w,int h){
+    if(w<1 || h<1 || w>4096 || h>4096)return 0;
+    if(a->width==(uint32_t)w && a->height==(uint32_t)h)return 1;
+    if(!SDL_WaitForGPUIdle(a->gpu))return 0;
+    SDL_GPUTexture *target=create_canvas_target(a->gpu,w,h);
+    if(!target)return 0;
+    if(a->target)SDL_ReleaseGPUTexture(a->gpu,a->target);
+    if(a->screen_snapshot){SDL_ReleaseGPUTexture(a->gpu,a->screen_snapshot);a->screen_snapshot=NULL;}
+    a->screen_captured=a->screen_mipped=a->screen_mips_ready=false;
+    a->target=target;a->width=w;a->height=h;return 1;
+}

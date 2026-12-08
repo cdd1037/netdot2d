@@ -1,0 +1,35 @@
+[gd_scene format=3]
+[ext_resource type="FontFile" path="res://assets/NetDot2D-CJK-Test.ttf" id="1"]
+[ext_resource type="Texture2D" path="res://assets/base.png" id="2"]
+[ext_resource type="Script" path="res://scripts/CanvasFontProbe.cs" id="3"]
+
+[node name="Root" type="Node2D"]
+script = ExtResource("3")
+
+[node name="World" type="Sprite2D" parent="."]
+position = Vector2(-6, 150)
+texture = ExtResource("2")
+centered = false
+
+[node name="Hud" type="CanvasLayer" parent="."]
+layer = 1
+
+[node name="Caption" type="Label" parent="Hud"]
+offset_left = 12.0
+offset_top = 12.0
+offset_right = 196.0
+offset_bottom = 128.0
+theme_override_fonts/font = ExtResource("1")
+theme_override_font_sizes/font_size = 24
+theme_override_constants/line_spacing = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+text = "你好，世界！欢迎来到中文菜单。"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="TestClick" type="Button" parent="Hud"]
+offset_left = 240.0
+offset_top = 22.0
+offset_right = 300.0
+offset_bottom = 66.0

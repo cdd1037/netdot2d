@@ -1,0 +1,97 @@
+using Godot;
+using NetDot2D.Runtime;
+
+internal static partial class UnitChecks
+{
+    private static void WindowCoordinates()
+    {
+        {
+            var before=CanvasSurface.Fit(new(true),320,200,352,200);
+            var after=CanvasSurface.Fit(new(true),320,200,704,400);
+            var oldPixels=WindowPixels.Measure(352,200,352,200);
+            var newPixels=WindowPixels.Measure(704,400,352,200);
+            var pointer=new Vector2(284,44);
+            Near(before.ToLogical(oldPixels.ToPixels(pointer)),new(268,44),"letterbox hit at 1x");
+            Near(after.ToLogical(newPixels.ToPixels(pointer)),new(268,44),"stationary pointer hit after 2x DPI");
+            Near(newPixels.ToPoints(after.Transform*new Vector2(268,44)),pointer,"IME and window coordinates invert draw position");
+            var scaleOnly=WindowPixels.Measure(704,400,528,320);
+            Near(after.ToLogical(scaleOnly.ToPixels(new(426,70.4f))),new(268,44),"nonuniform point scale with unchanged framebuffer");
+            var odd=CanvasSurface.Fit(new(true),320,200,705,400);
+            Near(odd.ToLogical(new(32,88)),new(-.5f,44),"last pixel of odd letterbox remains outside");
+            Near(odd.ToLogical(new(33,88)),new(0,44),"first viewport pixel at odd letterbox edge");
+        }
+        Console.WriteLine("PASS window points, fractional DPI, stationary cursor and odd letterbox edges");
+    }
+
+    private static void InputEdges(ActionState state)
+    {
+        Input.UseState(state);
+        var root=new Probe();
+        var loop=new FrameLoop(60);
+        Check(InputMap.HasAction("fire")&&InputMap.ActionGetDeadzone("go")==.2f,"map");
+        state.Key(68,68,true);
+        loop.Tick(root,state,1.0/120);  // Process only; fixed edge must remain pending.
+        Check(root.ProcessDown==1 && root.FixedDown==0 && Input.IsActionPressed("go"),"pending physics press");
+        loop.Tick(root,state,1.0/120);
+        Check(root.ProcessDown==1 && root.FixedDown==1,"fixed press consumed once");
+        state.Key(4194321,4194321,true);
+        state.Key(68,68,false);
+        loop.Tick(root,state,1.0/60);
+        Check(Input.IsActionPressed("go")&&root.ProcessUp==0&&root.FixedUp==0,"two bindings keep held");
+        state.Reset();                 // e.g. lost window focus.
+        loop.Tick(root,state,1.0/30);  // exactly 2 physics calls, one release edge.
+        Check(!Input.IsActionPressed("go")&&root.ProcessUp==1&&root.FixedUp==1&&root.FixedSteps==4,"reset and fixed cadence");
+        state.Mouse((int)MouseButton.Middle,true);
+        state.Mouse((int)MouseButton.Right,true);
+        state.Mouse((int)MouseButton.Right,false);
+        Check(Input.IsMouseButtonPressed(MouseButton.Middle)&&Input.GetMouseButtonMask()==MouseButtonMask.Middle,"raw mouse mask");
+        state.Reset();
+        Check(!Input.IsMouseButtonPressed(MouseButton.Middle)&&Input.GetMouseButtonMask()==0,"raw mouse reset");
+        state.Mouse(1,true);state.Mouse(1,false); // A short tap between frames retains both edges.
+        loop.Tick(root,state,1.0/120);
+        Check(root.FireTap==1 && root.FixedFireTap==0 && !Input.IsActionPressed("fire"),"idle short tap with no fixed tick");
+        loop.Tick(root,state,1.0/30);
+        Check(root.FireTap==1 && root.FixedFireTap==1 && root.FixedSteps==6,"tap persists for exactly one of two fixed ticks");
+        root.SetProcess(false);root.SetPhysicsProcess(false);
+        loop.Tick(root,state,1.0/60);
+        Check(root.FixedSteps==6 && root.Frames==6,"processing disabled");
+        Console.WriteLine("PASS input edges, multiple bindings, focus reset, short mouse tap and fixed cadence");
+        var routed=new InputEventKey{Pressed=true,PhysicalKeycode=Key.D,Keycode=Key.F,CtrlPressed=true};
+        Check(routed.IsActionPressed("go")&&!routed.IsActionPressed("go",exactMatch:true)
+              &&!routed.IsActionPressed("ui_cancel"),"action matches actual physical event and modifier exactness");
+        var repeat=new InputEventKey{Pressed=true,Keycode=Key.Enter,Echo=true};
+        Check(!repeat.IsActionPressed("ui_text_submit")&&repeat.IsActionPressed("ui_text_submit",allowEcho:true),
+            "project-independent default submit action respects echo");
+        Console.WriteLine("PASS event-specific input actions, modifiers and echo");
+    }
+
+    private static void WindowNotifications()
+    {
+        using(var windowTree=new SceneTree(_=>null))
+        {
+            var branch=new Node();windowTree.Start(branch);
+            var window=branch.GetWindow()!;
+            int sizes=0,closes=0;window.SizeChanged+=()=>sizes++;window.CloseRequested+=()=>closes++;
+            windowTree.ViewportSize=new(320,200);windowTree.ViewportSize=new(320,200);
+            windowTree.AutoAcceptQuit=false;window.RequestClose();
+            Check(sizes==1&&window.Size==new Vector2I(320,200)&&closes==1&&!windowTree.QuitRequested,"root logical resize and closable by request");
+            windowTree.AutoAcceptQuit=true;window.RequestClose();
+            Check(closes==2&&windowTree.QuitRequested,"opt-in root auto close");
+        }
+        Console.WriteLine("PASS root viewport drives Window size/close notifications");
+        using(var focusTree=new SceneTree(_=>null))
+        {
+            var log=new List<string>();
+            var parent=new NotificationProbe(what=>log.Add("parent:"+what));
+            var removed=new NotificationProbe(what=>log.Add("removed:"+what));
+            var attached=new NotificationProbe(what=>log.Add("child:"+what));
+            parent.AddChild(removed);parent.AddChild(attached);focusTree.Start(parent);
+            focusTree.NotifyApplicationFocus(true);
+            parent.RemoveChild(removed);
+            focusTree.NotifyApplicationFocus(false);
+            Check(log.SequenceEqual(new[]{"parent:2016","removed:2016","child:2016","parent:2017","child:2017"}),
+                "application focus propagates in tree order, excluding detached nodes");
+        }
+        Console.WriteLine("PASS application focus notification order and detachment");
+    }
+}

@@ -6,13 +6,15 @@ NetDot2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场�
 
 | 层 | 职责 |
 | --- | --- |
-| [GodotDemo](../GodotDemo) | 官方 Godot 工程和例子；`Export.tscn` 展开场景继承与实例、读取已导入资源，生成资源包和 C# 绑定。 |
-| [Contract](../Contract) | 场景、纹理、文字、音频、动画和着色器的数据契约；运行器读取 v7 包。 |
-| [Compatibility](../Compatibility) | 不依赖 SDL 的 Godot C# API 子集；节点、输入、布局、资源、时间与游戏语义。 |
-| [Runner](../Runner) | 消费导出包，绑定游戏 C#，运行帧循环与 SDL 渲染／音频。 |
-| [Native](../Native) | SDL3 GPU/Vulkan、设备音频、FreeType/HarfBuzz 和可选图片解码接口。 |
-| [SourceGenerators](../SourceGenerators) | 游戏 C# 的 `[Signal]` 编译期绑定；官方工程仍使用自己的生成器。 |
-| [Tools](../Tools) | 平台构建、外置着色器离线编译和针对外部游戏的发布配置。 |
+| [samples](../samples) | 官方 Godot 工程和例子；`export/Export.tscn` 调用同目录的导出模块，展开场景继承与实例、读取已导入资源，生成资源包和 C# 绑定。 |
+| [src/Contract](../src/Contract) | 场景、纹理、文字、音频、动画和着色器的数据契约；运行器读取 v7 包。 |
+| [src/Compatibility](../src/Compatibility) | 不依赖 SDL 的 Godot C# API 子集。按场景、画布、控件、输入、资源、动画和音频组织；公开命名空间仍是 `Godot`。 |
+| [src/Runtime](../src/Runtime) | 场景绑定、渲染、输入、平台和音频各自分组；现场帧循环在 `PlayerHost`，离屏截图与探针在 `Diagnostics/`。 |
+| [src/native](../src/native) | SDL3 GPU/Vulkan、窗口／输入、音频、字体与图片接口。GPU 和窗口各有实现文件，共用私有宿主状态并编入一个桥。 |
+| [src/SourceGenerators](../src/SourceGenerators) | 游戏 C# 的 `[Signal]` 编译期绑定和场景节点工厂；官方工程仍使用自己的生成器。 |
+| [tools](../tools) | 构建、原生依赖与离线着色器编译。 |
+
+`Contract` 是导出器和运行器共享的数据定义；两端使用同一个包版本。`Compatibility` 只定义游戏可见的行为，实际设备资源由运行器管理。主窗口、原生子窗和离屏画布共享 GPU 设备；绘制或处理子窗事件时切换当前画布，退出时恢复。
 
 ## 兼容范围
 

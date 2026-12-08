@@ -1,0 +1,32 @@
+#ifndef NETDOT2D_HOST_H
+#define NETDOT2D_HOST_H
+
+#include <SDL3/SDL.h>
+#include <stdint.h>
+
+// Private state shared by the GPU and SDL window/input implementation.
+typedef struct {
+    SDL_GPUDevice *gpu;
+    bool shared_device,transparent_target;
+    SDL_Window *window;
+    SDL_GPUTexture *target,*screen_snapshot;
+    SDL_GPUSampler *sampler,*linear_sampler,*screen_mip_samplers[2];
+    SDL_GPUSampler *repeating[2][2]; /* [repeat/mirror][nearest/linear] */
+    uint64_t epoch;
+    float canvas_time;
+    bool screen_captured,screen_mipped,screen_mips_ready,scissor_set;
+    SDL_Rect scissor;
+    SDL_GPUCommandBuffer *command;
+    SDL_GPURenderPass *pass;
+    uint32_t width,height;
+    bool claimed;
+    SDL_Keymod mods;
+    SDL_Cursor *standard_cursor[17],*custom_cursor[17];
+    int cursor_shape;
+} Host;
+
+void destroy_window(Host *h);
+int s2_window_write(Host *h,int operation,int a,int b);
+void s2_window_read(Host *h,int *state);
+
+#endif

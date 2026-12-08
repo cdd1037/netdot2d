@@ -1,0 +1,33 @@
+using Godot;
+
+UnitChecks.Run();
+
+internal static partial class UnitChecks
+{
+    public static void Run()
+    {
+        CleanupCheck.Run();
+        var state=new ActionState([new("go",.2f,[new(1,68),new(0,4194321)]),new("fire",.2f,[new(2,1)])]);
+        WindowCoordinates();
+        ThemeScopesAndSlider();
+        InputEdges(state);
+        ProcessOrder(state);
+        CameraTransforms(state);
+        TweensAndTime(state);
+        ScrollClips();
+        ImagesAndRetainedDraw();
+        ScriptGeometry();
+        AtlasRegions();
+        WindowNotifications();
+        WidgetsAndLayout();
+        ShaderParameters();
+        RichTextAndAdvancedWidgets(state);
+        FrameWaiters();
+        DialogModality();
+        LocalAndNativeDialogPaths();
+    }
+
+    static void Near(Vector2 actual,Vector2 expected,string what)=>
+        Check(MathF.Abs(actual.X-expected.X)<.0001f&&MathF.Abs(actual.Y-expected.Y)<.0001f,what);
+    static void Check(bool ok,string what){if(!ok)throw new InvalidOperationException(what);}
+}
