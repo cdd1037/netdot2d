@@ -1,0 +1,50 @@
+namespace NetDot2D.Cli;
+
+internal static class Program
+{
+    private const string Help = """
+        NetDot2D development tool
+          build [full|silent|core] [OUTPUT|-] [aot|jit]
+          export PROJECT_DIR res://Scene.tscn OUTPUT [EXTRA ...]
+          shaders PACK_DIR
+          native bridge SDL_BUILD OUTPUT [audio] [text] [mp3] [jpeg] [webp] [svg]
+          native sdl SDL_SOURCE BUILD_DIR [audio]
+          check [unit|smoke|release|list [MODULE]|probe NAME [ARG ...]]
+        """;
+
+    public static async Task<int> Main(string[] args)
+    {
+        if (args is [] || args[0] is "-h" or "--help")
+        {
+            Console.WriteLine(Help);
+            return 0;
+        }
+        using var cancel = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancel.Cancel(); };
+        try
+        {
+            var tool = new Workspace(Workspace.FindRoot(), cancel.Token);
+            var rest = args[1..];
+            return args[0] switch
+            {
+                "build" => await tool.BuildCommand(rest),
+                "export" when rest.Length >= 3 => await tool.Export(rest[0], rest[1], rest[2], rest[3..]),
+                "shaders" when rest.Length == 1 => tool.Shaders(Path.GetFullPath(rest[0])),
+                "native" => await tool.NativeCommand(rest),
+                "check" => await tool.Check(rest),
+                _ => throw new UsageException(Help)
+            };
+        }
+        catch (UsageException e) { Console.Error.WriteLine(e.Message); return 2; }
+        catch (OperationCanceledException) { Console.Error.WriteLine("Cancelled."); return 130; }
+        catch (ToolException e) { Console.Error.WriteLine(e.Message); return e.ExitCode; }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ArgumentException)
+        { Console.Error.WriteLine(e.Message); return 1; }
+    }
+}
+
+internal sealed class UsageException(string message) : Exception(message);
+internal sealed class ToolException(string message, int exitCode = 1) : Exception(message)
+{
+    public int ExitCode { get; } = exitCode;
+}

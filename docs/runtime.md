@@ -66,7 +66,7 @@ Camera2D 的位置平滑只在选定的回调中推进一次，查询画布坐�
 
 现阶段桌面渲染只推荐 Vulkan，已验证目标为 Linux x64／X11。Metal 和 D3D12 暂不接入，后续按平台需求再评估。
 
-外置 `canvas_item` 着色器在导出后经 shaderc 离线编译为 Vulkan SPIR-V。运行时加载已编译的着色器、创建管线并绑定参数；默认发布包不携带编译工具。支持顶点变换、片元、UV／COLOR／TIME、向量与标量 uniform、额外片元采样器，以及同一帧中共享的第一次屏幕拷贝。支持节点上序列化的外置 ShaderMaterial 和 C# 中参数更新。着色器语言仍为子集，不支持灯光或顶点纹理采样。
+外置 `canvas_item` 着色器由 .NET CLI 转成 GLSL，再调用 shaderc 离线编译为 Vulkan SPIR-V。运行时加载已编译的着色器、创建管线并绑定参数；默认发布包不携带编译工具。支持顶点变换、片元、UV／COLOR／TIME、向量与标量 uniform、额外片元采样器，以及同一帧中共享的第一次屏幕拷贝。支持节点上序列化的外置 ShaderMaterial 和 C# 中参数更新。着色器语言仍为子集，不支持灯光或顶点纹理采样。
 
 同一视口内，默认所有读屏效果共享首个 `hint_screen_texture` 的快照。`BackBufferCopy` 可在节点绘制顺序中刷新整幅画面或指定矩形，后续效果读取更新后的画面。矩形按画布变换后的像素外接矩形裁到视口；读取复制范围外的像素不保证结果。读屏 sampler 支持 `filter_nearest_mipmap`、`filter_linear_mipmap` 和片元阶段的 `textureLod`；GPU 在需要时才生成屏幕 mip 链，每次显式刷新后重新生成。模糊使用 SDL GPU 标准降采样，不复刻 Godot 的模糊权重；普通素材贴图仍不生成 mipmap。
 
@@ -116,7 +116,7 @@ MP3 开启时使用 Godot 4.8 RC2 随附的 dr_mp3 0.7.4，保留其许可证；
 
 ### 正式跨平台发布前：原生依赖改造
 
-图形、文字、音频和图片使用一个 `libnetdot2d.so`。SDL3 维持独立的 `libSDL3.so.0`。Linux 发布默认使用 `NETDOT2D_NATIVE_DEPS=static`，把选用的 FreeType、HarfBuzz、Brotli、libpng、zlib 及可选 JPEG、WebP、ThorVG 编到桥里；音频编解码器也随功能编入。上述源文件均启用 full LTO，在单次 native 链接中优化，不跨 SDL 或托管边界。保留 `NETDOT2D_NATIVE_DEPS=system` 是为了本地构建和定向对照；仅改 C# 时复用已编译的桥。SDL、系统 C 运行库和 Vulkan 驱动的部署条件不变。
+图形、文字、音频和图片使用一个 `libnetdot2d.so`。SDL3 维持独立的 `libSDL3.so.0`。Linux 发布默认使用 `NETDOT2D_NATIVE_DEPS=static`，把选用的 FreeType、HarfBuzz、Brotli、libpng、zlib 及可选 JPEG、WebP、ThorVG 编到桥里；音频编解码器也随功能编入。CMake 按锁定的 Godot 源码清单编译所选依赖，日常原生构建不调用 Python。上述源文件均启用 full LTO，在单次 native 链接中优化，不跨 SDL 或托管边界。保留 `NETDOT2D_NATIVE_DEPS=system` 是为了本地构建和定向对照；仅改 C# 时复用已编译的桥。SDL、系统 C 运行库和 Vulkan 驱动的部署条件不变。
 
 SDL3、JPEG／WebP、可选 dr_mp3 等其他原生依赖也按目标系统和 CPU 架构逐项核对：只依赖系统公开、稳定的接口；其余明确由包管理器安装、随包提供或静态纳入桥接层。锁定依赖版本和构建选项，保留分发所需的许可文件。发布前在未安装开发工具和第三方库的目标系统上检查实际动态依赖，运行对应功能的用例（文字至少覆盖 CJK、字体回退和测量），并实测发布体积，不把静态链接预设为一定更小。
 

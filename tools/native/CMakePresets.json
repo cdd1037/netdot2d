@@ -1,0 +1,16 @@
+{
+  "version": 5,
+  "configurePresets": [
+    {
+      "name": "linux-release",
+      "displayName": "Linux SDL3/Vulkan bridge",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/../../.netdot2d-cache/native/linux-release",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "linux-release", "configurePreset": "linux-release" }
+  ]
+}

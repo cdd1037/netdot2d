@@ -34,24 +34,20 @@ check_export() {
 }
 
 check_compile_pack() {
-    python3 "$check_root/tools/shaders/compile.py" "$1"
+    dotnet run --project "$check_root/tools/NetDot2D.Cli" -- shaders "$1"
 }
 
 check_build_bridge() {
-    local dir="$1" text=OFF audio=OFF jpeg=OFF webp=OFF
+    local dir="$1"
     shift
-    for kind in "$@"; do
-        case "$kind" in
-            text) text=ON ;;
-            audio) audio=ON ;;
-            jpeg) jpeg=ON ;;
-            webp) webp=ON ;;
-            *) echo "Unknown bridge feature: $kind" >&2; return 2 ;;
-        esac
+    local features=("$@")
+    local option
+    for option in mp3 svg; do
+        local switch="NETDOT2D_${option^^}"
+        if [[ "${!switch:-OFF}" == ON ]]; then features+=("$option"); fi
     done
-    mkdir -p "$dir"
-    NETDOT2D_TEXT="$text" NETDOT2D_AUDIO="$audio" NETDOT2D_JPEG="$jpeg" NETDOT2D_WEBP="$webp" \
-        "$check_root/tools/native/build-native-bridge.sh" "$dir/libnetdot2d.so" "$SDL_BUILD_AUDIO"
+    NETDOT2D_NATIVE_DEPS="${NETDOT2D_NATIVE_DEPS:-system}" dotnet run \
+        --project "$check_root/tools/NetDot2D.Cli" -- native bridge "$SDL_BUILD_AUDIO" "$dir" "${features[@]}"
 }
 
 check_jit() {

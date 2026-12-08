@@ -20,7 +20,7 @@ for mode in full scene; do
 done
 dotnet run --project "$w/inspect/Inspect.csproj" -- "$w/full" "$w/scene"
 if [[ "${NETDOT2D_PROFILE_RENDER:-0}" == "1" ]]; then
-    python3 "$here/../../../tools/shaders/compile.py" "$w/pack"
+    dotnet run --project "$here/../../../tools/NetDot2D.Cli" -- shaders "$w/pack"
     for mode in full scene; do
         timeout 25 "$w/$mode/NetDot2D.Runtime" "$w/pack" "$w/$mode.ppm" | tee "$w/$mode.run"
         grep -Fq 'PASS programmatic control and packed nested option' "$w/$mode.run"

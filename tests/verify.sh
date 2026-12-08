@@ -3,18 +3,9 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 : "${GODOT:?Official Godot 4.8 RC2 .NET}"
-if [[ "${1:-dev}" == dev ]]; then
-    "$here/build.sh" full "" jit
-    d="$here/.netdot2d-cache/full/run"
-    SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LD_LIBRARY_PATH="$d${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-      "$d/netdot2d" "$d/pack" "$d/dev.ppm" --text >/dev/null
-    echo "Development smoke passed (JIT, one profile)"
-    exit
-fi
-[[ "$1" == release ]] || { echo "Usage: $0 [dev|release]" >&2; exit 2; }
 w="$(mktemp -d)"; echo "Evidence: $w"
 work="$w/authoring"
-NETDOT2D_BUILD_WORKSPACE="$work" "$here/build.sh" full "$w/release" | tee "$w/build.log"
+NETDOT2D_BUILD_WORKSPACE="$work" dotnet run --project "$here/tools/NetDot2D.Cli" -- build full "$w/release" aot | tee "$w/build.log"
 project="$work/GodotDemo"
 export LIBGL_ALWAYS_SOFTWARE=1
 timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy \
