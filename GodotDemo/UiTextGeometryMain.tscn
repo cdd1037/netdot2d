@@ -1,0 +1,30 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://UiTextGeometryProbe.cs" id="1"]
+[ext_resource type="FontFile" path="res://assets/NetDot2D-CJK-Test.ttf" id="2"]
+
+[sub_resource type="StyleBoxFlat" id="Normal"]
+bg_color = Color(0.125, 0.25, 0.25, 1)
+content_margin_left = 11.0
+content_margin_top = 7.0
+content_margin_right = 13.0
+content_margin_bottom = 3.0
+
+[sub_resource type="StyleBoxFlat" id="ReadOnly"]
+bg_color = Color(0.25, 0.125, 0.25, 1)
+content_margin_left = 19.0
+content_margin_top = 13.0
+content_margin_right = 17.0
+content_margin_bottom = 7.0
+
+[sub_resource type="Theme" id="Fixture"]
+default_font = ExtResource("2")
+default_font_size = 24
+TextEdit/styles/normal = SubResource("Normal")
+TextEdit/styles/read_only = SubResource("ReadOnly")
+TextEdit/constants/line_spacing = 0
+TextEdit/colors/font_color = Color(1, 1, 1, 1)
+TextEdit/colors/font_readonly_color = Color(1, 1, 1, 1)
+
+[node name="Root" type="Control"]
+theme = SubResource("Fixture")
+script = ExtResource("1")

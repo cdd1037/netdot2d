@@ -35,9 +35,11 @@ public class TextEdit:Control,ITextInputControl
         int at=HasPreedit?Math.Min(_caret,_anchor):_caret;
         int row=Locate(rows,at);
         float h=RowHeight(font);
-        float x=Padding+Width(font,rows[row].Start,at)-_horizontal;
+        var content=ContentBox();
+        float x=content.Position.X+Width(font,rows[row].Start,at)-_horizontal;
         if(HasPreedit&&font is not null)x+=_preedit.CursorWidth(font,FontSize);
-        return new(Math.Clamp(x,0,Size.X),Math.Clamp(Padding+(row-_top)*h,0,Size.Y),1,h);
+        return new(Math.Clamp(x,content.Position.X,content.End.X),
+            Math.Clamp(content.Position.Y+(row-_top)*h,content.Position.Y,content.End.Y),CaretWidth,h);
     }
     private record struct Span(int Start,int End);
     private record struct Edit(int Start,string Removed,string Added,int Caret,int Anchor);
@@ -64,7 +66,7 @@ public class TextEdit:Control,ITextInputControl
         }
     }
     public string PlaceholderText {get=>_placeholder;set{_placeholder=Normalize(value);QueueRedraw();}}
-    public bool Editable {get=>_editable;set{_editable=value;QueueRedraw();}}
+    public bool Editable {get=>_editable;set{if(_editable!=value){_editable=value;InvalidateLayout();QueueRedraw();}}}
     public LineWrappingMode WrapMode {get=>_wrap;set{if(_wrap!=value){_wrap=value;_horizontal=0;InvalidateRows();}}}
     public event Action? TextChanged,TextSet;
     public int GetLineCount()=>Lines().Count;
@@ -96,8 +98,17 @@ public class TextEdit:Control,ITextInputControl
         if(text.Length>0)ReplaceSelection(Normalize(text));
     }
     private int FontSize=>Math.Clamp(GetThemeFontSize("font_size"),6,128);
-    private float ContentWidth=>MathF.Max(1,Size.X-12);
-    private const float Padding=6;
+    private StyleBox? ContentStyle=>FindStyleBox(Editable?"normal":"read_only");
+    private Rect2 ContentBox()
+    {
+        var style=ContentStyle;
+        var start=style?.GetOffset()??new Vector2(6,6);
+        var margins=style?.GetMinimumSize()??new Vector2(12,12);
+        return new(start,new Vector2(MathF.Max(0,Size.X-margins.X),MathF.Max(0,Size.Y-margins.Y)));
+    }
+    private float ContentWidth=>MathF.Max(1,ContentBox().Size.X);
+    private float ContentHeight=>ContentBox().Size.Y;
+    private int CaretWidth=>Math.Max(1,FindThemeConstant("caret_width")??1);
     private static string Normalize(string? s)=>(s??"").Replace("\r\n","\n",StringComparison.Ordinal).Replace('\r','\n').Replace("\0","");
     private static int CountRunes(ReadOnlySpan<char> text){int count=0;foreach(var rune in text.EnumerateRunes())count++;return count;}
     private int ToIndex(int line,int column)
@@ -209,12 +220,12 @@ public class TextEdit:Control,ITextInputControl
     private void ShowCaret()
     {
         var font=FindThemeFont();var rows=Rows(font);
-        int row=Locate(rows,_caret),visible=Math.Max(1,(int)((Size.Y-2*Padding)/RowHeight(font)));
+        int row=Locate(rows,_caret),visible=Math.Max(1,(int)(ContentHeight/RowHeight(font)));
         if(row<_top)_top=row;else if(row>=_top+visible)_top=row-visible+1;
         if(_wrap==LineWrappingMode.None)
         {
             float x=Width(font,rows[row].Start,_caret);
-            _horizontal=Math.Clamp(_horizontal,MathF.Max(0,x-ContentWidth+1),x);
+            _horizontal=Math.Clamp(_horizontal,MathF.Min(x,MathF.Max(0,x-ContentWidth+CaretWidth)),x);
         }
     }
 
@@ -280,8 +291,9 @@ public class TextEdit:Control,ITextInputControl
     private int Pointer(Vector2 point)
     {
         var font=FindThemeFont();var rows=Rows(font);
-        int row=Math.Clamp(_top+(int)MathF.Floor((point.Y-Padding)/RowHeight(font)),0,rows.Count-1);
-        return OffsetAt(font,rows[row],point.X-Padding+_horizontal);
+        var local=point-ContentBox().Position;
+        int row=Math.Clamp(_top+(int)MathF.Floor(local.Y/RowHeight(font)),0,rows.Count-1);
+        return OffsetAt(font,rows[row],local.X+_horizontal);
     }
     public bool EditKey(InputEventKey key)
     {
@@ -333,7 +345,7 @@ public class TextEdit:Control,ITextInputControl
             {
                 SetCaret(key.Keycode==Key.Home?rows[row].Start:rows[row].End,key.ShiftPressed);return true;
             }
-            int delta=key.Keycode is Key.Pageup or Key.Pagedown?Math.Max(1,(int)((Size.Y-2*Padding)/RowHeight(font))):1;
+            int delta=key.Keycode is Key.Pageup or Key.Pagedown?Math.Max(1,(int)(ContentHeight/RowHeight(font))):1;
             if(key.Keycode is Key.Up or Key.Pageup)delta=-delta;
             if(float.IsNaN(_goalX))_goalX=Width(font,rows[row].Start,_caret);
             SetCaret(OffsetAt(font,rows[Math.Clamp(row+delta,0,rows.Count-1)],_goalX),key.ShiftPressed,keepGoal:true);
@@ -346,30 +358,32 @@ public class TextEdit:Control,ITextInputControl
     internal override void DrawBuiltIn()
     {
         var area=new Rect2(Vector2.Zero,Size);
-        if(FindStyleBox(Editable?"normal":"read_only") is {} panel)DrawStyleBox(panel,area);
+        if(ContentStyle is {} panel)DrawStyleBox(panel,area);
         else DrawRect(area,new Color(.14f,.14f,.17f));
         if(HasFocus()&&FindStyleBox("focus") is {} focus)DrawStyleBox(focus,area);
         if(FindThemeFont() is not {} font)return;
         int point=FontSize;float h=RowHeight(font);
+        var content=ContentBox();
+        float left=content.Position.X,top=content.Position.Y,limit=content.End.X;
         var rows=Rows(font);int caretRow=Locate(rows,_caret);
         int first=Math.Clamp(_top,0,rows.Count-1);
-        int count=Math.Min(rows.Count-first,Math.Max(1,(int)MathF.Ceiling((Size.Y-2*Padding)/h)+1));
+        int count=Math.Min(rows.Count-first,Math.Max(1,(int)MathF.Ceiling(content.Size.Y/h)+1));
         int selectStart=Math.Min(_caret,_anchor),selectEnd=Math.Max(_caret,_anchor);
         var paint=GetThemeColor(Editable?"font_color":"font_readonly_color");
         for(int i=0;i<count;i++)
         {
-            int n=first+i;var row=rows[n];float y=Padding+i*h;
+            int n=first+i;var row=rows[n];float y=top+i*h;
             int start=_horizontal>0?OffsetAt(font,row,_horizontal):row.Start;
             if(start>row.Start&&Width(font,row.Start,start)>_horizontal)start=Previous(start);
-            float x=Padding+Width(font,row.Start,start)-_horizontal;
-            int end=OffsetAt(font,new Span(start,row.End),ContentWidth+Math.Max(0,Padding-x));
+            float x=left+Width(font,row.Start,start)-_horizontal;
+            int end=OffsetAt(font,new Span(start,row.End),content.Size.X+Math.Max(0,left-x));
             if(end<row.End)end=Next(end,row.End);
             end=Math.Min(end,start+768);if(end<row.End&&char.IsLowSurrogate(_text[end]))end--;
             if(HasFocus()&&Editable&&HasPreedit&&n==Locate(rows,selectStart)&&selectStart>=start&&selectStart<=end)
             {
-                float before=x+Width(font,start,selectStart),limit=Size.X-Padding;
+                float before=x+Width(font,start,selectStart);
                 if(start<selectStart)DrawString(font,new(x,y+font.GetAscent(point)),_text[start..selectStart].Replace("\t","    "),fontSize:point,modulate:paint);
-                _preedit.Paint(this,font,point,new(before,y),h,limit-before);
+                _preedit.Paint(this,font,point,new(before,y),h,limit-before,CaretWidth);
                 int suffix=Math.Clamp(selectEnd,selectStart,end);
                 float after=before+font.GetStringSize(_preedit.Value,fontSize:point).X;
                 if(after<limit&&suffix<end)DrawString(font,new(after,y+font.GetAscent(point)),_text[suffix..end].Replace("\t","    "),width:limit-after,fontSize:point,modulate:paint);
@@ -383,10 +397,10 @@ public class TextEdit:Control,ITextInputControl
             }
             if(start<end)DrawString(font,new(x,y+font.GetAscent(point)),_text[start..end].Replace("\t","    "),fontSize:point,modulate:paint);
             if(HasFocus()&&Editable&&!HasPreedit&&n==caretRow&&_caret>=start&&_caret<=end)
-                DrawRect(new(x+Width(font,start,_caret),y,1,h),GetThemeColor("caret_color"));
+                DrawRect(new(x+Width(font,start,_caret),y,CaretWidth,h),GetThemeColor("caret_color"));
         }
         if(!HasPreedit&&_text.Length==0&&_placeholder.Length>0)
-            DrawString(font,new(Padding,Padding+font.GetAscent(point)),_placeholder.Split('\n')[0],width:ContentWidth,fontSize:point,
+            DrawString(font,new(left,top+font.GetAscent(point)),_placeholder.Split('\n')[0],width:ContentWidth,fontSize:point,
                 modulate:FindThemeColor("font_placeholder_color")??new Color(.6f,.6f,.6f));
     }
 }

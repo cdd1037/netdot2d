@@ -23,7 +23,7 @@ internal readonly record struct TextPreedit(string Value,int Cursor,int Selectio
         return at;
     }
     public float CursorWidth(Font font,int size)=>font.GetStringSize(Value[..Cursor],fontSize:size).X;
-    public void Paint(Control control,Font font,int size,Vector2 position,float height,float maxWidth)
+    public void Paint(Control control,Font font,int size,Vector2 position,float height,float maxWidth,float caretWidth=1)
     {
         if(maxWidth<=0)return;
         float Width(string value)=>font.GetStringSize(value,fontSize:size).X;
@@ -35,6 +35,6 @@ internal readonly record struct TextPreedit(string Value,int Cursor,int Selectio
         var color=control.GetThemeColor("font_color");
         control.DrawString(font,position+new Vector2(0,font.GetAscent(size)),Value,width:maxWidth,fontSize:size,modulate:color);
         control.DrawRect(new(position.X,position.Y+height-1,width,1),color);
-        control.DrawRect(new(position.X+cursor,position.Y,1,height),control.GetThemeColor("caret_color"));
+        control.DrawRect(new(position.X+cursor,position.Y,caretWidth,height),control.GetThemeColor("caret_color"));
     }
 }

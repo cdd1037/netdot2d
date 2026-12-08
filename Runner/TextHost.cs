@@ -100,6 +100,9 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
     {
         switch(control)
         {
+            case LineEdit line:
+                line.CaptionFont=BoundFont(record.Font,record.ResourcePath??"",OpenFont(record.Font,record.Size),record.ProjectDefault);
+                break;
             case Button b:BindText(b,record,()=>b.Text,()=>0,()=>(int)b.Alignment,()=>1,()=>b is CheckBox?21:3);break;
             case ProgressBar bar:BindText(bar,record,()=>bar.ShowPercentage&&!bar.Indeterminate?Math.Round((bar.MaxValue==bar.MinValue?1:bar.Ratio)*100,MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)+"%":"",()=>0,()=>1,()=>1,()=>0);break;
         }

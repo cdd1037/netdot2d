@@ -63,16 +63,18 @@ public class TabContainer:Container
     private string State(Control page,int index)=>_disabled.Contains(page)?"tab_disabled":page==_current?
         "tab_selected":_hover==index?"tab_hovered":"tab_unselected";
     internal StyleBox? Body=>FindStyleBox("panel");
+    private StyleBox? HeaderBackground=>FindStyleBox("tabbar_background");
     internal float HeaderHeight
     {
         get
         {
             if(!TabsVisible||GetTabCount()==0)return 0;
             int px=GetThemeFontSize("font_size");
-            float text=FindThemeFont()?.GetHeight(px)??px;
+            var pages=Pages;
+            float text=pages.Any(page=>Title(page).Length>0)?FindThemeFont()?.GetHeight(px)??px:0;
             float margins=0;
             foreach(string state in HeaderStates)margins=Math.Max(margins,FindStyleBox(state)?.GetMinimumSize().Y??8);
-            var bar=FindStyleBox("tabbar_background")?.GetMinimumSize()??default;
+            var bar=HeaderBackground?.GetMinimumSize()??default;
             return MathF.Ceiling(text+margins+bar.Y);
         }
     }
@@ -80,13 +82,23 @@ public class TabContainer:Container
     private Rect2[] HeaderRectangles(Control[] pages)
     {
         var rectangles=new Rect2[pages.Length];float height=HeaderHeight;if(height<=0)return rectangles;
-        var font=FindThemeFont();int px=GetThemeFontSize("font_size");float x=GetThemeConstant("side_margin");
+        var font=FindThemeFont();int px=GetThemeFontSize("font_size");
+        var background=HeaderBackground;
+        float y=background?.GetMargin(Side.Top)??0;
+        height=MathF.Max(0,height-y-(background?.GetMargin(Side.Bottom)??0));
+        float x=(background?.GetMargin(Side.Left)??0)+GetThemeConstant("side_margin");
+        float right=Size.X-(background?.GetMargin(Side.Right)??0);
+        int separation=GetThemeConstant("tab_separation");
         for(int i=0;i<pages.Length;i++)
         {
             string title=Title(pages[i]);
-            var style=FindStyleBox(State(pages[i],i));
-            float width=MathF.Ceiling((font?.GetStringSize(title,fontSize:px).X??title.Length*8)+(style?.GetMinimumSize().X??20));
-            rectangles[i]=new(x,0,width,height);x+=width;
+            float margin=pages[i]==_current||_disabled.Contains(pages[i])?
+                FindStyleBox(State(pages[i],i))?.GetMinimumSize().X??20:
+                MathF.Max(FindStyleBox("tab_unselected")?.GetMinimumSize().X??20,
+                    FindStyleBox("tab_hovered")?.GetMinimumSize().X??0);
+            float width=MathF.Ceiling((font?.GetStringSize(title,fontSize:px).X??title.Length*8)+margin);
+            rectangles[i]=new(x,y,MathF.Max(0,MathF.Min(width,right-x)),height);
+            x+=width+separation;
         }
         return rectangles;
     }
@@ -116,13 +128,13 @@ public class TabContainer:Container
         if(Body is {} styleBody)DrawStyleBox(styleBody,body);
         else DrawRect(body,new Color(.14f,.14f,.17f));
         if(!TabsVisible)return;
+        if(height>0&&HeaderBackground is {} bar)DrawStyleBox(bar,new(0,0,Size.X,height));
         var font=FindThemeFont();int px=GetThemeFontSize("font_size");
         var rectangles=HeaderRectangles(pages);
         for(int i=0;i<pages.Length;i++)
         {
             var r=rectangles[i];
-            if(r.Position.X>=Size.X)break;
-            r=r with{Size=new Vector2(Math.Min(r.Size.X,Size.X-r.Position.X),r.Size.Y)};
+            if(!r.HasArea())continue;
             var state=State(pages[i],i);
             var style=FindStyleBox(state);
             if(style is not null)DrawStyleBox(style,r);

@@ -15,7 +15,12 @@ case "${1:-camera}" in
     ui-state) scene=UiStateMain; tag=STATE ;;
     ui-layout-theme) scene=UiLayoutThemeMain; tag=LAYOUT ;;
     ui-scroll-gap) scene=UiScrollGapMain; tag=GAP ;;
-    *) echo "Usage: $0 [camera|tiles|tile-animation|ui-theme|ui-state|ui-layout-theme|ui-scroll-gap]" >&2; exit 2 ;;
+    ui-tab-theme) scene=UiTabThemeMain; tag=TABS ;;
+    ui-option-theme) scene=UiOptionThemeMain; tag=OPTION ;;
+    ui-line-geometry) scene=UiLineGeometryMain; tag=LINEBOX ;;
+    ui-text-geometry) scene=UiTextGeometryMain; tag=TEXTBOX ;;
+    ui-menu-rows) scene=UiMenuRowsMain; tag=MENU ;;
+    *) echo "Usage: $0 [camera|tiles|tile-animation|ui-theme|ui-state|ui-layout-theme|ui-scroll-gap|ui-tab-theme|ui-option-theme|ui-line-geometry|ui-text-geometry|ui-menu-rows]" >&2; exit 2 ;;
 esac
 w="$(mktemp -d)"
 echo "$scene evidence: $w"
@@ -31,7 +36,7 @@ if [[ "$tag" == TILE ]]; then
     grep 'only orthogonal TileSet grids are supported' "$w/unsupported.log"
 fi
 check_build_gpu "$w/libnetdot2d_gpu.so"
-if [[ "$tag" == THEME || "$tag" == STATE || "$tag" == LAYOUT || "$tag" == GAP ]]; then
+if [[ "$tag" == THEME || "$tag" == STATE || "$tag" == LAYOUT || "$tag" == GAP || "$tag" == TABS || "$tag" == OPTION || "$tag" == LINEBOX || "$tag" == TEXTBOX || "$tag" == MENU ]]; then
     check_build_text "$w/libnetdot2d_text.so"
     check_jit "$w" -p:NetDot2DText=true
 else
@@ -75,6 +80,15 @@ if [[ "$tag" == LAYOUT ]]; then
 elif [[ "$tag" == GAP ]]; then
     jit_args=(--scenes -- 16)
     reference_args=(16)
+elif [[ "$tag" == TABS ]]; then
+    jit_args=(--scenes -- 9)
+    reference_args=(9)
+elif [[ "$tag" == OPTION ]]; then
+    jit_args=(--scenes -- 7)
+    reference_args=(7)
+elif [[ "$tag" == MENU ]]; then
+    jit_args=(--scenes -- 8)
+    reference_args=(8)
 fi
 SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/jit.ppm" "${jit_args[@]}" >"$w/jit.log"
@@ -89,10 +103,56 @@ w = Path(sys.argv[1])
 tag = sys.argv[2]
 a, b = (Image.open(w / name).convert('RGB') for name in ('official.png','jit.ppm'))
 assert a.size == b.size == (320, 200)
-assert not ImageChops.difference(a, b).getbbox(), "different RGB pixels"
+if tag not in ('LINEBOX','TEXTBOX','MENU'):
+    assert not ImageChops.difference(a, b).getbbox(), "different RGB pixels"
 lines = sum(line.startswith(tag + ' ') for line in (w / 'jit.log').read_text().splitlines())
-if tag == 'GAP':
+if tag == 'MENU':
+    assert lines == 2
+    crop=b.crop((52,40,205,153))
+    colors=crop.getcolors(10000)
+    assert colors and dict((color,count) for count,color in colors).get((255,0,255),0)>300, "themed separator missing"
+    assert any(r>240 and g<40 and 45<b<90 for _,(r,g,b) in colors), "themed check glyph missing"
+    print('PASS 2 Godot menu state traces and JIT themed marker/separator presence')
+    sys.exit()
+elif tag == 'TEXTBOX':
+    assert lines == 2
+    def rows(img, rect):
+        region = img.crop(rect)
+        mask = region.convert('L').point(lambda v:255 if v>=155 else 0)
+        groups = []
+        for y in range(mask.height):
+            if mask.crop((0,y,mask.width,y+1)).getbbox():
+                if groups and groups[-1][1] == y:
+                    groups[-1] = (groups[-1][0],y+1)
+                else:
+                    groups.append((y,y+1))
+        return [(bounds[0],y,bounds[2],bottom) for y,bottom in groups
+                if (bounds:=mask.crop((0,y,mask.width,bottom)).getbbox()) and bottom-y>=2]
+    for rect in ((24,23,224,99),(24,113,224,189)):
+        x,y=rows(a,rect),rows(b,rect)
+        assert len(x)==len(y)==2 and max(abs(c-d) for i,j in zip(x,y) for c,d in zip(i,j))<=2,(rect,x,y)
+    print('PASS 2 TextEdit geometry traces and 4 glyph-line bounds within two pixels')
+    sys.exit()
+elif tag == 'LINEBOX':
+    assert lines == 3
+    for rect, expected in (((20,18,180,54),11),((20,68,180,104),79),((20,118,180,154),143)):
+        def caret(img):
+            region = img.crop(rect)
+            mask = Image.new('L', region.size)
+            mask.putdata([255 if r>=250 and g<=5 and b<=5 else 0 for r,g,b in region.getdata()])
+            return mask.getbbox()
+        x, y = caret(a), caret(b)
+        assert x and y and x[0] == y[0] == expected and x[2] == y[2] == expected+3, (rect,x,y)
+        assert abs(x[1]-y[1])<=2 and abs(x[3]-y[3])<=2, (rect,x,y)
+    print('PASS 3 themed caret positions/widths; vertical font-raster bounds within two pixels')
+    sys.exit()
+elif tag == 'GAP':
     assert lines == 5 and a.crop((109,28,120,104)).getbbox() and a.crop((147,101,273,112)).getbbox()
+elif tag == 'TABS':
+    assert lines == 3 and b.getbbox()
+elif tag == 'OPTION':
+    assert lines == 5 and a.crop((126,34,142,52)).getbbox() and a.crop((250,37,274,56)).getbbox()
+    assert 'OPTION popup open own=61 near=19 far=37' in (w/'jit.log').read_text()
 elif tag == 'CAM':
     assert a.crop((0, 0, 30, 40)).getbbox(), "missing HUD"
     assert a.crop((150, 100, 230, 200)).getbbox(), "missing transformed sprite"

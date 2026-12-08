@@ -36,6 +36,7 @@ internal sealed unsafe partial class PlayerHost
         foreach(var item in option.Items)
         {
             if(item.Separator)options.GetPopup().AddSeparator(item.Text);
+            else if(_assets.Load(item.Icon) is {} icon)options.AddIconItem(icon,item.Text,item.Id);
             else options.AddItem(item.Text,item.Id);
             options.SetItemId(options.ItemCount-1,item.Id);options.SetItemDisabled(options.ItemCount-1,item.Disabled);
         }

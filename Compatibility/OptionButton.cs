@@ -8,6 +8,7 @@ public class OptionButton:Button
     public OptionButton()
     {
         Alignment=HorizontalAlignment.Left;
+        _menu.ThemeParent=this;
         Pressed+=ShowPopup;
         _menu.IndexPressed+=index=>
         {
@@ -28,6 +29,18 @@ public class OptionButton:Button
         _menu.AddItem(label,id);InvalidateLayout();
         if(_selected<0&&ItemCount==1)Select(0);
     }
+    public void AddIconItem(Texture2D texture,string label,int id=-1)
+    {
+        _menu.AddIconItem(texture,label,id);InvalidateLayout();
+        if(_selected<0&&ItemCount==1)Select(0);
+    }
+    public Texture2D? GetItemIcon(int index)=>_menu.GetItemIcon(index);
+    public void SetItemIcon(int index,Texture2D? icon)
+    {
+        _menu.SetItemIcon(index,icon);
+        if(index==_selected)Icon=icon;
+        InvalidateLayout();
+    }
     public void Clear(){_menu.ClosePopup(false);_menu.Clear();Select(-1);}
     public void RemoveItem(int index)
     {
@@ -45,7 +58,7 @@ public class OptionButton:Button
     public void Select(int index)
     {
         if(index< -1||index>=ItemCount)return;
-        _selected=index;Text=index>=0?GetItemText(index):"";
+        _selected=index;Text=index>=0?GetItemText(index):"";Icon=index>=0?GetItemIcon(index):null;
         QueueRedraw();
     }
     public void ShowPopup()
@@ -53,10 +66,48 @@ public class OptionButton:Button
         if(!Disabled&&IsVisibleInTree())_menu.Open(this,_selected,PressedByPointer);
     }
     public override void _ExitTree()=>_menu.ClosePopup(false);
+    private Color StateColor()
+    {
+        string key=GetDrawMode() switch
+        {
+            DrawMode.Pressed=>"font_pressed_color",
+            DrawMode.Hover=>"font_hover_color",
+            DrawMode.HoverPressed=>"font_hover_pressed_color",
+            DrawMode.Disabled=>"font_disabled_color",
+            _=>HasFocus()?"font_focus_color":"font_color"
+        };
+        return FindThemeColor(key)??(Disabled?new Color(.6f,.6f,.6f):GetThemeColor("font_color"));
+    }
     internal override Vector2 Intrinsic
     {
         get
         {
+            if(FindThemeIcon("arrow") is {} arrow)
+            {
+                var baseSize=base.Intrinsic;
+                var arrowSize=arrow.GetSize();
+                float width=0,height=0;
+                if(FindThemeFont() is {} currentFont)
+                {
+                    int px=GetThemeFontSize("font_size");
+                    if(FitToLongestItem)
+                    {
+                        for(int i=0;i<ItemCount;i++)
+                        {
+                            var label=GetItemText(i).Replace('\n',' ').Replace('\r',' ');
+                            var measured=currentFont.GetStringSize(label,fontSize:px);
+                            width=MathF.Max(width,measured.X);height=MathF.Max(height,measured.Y);
+                        }
+                    }
+                    else
+                    {
+                        var measured=currentFont.GetStringSize(Text.Replace('\n',' ').Replace('\r',' '),fontSize:px);
+                        width=measured.X;height=measured.Y;
+                    }
+                }
+                return new(baseSize.X+width+arrowSize.X+Math.Max(0,GetThemeConstant("h_separation")),
+                    baseSize.Y+MathF.Max(height,arrowSize.Y));
+            }
             if(!FitToLongestItem||FindThemeFont() is not {} font||ItemCount==0)return new(52,28);
             int size=GetThemeFontSize("font_size");
             return new(MathF.Max(52,24+Enumerable.Range(0,ItemCount).Max(i=>font.GetStringSize(GetItemText(i).Replace('\n',' ').Replace('\r',' '),fontSize:size).X)),28);
@@ -65,13 +116,23 @@ public class OptionButton:Button
     internal override void DrawBuiltIn()
     {
         float center=Size.Y/2;
-        for(int row=0;row<4;row++)DrawRect(new(Size.X-15+row,center-2+row,7-2*row,1),Colors.White);
+        float space=24;
+        var color=StateColor();
+        if(FindThemeIcon("arrow") is {} arrow)
+        {
+            int margin=GetThemeConstant("arrow_margin");
+            var size=arrow.GetSize();
+            DrawTexture(arrow,new(Size.X-size.X-margin,(int)MathF.Abs((Size.Y-size.Y)/2)),
+                GetThemeConstant("modulate_arrow")!=0?color:Colors.White);
+            space=size.X+Math.Max(0,margin)+Math.Max(0,GetThemeConstant("h_separation"))+6;
+        }
+        else for(int row=0;row<4;row++)DrawRect(new(Size.X-15+row,center-2+row,7-2*row,1),Colors.White);
         if(Text.Length==0||FindThemeFont() is not {} font)return;
         int px=GetThemeFontSize("font_size");
         float y=(Size.Y-font.GetHeight(px))/2+font.GetAscent(px);
-        float width=Math.Max(1,Size.X-24);
+        float width=Math.Max(1,Size.X-space);
         string caption=CaptionFit.Trim(font,Text.Replace('\n',' ').Replace('\r',' '),px,width,TextOverrunBehavior);
         DrawString(font,new(6,y),caption,width:width,fontSize:px,
-            modulate:Disabled?FindThemeColor("font_disabled_color")??new Color(.6f,.6f,.6f):GetThemeColor("font_color"));
+            modulate:color);
     }
 }

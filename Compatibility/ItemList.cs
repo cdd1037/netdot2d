@@ -73,6 +73,9 @@ public class ItemList:Control
     public Variant GetItemMetadata(int index)=>_items[index].Metadata;
     public string GetItemText(int index)=>_items[index].Text;
     public void SetItemText(int index,string text){_items[index].Text=text;QueueRedraw();}
+    public Texture2D? GetItemIcon(int index)=>_items[index].Icon;
+    public void SetItemIcon(int index,Texture2D? icon){_items[index].Icon=icon;QueueRedraw();}
+    protected virtual float LeadingItemInset(int index)=>0;
     public void SetItemTooltip(int index,string tooltip)=>_items[index].Tooltip=tooltip;
     public string GetItemTooltip(int index)=>_items[index].Tooltip;
     public void SetItemDisabled(int index,bool disabled){_items[index].Disabled=disabled;QueueRedraw();}
@@ -186,7 +189,7 @@ public class ItemList:Control
         {
             float y=Padding+i*row-offset;
             if(y>=Size.Y-Padding)break;
-            var item=_items[i];float x=Padding+2;
+            var item=_items[i];float x=Padding+2+LeadingItemInset(i);
             if(item.Selected)
             {
                 var highlight=new Rect2(Padding,y,RowWidth,row);

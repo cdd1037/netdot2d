@@ -78,7 +78,7 @@ public sealed record LineEditRecord(string Text,string Placeholder,bool Editable
 public sealed record SpinRecord(string Prefix,string Suffix,bool Editable,bool SelectAll,bool Update,double Arrow,int Alignment);
 public sealed record TabRecord(int Current,bool Visible,bool HiddenForMinimum,string[] Titles,bool[] Disabled);
 public sealed record OptionRecord(int Selected,bool AllowReselect,bool Fit,OptionItem[] Items);
-public sealed record OptionItem(string Text,int Id,bool Disabled,bool Separator);
+public sealed record OptionItem(string Text,int Id,bool Disabled,bool Separator,string? Icon=null);
 
 public sealed record AnimationLibraryRecord(TrackClipRecord[] Clips);
 public sealed record AnimationLibraryBinding(string Name,string? Path,AnimationLibraryRecord? Inline);

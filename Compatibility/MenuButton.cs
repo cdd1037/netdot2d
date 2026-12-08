@@ -4,7 +4,7 @@ public class MenuButton:Button
 {
     internal override bool UsesHostCaption=>false;
     private readonly PopupMenu _popup=new();
-    public MenuButton()=>Pressed+=ShowPopup;
+    public MenuButton(){_popup.ThemeParent=this;Pressed+=ShowPopup;}
     public PopupMenu GetPopup()=>_popup;
     public void ShowPopup()
     {

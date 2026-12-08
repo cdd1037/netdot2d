@@ -615,7 +615,7 @@ public partial class Export : Node
         (c is HFlowContainer&&key=="alignment") ||
         (c is SpinBox&&key is "prefix" or "suffix" or "editable" or "select_all_on_focus" or "update_on_text_changed" or "custom_arrow_step" or "alignment") ||
         (c is OptionButton&&(key is "selected" or "allow_reselect" or "fit_to_longest_item" or "item_count"||
-            key.StartsWith("popup/item_",StringComparison.Ordinal)&&key.Split('/',3) is [_,_,var option]&&option is "text" or "id" or "disabled" or "separator")) ||
+            key.StartsWith("popup/item_",StringComparison.Ordinal)&&key.Split('/',3) is [_,_,var option]&&option is "text" or "id" or "disabled" or "separator" or "icon")) ||
         (c is TextureButton&&key is "texture_normal" or "texture_pressed" or "texture_hover" or "texture_disabled" or "texture_focused" or "stretch_mode" or "ignore_texture_size" or "flip_h" or "flip_v") ||
         (c is RichTextLabel&&key is "text" or "bbcode_enabled" or "fit_content" or "scroll_active" or "scroll_following" or "autowrap_mode" or "selection_enabled" or "visible_characters" or "visible_characters_behavior" or "horizontal_alignment") ||
         (c is MarginContainer&&key is "theme_override_constants/margin_left" or "theme_override_constants/margin_top" or
@@ -810,7 +810,8 @@ public partial class Export : Node
                     VSeparation:gridDefaults.GetConstant("v_separation","GridContainer")));break;
             case LineEdit line:
                 common=new(LineEdit:new(line.Text,line.PlaceholderText,line.Editable,line.SelectAllOnFocus,line.MaxLength,line.ContextMenuEnabled,
-                    line.ClearButtonEnabled,(int)line.Alignment,line.KeepEditingOnTextSubmit));break;
+                    line.ClearButtonEnabled,(int)line.Alignment,line.KeepEditingOnTextSubmit),
+                    Caption:Caption(line,here,"",(int)line.Alignment));break;
             case TabContainer tabs:
                 common=new(Tab:new(tabs.CurrentTab,tabs.TabsVisible,tabs.UseHiddenTabsForMinSize,
                     Enumerable.Range(0,tabs.GetTabCount()).Select(tabs.GetTabTitle).ToArray(),
@@ -827,7 +828,7 @@ public partial class Export : Node
                 common=new(Button:new(options.Text,(int)options.Alignment,options.Flat,options.Disabled,options.ToggleMode,options.ButtonPressed,(int)options.ActionMode),
                     Option:new(options.Selected,options.AllowReselect,options.FitToLongestItem,
                         Enumerable.Range(0,options.ItemCount).Select(i=>new OptionItem(options.GetItemText(i),options.GetItemId(i),
-                            options.IsItemDisabled(i),options.IsItemSeparator(i))).ToArray()));break;
+                            options.IsItemDisabled(i),options.IsItemSeparator(i),Asset(options.GetItemIcon(i),here))).ToArray()));break;
             case Button button:
                 // Keep the previous text-free, dependency-free path for empty ordinary buttons.
                 common=new(Button:new(button.Text,(int)button.Alignment,button.Flat,button.Disabled,button.ToggleMode,button.ButtonPressed,(int)button.ActionMode),

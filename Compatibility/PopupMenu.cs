@@ -15,6 +15,8 @@ public class PopupMenu:ItemList
     public void SetInputAsHandled()=>GetViewport()?.SetInputAsHandled();
     public void AddCheckItem(string caption,int id=-1){AddItem(caption,id);_checkable.Add(ItemCount-1);}
     public bool IsItemChecked(int i)=>_checked.Contains(i);
+    public bool IsItemCheckable(int i)=>_checkable.Contains(i);
+    public bool IsItemSeparator(int i)=>_separators.Contains(i);
     public void SetItemChecked(int i,bool value)
     {
         if(!_checkable.Contains(i))return;
@@ -28,11 +30,27 @@ public class PopupMenu:ItemList
         TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;
         ItemActivated+=index=>Activate((int)index);
     }
-    public void AddItem(string text,int id=-1)
+    public void AddItem(string text,int id=-1)=>AddMenuItem(text,null,id);
+    public void AddIconItem(Texture2D texture,string text,int id=-1)=>AddMenuItem(text,texture,id);
+    private void AddMenuItem(string text,Texture2D? texture,int id)
     {
-        int index=base.AddItem(text);
+        int index=base.AddItem(text,texture);
         _ids.Add(id<0?index:id);
     }
+    private Texture2D? CheckIcon(int index)
+    {
+        string key=IsItemChecked(index)?"checked":"unchecked";
+        return (IsItemDisabled(index)?FindThemeIcon(key+"_disabled"):null)??FindThemeIcon(key);
+    }
+    protected override float LeadingItemInset(int index)
+    {
+        if(_checkable.Count==0||IsItemSeparator(index))return 0;
+        float width=0;
+        foreach(var key in CheckIconNames)
+            if(FindThemeIcon(key) is {} icon)width=MathF.Max(width,icon.GetWidth());
+        return width>0?width+Math.Max(0,FindThemeConstant("h_separation")??4):0;
+    }
+    private static readonly string[] CheckIconNames=["checked","unchecked","checked_disabled","unchecked_disabled"];
     public void AddSeparator(string label="",int id=-1)
     {
         int index=base.AddItem(label,null,false);
@@ -47,13 +65,29 @@ public class PopupMenu:ItemList
             var row=GetItemRect(index);
             float x=Size.X-(GetVScrollBar().Visible?27:15),y=row.GetCenter().Y-(float)GetVScrollBar().Value;
             if(y<6||y>=Size.Y-6)continue;
-            DrawRect(new(x,y-4,8,8),new(.55f,.62f,.7f),false,1);
-            if(_checked.Contains(index))DrawRect(new(x+2,y-2,4,4),Colors.White);
+            if(CheckIcon(index) is {} styled)
+            {
+                var size=styled.GetSize();
+                if(size.Y>row.Size.Y&&size.Y>0)size*=row.Size.Y/size.Y;
+                DrawTextureRect(styled,new(row.Position.X+2,y-size.Y/2,size.X,size.Y),false);
+            }
+            else
+            {
+                DrawRect(new(x,y-4,8,8),new(.55f,.62f,.7f),false,1);
+                if(_checked.Contains(index))DrawRect(new(x+2,y-2,4,4),Colors.White);
+            }
         }
         foreach(int index in _separators)
         {
-            float y=GetItemRect(index).Position.Y+GetItemRect(index).Size.Y/2-(float)GetVScrollBar().Value;
-            if(y>=2&&y<Size.Y-2)DrawRect(new(5,y,Math.Max(0,Size.X-10),1),new Color(.37f,.4f,.45f));
+            var row=GetItemRect(index);
+            float y=row.GetCenter().Y-(float)GetVScrollBar().Value;
+            if(y<2||y>=Size.Y-2)continue;
+            if(GetItemText(index).Length==0&&FindStyleBox("separator") is {} styled)
+            {
+                float height=Math.Clamp(styled.GetMinimumSize().Y,0,row.Size.Y);
+                DrawStyleBox(styled,new(row.Position.X,y-height/2,row.Size.X,height));
+            }
+            else DrawRect(new(5,y,Math.Max(0,Size.X-10),1),new Color(.37f,.4f,.45f));
         }
     }
     public new void RemoveItem(int index)
@@ -78,7 +112,7 @@ public class PopupMenu:ItemList
         AboutToPopup?.Invoke();
         if(ItemCount==0||owner.GetTree()!=tree)return;
         tree.ActivePopup?.ClosePopup(false);
-        tree.ActivePopup=this;_anchor=owner;Theme=owner.NearestTheme();
+        tree.ActivePopup=this;_anchor=owner;
         var anchor=owner.GetGlobalRect();
         float width=MathF.Min(tree.ViewportSize.X,MathF.Max(64,anchor.Size.X));
         float height=MathF.Min(MathF.Max(24,tree.ViewportSize.Y-8),ItemCount*26+8);
@@ -99,6 +133,7 @@ public class PopupMenu:ItemList
         if(mouse)ResetCursor();
         GrabFocus();
     }
+    public new void Hide()=>ClosePopup();
     internal void ClosePopup(bool restoreFocus=true)
     {
         if(_overlay is not {} parent)return;
@@ -106,7 +141,7 @@ public class PopupMenu:ItemList
         _overlay=null;_anchor=null;
         if(tree?.ActivePopup==this)tree.ActivePopup=null;
         parent.RemoveChild(this);
-        parent.Free();Theme=null;
+        parent.Free();
         if(restoreFocus&&owner?.IsInsideTree()==true&&owner.IsVisibleInTree())owner.GrabFocus();
     }
     private void Activate(int index)
