@@ -33,6 +33,21 @@ public partial class CameraProbe : Node2D
         GD.Print($"CAM restored current={camera.IsCurrent()}");
         Coord("final world screen",sprite.GetGlobalTransformWithCanvas().Origin);
         Coord("final hud screen",hud.GetGlobalTransformWithCanvas().Origin);
+
+        var followPosition=parent.Position;
+        parent.Position+=new Vector2(200,-200);
+        camera.ForceUpdateScroll();
+        Coord("hard limits after offset",camera.GetScreenCenterPosition());
+        camera.SetLimit(Side.Right,100);
+        camera.ForceUpdateScroll();
+        Coord("viewport wider than limits",camera.GetScreenCenterPosition());
+        camera.LimitEnabled=false;
+        camera.ForceUpdateScroll();
+        Coord("limits disabled",camera.GetScreenCenterPosition());
+        parent.Position=followPosition;
+        camera.LimitRight=220;
+        camera.LimitEnabled=true;
+        camera.ForceUpdateScroll();
     }
     private static void Coord(string label,Vector2 v)=>
         GD.Print(FormattableString.Invariant($"CAM {label} {Clean(v.X):0.###},{Clean(v.Y):0.###}"));

@@ -10,7 +10,8 @@ source "$here/Checks/lib/runtime.sh"
 case "${1:-camera}" in
     camera) scene=CameraMain; tag=CAM ;;
     tiles) scene=TileMain; tag=TILE ;;
-    *) echo "Usage: $0 [camera|tiles]" >&2; exit 2 ;;
+    tile-animation) scene=TileAnimationMain; tag=ANIM ;;
+    *) echo "Usage: $0 [camera|tiles|tile-animation]" >&2; exit 2 ;;
 esac
 w="$(mktemp -d)"
 echo "$scene evidence: $w"
@@ -27,6 +28,37 @@ if [[ "$tag" == TILE ]]; then
 fi
 check_build_gpu "$w/libnetdot2d_gpu.so"
 check_jit "$w"
+if [[ "$tag" == ANIM ]]; then
+    for frame in 2 12 21; do
+        SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/jit-$frame.ppm" --scenes -- "$frame" >"$w/jit-$frame.log"
+        timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy --fixed-fps 60 \
+            res://CameraVerify.tscn -- "$w/official-$frame.png" "res://$scene.tscn" "$frame" >"$w/official-$frame.log" 2>&1
+    done
+    python3 - "$w" <<'PYTEST'
+from PIL import Image, ImageChops
+from pathlib import Path
+import json, sys
+w = Path(sys.argv[1])
+images = []
+for n in (2, 12, 21):
+    a = Image.open(w / f'official-{n}.png').convert('RGB')
+    b = Image.open(w / f'jit-{n}.ppm').convert('RGB')
+    assert a.size == b.size == (320, 200)
+    assert not ImageChops.difference(a,b).getbbox(), f'pixel mismatch at frame {n}'
+    images.append(b)
+assert not ImageChops.difference(images[0],images[2]).getbbox(), 'loop must return to first frame'
+diff = ImageChops.difference(images[0],images[1])
+assert diff.crop((64,64,72,72)).getbbox(), 'authored tile did not animate'
+assert diff.crop((136,64,144,72)).getbbox(), 'runtime tile did not animate'
+assert not diff.crop((72,64,80,72)).getbbox(), 'static tile changed'
+defs = next(n['Tiles']['Definitions'] for n in json.loads((w/'pack'/'scene.json').read_text())['Nodes'] if n['Tiles'])
+frames = next(d['Frames'] for d in defs if d['Frames'])
+assert [round(f['End'],2) for f in frames] == [.1,.3], frames
+print('PASS 3 tile-animation frames: 192,000 RGB pixels match, including loop, static neighbour and runtime H-flipped tile')
+PYTEST
+    exit 0
+fi
 SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   dotnet "$w/build/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" "$w/pack" "$w/jit.ppm" >"$w/jit.log"
 timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy \
@@ -45,9 +77,9 @@ lines = sum(line.startswith(tag + ' ') for line in (w / 'jit.log').read_text().s
 if tag == 'CAM':
     assert a.crop((0, 0, 30, 40)).getbbox(), "missing HUD"
     assert a.crop((150, 100, 230, 200)).getbbox(), "missing transformed sprite"
-    assert lines == 13
+    assert lines == 16
 else:
-    assert lines == 4 and b.getbbox(), "missing tile render"
+    assert lines == 7 and b.getbbox(), "missing tile render"
     nodes = json.loads((w / 'pack' / 'scene.json').read_text())['Nodes']
     assert sum(len(n['Tiles']['Cells']) // 3 for n in nodes if n['Tiles']) == 622
     assert len(list((w / 'pack' / 'textures').iterdir())) == 2, "atlas assets not deduplicated"

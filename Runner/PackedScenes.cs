@@ -31,6 +31,10 @@ internal sealed unsafe partial class PlayerHost
                 camera.Enabled=v.Enabled;camera.Zoom=new(v.ZoomX,v.ZoomY);
                 camera.Offset=new(v.OffsetX,v.OffsetY);camera.AnchorMode=(Camera2D.AnchorModeEnum)v.Anchor;
                 camera.IgnoreRotation=v.IgnoreRotation;
+                camera.LimitEnabled=v.LimitEnabled;camera.LimitSmoothed=v.LimitSmoothed;
+                camera.LimitLeft=v.LimitLeft;camera.LimitTop=v.LimitTop;camera.LimitRight=v.LimitRight;camera.LimitBottom=v.LimitBottom;
+                camera.PositionSmoothingSpeed=v.PositionSmoothingSpeed;camera.PositionSmoothingEnabled=v.PositionSmoothingEnabled;
+                camera.ProcessCallback=(Camera2D.Camera2DProcessCallback)v.ProcessCallback;
             }
             if(n is Godot.Timer timer&&r.Timer is {} time)
             {
@@ -41,9 +45,9 @@ internal sealed unsafe partial class PlayerHost
             if(n is TileMapLayer map&&r.Tiles is {} tiles)
             {
                 map.Enabled=tiles.Enabled;map.Visible=tiles.Visible;
-                var mesh=_assets.TileMap(tiles);
-                map.Bind(new(tiles.Width,tiles.Height),mesh.Cells);
-                _tiles.Add(map,mesh);
+                var atlas=_assets.TileMap(tiles);
+                map.Bind(atlas.Size,atlas.Cells,atlas.CellKinds);
+                _tiles.Add(map,new(atlas));
             }
             if(n is AnimationPlayer player&&r.AnimationPlayer is {} tracks)_assets.BindAnimationPlayer(player,tracks,_animationBank);
             if(n is AnimationTree tree&&r.AnimationTree is {} graph)Assets.BindAnimationTree(tree,graph);

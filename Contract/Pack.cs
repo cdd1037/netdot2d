@@ -26,9 +26,12 @@ public sealed record AnimationClipRecord(string Name,double Fps,int Loop,Animati
 public sealed record AnimationFrameRecord(string? Texture,float Duration);
 public sealed record TimerRecord(double Wait,int Process,bool OneShot,bool Autostart,bool IgnoreTimeScale);
 public sealed record TileMapRecord(int Width,int Height,bool Enabled,bool Visible,TileRecord[] Definitions,int[] Cells);
-public sealed record TileRecord(string Texture,int Source,int AtlasX,int AtlasY,int Alternate,int U,int V,bool FlipX,bool FlipY);
+public sealed record TileRecord(string Texture,int Source,int AtlasX,int AtlasY,int Alternate,int U,int V,bool FlipX,bool FlipY,TileFrameRecord[]? Frames=null);
+public sealed record TileFrameRecord(int U,int V,double End);
 public sealed record TransformRecord(float Rotation,float ScaleX,float ScaleY,float Skew);
-public sealed record CameraRecord(bool Enabled,float ZoomX,float ZoomY,float OffsetX,float OffsetY,int Anchor,bool IgnoreRotation);
+public sealed record CameraRecord(bool Enabled,float ZoomX,float ZoomY,float OffsetX,float OffsetY,int Anchor,bool IgnoreRotation,
+    bool LimitEnabled=true,int LimitLeft=-10_000_000,int LimitTop=-10_000_000,int LimitRight=10_000_000,int LimitBottom=10_000_000,
+    bool LimitSmoothed=false,bool PositionSmoothingEnabled=false,float PositionSmoothingSpeed=5,int ProcessCallback=1);
 public sealed record ExportField(string Kind,int Number,string? Asset,string? Text=null);
 [JsonSerializable(typeof(ScenePack))]
 [JsonSerializable(typeof(ShaderDescriptor))]

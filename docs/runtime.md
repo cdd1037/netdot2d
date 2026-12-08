@@ -23,8 +23,8 @@ NetDot2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场�
 | 场景与帧循环 | 节点生命周期、路径与唯一节点名（`%Name`）、延迟调用、暂停、切换／重开已打包场景、帧／固定帧信号。主线程发起的异步续体回到场景线程。 | 不解析任意 Godot 源资源，不保证后台线程直接修改场景树安全。固定步长可运行 `_PhysicsProcess`，不提供物理引擎。 |
 | 时间与动画 | `Engine.TimeScale`、定时器、Tween、`AnimatedSprite2D`、常用变换和贴图／可见性动画轨。支持编辑器动画库与扁平的 `AnimationTree` 状态机。 | 不支持任意混合树、脚本动画轨和完整动画系统。 |
 | 输入与窗口 | 逻辑键／物理键、鼠标、滚轮、焦点、快捷键、拖放和 GUI 事件拦截。支持项目动作、部分 `ui_*` 动作及失焦清理。 | 仅验证 Linux X11。无手柄、触屏事件分发、多原生窗口或独占全屏验收。 |
-| 2D 渲染 | 父子仿射变换、相机、独立于相机的 CanvasLayer、精灵、图集、裁切、自绘命令及部分混合模式。 | 相机不含拖拽边距、平滑或边界限制；无 2D 灯光。 |
-| 瓦片 | 静态正交方格、多个图集、横纵翻转、负格子坐标和多层；GPU 分块实例化及视口剔除。 | 不支持运行时写格子、转置、动画瓦片、非正交图、碰撞和导航。 |
+| 2D 渲染 | 父子仿射变换、相机、独立于相机的 CanvasLayer、精灵、图集、裁切、自绘命令及部分混合模式。 | 相机支持边界、位置平滑和固定帧／普通帧更新；无拖拽边距、旋转平滑或 2D 灯光。 |
+| 瓦片 | 正交方格、多个图集、横纵翻转、负格子坐标和多层。已导出图集可用 `SetCell`、`EraseCell`、`Clear` 修改；支持图集同步动画（逐帧时长与速度）；编辑或动画换帧仅重建受影响的 16×16 分块。 | 不支持运行时新建图集、随机动画起始、转置、非正交图、碰撞和导航。 |
 | UI | 锚点与常用布局容器、按钮、滑条、进度条、滚动容器、列表、页签、分栏、弹窗、树形表格和同窗口模态。支持树的 Ctrl／Shift 多选，以及 C# 创建的径向 `TextureProgressBar`。 | 树形表格不导出到场景，也不支持可编辑单元格；径向进度条不支持九宫格、自定义径向着色器或场景序列化。无跨窗口拖放、完整主题复刻或 RTL 布局。 |
 | 文字与编辑 | FreeType/HarfBuzz 字形处理；Label、字体主题与常用 LabelSettings、CJK 基础折行、描边，富文本含常用 BBCode 与行内图。LineEdit／TextEdit 支持剪贴板、字素编辑、撤销和 SDL 输入法预编辑。 | 不提供完整 BBCode、Unicode 分行或双向文本。TextEdit 的预编辑不触发临时文本重新折行；实际桌面输入法候选窗仍需验收。 |
 | 音频 | PCM16 WAV、Ogg Vorbis、48 kHz 混音、停止／完成／循环、音量和静音。支持运行时文件、位置衰减、直连 Master 的子总线与有限多声部。 | 无立体声声像、链式总线或总线效应。Linux x64 可用系统 `libmpg123.so.0` 解码 MP3，未安装时 WAV／Vorbis 不受影响。 |
@@ -32,13 +32,21 @@ NetDot2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场�
 
 ### 画布缩放与字体
 
+Camera2D 的位置平滑只在选定的回调中推进一次，查询画布坐标或调用 `ForceUpdateScroll()` 不额外推进；瞬移可用 `ResetSmoothing()`。相机 Offset 在边界限制之后应用，可以让画面超出边界。
+
 `disabled` 和 `canvas_items` 的 `keep`、`ignore`、`expand` 分数缩放受支持（项目 scale 为 1）。布局、相机和输入用逻辑坐标。文字按实际输出密度重新栅格化，换行仍按逻辑字号计算；节点动画缩放不单独刷新 Label 纹理。不提供 viewport stretch 或整数缩放策略。
 
 打包字体可以是项目 TTF／OTF、仅包装基础字体的 FontVariation，或配套 OFL 的固定版本 Godot 默认字体。示例字体只含示例字形，游戏应带自己的字体。Linux 可通过 Fontconfig 选择 TTF、OTF 或字体集合；缺字时可按区段退回包内字体，可用 `--bundled-font-only` 关闭系统字体查找。
 
 ### 外置着色器与素材
 
-`canvas_item` 着色器在导出后经 shaderc 编译为 Vulkan SPIR-V，运行时只绑定管线与参数。支持顶点变换、片元、UV／COLOR／TIME、向量与标量 uniform、额外片元采样器，以及同一帧中共享的第一次屏幕拷贝。支持节点上序列化的外置 ShaderMaterial 和 C# 中参数更新。编译器并不实现全部 Godot 着色器语言，不支持 C# 内联 `Shader.Code`、灯光、顶点纹理采样或 `BackBufferCopy`。
+现阶段桌面渲染只推荐 Vulkan，已验证目标为 Linux x64／X11。Metal 和 D3D12 暂不接入，后续按平台需求再评估。
+
+外置 `canvas_item` 着色器在导出后经 shaderc 离线编译为 Vulkan SPIR-V。运行时加载已编译的着色器、创建管线并绑定参数；默认发布包不携带编译工具。支持顶点变换、片元、UV／COLOR／TIME、向量与标量 uniform、额外片元采样器，以及同一帧中共享的第一次屏幕拷贝。支持节点上序列化的外置 ShaderMaterial 和 C# 中参数更新。着色器语言仅实现子集，不支持灯光、顶点纹理采样或 `BackBufferCopy`。
+
+暂不支持运行时从源码编译着色器，包括动态加载原始 `.gdshader` 或在 C# 中设置内联 `Shader.Code`。如果后续需要，可评估随可选组件分发精简版 glslang 做 GLSL → SPIR-V；`.gdshader` 仍需先由 NetDot2D 转成 GLSL。Metal／D3D12 若纳入支持，再按目标后端选择转换工具。
+
+工具体积参考：Linux x64 的 glslang 15.1.0 用 `-O2` 构建并去符号，关闭 HLSL 前端与内嵌 SPIRV-Tools 优化后，标准命令行为 2.53 MiB；实验性最小入口加 LTO 与链接裁剪为 2.06 MiB。关闭着色器优化时，12 个样本阶段生成的 SPIR-V 逐字节一致。这是独立工具实测，未替换现有 shaderc 导出流程。
 
 导出时加入 `--texture res://assets/icon.svg`、`--shader res://shaders/effect.gdshader` 或 `--animation-library res://assets/animations.tres`，即可在运行时用 `GD.Load<T>()` 按原路径读取。SVG 按官方导入结果保存基础层 RGBA，不分发源 SVG 或 mipmap。资源清单与运行时代码配套发布，不把 Godot 的编辑器导入缓存当作运行时资源。
 

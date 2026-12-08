@@ -14,12 +14,62 @@ public readonly record struct Vector2I(int X,int Y)
 public class TileMapLayer : Node2D
 {
     public bool Enabled {get;set;}=true;
+    private const int FlipMask=4096|8192;
+    internal const int ChunkSide=16;
     private IReadOnlyDictionary<Vector2I,Cell> _cells=new Dictionary<Vector2I,Cell>();
+    private Dictionary<Vector2I,Cell>? _edited;
+    private IReadOnlySet<Cell>? _definitions;
     private Vector2I _size;
+    internal readonly HashSet<Vector2I> DirtyChunks=new();
     public readonly record struct Cell(int Source,Vector2I Atlas,int Alternate);
-    public void Bind(Vector2I tileSize,IReadOnlyDictionary<Vector2I,Cell> cells)
+    internal static Cell Unflipped(Cell cell)=>cell with {Alternate=cell.Alternate&~FlipMask};
+    private static int Chunk(int cell)=>cell>=0?cell/ChunkSide:(cell+1)/ChunkSide-1;
+    internal static Vector2I ChunkAt(Vector2I cell)=>new(Chunk(cell.X),Chunk(cell.Y));
+    internal bool TryGetCell(Vector2I point,out Cell cell)=>_cells.TryGetValue(point,out cell);
+
+    internal void Bind(Vector2I size,IReadOnlyDictionary<Vector2I,Cell> cells,IReadOnlySet<Cell> definitions)
     {
-        _size=tileSize;_cells=cells;
+        _size=size;_cells=cells;_definitions=definitions;
+    }
+
+    public void SetCell(Vector2I coords,int sourceId=-1,Vector2I? atlasCoords=null,int alternativeTile=0)
+    {
+        var atlas=atlasCoords??new Vector2I(-1,-1);
+        if(sourceId==-1||atlas==new Vector2I(-1,-1)||alternativeTile==-1)
+        {
+            EraseCell(coords);return;
+        }
+        if(coords.X is <short.MinValue or >short.MaxValue||coords.Y is <short.MinValue or >short.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(coords),"TileMapLayer coordinates must fit in signed 16 bits.");
+        var cell=new Cell(sourceId,atlas,alternativeTile);
+        if(_definitions is null||!(_definitions.Contains(cell)||_definitions.Contains(Unflipped(cell))))
+            throw new NotSupportedException($"Tile {sourceId}/{atlas}/{alternativeTile} is not in the exported atlas for this layer.");
+        if(_cells.TryGetValue(coords,out var current)&&current==cell)return;
+        Edit()[coords]=cell;
+        DirtyChunks.Add(ChunkAt(coords));
+    }
+
+    public void EraseCell(Vector2I coords)
+    {
+        if(!_cells.ContainsKey(coords))return;
+        Edit().Remove(coords);
+        DirtyChunks.Add(ChunkAt(coords));
+    }
+
+    public void Clear()
+    {
+        if(_cells.Count==0)return;
+        foreach(var coords in _cells.Keys)DirtyChunks.Add(ChunkAt(coords));
+        Edit().Clear();
+    }
+
+    private Dictionary<Vector2I,Cell> Edit()
+    {
+        if(_edited is null)
+        {
+            _edited=new(_cells);_cells=_edited;
+        }
+        return _edited;
     }
     public IReadOnlyList<Vector2I> GetUsedCells()=>_cells.Keys.ToArray();
     public int GetCellSourceId(Vector2I point)=>_cells.TryGetValue(point,out var c)?c.Source:-1;

@@ -175,7 +175,9 @@ public partial class Export : Node
                 {
                     TileMapLayer => NodeTransformProperty(n)||n is "tile_set" or "tile_map_data" or "enabled" or "visible" or "rendering_quadrant_size" ||
                         (n is "collision_enabled" or "navigation_enabled" or "occlusion_enabled" && !s.GetNodePropertyValue(i,j).AsBool()),
-                    Camera2D => NodeTransformProperty(n)||n is "enabled" or "zoom" or "offset" or "anchor_mode" or "ignore_rotation",
+                    Camera2D => NodeTransformProperty(n)||n is "enabled" or "zoom" or "offset" or "anchor_mode" or "ignore_rotation"
+                        or "limit_enabled" or "limit_left" or "limit_top" or "limit_right" or "limit_bottom" or "limit_smoothed"
+                        or "position_smoothing_enabled" or "position_smoothing_speed" or "process_callback",
                     AnimatedSprite2D => NodeTransformProperty(n)||n is "sprite_frames" or "animation" or "autoplay" or "frame" or
                         "frame_progress" or "speed_scale" or "centered" or "offset" or "flip_h" or "flip_v" or "visible",
                     Sprite2D => NodeTransformProperty(n)||n is "texture" or "centered" or "material" or "hframes" or "vframes" or "frame" or "offset" or "visible",
@@ -269,7 +271,9 @@ public partial class Export : Node
         _nodes.Add(new(parent,n.Name,kind,script,pos.X,pos.Y,size.X,size.Y,n is CanvasLayer layer?layer.Layer:0,
             n is Sprite2D s ? Asset(s.Texture,here,true) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D or TextureRect or ColorRect or TextureButton ? ReadMaterial((CanvasItem)n,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c,here) : null,n is Label l?ReadLabel(l,here):null,
             n is Node2D transformed?new(transformed.Rotation,transformed.Scale.X,transformed.Scale.Y,transformed.Skew):null,
-            n is Camera2D camera?new(camera.Enabled,camera.Zoom.X,camera.Zoom.Y,camera.Offset.X,camera.Offset.Y,(int)camera.AnchorMode,camera.IgnoreRotation):null,
+            n is Camera2D camera?new(camera.Enabled,camera.Zoom.X,camera.Zoom.Y,camera.Offset.X,camera.Offset.Y,(int)camera.AnchorMode,camera.IgnoreRotation,
+                camera.LimitEnabled,camera.LimitLeft,camera.LimitTop,camera.LimitRight,camera.LimitBottom,camera.LimitSmoothed,
+                camera.PositionSmoothingEnabled,camera.PositionSmoothingSpeed,(int)camera.ProcessCallback):null,
             n is TileMapLayer tiles?ReadTiles(tiles,here):null,
             n is Godot.Timer timer?new(timer.WaitTime,(int)timer.ProcessCallback,timer.OneShot,timer.Autostart,timer.IgnoreTimeScale):null,
             n is AnimatedSprite2D animated?ReadAnimation(animated,here):null,
@@ -317,32 +321,69 @@ public partial class Export : Node
         var lookup=new Dictionary<(int,Vector2I,int),int>();
         var atlases=new Dictionary<int,string>();
         var cells=new List<int>(checked(occupied.Count*3));
+        bool AddDefinition(int source,TileSetAtlasSource atlas,Vector2I uv,int alt,TileData tile,
+            bool flipX,bool flipY,bool transpose,string here,out int def)
+        {
+            var key=(source,uv,alt);
+            if(lookup.TryGetValue(key,out def))return true;
+            var region=atlas.GetTileTextureRegion(uv,0);
+            if(region.Size!=size||
+                tile.TextureOrigin!=Vector2I.Zero||tile.Transpose||transpose||
+                tile.Material is not null||tile.ZIndex!=0||tile.Modulate!=Colors.White)return false;
+            TileFrameRecord[]? frames=null;
+            int count=atlas.GetTileAnimationFramesCount(uv);
+            if(count>1)
+            {
+                if(atlas.GetTileAnimationMode(uv)!=TileSetAtlasSource.TileAnimationMode.Default)return false;
+                double speed=atlas.GetTileAnimationSpeed(uv),end=0;
+                if(speed<=0||!double.IsFinite(speed))return false;
+                frames=new TileFrameRecord[count];
+                for(int frame=0;frame<count;frame++)
+                {
+                    var rect=atlas.GetTileTextureRegion(uv,frame);
+                    double duration=atlas.GetTileAnimationFrameDuration(uv,frame);
+                    if(rect.Size!=size||duration<=0||!double.IsFinite(duration))return false;
+                    end+=duration;
+                    frames[frame]=new(rect.Position.X,rect.Position.Y,end/speed);
+                }
+            }
+            if(!atlases.TryGetValue(source,out var asset))
+            {
+                asset=Asset(atlas.Texture,here)??throw new InvalidDataException($"{here}: missing atlas PNG");
+                atlases.Add(source,asset);
+            }
+            lookup.Add(key,def=defs.Count);
+            defs.Add(new(asset,source,uv.X,uv.Y,alt,region.Position.X,region.Position.Y,
+                tile.FlipH!=flipX,tile.FlipV!=flipY,frames));
+            return true;
+        }
         foreach(var xy in occupied.OrderBy(p=>p.Y).ThenBy(p=>p.X))
         {
             int source=layer.GetCellSourceId(xy),alt=layer.GetCellAlternativeTile(xy);
             var uv=layer.GetCellAtlasCoords(xy);
-            var key=(source,uv,alt);
-            if(!lookup.TryGetValue(key,out int def))
-            {
-                string here=$"{path}: cell {xy}";
-                if(!map.HasSource(source)||map.GetSource(source) is not TileSetAtlasSource atlas||
-                    !atlas.HasTile(uv)||layer.GetCellTileData(xy) is not {} tile)
-                    throw new InvalidDataException($"{here}: only atlas tiles are supported");
-                var region=atlas.GetTileTextureRegion(uv,0);
-                if(atlas.GetTileAnimationFramesCount(uv)!=1||region.Size!=size||
-                    tile.TextureOrigin!=Vector2I.Zero||tile.Transpose||layer.IsCellTransposed(xy)||
-                    tile.Material is not null||tile.ZIndex!=0||tile.Modulate!=Colors.White)
-                    throw new InvalidDataException($"{here}: requires an unanimated cell-sized tile with default origin, material, modulation and Z, without transpose");
-                if(!atlases.TryGetValue(source,out var asset))
-                {
-                    asset=Asset(atlas.Texture,here)??throw new InvalidDataException($"{here}: missing atlas PNG");
-                    atlases.Add(source,asset);
-                }
-                lookup.Add(key,def=defs.Count);
-                defs.Add(new(asset,source,uv.X,uv.Y,alt,region.Position.X,region.Position.Y,
-                    tile.FlipH!=layer.IsCellFlippedH(xy),tile.FlipV!=layer.IsCellFlippedV(xy)));
-            }
+            string here=$"{path}: cell {xy}";
+            if(!map.HasSource(source)||map.GetSource(source) is not TileSetAtlasSource atlas||
+                !atlas.HasTile(uv)||layer.GetCellTileData(xy) is not {} tile)
+                throw new InvalidDataException($"{here}: only atlas tiles are supported");
+            if(!AddDefinition(source,atlas,uv,alt,tile,layer.IsCellFlippedH(xy),layer.IsCellFlippedV(xy),layer.IsCellTransposed(xy),here,out int def))
+                throw new InvalidDataException($"{here}: requires a cell-sized tile with default origin, material, modulation and Z, without transpose or random animation start");
             cells.Add(xy.X);cells.Add(xy.Y);cells.Add(def);
+        }
+        // Include compatible atlas definitions for cells created after the scene loads.
+        for(int i=0;i<map.GetSourceCount();i++)
+        {
+            var source=map.GetSourceId(i);
+            if(map.GetSource(source) is not TileSetAtlasSource atlas)continue;
+            for(int j=0;j<atlas.GetTilesCount();j++)
+            {
+                var uv=atlas.GetTileId(j);
+                for(int k=0;k<atlas.GetAlternativeTilesCount(uv);k++)
+                {
+                    int alt=atlas.GetAlternativeTileId(uv,k);
+                    if(atlas.GetTileData(uv,alt) is {} tile)
+                        AddDefinition(source,atlas,uv,alt,tile,false,false,false,path,out _);
+                }
+            }
         }
         return new(size.X,size.Y,layer.Enabled,layer.Visible,defs.ToArray(),cells.ToArray());
     }

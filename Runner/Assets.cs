@@ -132,7 +132,7 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
     public void Dispose()
     {
         ClearGenerated();
-        foreach(var map in _tileMaps.Values)if(map.Buffer!=0)Gpu.s2_free_tiles(host,map.Buffer);
+        foreach(var map in _tileMaps.Values)if(map.Original.Buffer!=0)Gpu.s2_free_tiles(host,map.Original.Buffer);
         foreach(var v in _programs.Values)Gpu.s2_free_pipeline(host,v.Handle);
         foreach(var v in _textures.Values)Gpu.s2_free_texture(host,v.Handle);
     }

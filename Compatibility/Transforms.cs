@@ -71,6 +71,43 @@ public class Camera2D : Node2D
 {
     public enum AnchorModeEnum { FixedTopLeft,DragCenter }
     public AnchorModeEnum AnchorMode {get;set;}=AnchorModeEnum.DragCenter;
+    public enum Camera2DProcessCallback { Physics,Idle }
+    public Camera2DProcessCallback ProcessCallback {get;set;}=Camera2DProcessCallback.Idle;
+    public bool LimitEnabled {get;set;}=true;
+    public int LimitLeft {get;set;}=-10_000_000;
+    public int LimitTop {get;set;}=-10_000_000;
+    public int LimitRight {get;set;}=10_000_000;
+    public int LimitBottom {get;set;}=10_000_000;
+    public bool LimitSmoothed {get;set;}
+    public float PositionSmoothingSpeed {get;set;}=5;
+    private bool _smoothing;
+    private Vector2 _smoothed;
+    public bool PositionSmoothingEnabled
+    {
+        get=>_smoothing;
+        set
+        {
+            if(_smoothing==value)return;
+            _smoothing=value;
+            ResetSmoothing();
+        }
+    }
+    public void SetLimit(Side side,int value)
+    {
+        switch(side)
+        {
+            case Side.Left: LimitLeft=value;break;
+            case Side.Top: LimitTop=value;break;
+            case Side.Right: LimitRight=value;break;
+            case Side.Bottom: LimitBottom=value;break;
+            default: throw new ArgumentOutOfRangeException(nameof(side));
+        }
+    }
+    public int GetLimit(Side side)=>side switch
+    {
+        Side.Left=>LimitLeft,Side.Top=>LimitTop,Side.Right=>LimitRight,Side.Bottom=>LimitBottom,
+        _=>throw new ArgumentOutOfRangeException(nameof(side))
+    };
     public Vector2 Offset {get;set;}
     public bool IgnoreRotation {get;set;}=true;
     private Vector2 _zoom=Vector2.One;
@@ -88,14 +125,41 @@ public class Camera2D : Node2D
     public bool Enabled {get=>_enabled;set{if(_enabled==value)return;_enabled=value;Tree?.SelectCamera();}}
     public bool IsCurrent()=>Tree?.Camera==this;
     public void MakeCurrent()=>Tree?.MakeCurrent(this);
-    public Vector2 GetTargetPosition()=>GlobalPosition;
+    public Vector2 GetTargetPosition()=>Target(Tree?.ViewportSize??default);
+    public void ResetSmoothing()=>_smoothed=GetTargetPosition();
+    internal void Advance(double delta,bool physics)
+    {
+        if(!_smoothing||!IsCurrent()||physics!=(ProcessCallback==Camera2DProcessCallback.Physics))return;
+        _smoothed+=(GetTargetPosition()-_smoothed)*(float)(PositionSmoothingSpeed*delta);
+    }
+    private Vector2 Target(Vector2 size)
+    {
+        var target=GlobalPosition;
+        if(!LimitEnabled||!LimitSmoothed)return target;
+        var span=new Vector2(size.X/Zoom.X,size.Y/Zoom.Y);
+        var anchor=AnchorMode==AnchorModeEnum.DragCenter?span*0.5f:default;
+        return ClampOrigin(target-anchor,span)+anchor;
+    }
+    private Vector2 ClampOrigin(Vector2 origin,Vector2 span)=>new(
+        ClampAxis(origin.X,span.X,LimitLeft,LimitRight),
+        ClampAxis(origin.Y,span.Y,LimitTop,LimitBottom));
+    private static float ClampAxis(float origin,float span,int min,int max)
+    {
+        float end=max-span;
+        return end<min?(min+end)*0.5f:Math.Clamp(origin,min,end);
+    }
     public Vector2 GetScreenCenterPosition()=>
         Tree is {} tree?ScreenToWorld(tree.ViewportSize)*(tree.ViewportSize*0.5f):default;
-    public void ForceUpdateScroll(){} // Canvas transforms are computed from current node state on access.
+    // Transforms are evaluated on access; only the selected frame callback advances smoothing.
+    public void ForceUpdateScroll(){}
     internal Transform2D View(Vector2 size)=>ScreenToWorld(size).AffineInverse();
     private Transform2D ScreenToWorld(Vector2 size)
     {
-        var map=new Transform2D(IgnoreRotation?0:GlobalRotation,new(1/Zoom.X,1/Zoom.Y),0,GlobalPosition+Offset);
-        return AnchorMode==AnchorModeEnum.FixedTopLeft?map:map with {Origin=map.Origin-map.BasisXform(size*0.5f)};
+        var map=new Transform2D(IgnoreRotation?0:GlobalRotation,new(1/Zoom.X,1/Zoom.Y),0,default);
+        var anchor=AnchorMode==AnchorModeEnum.DragCenter?map.BasisXform(size*0.5f):default;
+        var origin=(_smoothing?_smoothed:Target(size))-anchor;
+        if(LimitEnabled&&(!_smoothing||!LimitSmoothed))
+            origin=ClampOrigin(origin,anchor*2);
+        return map with {Origin=origin+Offset};
     }
 }

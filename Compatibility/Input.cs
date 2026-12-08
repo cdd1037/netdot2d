@@ -233,6 +233,7 @@ public sealed class FrameLoop
         {
             if(tree is not null)
             {
+                if(n is Camera2D camera)camera.Advance(delta,physics);
                 if(n is Timer timer)timer.Advance(timer.IgnoreTimeScale?rawDelta:delta,physics);
                 if(!physics&&n is AnimatedSprite2D sprite)sprite.Advance(delta);
                 if(!physics&&n is ProgressBar progress)progress.AdvanceIndeterminate(delta);

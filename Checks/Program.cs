@@ -85,6 +85,35 @@ using(var tree=new SceneTree(_=>null){ViewportSize=new(320,200)})
     Near(tree.CanvasTransform*next.GlobalPosition,new(224,132),"viewport resize recenter");
 }
 Console.WriteLine("PASS affine composition/inverse, camera handoff at scene changes, and viewport recenter");
+using(var tree=new SceneTree(_=>null){ViewportSize=new(320,200)})
+{
+    var camera=new Camera2D{Position=new(100,100),Zoom=new(2,2),LimitLeft=0,LimitTop=0,
+        LimitRight=240,LimitBottom=200,LimitSmoothed=true,PositionSmoothingEnabled=true,
+        PositionSmoothingSpeed=6,ProcessCallback=Camera2D.Camera2DProcessCallback.Physics};
+    tree.Start(camera);
+    var frames=new FrameLoop(60);
+    camera.Position=new(400,160);
+    Near(camera.GetTargetPosition(),new(160,150),"soft limits constrain target");
+    frames.Tick(tree.Root,state,1d/120);
+    Near(camera.GetScreenCenterPosition(),new(100,100),"idle does not advance fixed smoothing");
+    frames.Tick(tree.Root,state,1d/120);
+    Near(camera.GetScreenCenterPosition(),new(106,105),"one fixed smoothing step");
+    camera.ForceUpdateScroll();
+    _=tree.CanvasTransform;
+    Near(camera.GetScreenCenterPosition(),new(106,105),"view reads do not double-step smoothing");
+    camera.ResetSmoothing();
+    Near(camera.GetScreenCenterPosition(),new(160,150),"reset jumps to bounded target");
+    camera.ProcessCallback=Camera2D.Camera2DProcessCallback.Idle;
+    camera.Position=new(80,50);
+    frames.Tick(tree.Root,state,1d/120);
+    Near(camera.GetScreenCenterPosition(),new(156,145),"idle smoothing uses render delta");
+    camera.Offset=new(3,-4);
+    camera.PositionSmoothingEnabled=false;
+    camera.LimitSmoothed=false;
+    camera.LimitRight=100;
+    Near(camera.GetScreenCenterPosition(),new(53,46),"undersized limits center view before applying offset");
+}
+Console.WriteLine("PASS camera limits, offset, fixed/idle smoothing and reset");
 using(var tree=new SceneTree(_=>null))
 {
     var target=new Node2D();

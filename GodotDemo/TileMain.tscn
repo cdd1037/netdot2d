@@ -48,3 +48,9 @@ collision_enabled = false
 navigation_enabled = false
 occlusion_enabled = false
 tile_map_data = PackedByteArray("AAD//wAAAwABAAAAACAAAAAAAwABAAAAACACAAgAAwABAAAAACAQAAgAAwABAAAAACARAAgAAwABAAAAACA=")
+
+[node name="Dynamic" type="TileMapLayer" parent="World"]
+tile_set = SubResource("Tiles")
+collision_enabled = false
+navigation_enabled = false
+occlusion_enabled = false

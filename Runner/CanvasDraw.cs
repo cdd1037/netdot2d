@@ -232,7 +232,8 @@ internal sealed unsafe partial class PlayerHost
             }
             if(n is TileMapLayer {Enabled:true,Visible:true} map&&_tiles.TryGetValue(map,out var mesh))
             {
-                if(mesh.Buffer!=0)
+                if(map.DirtyChunks.Count!=0||mesh.AnimationDue is {Count:>0})UpdateTiles(map,mesh);
+                if(mesh.Atlas.Original.Buffer!=0||mesh.Overrides.Values.Any(m=>m.Buffer!=0))
                 {
                     SetTint(paint,map.ResolveModulation());
                     PaintTiles(mesh,surface*map.GetGlobalTransformWithCanvas(),CanvasPipeline(map,paint,true),paint);

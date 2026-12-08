@@ -108,7 +108,7 @@ public sealed class SceneTree : GodotObject,IDisposable
         get=>_viewportSize;
         set{if(_viewportSize!=value){_viewportSize=value;Root.EmitSizeChanged();}}
     }
-    internal void AddCamera(Camera2D camera){_cameras.Add(camera);SelectCamera();}
+    internal void AddCamera(Camera2D camera){camera.ResetSmoothing();_cameras.Add(camera);SelectCamera();}
     internal void RemoveCamera(Camera2D camera){_cameras.Remove(camera);SelectCamera();}
     internal void MakeCurrent(Camera2D camera)
     {

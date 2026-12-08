@@ -9,7 +9,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private readonly nint _gpu;
     private readonly Assets _assets;
     private readonly nint _white;
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TileMapLayer,TileMesh> _tiles=new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TileMapLayer,TileLayerState> _tiles=new();
     private Node[] _nodes=[];
     private Node[] _ordered=[];
     private BaseButton? _armed,_keyArmed;
@@ -109,6 +109,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tree.IsPackResource=path=>path==pack.EntryScene||pack.Scenes?.ContainsKey(path)==true||
                 pack.Textures?.ContainsKey(path)==true||pack.Shaders?.ContainsKey(path)==true||_animationBank?.ContainsKey(path)==true||_assets.HasModAsset(path);
             _tree.NodeRemoved+=ReleaseSolidBatch;
+            _tree.NodeRemoved+=ReleaseTileOverrides;
             _tree.Root.ForceDragRequested=BeginForcedDrag;
             _tree.Root.HoveredControl=()=>_hovered.LastOrDefault(c=>c.IsInsideTree()&&c.IsVisibleInTree());
             _tree.Root.FocusOwner=()=>_focus?.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
@@ -269,8 +270,10 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             Paint(null);
         }
     }
+    private double _tileTime;
     private void TickScene(double elapsed)
     {
+        _tileTime+=elapsed*Engine.TimeScale;
         _loop.Tick(_tree!.Root,_input,elapsed);
         _frames.Drain();
         _tree.Flush();

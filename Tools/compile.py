@@ -308,7 +308,7 @@ float s2_cross(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
                       radial_parts,radial_helpers,0,[],[("s2_local","vec2")],-1)))
     scene=json.loads((root/"scene.json").read_text())
     node_lists=[scene["Nodes"],*(scene.get("Scenes") or {}).values()]
-    if any(n.get("Tiles") and n["Tiles"]["Cells"] for nodes in node_lists for n in nodes):
+    if any(n.get("Tiles") and n["Tiles"]["Definitions"] for nodes in node_lists for n in nodes):
         collected.append(("tiles","builtin tiles",([],[],[],[],[],{},[],0,[],[],-1)))
     for p in sorted((root/"shader-source").glob("*.gdshader")):
         path=p.with_suffix(".path").read_text()
