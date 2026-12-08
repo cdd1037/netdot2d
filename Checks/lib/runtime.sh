@@ -48,19 +48,21 @@ check_compile_pack() {
     python3 "$check_root/Tools/compile.py" "$1"
 }
 
-check_build_gpu() {
-    "$check_root/Tools/build-native-gpu.sh" "$1" "$SDL_BUILD_AUDIO"
-}
-
-check_build_audio() {
-    "$check_root/Tools/build-native-audio.sh" "$1" "$SDL_BUILD_AUDIO"
-}
-
-check_build_text() {
-    local -a cflags libs
-    read -r -a cflags <<< "${NETDOT2D_TEXT_CFLAGS:-$(pkg-config --cflags freetype2 harfbuzz)}"
-    read -r -a libs <<< "${NETDOT2D_TEXT_LIBS:-$(pkg-config --libs freetype2 harfbuzz)}"
-    "${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror "${cflags[@]}" "$check_root/Native/text.c" "${libs[@]}" -o "$1"
+check_build_bridge() {
+    local dir="$1" text=OFF audio=OFF jpeg=OFF webp=OFF
+    shift
+    for kind in "$@"; do
+        case "$kind" in
+            text) text=ON ;;
+            audio) audio=ON ;;
+            jpeg) jpeg=ON ;;
+            webp) webp=ON ;;
+            *) echo "Unknown bridge feature: $kind" >&2; return 2 ;;
+        esac
+    done
+    mkdir -p "$dir"
+    NETDOT2D_TEXT="$text" NETDOT2D_AUDIO="$audio" NETDOT2D_JPEG="$jpeg" NETDOT2D_WEBP="$webp" \
+        "$check_root/Tools/build-native-bridge.sh" "$dir/libnetdot2d.so" "$SDL_BUILD_AUDIO"
 }
 
 check_jit() {

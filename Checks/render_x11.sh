@@ -36,15 +36,15 @@ if [[ "$tag" == TILE ]]; then
     fi
     grep 'only orthogonal TileSet grids are supported' "$w/unsupported.log"
 fi
-check_build_gpu "$w/libnetdot2d_gpu.so"
 if [[ "$tag" == THEME || "$tag" == STATE || "$tag" == LAYOUT || "$tag" == GAP || "$tag" == TABS || "$tag" == OPTION || "$tag" == LINEBOX || "$tag" == TEXTBOX || "$tag" == MENU || "$tag" == TREEPACK ]]; then
-    check_build_text "$w/libnetdot2d_text.so"
+    check_build_bridge "$w" text
     if [[ "$tag" == TREEPACK ]]; then
         check_jit "$w" -p:NetDot2DText=true -p:NetDot2DNodeProfile=scene
     else
         check_jit "$w" -p:NetDot2DText=true
     fi
 else
+    check_build_bridge "$w"
     check_jit "$w"
 fi
 if [[ "$tag" == ANIM ]]; then

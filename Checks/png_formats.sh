@@ -7,7 +7,7 @@ work=$(mktemp -d)
 echo "PNG formats evidence: $work"
 mkdir -p "$work"/{official,slim,png}
 source "$here/Checks/lib/runtime.sh"
-check_build_gpu "$work/libnetdot2d_gpu.so"
+check_build_bridge "$work"
 check_runtime_path "$work"
 export XDG_DATA_HOME="$work/user-data"
 python3 - "$work/png" <<'PY'

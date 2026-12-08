@@ -6,7 +6,7 @@ namespace NetDot2D.Runtime;
 /// <summary>Each voice borrows the compressed MP3 and decodes small float blocks.</summary>
 internal sealed unsafe partial class Mp3Decoder : IDisposable
 {
-    private const string Library="netdot2d_audio";
+    private const string Library="netdot2d";
     private GCHandle _source;
     private nint _handle;
 

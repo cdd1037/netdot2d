@@ -30,49 +30,66 @@ fi
 mkdir -p "$w"
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
 : "${SDL_SRC:?SDL3 3.4.16 headers}"
-: "${LIBPNG_SRC:?Path to extracted libpng source (see README.md)}"
+mode_deps="${NETDOT2D_NATIVE_DEPS:-static}"
+if [[ "$mode_deps" == static ]]; then : "${NETDOT2D_GODOT_SRC:?Godot 4.8 RC2 source tree (see README.md)}"; fi
 GODOT="$(realpath "$GODOT")"
 if [[ "$mode" == aot || "$out" != "$w/run" ]]; then
     if [[ -e "$out" ]] && [[ -n "$(ls -A "$out")" ]]; then echo "Output must be empty: $out" >&2; exit 2; fi
 fi
 echo "Build workspace: $w"
-mkdir -p "$out/pack"
+mkdir -p "$out"
 for dir in GodotDemo Contract; do python3 "$here/Tools/sync.py" "$here/$dir" "$w/$dir"; done
 project="$w/GodotDemo"
-flags=(); audio=0; text=0
+flags=(); audio=OFF; text=OFF
 case "$profile" in
-  full)
-    scene=Mainline; : "${SDL_BUILD_AUDIO:?Build SDL with NETDOT2D_AUDIO=ON}"
-    sdl="$SDL_BUILD_AUDIO"; flags=(-p:NetDot2DAudio=true -p:NetDot2DText=true); audio=1; text=1 ;;
-  silent)
-    scene=TextMain; : "${SDL_BUILD_SILENT:?Build SDL with NETDOT2D_AUDIO=OFF}"
-    sdl="$SDL_BUILD_SILENT"; flags=(-p:NetDot2DText=true); text=1 ;;
-  core)
-    scene=ShaderMain; : "${SDL_BUILD_SILENT:?Build SDL with NETDOT2D_AUDIO=OFF}"
-    sdl="$SDL_BUILD_SILENT" ;;
+    full)   scene=Mainline; audio=ON; text=ON ;;
+    silent) scene=TextMain; text=ON ;;
+    core)   scene=ShaderMain ;;
 esac
+if [[ "$audio" == ON ]]; then
+    sdl="${SDL_BUILD_AUDIO:?Build SDL with NETDOT2D_AUDIO=ON}"
+    flags+=(-p:NetDot2DAudio=true)
+else
+    sdl="${SDL_BUILD_SILENT:?Build SDL with NETDOT2D_AUDIO=OFF}"
+fi
+if [[ "$text" == ON ]]; then flags+=(-p:NetDot2DText=true); fi
 dotnet build "$project/NetDot2D.Demo.csproj" -m:1 -p:UseSharedCompilation=false
 timeout 90 "$GODOT" --headless --path "$project" --editor --import >"$w/import.log" 2>&1
 pack="$(mktemp -d "$w/scan.XXXXXX")"
 "$GODOT" --headless --path "$project" res://Export.tscn -- "res://$scene.tscn" "$pack"
 python3 "$here/Tools/compile.py" "$pack"
 python3 "$here/Tools/sync.py" "$pack" "$w/pack"
-"$here/Tools/build-native-gpu.sh" "$out/libnetdot2d_gpu.so" "$sdl"
-if ((audio)); then
-    "$here/Tools/build-native-audio.sh" "$out/libnetdot2d_audio.so" "$sdl"
-    if [[ "${NETDOT2D_MP3:-OFF}" == ON ]]; then
-        cp "$here/Native/vendor/dr_mp3-LICENSE.txt" "$out/"
-    else
-        rm -f -- "$out/dr_mp3-LICENSE.txt"
+NETDOT2D_NATIVE_DEPS="$mode_deps" NETDOT2D_AUDIO="$audio" NETDOT2D_TEXT="$text" \
+    "$here/Tools/build-native-bridge.sh" "$out/libnetdot2d.so" "$sdl"
+cp -L "$sdl/libSDL3.so.0" "$out/"
+strip --strip-unneeded "$out/libnetdot2d.so" "$out/libSDL3.so.0"
+
+licenses="$pack/licenses"
+mkdir -p "$licenses"
+png_src="${LIBPNG_SRC:-${NETDOT2D_GODOT_SRC:?Set LIBPNG_SRC or NETDOT2D_GODOT_SRC}/thirdparty/libpng}"
+cp "$SDL_SRC/LICENSE.txt" "$licenses/SDL3.txt"
+cp "$png_src/LICENSE" "$licenses/libpng.txt"
+if [[ "$mode_deps" == static ]]; then
+    vendor="$NETDOT2D_GODOT_SRC/thirdparty"
+    cp "$vendor/zlib/LICENSE" "$licenses/zlib.txt"
+    if [[ "$text" == ON ]]; then
+        cp "$vendor/harfbuzz/COPYING" "$licenses/harfbuzz.txt"
+        cp "$vendor/freetype/FTL.TXT" "$licenses/freetype.txt"
+        cp "$vendor/brotli/LICENSE" "$licenses/brotli.txt"
     fi
+    if [[ "${NETDOT2D_JPEG:-OFF}" == ON ]]; then
+        cp "$vendor/libjpeg-turbo/LICENSE.md" "$licenses/libjpeg-turbo.txt"
+        cp "$vendor/libjpeg-turbo/README.ijg" "$licenses/libjpeg-ijg.txt"
+    fi
+    if [[ "${NETDOT2D_WEBP:-OFF}" == ON ]]; then cp "$vendor/libwebp/COPYING" "$licenses/libwebp.txt"; fi
 fi
-if ((text)); then
-    read -ra cf <<< "${NETDOT2D_TEXT_CFLAGS:-$(pkg-config --cflags freetype2 harfbuzz)}"
-    read -ra ll <<< "${NETDOT2D_TEXT_LIBS:-$(pkg-config --libs freetype2 harfbuzz)}"
-    "${CC:-cc}" -shared -fPIC -O2 "${cf[@]}" "$here/Native/text.c" "${ll[@]}" -o "$out/libnetdot2d_text.so"
+if [[ "${NETDOT2D_SVG:-OFF}" == ON ]]; then
+    cp "$NETDOT2D_GODOT_SRC/thirdparty/thorvg/LICENSE" "$licenses/thorvg.txt"
 fi
-cp -L "$sdl/libSDL3.so.0" "$out/"; strip --strip-unneeded "$out/"*.so*
-cp "$LIBPNG_SRC/LICENSE" "$out/libpng-LICENSE.txt"
+if [[ "$audio" == ON && "${NETDOT2D_MP3:-OFF}" == ON ]]; then
+    cp "$here/Native/vendor/dr_mp3-LICENSE.txt" "$licenses/"
+fi
+python3 "$here/Tools/sync.py" "$licenses" "$out/licenses"
 if [[ "$mode" == jit ]]; then
     dotnet build "$here/Runner" -c Release --artifacts-path "$w/build" \
      -p:NetDot2DPack="$w/pack" "${flags[@]}" -m:1 -p:UseSharedCompilation=false
@@ -85,7 +102,5 @@ else
     cp "$w/runtime/NetDot2D.Runtime" "$out/netdot2d"
 fi
 # Ship no generated source, shader source or debugging artifacts.
-for asset in scene.json programs textures audio fonts; do
-    if [[ -e "$w/pack/$asset" ]]; then cp -a "$w/pack/$asset" "$out/pack/"; fi
-done
+python3 "$here/Tools/sync.py" "$w/pack" "$out/pack" scene.json programs textures audio fonts
 find "$out" -type f -printf '%s %P\n' | sort -n

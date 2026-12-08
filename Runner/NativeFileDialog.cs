@@ -6,7 +6,7 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class NativeFileDialog(nint host,FrameContext frames)
 {
-    [LibraryImport("netdot2d_gpu",StringMarshalling=StringMarshalling.Utf8)]
+    [LibraryImport("netdot2d",StringMarshalling=StringMarshalling.Utf8)]
     private static partial int s2_open_file_dialog(nint host,delegate* unmanaged[Cdecl]<nint,nint*,int,void> callback,
         nint userdata,string title,string directory,int folder,int multiple,nint filters,int count);
 

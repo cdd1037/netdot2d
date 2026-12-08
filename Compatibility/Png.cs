@@ -16,6 +16,8 @@ public sealed partial class Image
             file.ReadExactly(bytes);
             if(IsJpeg(bytes))return LoadJpgFromBuffer(bytes);
             if(IsWebp(bytes))return LoadWebpFromBuffer(bytes);
+            if(!bytes.AsSpan().StartsWith(PngSignature)&&Path.GetExtension(path).Equals(".svg",StringComparison.OrdinalIgnoreCase))
+                return LoadSvgFromBuffer(bytes);
             return LoadPngFromBuffer(bytes);
         }
         catch(FileNotFoundException){return Error.FileNotFound;}
@@ -98,7 +100,7 @@ public sealed partial class Image
 
     private static class NativePng
     {
-        private const string Bridge="netdot2d_gpu";
+        private const string Bridge="netdot2d";
         [DllImport(Bridge,EntryPoint="s2_png_open",CallingConvention=CallingConvention.Cdecl)]
         internal static extern unsafe nint Open(byte* source,int length,out int width,out int height,out int channels);
         [DllImport(Bridge,EntryPoint="s2_png_read",CallingConvention=CallingConvention.Cdecl)]

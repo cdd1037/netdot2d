@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 namespace NetDot2D.Runtime;
 internal static unsafe partial class AudioNative
 {
-    private const string Lib="netdot2d_audio";
+    private const string Lib="netdot2d";
     [LibraryImport(Lib)] internal static partial nint s2_audio_open();
     [LibraryImport(Lib)] internal static partial nint s2_audio_error();
     [LibraryImport(Lib)] internal static partial nint s2_audio_driver();

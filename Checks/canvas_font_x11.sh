@@ -13,8 +13,7 @@ sed -i '/^\[display\]/a window/stretch/mode="canvas_items"\nwindow/stretch/aspec
 check_prepare_author "$w/GodotDemo" "$w/import.log"
 check_export "$w/GodotDemo" 25 res://CanvasFontMain.tscn "$w/pack"
 check_compile_pack "$w/pack"
-check_build_gpu "$w/libnetdot2d_gpu.so"
-check_build_text "$w/libnetdot2d_text.so"
+check_build_bridge "$w" text
 check_jit "$w" -p:NetDot2DText=true
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"

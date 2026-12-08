@@ -1,30 +1,54 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Godot;
 
 public sealed partial class Image
 {
+    private enum StillCodec { Jpeg, Webp, Svg }
+
     private static bool IsJpeg(ReadOnlySpan<byte> bytes)=>bytes.StartsWith([(byte)255,(byte)216,(byte)255]);
     private static bool IsWebp(ReadOnlySpan<byte> bytes)=>bytes.Length>=12&&bytes.StartsWith("RIFF"u8)&&bytes[8..].StartsWith("WEBP"u8);
 
     public Error LoadJpgFromBuffer(byte[] buffer)
     {
         ArgumentNullException.ThrowIfNull(buffer);
-        return IsJpeg(buffer)?DecodeOptional(1,buffer):Error.FileUnrecognized;
+        return IsJpeg(buffer)?DecodeOptional(StillCodec.Jpeg,buffer):Error.FileUnrecognized;
     }
 
     public Error LoadWebpFromBuffer(byte[] buffer)
     {
         ArgumentNullException.ThrowIfNull(buffer);
-        return IsWebp(buffer)?DecodeOptional(2,buffer):Error.FileUnrecognized;
+        return IsWebp(buffer)?DecodeOptional(StillCodec.Webp,buffer):Error.FileUnrecognized;
     }
 
-    private Error DecodeOptional(int kind,byte[] bytes)
+    public Error LoadSvgFromBuffer(byte[] buffer,float scale=1)
+    {
+        ArgumentNullException.ThrowIfNull(buffer);
+        if(!float.IsFinite(scale)||scale<=0)return Error.InvalidParameter;
+        return DecodeOptional(StillCodec.Svg,buffer,scale);
+    }
+
+    public Error LoadSvgFromString(string svgStr,float scale=1)
+    {
+        ArgumentNullException.ThrowIfNull(svgStr);
+        if(!float.IsFinite(scale)||scale<=0)return Error.InvalidParameter;
+        if(Encoding.UTF8.GetByteCount(svgStr)>MaxImageFileBytes)return Error.FileCorrupt;
+        return LoadSvgFromBuffer(Encoding.UTF8.GetBytes(svgStr),scale);
+    }
+
+    private Error DecodeOptional(StillCodec kind,byte[] bytes,float scale=1)
     {
         if(bytes.Length>MaxImageFileBytes)return Error.FileCorrupt;
         try
         {
-            nint native=NativeStillImage.Decode(kind,bytes,bytes.Length,out int width,out int height,out int channels);
+            int width,height,channels;
+            nint native=kind switch
+            {
+                StillCodec.Jpeg=>NativeStillImage.DecodeJpeg(bytes,bytes.Length,out width,out height,out channels),
+                StillCodec.Webp=>NativeStillImage.DecodeWebp(bytes,bytes.Length,out width,out height,out channels),
+                _=>NativeStillImage.DecodeSvg(bytes,bytes.Length,scale,out width,out height,out channels)
+            };
             if(native==0)return Error.FileCorrupt;
             try
             {
@@ -44,9 +68,13 @@ public sealed partial class Image
 
     private static class NativeStillImage
     {
-        [DllImport("netdot2d_image_codecs",EntryPoint="s2_image_decode",CallingConvention=CallingConvention.Cdecl)]
-        internal static extern nint Decode(int kind,[In] byte[] data,int length,out int width,out int height,out int channels);
-        [DllImport("netdot2d_image_codecs",EntryPoint="s2_image_release",CallingConvention=CallingConvention.Cdecl)]
+        [DllImport("netdot2d",EntryPoint="s2_jpeg_decode",CallingConvention=CallingConvention.Cdecl)]
+        internal static extern nint DecodeJpeg([In] byte[] data,int length,out int width,out int height,out int channels);
+        [DllImport("netdot2d",EntryPoint="s2_webp_decode",CallingConvention=CallingConvention.Cdecl)]
+        internal static extern nint DecodeWebp([In] byte[] data,int length,out int width,out int height,out int channels);
+        [DllImport("netdot2d",EntryPoint="s2_svg_decode",CallingConvention=CallingConvention.Cdecl)]
+        internal static extern nint DecodeSvg([In] byte[] data,int length,float scale,out int width,out int height,out int channels);
+        [DllImport("netdot2d",EntryPoint="s2_image_release",CallingConvention=CallingConvention.Cdecl)]
         internal static extern void Release(nint pixels);
     }
 }

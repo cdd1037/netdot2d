@@ -16,7 +16,7 @@ check_scene "$w/GodotDemo/RadialProgressProbe.tscn" "res://RadialProgress/Radial
 check_prepare_author "$w/GodotDemo" "$w/import.log"
 check_export "$w/GodotDemo" 30 res://RadialProgressProbe.tscn "$w/pack"
 check_compile_pack "$w/pack"
-check_build_gpu "$w/libnetdot2d_gpu.so"
+check_build_bridge "$w"
 check_jit "$w" -p:NetDot2DProbeSources="$p"
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"

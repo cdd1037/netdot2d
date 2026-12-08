@@ -12,7 +12,7 @@ check_stage "$w"
 dotnet build "$w/GodotDemo/NetDot2D.Demo.csproj" -m:1 -p:UseSharedCompilation=false
 check_export "$w/GodotDemo" 25 res://TimerMain.tscn "$w/pack"
 check_compile_pack "$w/pack"
-check_build_gpu "$w/libnetdot2d_gpu.so"
+check_build_bridge "$w"
 check_jit "$w"
 SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     dotnet "$w/build/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" "$w/pack" "$w/timer.ppm" --scenes >"$w/jit.log"

@@ -8,7 +8,7 @@ using System.Text;
 namespace NetDot2D.Runtime;
 internal static unsafe partial class FontNative
 {
-    private const string Lib="netdot2d_text";
+    private const string Lib="netdot2d";
     [LibraryImport(Lib)] internal static partial nint s2_font_open(byte* source,int bytes,int point);
     [LibraryImport(Lib)] internal static partial void s2_font_close(nint font);
     [LibraryImport(Lib)] internal static partial int s2_font_size(nint font,int point);

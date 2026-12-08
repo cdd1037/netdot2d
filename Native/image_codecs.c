@@ -4,11 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <setjmp.h>
-#include <jpeglib.h>
-#include <webp/decode.h>
+
 
 #define MAX_AXIS 4096
 #define MAX_SOURCE (72u * 1024u * 1024u)
+
+#ifdef NETDOT2D_JPEG
+#include <jpeglib.h>
 
 typedef struct {
     struct jpeg_decompress_struct decoder;
@@ -27,7 +29,8 @@ static void jpeg_warning(j_common_ptr decoder,int level){
     if(level<0)jpeg_fail(decoder);
 }
 
-static uint8_t *decode_jpeg(const uint8_t *data,size_t length,int *width,int *height,int *channels){
+uint8_t *s2_jpeg_decode(const uint8_t *data,int length,int *width,int *height,int *channels){
+    if(!data||length<=0||(unsigned)length>MAX_SOURCE)return NULL;
     JpegDecode *ctx=calloc(1,sizeof *ctx);
     if(!ctx)return NULL;
     ctx->decoder.err=jpeg_std_error(&ctx->error);
@@ -71,7 +74,12 @@ static uint8_t *decode_jpeg(const uint8_t *data,size_t length,int *width,int *he
     return pixels;
 }
 
-static uint8_t *decode_webp(const uint8_t *data,size_t length,int *width,int *height,int *channels){
+#endif
+
+#ifdef NETDOT2D_WEBP
+#include <webp/decode.h>
+uint8_t *s2_webp_decode(const uint8_t *data,int length,int *width,int *height,int *channels){
+    if(!data||length<=0||(unsigned)length>MAX_SOURCE)return NULL;
     WebPBitstreamFeatures features;
     if(WebPGetFeatures(data,length,&features)!=VP8_STATUS_OK||features.has_animation||
        features.width<1||features.width>MAX_AXIS||features.height<1||features.height>MAX_AXIS)
@@ -90,13 +98,8 @@ static uint8_t *decode_webp(const uint8_t *data,size_t length,int *width,int *he
     return pixels;
 }
 
-uint8_t *s2_image_decode(int kind,const uint8_t *data,int length,int *width,int *height,int *channels){
-    if(!width||!height||!channels)return NULL;
-    *width=*height=*channels=0;
-    if(!data||length<=0||(unsigned)length>MAX_SOURCE)return NULL;
-    if(kind==1)return decode_jpeg(data,(size_t)length,width,height,channels);
-    if(kind==2)return decode_webp(data,(size_t)length,width,height,channels);
-    return NULL;
-}
+#endif
 
+#if defined(NETDOT2D_JPEG) || defined(NETDOT2D_WEBP) || defined(NETDOT2D_SVG)
 void s2_image_release(uint8_t *pixels){free(pixels);}
+#endif

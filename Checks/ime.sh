@@ -28,10 +28,9 @@ internal static class Bindings
     public static Node Create(NodeRecord record,Assets assets)=>new ImeProbe();
 }
 CS
-check_build_gpu "$w/native/libnetdot2d_gpu.so"
+check_build_bridge "$w/native" text
 "${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror -I"$SDL_SRC/include" -L"$SDL_BUILD_AUDIO" \
     "$here/Checks/Ime/events.c" -lSDL3 -o "$w/native/libime_events.so"
-check_build_text "$w/native/libnetdot2d_text.so"
 dotnet build "$here/Runner" -c Release --artifacts-path "$w/build" -m:1 --disable-build-servers \
     -p:NetDot2DPack="$w/pack" -p:NetDot2DProbeSources="$here/Checks/Ime" -p:NetDot2DText=true >"$w/build.log" 2>&1 || { cat "$w/build.log"; exit 1; }
 LD_LIBRARY_PATH="$w/native:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" SDL_VIDEODRIVER=x11 \

@@ -58,7 +58,7 @@ Camera2D 的位置平滑只在选定的回调中推进一次，查询画布坐�
 
 ### 原生 I/O
 
-PNG 读写统一走编入原生桥的 libpng，Linux 复用系统 zlib。x86-64 显式启用 SSE2 行过滤，ARM64 构建预设启用 NEON（尚未验证）。解码可处理调色板、透明色、灰度、16 位和 Adam7，输出 8 位通道，不做 ICC 或伽马转换，单边最多 4096 像素。
+PNG 读写统一走编入原生桥的 libpng。发布默认把 zlib 静态编入同一桥；本地系统依赖模式复用系统 zlib。x86-64 显式启用 SSE2 行过滤，ARM64 构建预设启用 NEON（尚未验证）。解码可处理调色板、透明色、灰度、16 位和 Adam7，输出 8 位通道，不做 ICC 或伽马转换，单边最多 4096 像素。
 
 `Image.SavePng(path)` 和 `SavePngToBuffer()` 编码时保留 L8、LA8、RGB8 或 RGBA8；文件保存沿用本地路径与 `user://` 写入规则。
 
@@ -82,12 +82,9 @@ libpng 的 SSE2 只改读侧的行过滤，Paeth 输入可受益，None 不触�
 
 #### 其他图片和平台 I/O
 
-JPEG 和静态 WebP 另需可选桥；支持 8 位灰度／RGB JPEG 和带透明度的 WebP，不支持 CMYK、动图或单边超过 4096 像素的图片：
+JPEG 和静态 WebP 是同一原生桥里的独立功能，分别用 `NETDOT2D_JPEG=ON` 和 `NETDOT2D_WEBP=ON` 打开。支持 8 位灰度／RGB JPEG 和带透明度的 WebP；不支持 CMYK、动图或单边超过 4096 像素的图片。关闭某个编解码器时，其运行时 API 返回不可用；已导入成像素的贴图不受影响。
 
-```sh
-cc -shared -fPIC -O2 $(pkg-config --cflags libjpeg libwebp) Native/image_codecs.c \
-  $(pkg-config --libs libjpeg libwebp) -o libnetdot2d_image_codecs.so
-```
+`NETDOT2D_SVG=ON` 将 Godot 4.8 RC2 随附的 ThorVG CPU 光栅化器编入同一个原生桥，不单发动态库。运行时支持 `Image.Load("path.svg")`、`LoadSvgFromBuffer` 和 `LoadSvgFromString`，输出直通 alpha 的 RGBA8。支持基本路径、描边、渐变和裁切；不加载外链或内嵌位图，不支持 SVG 文本、动画或滤镜；缩放后单边上限 4096 像素。关闭时返回 `Error.Unavailable`，不影响编辑器预烘焙的 SVG 贴图。
 
 根窗口和文件选择器由 SDL 提供。使用文件选择器需在 SDL 构建中保持 `NETDOT2D_DIALOG=ON`（默认），并有宿主系统的对话框后端。运行器的 `PACK_DIR -- GAME_ARGS` 把参数传给游戏；`res://` 映射到包目录，`user://` 按导出的项目用户目录设置定位，不解包或还原源资源。
 
@@ -97,9 +94,7 @@ MP3 开启时使用 Godot 4.8 RC2 随附的 dr_mp3 0.7.4，保留其许可证；
 
 ### 正式跨平台发布前：原生依赖改造
 
-当前已验证的 Linux 版本通过 `libnetdot2d_text.so` 动态使用系统 FreeType 和 HarfBuzz，不随默认包分发这两个库。发行版软件包应声明对应运行依赖；解压即跑的独立包需要另行验证，不能假定系统预装。仅修改 C# 时复用已编译的原生桥，无需重编。
-
-正式支持 Windows 和 macOS 时，优先将 FreeType 和启用 `hb-ft` 的 HarfBuzz 静态链入同一个文字桥，对 .NET 保持现有接口。桥本身仍按平台提供动态库。移动端和 Web 如纳入正式发布，再单独确认各自的链接和打包方式。以上为待办，当前尚未实现或验收。
+图形、文字、音频和图片使用一个 `libnetdot2d.so`。SDL3 维持独立的 `libSDL3.so.0`。Linux 发布默认使用 `NETDOT2D_NATIVE_DEPS=static`，把选用的 FreeType、HarfBuzz、Brotli、libpng、zlib 及可选 JPEG、WebP、ThorVG 编到桥里；音频编解码器也随功能编入。上述源文件均启用 full LTO，在单次 native 链接中优化，不跨 SDL 或托管边界。保留 `NETDOT2D_NATIVE_DEPS=system` 是为了本地构建和定向对照；仅改 C# 时复用已编译的桥。SDL、系统 C 运行库和 Vulkan 驱动的部署条件不变。
 
 SDL3、JPEG／WebP、可选 dr_mp3 等其他原生依赖也按目标系统和 CPU 架构逐项核对：只依赖系统公开、稳定的接口；其余明确由包管理器安装、随包提供或静态纳入桥接层。锁定依赖版本和构建选项，保留分发所需的许可文件。发布前在未安装开发工具和第三方库的目标系统上检查实际动态依赖，运行对应功能的用例（文字至少覆盖 CJK、字体回退和测量），并实测发布体积，不把静态链接预设为一定更小。
 

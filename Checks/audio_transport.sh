@@ -27,8 +27,7 @@ check_scene "$w/GodotDemo/AudioTransportProbe.tscn" "res://AudioTransport/AudioT
 check_prepare_author "$w/GodotDemo" "$w/import.log"
 check_export "$w/GodotDemo" 30 res://AudioTransportProbe.tscn "$w/pack"
 check_compile_pack "$w/pack"
-check_build_gpu "$w/libnetdot2d_gpu.so"
-check_build_audio "$w/libnetdot2d_audio.so"
+check_build_bridge "$w" audio
 check_jit "$w" -p:NetDot2DProbeSources="$p" -p:NetDot2DAudio=true
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"

@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 namespace NetDot2D.Runtime;
 internal static unsafe partial class Gpu
 {
-    private const string Lib="netdot2d_gpu";
+    private const string Lib="netdot2d";
     [LibraryImport(Lib)] internal static partial int s2_cursor_shape(nint h,int shape);
     [LibraryImport(Lib)] internal static partial int s2_cursor_texture(nint h,int shape,byte* rgba,int w,int hgt,int x,int y);
     [LibraryImport(Lib)] internal static partial nint s2_error();

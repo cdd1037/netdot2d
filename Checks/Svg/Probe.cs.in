@@ -1,0 +1,42 @@
+using Godot;
+using System.Text;
+
+const string svg = """
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <clipPath id="clip"><rect x="4" y="4" width="16" height="12"/></clipPath>
+    <linearGradient id="gradient"><stop stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient>
+  </defs>
+  <path d="M0 0H32V32H0Z" fill="url(#gradient)" fill-opacity="0.5" clip-path="url(#clip)"/>
+</svg>
+""";
+static void Require(bool ok, string message) { if (!ok) throw new Exception(message); }
+
+using var image = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+var bytes = Encoding.UTF8.GetBytes(svg);
+var path = Path.Combine(args[1], "clip.SVG");
+File.WriteAllBytes(path, bytes);
+var result = args[0] == "on" ? Error.Ok : Error.Unavailable;
+Require(image.Load(path) == result, "SVG file");
+Require(image.LoadSvgFromBuffer(bytes) == result, "SVG buffer");
+Require(image.LoadSvgFromString(svg, 2) == result, "SVG string/scale");
+if (result == Error.Unavailable)
+{
+    Require(image.GetWidth() == 1, "Disabled codec changed image");
+    Console.WriteLine("PASS SVG returns Unavailable when omitted");
+    return;
+}
+Require(image.GetWidth() == 64 && image.GetHeight() == 64 && image.GetFormat() == Image.Format.Rgba8, "Scaled RGBA8");
+var pixels = image.GetData();
+int Pixel(int x, int y) => (y * 64 + x) * 4;
+int left = Pixel(12, 16), right = Pixel(36, 16);
+Require(pixels[Pixel(3, 3) + 3] == 0 && pixels[Pixel(45, 16) + 3] == 0, "Clip path");
+Require(pixels[left + 3] is >= 126 and <= 129, "Half opacity");
+Require(pixels[left] > pixels[right] && pixels[left + 2] < pixels[right + 2] &&
+        pixels[left] > pixels[left + 3], "Gradient or straight alpha");
+Require(image.LoadSvgFromBuffer("not SVG"u8.ToArray()) == Error.FileCorrupt, "Invalid SVG");
+Require(image.LoadSvgFromString(svg, float.NaN) == Error.InvalidParameter, "Invalid scale");
+Require(image.LoadSvgFromString(svg, 300) == Error.FileCorrupt, "Oversized SVG");
+Require(pixels.SequenceEqual(image.GetData()), "Failed loads changed the current image");
+Console.WriteLine("PASS SVG file, buffer, string, scale, gradient, clip, alpha and invalid input");
