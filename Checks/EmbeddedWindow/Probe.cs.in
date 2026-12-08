@@ -1,0 +1,73 @@
+using Godot;
+
+static void Need(bool value,string reason){if(!value)throw new InvalidOperationException(reason);}
+using var tree=new SceneTree(_=>null);
+tree.ViewportSize=new(400,300);
+var scene=new Node {Name="Screen"};
+var window=new Window {Name="Inventory",Title="Inventory",Position=new(64,50),Size=new(180,120),Visible=false};
+var other=new Window {Name="Settings",Position=new(80,60),Size=new(180,120)};
+var body=new ColorRect {Name="Content"};
+body.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+var child=new Button {Name="Equip",Position=new(8,10),Size=new(80,25)};
+body.AddChild(child);window.AddChild(body);
+scene.AddChild(window);scene.AddChild(other);tree.Start(scene);
+Need(window.IsEmbedded()&&!child.IsVisibleInTree()&&child.GetWindow()==window,"initial hidden window");
+int visibility=0;
+window.VisibilityChanged+=()=>visibility++;
+window.Show();
+Layout2D.Arrange(tree.Root,tree.ViewportSize);
+Need(visibility==1&&child.IsVisibleInTree()&&body.Size==new Vector2(180,120),"show/layout");
+Need(child.GlobalPosition==new Vector2(72,60)&&window.EmbeddedLayer>other.EmbeddedLayer,"local coordinates/stack");
+Need(body.AncestorClip()?.Contains(70,55)==true&&body.AncestorClip()?.Contains(62,55)==false,"client clipping");
+other.Raise();Need(other.EmbeddedLayer>window.EmbeddedLayer,"bring to front");
+var header=window.GetChildren(true).OfType<Control>().Single(c=>c.Name=="TitleBar");
+header.ReceiveGuiInput(new InputEventMouseButton {ButtonIndex=MouseButton.Left,Pressed=true,GlobalPosition=new(70,30)});
+header.ReceiveGuiInput(new InputEventMouseMotion {ButtonMask=MouseButtonMask.Left,GlobalPosition=new(80,50)});
+Need(window.Position==new Vector2I(74,70),"title-bar drag");
+var project=new Theme();
+var theme=new Theme();
+var icon=new Texture2D("close",12,12);var pressed=new Texture2D("pressed",12,12);
+project.SetConstant("close_v_offset","Window",18);
+theme.SetTypeVariation("InventoryWindow","Window");
+theme.SetConstant("title_height","InventoryWindow",33);
+theme.SetConstant("close_h_offset","Window",20);
+theme.SetIcon("close","InventoryWindow",icon);theme.SetIcon("close_pressed","Window",pressed);
+theme.SetColor("title_color","InventoryWindow",Colors.White);
+theme.SetColor("font_color","Button",new Color(.1f,.2f,.3f));
+var font=new TestFont();
+theme.SetFont("title_font","Window",font);
+theme.SetFontSize("title_font_size","Window",24);
+var focused=new StyleBoxFlat{BgColor=new Color(.1f,.2f,.3f)};
+var inactive=new StyleBoxFlat{BgColor=new Color(.2f,.3f,.4f)};
+theme.SetStylebox("embedded_border","Window",focused);
+project.SetStylebox("embedded_unfocused_border","Window",inactive);
+tree.ProjectTheme=project;window.Theme=theme;window.ThemeTypeVariation="InventoryWindow";
+Layout2D.Arrange(tree.Root,tree.ViewportSize);
+var closeIcon=window.GetChildren(true).OfType<TextureButton>().Single();
+var title=window.GetChildren(true).OfType<Label>().Single();
+Need(header.Size.Y==33&&closeIcon.Position==new Vector2(160,-18),"theme variation/close offsets");
+Need(closeIcon.Visible&&closeIcon.TextureNormal==icon&&closeIcon.TexturePressed==pressed,"close icons");
+Need(title.Visible&&title.LabelSettings.Font==font&&title.LabelSettings.FontSize==24&&title.LabelSettings.FontColor==Colors.White,"themed title");
+Need(child.GetThemeColor("font_color")==new Color(.1f,.2f,.3f),"child inherits Window theme");
+Need(!window.HasFocus()&&window.GetThemeStylebox("embedded_unfocused_border")==inactive,"unfocused theme fallback");
+window.Raise();Need(window.HasFocus()&&window.GetThemeStylebox("embedded_border")==focused,"focused border");
+theme.SetConstant("title_height","InventoryWindow",40);
+Layout2D.Arrange(tree.Root,tree.ViewportSize);
+Need(header.Size.Y==40,"live theme change");
+window.Borderless=true;Need(!header.Visible&&!closeIcon.Visible,"borderless");
+int requests=0;
+window.CloseRequested+=()=>{requests++;window.Hide();};
+window.RequestClose();
+Need(requests==1&&visibility==2&&!child.IsVisibleInTree()&&!tree.QuitRequested,"close hides child without quitting");
+window.PopupCentered(new(200,140));
+Need(window.Position==new Vector2I(100,80)&&window.Visible,"popup centered");
+scene.RemoveChild(window);
+Need(window.GetTree() is null&&!tree.QuitRequested,"detach");
+Console.WriteLine("PASS embedded window visibility, layout, clipping, stacking, theme refresh, drag and close");
+
+sealed class TestFont():Font("test")
+{
+    public override float GetAscent(int fontSize=16)=>fontSize*.75f;
+    public override float GetDescent(int fontSize=16)=>fontSize*.25f;
+    protected override float Measure(string text,int fontSize,float width)=>text.Length*fontSize/2f;
+}

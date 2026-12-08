@@ -1,0 +1,23 @@
+using Godot;
+
+public partial class NativeWindowProbe:Control
+{
+    public override void _Ready()
+    {
+        var root=GetTree()!.Root;
+        root.Title="NetDot Native Parent";root.Size=new(320,200);root.Position=new(30,50);
+        var child=GetNode<Window>("Tool");
+        child.Title="NetDot Native Tool";child.Size=new(180,120);child.Position=new(420,80);
+        var second=GetNode<Window>("Other");
+        second.Title="NetDot Native Other";second.Size=new(150,100);second.Position=new(660,80);
+        GetNode<Button>("MainButton").Pressed+=()=>GD.Print("MULTI main click");
+        var button=child.GetNode<Button>("ToolButton");
+        button.Pressed+=()=>GD.Print("MULTI tool click");
+        second.GetNode<Button>("OtherButton").Pressed+=()=>GD.Print("MULTI other click");
+        child.CloseRequested+=()=>{child.Hide();GD.Print("MULTI tool close");};
+        second.CloseRequested+=()=>{second.Free();GD.Print("MULTI other close");};
+        root.CloseRequested+=()=>GD.Print("MULTI main close");
+        child.Show();second.Show();
+        GD.Print($"MULTI ready native={!child.IsEmbedded()} distinct={child.GetWindowId()!=root.GetWindowId()&&child.GetWindowId()!=second.GetWindowId()} viewport={button.GetViewport()==child}");
+    }
+}

@@ -84,15 +84,27 @@ public partial class CanvasItem:Node
         set{if(_behindParent!=value){_behindParent=value;Tree?.Changed();}}
     }
     protected virtual Transform2D LocalCanvasTransform=>Transform2D.Identity;
-    protected Transform2D ParentCanvasItemTransform=>Parent is CanvasItem p?p.GetGlobalTransform():Transform2D.Identity;
+    protected Transform2D ParentCanvasItemTransform=>Parent switch
+    {
+        CanvasItem p=>p.GetGlobalTransform(),
+        Window {ManagedEmbedded:true} w=>Transform2D.Identity with {Origin=new(w.Position.X,w.Position.Y)},
+        _=>Transform2D.Identity
+    };
     public Transform2D GetGlobalTransform()=>ParentCanvasItemTransform*LocalCanvasTransform;
     public Transform2D GetCanvasTransform()=>HasCanvasLayer()?Transform2D.Identity:Tree?.CanvasTransform??Transform2D.Identity;
     public Transform2D GetGlobalTransformWithCanvas()=>GetCanvasTransform()*GetGlobalTransform();
     public UiRect? AncestorClip()
     {
         UiRect? clip=null;
-        for(var item=Parent;item is not null;item=item.Parent)
+        Node branch=this;
+        for(var item=Parent;item is not null;branch=item,item=item.Parent)
         {
+            if(item is Window {ManagedEmbedded:true} window)
+            {
+                if(window.IsWindowFrame(branch))return clip;
+                var bounds=window.EmbeddedClip(branch);
+                return clip?.Intersect(bounds)??bounds;
+            }
             if(item is PopupPanel popup)
             {
                 var r=popup.ScreenBox;UiRect bounds=new(r.Position.X,r.Position.Y,r.Size.X,r.Size.Y);
@@ -129,7 +141,7 @@ public partial class CanvasItem:Node
     public bool HasCanvasLayer()
     {
         for(var n=Parent;n is not null;n=n.Parent)
-            if(n is CanvasLayer or PopupPanel)return true;
+            if(n is CanvasLayer or PopupPanel or Window {ManagedEmbedded:true} or Window {UsesNativeSurface:true})return true;
         return false;
     }
     public const int NotificationVisibilityChanged=31;

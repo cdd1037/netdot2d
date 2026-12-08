@@ -6,14 +6,15 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost : IDisposable
 {
-    private readonly nint _gpu;
+    private readonly nint _rootGpu;
+    private nint _gpu;
     private readonly Assets _assets;
     private readonly nint _white;
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TileMapLayer,TileLayerState> _tiles=new();
     private Node[] _nodes=[];
     private Node[] _ordered=[];
     private BaseButton? _armed,_keyArmed;
-    private UiFocus _focus=null!;
+    private readonly UiFocus _mainFocus=new([]);
     private readonly ActionState _input;
     private readonly FrameLoop _loop;
     private int _width,_height;
@@ -21,6 +22,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private readonly CanvasRecord? _canvas;
     private CanvasSurface _surface;
     private WindowPixels _windowPixels=new(Vector2.One);
+    private uint _rootWindowId;
     private Vector2 WindowToCanvas(Vector2 point)=>_surface.ToLogical(_windowPixels.ToPixels(point));
     private SceneTree? _tree;
     private long _sceneRevision=-1;
@@ -45,7 +47,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
             a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code)).ToArray())));
         _loop=new(pack.PhysicsHz);Input.UseState(_input);
-        _gpu=Gpu.s2_open(pack.Width,pack.Height,live?1:0);
+        _gpu=_rootGpu=Gpu.s2_open(pack.Width,pack.Height,live?1:0);
         if(_gpu==0)throw Gpu.Fail("open");
         _assets=new(_gpu,directory);
         try
@@ -74,6 +76,9 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                 if(path==pack.EntryScene)return new PackedScene(()=>BuildNodes(pack.Nodes));
                 return pack.Scenes?.TryGetValue(path,out var nodes)==true?new PackedScene(()=>BuildNodes(nodes)):null;
             },path=>_assets.LoadNamed(pack.Textures,path),path=>_assets.LoadNamedShader(pack.Shaders,path)){ViewportSize=_surface.LogicalSize};
+            _tree.Root.GuiEmbedSubwindows=pack.EmbedSubwindows;
+            _tree.NativeWindowEntered=window=>RegisterChild(window,live);
+            _tree.NativeWindowExited=UnregisterChild;
             _tree.Root.ContentScaleSize=new(_baseWidth,_baseHeight);
             if(_canvas is {} startCanvas)
             {
@@ -100,6 +105,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             if(live)
             {
                 _tree.Root.Backend=new SdlWindow(_gpu,_assets);
+                _rootWindowId=(uint)_tree.Root.GetWindowId();
                 _tree.ShowNativeFileDialog=new NativeFileDialog(_gpu,_frames).Show;
             }
             Godot.ProjectSettings.ConfigureApplicationVersion(pack.ApplicationVersion);
@@ -114,7 +120,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tree.NodeRemoved+=ReleaseTileOverrides;
             _tree.Root.ForceDragRequested=BeginForcedDrag;
             _tree.Root.HoveredControl=()=>_hovered.LastOrDefault(c=>c.IsInsideTree()&&c.IsVisibleInTree());
-            _tree.Root.FocusOwner=()=>_focus?.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
+            _tree.Root.FocusOwner=()=>_mainFocus.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
             _tree.PrepareAttach=_=>RefreshTree();
             _tree.Start(BuildNodes(pack.Nodes));
             // _Ready can restyle or resize existing controls without changing the tree.
@@ -127,7 +133,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     }
     private static bool UsesText(ScenePack pack,NodeRecord[] records)=>
         pack.ProjectFont is not null||pack.ProjectTheme is not null||records.Any(r=>
-            r.Label is not null||r.Ui?.Common is { } common&&
+            r.Label is not null||r.Window?.TitleFont is not null||r.Window?.Theme is not null||r.Ui?.Common is { } common&&
             (common.Caption is not null||common.Theme is not null||common.Overrides?.Any(o=>o.Kind=="font")==true));
 
     private void RefreshTree()
@@ -148,8 +154,13 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         }
         foreach(var child in _tree.Root.Children)FlattenPaint(child,paintNodes);
         _ordered=paintNodes.OrderBy(Layer).ThenBy(CanvasZ).ToArray();
-        var previous=_focus?.Focused;
-        _focus=new(_nodes.OfType<Control>().ToArray());_focus.Attach();_focus.Retain(previous);
+        if(_tree.Root.GuiEmbedSubwindows)_mainFocus.Rebind(_nodes.OfType<Control>().ToArray());
+        else
+        {
+            var focusGroups=_nodes.OfType<Control>().ToLookup(c=>c.NativeWindowOwner());
+            _mainFocus.Rebind(focusGroups[null].ToArray());
+            foreach(var child in _childWindows.Values.ToArray())child.Focus.Rebind(focusGroups[child.Node].ToArray());
+        }
         if(_armed!=null&&!_nodes.Contains(_armed))_armed=null;
         if(_keyArmed!=null&&!_nodes.Contains(_keyArmed))_keyArmed=null;
         if(_drag!=null&&!_nodes.Contains(_drag))_drag=null;
@@ -221,39 +232,16 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _audio?.PumpSignals();
 #endif
             int e;
-            RefreshTextInput();
-            while((e=Gpu.s2_poll_v8(_gpu,xy,code,out var utf8))!=0)
+            InChild(_keyboardChild,RefreshTextInput);
+            while((e=Gpu.s2_poll_v9(_rootGpu,xy,code,out var utf8,out var windowId))!=0)
             {
-                if(e is 19 or 20)
-                {
-                    if(ActiveTextEdit() is {} edit)
-                    {
-                        string text=utf8!=0?Gpu.String(utf8):"";
-                        if(e==19)edit.CommitText(text);
-                        else edit.SetPreedit(text,code[0],code[1]);
-                    }
-                    RefreshTextInput();
-                    continue;
-                }
                 if(e==1)return;
-                if(e==17){_tree.Root.RequestClose();if(_tree.QuitRequested)break;continue;}
-                if(e==18){_tree.Root.NotifyFocus(true);_tree.NotifyWindowFocus(true);_tree.NotifyApplicationFocus(true);RefreshTextInput();continue;}
-                if(e is 2 or 3)
-                    MouseButtonEvent((MouseButton)code[0],e==2,WindowToCanvas(new(xy[0],xy[1])),code[2],doubleClick:code[1]==2);
-                else if(e==4)ResizeOutput((int)xy[0],(int)xy[1],(int)xy[2],(int)xy[3]);
-                else if(e==12)
-                    MouseMotion(WindowToCanvas(new(xy[0],xy[1])),_windowPixels.ToPixels(new(xy[2],xy[3])),code[2]);
-                else if(e==13)
-                {
-                    var point=WindowToCanvas(new(xy[0],xy[1]));
-                    if(xy[2]!=0)MouseWheel(xy[2]>0?MouseButton.WheelRight:MouseButton.WheelLeft,point,code[2],Math.Abs(xy[2]));
-                    if(xy[3]!=0)MouseWheel(xy[3]>0?MouseButton.WheelUp:MouseButton.WheelDown,point,code[2],Math.Abs(xy[3]));
-                }
-                else if(e==15){TrackHover(new(xy[0],xy[1]));_tree.Root.NotifyMouse(true);}
-                else if(e==16){ClearHover();_tree.Root.NotifyMouse(false);}
-                else if(e==11){ResetDevices();_tree.Root.NotifyFocus(false);_tree.NotifyWindowFocus(false);_tree.NotifyApplicationFocus(false);}
-                else if(e is 9 or 10)DispatchKey(code[0],code[1],code[2],(uint)code[3],e==9);
-                RefreshTextInput();
+                ChildWindow? child=null;
+                if(windowId!=0&&windowId!=_rootWindowId&&!_childIds.TryGetValue(windowId,out child))continue;
+                if(child is null)DispatchWindowEvent(e,null,xy,code,utf8);
+                else InChild(child,()=>DispatchWindowEvent(e,child,xy,code,utf8));
+                DrainReleasedWindows();
+                if(_tree.QuitRequested)break;
             }
             if(_tree.QuitRequested)break;
             _frames.Drain();
@@ -263,11 +251,70 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             if(_tree.Root.GuiIsDragging()&&!DragSourceIsAvailable())FinishGuiDrag();
             last=now;
             SyncInputLayout();
-            RefreshHover();
-            TickTooltip(elapsed);
-            UpdateCursorShape();
+            InChild(_pointerChild,()=>
+            {
+                RefreshHover();
+                if(_activeChild is null)TickTooltip(elapsed);
+                UpdateCursorShape();
+            });
+            DrainReleasedWindows();
             Paint(null);
+            PaintChildren();
+            _tree.EmitPostDraw();
         }
+    }
+    private void DispatchWindowEvent(int e,ChildWindow? child,float* xy,int* code,nint utf8)
+    {
+        var tree=_tree!;
+        var window=child?.Node??tree.Root;
+        if(e==17){window.RequestClose();return;}
+        if(e==18)
+        {
+            _keyboardChild=child;
+            window.NotifyFocus(true);
+            if(child is null){tree.NotifyWindowFocus(true);tree.NotifyApplicationFocus(true);}
+            RefreshTextInput();return;
+        }
+        if(e==11)
+        {
+            ResetDevices();
+            if(_keyboardChild==child)_keyboardChild=null;
+            if(_textInputHost==_gpu)StopTextInput();
+            window.NotifyFocus(false);
+            if(child is null){tree.NotifyWindowFocus(false);tree.NotifyApplicationFocus(false);}
+            return;
+        }
+        if(e==4)
+        {
+            if(child is null)ResizeOutput((int)xy[0],(int)xy[1],(int)xy[2],(int)xy[3]);
+            else UpdateChildSize(child,(int)xy[0],(int)xy[1],(int)xy[2],(int)xy[3]);
+            return;
+        }
+        if(e is 19 or 20)
+        {
+            if(ActiveTextEdit() is {} edit)
+            {
+                string text=utf8!=0?Gpu.String(utf8):"";
+                if(e==19)edit.CommitText(text);else edit.SetPreedit(text,code[0],code[1]);
+            }
+            RefreshTextInput();return;
+        }
+        if(e is 2 or 3 or 12 or 13 or 15)
+        {
+            if(_pointerChild!=child){ClearHover();_pointerChild=child;}
+            var point=WindowToCanvas(new(xy[0],xy[1]));
+            if(e is 2 or 3)MouseButtonEvent((MouseButton)code[0],e==2,point,code[2],doubleClick:code[1]==2);
+            else if(e==12)MouseMotion(point,_windowPixels.ToPixels(new(xy[2],xy[3])),code[2]);
+            else if(e==13)
+            {
+                if(xy[2]!=0)MouseWheel(xy[2]>0?MouseButton.WheelRight:MouseButton.WheelLeft,point,code[2],Math.Abs(xy[2]));
+                if(xy[3]!=0)MouseWheel(xy[3]>0?MouseButton.WheelUp:MouseButton.WheelDown,point,code[2],Math.Abs(xy[3]));
+            }
+            else{TrackHover(new(xy[0],xy[1]));window.NotifyMouse(true);}
+        }
+        else if(e==16){if(_pointerChild==child)ClearHover();window.NotifyMouse(false);}
+        else if(e is 9 or 10)DispatchKey(code[0],code[1],code[2],(uint)code[3],e==9);
+        if(_keyboardChild==child)RefreshTextInput();
     }
     private double _tileTime;
     private void TickScene(double elapsed)
@@ -283,6 +330,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         SyncInputLayout();
         var data=new byte[4*_width*_height];
         fixed(byte* b=data)Paint(b);
+        _tree?.EmitPostDraw();
         using var file=File.Create(capture);
         file.Write(Encoding.ASCII.GetBytes($"P6\n{_width} {_height}\n255\n"));
         byte[] rgb=new byte[3*_width*_height];
@@ -339,7 +387,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         }
     }
     private static int CanvasZ(Node n)=>n is CanvasItem c?c.ZIndex+(c.ZAsRelative&&n.Parent is CanvasItem p?CanvasZ(p):0):0;
-    private static int Layer(Node n)=>n is AcceptDialog dialog?dialog.OverlayLayer:n is PopupPanel?9_000:n is CanvasLayer l?l.Layer:n.Parent is {} p?Layer(p):0;
+    private static int Layer(Node n)=>n is AcceptDialog dialog?dialog.OverlayLayer:n is PopupPanel?9_000:n is Window {ManagedEmbedded:true} w?w.EmbeddedLayer:n is CanvasLayer l?l.Layer:n.Parent is {} p?Layer(p):0;
     public void Dispose()
     {
         _tree?.Dispose();
@@ -352,6 +400,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         ClearSolidBatches();
         _assets.Dispose();
         if(_white!=0)Gpu.s2_free_texture(_gpu,_white);
-        Gpu.s2_close(_gpu);
+        DisposeChildren();
+        Gpu.s2_close(_rootGpu);
     }
 }

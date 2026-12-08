@@ -353,9 +353,16 @@ public class VBoxContainer():BoxContainer(true);
 
 public sealed class UiFocus(IReadOnlyList<Control> controls)
 {
+    private IReadOnlyList<Control> _controls=controls;
+    internal void Rebind(IReadOnlyList<Control> next)
+    {
+        _controls=next;
+        if(Focused is {} focused&&!next.Contains(focused))Clear(focused);
+        Attach();
+    }
     public Control? Focused {get;private set;}
-    public void Attach(){foreach(var c in controls)c.UiFocus=this;}
-    public void Retain(Control? c){if(c is not null&&controls.Contains(c))Focused=c;}
+    public void Attach(){foreach(var c in _controls)c.UiFocus=this;}
+    public void Retain(Control? c){if(c is not null&&_controls.Contains(c))Focused=c;}
     internal void Clear(Control c)
     {
         if(Focused!=c)return;
@@ -372,7 +379,7 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
     }
     public void Tab(bool reverse)
     {
-        var candidates=controls.Where(c=>c.FocusMode==Control.FocusModeEnum.All&&c.IsVisibleInTree()&&c.CanProcess()&&c.GetTree()?.AllowsModalInput(c)!=false&&c is not BaseButton {Disabled:true}).ToArray();
+        var candidates=_controls.Where(c=>c.FocusMode==Control.FocusModeEnum.All&&c.IsVisibleInTree()&&c.CanProcess()&&c.GetTree()?.AllowsModalInput(c)!=false&&c is not BaseButton {Disabled:true}).ToArray();
         if(candidates.Length==0)return;
         int i=Array.IndexOf(candidates,Focused);
         Set(candidates[i<0?(reverse?candidates.Length-1:0):
@@ -408,6 +415,20 @@ public static partial class Layout2D
             {
                 control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true);
             });
+            return;
+        }
+        if(node is Window {UsesNativeSurface:true} native)
+        {
+            Vector2 dimensions=new(native.Size.X,native.Size.Y);
+            if(native.Visible)foreach(var child in native.GetChildren())Walk(child,dimensions,false);
+            return;
+        }
+        if(node is Window {ManagedEmbedded:true} window)
+        {
+            window.ArrangeWindow((control,at,size)=>
+            {
+                control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true);
+            },(child,size)=>Walk(child,size,false));
             return;
         }
         if(node is Control c)

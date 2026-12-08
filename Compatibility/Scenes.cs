@@ -122,8 +122,31 @@ public sealed class SceneTree : GodotObject,IDisposable
     public Transform2D CanvasTransform => Camera?.View(ViewportSize)??Transform2D.Identity;
     public static SceneTree? Active {get;private set;}
     public Window Root {get;}
+    internal Action<Window>? NativeWindowEntered {get;set;}
+    internal Action<Window>? NativeWindowExited {get;set;}
     public PopupMenu? ActivePopup {get;internal set;}
     public PopupPanel? ActivePopupPanel {get;internal set;}
+    private readonly List<Window> _embeddedWindows=[];
+    internal Window? FocusedEmbeddedWindow {get;private set;}
+    internal void FocusEmbedded(Window? window)
+    {
+        if(FocusedEmbeddedWindow==window)return;
+        FocusedEmbeddedWindow=window;
+        Control.InvalidateLayout();Changed();
+    }
+    internal void RaiseEmbedded(Window window)
+    {
+        FocusEmbedded(window);
+        if(_embeddedWindows.Count>0&&_embeddedWindows[^1]==window)return;
+        _embeddedWindows.Remove(window);_embeddedWindows.Add(window);Changed();
+    }
+    internal void RemoveEmbedded(Window window)
+    {
+        if(!_embeddedWindows.Remove(window))return;
+        if(FocusedEmbeddedWindow==window)FocusEmbedded(_embeddedWindows.LastOrDefault());
+        Changed();
+    }
+    internal int EmbeddedLayer(Window window)=>4_000+Math.Clamp(_embeddedWindows.IndexOf(window),0,999);
     private readonly List<AcceptDialog> _dialogs=[];
     public AcceptDialog? TopDialog=>_dialogs.Count==0?null:_dialogs[^1];
     public AcceptDialog? ActiveDialog

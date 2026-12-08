@@ -1,0 +1,39 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://NativeChildWindow/NativeWindowProbe.cs" id="1"]
+
+[node name="Screen" type="Control"]
+script = ExtResource("1")
+
+[node name="MainButton" type="Button" parent="."]
+offset_right = 100.0
+offset_bottom = 64.0
+text = "Main"
+
+[node name="Tool" type="Window" parent="."]
+visible = false
+
+[node name="Tint" type="ColorRect" parent="Tool"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(1, 0, 0, 1)
+
+[node name="ToolButton" type="Button" parent="Tool"]
+anchor_right = 1.0
+offset_bottom = 60.0
+text = "Tool"
+
+[node name="Other" type="Window" parent="."]
+visible = false
+
+[node name="Tint" type="ColorRect" parent="Other"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0, 1, 0, 1)
+
+[node name="OtherButton" type="Button" parent="Other"]
+anchor_right = 1.0
+offset_bottom = 60.0
+text = "Other"

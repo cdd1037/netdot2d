@@ -97,7 +97,8 @@ public class Viewport:Node
     internal void NotifyGuiFocusChanged(Control focus)=>GuiFocusChanged?.Invoke(focus);
     public event Action? SizeChanged;
     internal void EmitSizeChanged()=>SizeChanged?.Invoke();
-    public Rect2 GetVisibleRect()=>new(Vector2.Zero,Tree?.ViewportSize??default);
+    public Rect2 GetVisibleRect()=>new(Vector2.Zero,this is Window {UsesNativeSurface:true} native?
+        new Vector2(native.Size.X,native.Size.Y):Tree?.ViewportSize??default);
     public void BeginInput()=>_inputHandled=false;
     public void SetInputAsHandled()=>_inputHandled=true;
     public bool IsInputHandled()=>_inputHandled;

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 namespace NetDot2D.Pack;
-public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null,Dictionary<string,string>? Shaders=null,ThemeRecord? ProjectTheme=null,string? ApplicationVersion=null,Dictionary<string,AnimationLibraryRecord>? AnimationLibraries=null,AudioBusRecord[]? AudioBuses=null,double TooltipDelay=.5);
+public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null,Dictionary<string,string>? Shaders=null,ThemeRecord? ProjectTheme=null,string? ApplicationVersion=null,Dictionary<string,AnimationLibraryRecord>? AnimationLibraries=null,AudioBusRecord[]? AudioBuses=null,double TooltipDelay=.5,bool EmbedSubwindows=true);
 public static class PackResourcePath
 {
     public static bool IsTexture(string path)=>Canonical(path)&&
@@ -15,7 +15,8 @@ public sealed record ProjectFontRecord(string ResourcePath,string BasePath,strin
 public sealed record CanvasRecord(bool KeepAspect,bool Expand=false);
 public sealed record NodeRecord(int Parent,string Name,string Kind,string? Script,float X,float Y,
     float Width,float Height,int Layer,string? Texture,bool Centered,Dictionary<string,ExportField> Fields,MaterialRecord? Material = null,AudioRecord? Audio = null,UiRecord? Ui=null,LabelRecord? Label=null,
-    TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0,int Owner=-1,bool Unique=false,int Z=0,int TextureFilter=0,bool BehindParent=false,bool ZRelative=true,int Hframes=1,int Vframes=1,int Frame=0,FileDialogRecord? FileDialog=null,int TextureRepeat=0,PressedConnection[]? Pressed=null,AnimationTreeRecord? AnimationTree=null,float SpriteOffsetX=0,float SpriteOffsetY=0,bool Node2DVisible=true);
+    TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0,int Owner=-1,bool Unique=false,int Z=0,int TextureFilter=0,bool BehindParent=false,bool ZRelative=true,int Hframes=1,int Vframes=1,int Frame=0,FileDialogRecord? FileDialog=null,int TextureRepeat=0,PressedConnection[]? Pressed=null,AnimationTreeRecord? AnimationTree=null,float SpriteOffsetX=0,float SpriteOffsetY=0,bool Node2DVisible=true,WindowRecord? Window=null);
+public sealed record WindowRecord(string Title,int X,int Y,int Width,int Height,bool Visible,bool Borderless,ThemeRecord? Theme=null,string? ThemeType=null,string? TitleFont=null,string? TitleFontPath=null);
 public sealed record AnimationPlayerRecord(string Root,string Autoplay,float Speed,int Process,TrackClipRecord[] Clips,AnimationLibraryBinding[]? Libraries=null);
 public sealed record TrackClipRecord(string Name,double Length,int Loop,ValueTrackRecord[] Tracks);
 public sealed record ValueTrackRecord(string Target,string Property,bool Nearest,bool Vector,TrackKeyRecord[] Keys,int Kind=0,bool Wrap=false);

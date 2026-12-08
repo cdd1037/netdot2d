@@ -13,7 +13,7 @@ internal sealed unsafe partial class PlayerHost
     {
         if(_tree is not {} tree)return;
         var target=_mouseFocus??_hovered.LastOrDefault();
-        tree.Root.SetCursorShape(target is null?Input.CursorShape.Arrow:(Input.CursorShape)target.MouseDefaultCursorShape);
+        (_activeChild?.Node??tree.Root).SetCursorShape(target is null?Input.CursorShape.Arrow:(Input.CursorShape)target.MouseDefaultCursorShape);
     }
 
     private void TrackHover(Vector2 point)
@@ -35,7 +35,7 @@ internal sealed unsafe partial class PlayerHost
         if(!force&&layout==_hoverLayout&&tree==_hoverTree)return;
         _hoverLayout=layout;_hoverTree=tree;
         var point=WindowToCanvas(windowPoint);
-        _tree.Root.MousePosition=point;
+        InputViewport.MousePosition=point;
         UpdateHover(HitMouse(point));
     }
     private void UpdateHover(Control? target)

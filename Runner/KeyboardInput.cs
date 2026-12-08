@@ -8,7 +8,7 @@ internal sealed unsafe partial class PlayerHost
     private void ResetDevices()
     {
         ResetPointer();
-        var view=_tree!.Root;
+        var view=InputViewport;
         foreach(var (key,physical) in _pressedKeys)
         {
             view.BeginInput();
@@ -33,14 +33,14 @@ internal sealed unsafe partial class PlayerHost
             ShiftPressed=(flags&1)!=0,CtrlPressed=(flags&2)!=0,AltPressed=(flags&4)!=0,MetaPressed=(flags&8)!=0
         };
         SyncInputLayout();
-        var view=_tree!.Root;view.BeginInput();
+        var view=InputViewport;view.BeginInput();
         DispatchNodeInput(@event,InputPhase.Raw);
         if(!view.IsInputHandled()&&down&&key==(int)Godot.Key.Escape&&view.GuiIsDragging())
         {FinishGuiDrag();view.SetInputAsHandled();}
         if(!view.IsInputHandled())
         {
             SyncInputLayout();
-            if(view.GuiGetFocusOwner() is {} focus&&focus.CanProcess()&&_tree.AllowsModalInput(focus))
+            if(view.GuiGetFocusOwner() is {} focus&&focus.CanProcess()&&_tree!.AllowsModalInput(focus))
                 focus.ReceiveGuiInput(@event);
             if(!view.IsInputHandled()&&BuiltInKey(@event))view.SetInputAsHandled();
         }
@@ -57,23 +57,28 @@ internal sealed unsafe partial class PlayerHost
     }
     private static bool IsUiAcceptKey(Godot.Key code)=>code is Godot.Key.Enter or Godot.Key.KpEnter or Godot.Key.Space;
     private ITextInputControl? _textInput;
+    private nint _textInputHost;
     private (int X,int Y,int Height)? _lastTextArea;
     private ITextInputControl? ActiveTextEdit()=>_focus?.Focused is { } control&&control is ITextInputControl {Editable:true} edit&&
         control.IsInsideTree()&&control.IsVisibleInTree()&&control.CanProcess()&&
-        _tree?.Root.HasFocus()==true&&_tree.AllowsModalInput(control)?edit:null;
+        (_activeChild?.Node??_tree?.Root)?.HasFocus()==true&&_tree!.AllowsModalInput(control)?edit:null;
+    private void StopTextInput()
+    {
+        if(_textInput is {} previous)previous.SetPreedit("",0,0);
+        if(_textInputHost!=0&&Gpu.s2_text_session(_textInputHost,0)==0)throw Gpu.Fail("stop text input");
+        _textInput=null;_textInputHost=0;_lastTextArea=null;
+    }
     private void RefreshTextInput()
     {
         var active=ActiveTextEdit();
-        if(!ReferenceEquals(active,_textInput))
+        if(!ReferenceEquals(active,_textInput)||(active is not null&&_textInputHost!=_gpu))
         {
-            if(_textInput is {} previous)
+            StopTextInput();
+            if(active is not null)
             {
-                previous.SetPreedit("",0,0);
-                if(Gpu.s2_text_session(_gpu,0)==0)throw Gpu.Fail("stop text input");
+                if(Gpu.s2_text_session(_gpu,1)==0)throw Gpu.Fail("start text input");
+                _textInput=active;_textInputHost=_gpu;
             }
-            if(active is not null&&Gpu.s2_text_session(_gpu,1)==0)throw Gpu.Fail("start text input");
-            _textInput=active;
-            _lastTextArea=null;
         }
         if(active is not Control control)return;
         var area=active.PreeditCaret();

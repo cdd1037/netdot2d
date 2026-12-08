@@ -5,7 +5,6 @@ public partial class Control
     public const int NotificationThemeChanged=45;
     private Theme? _theme;
     internal Control? ThemeParent {get;set;}
-    private Theme? ProjectTheme=>Tree?.ProjectTheme??SceneTree.Active?.ProjectTheme;
     private string? _themeVariation;
     private Dictionary<string,StyleBox>? _localStyle;
     private Dictionary<string,Color>? _localColor;
@@ -41,12 +40,7 @@ public partial class Control
                 if(child is Control c)c.NotifyThemeChanged(true);
     }
 
-    private IEnumerable<Theme> ThemesInScope()
-    {
-        for(Control? control=this;control is not null;control=control.ThemeParent??control.Parent as Control)
-            if(control.Theme is {} theme)yield return theme;
-        if(ProjectTheme is {} project)yield return project;
-    }
+    private IEnumerable<Theme> ThemesInScope()=>Godot.Theme.Scope(this);
     internal Theme? NearestTheme()=>ThemesInScope().FirstOrDefault();
 
     // Godot theme names are native classes, not the name of an attached C# script.

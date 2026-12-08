@@ -294,6 +294,15 @@ internal sealed unsafe partial class PlayerHost
                 if(standalone.FindThemeIcon("increment") is {} inc&&lastArrow>0)
                     Rect(v?0:size.X-lastArrow,v?size.Y-lastArrow:0,inc.GetWidth(),inc.GetHeight(),Colors.White,viewTexture:inc);
                 break;
+            case WindowFrame frame:
+                if(frame.Window.FrameStyle is {} windowStyle)PaintBox(windowStyle,new(Vector2.Zero,size));
+                else
+                {
+                    Rect(0,0,size.X,size.Y,new Color(.10f,.12f,.16f));
+                    if(frame.Window.FrameHeaderHeight is >0 and var titleHeight)
+                        Rect(0,-titleHeight,size.X,titleHeight,new Color(.20f,.22f,.28f));
+                }
+                break;
             case ColorRect color:Rect(0,0,size.X,size.Y,color.Color);break;
             case PanelContainer container:PaintBox(container.Style,new(Vector2.Zero,size));break;
             case Panel panel:

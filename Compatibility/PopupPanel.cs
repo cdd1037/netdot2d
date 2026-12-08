@@ -8,13 +8,13 @@ public class PopupPanel : Window
     private Control? _returnFocus;
     private bool _shown;
     internal Rect2 ScreenBox {get;private set;}
-    public bool Visible {get=>_shown;set{if(value)Popup(_request);else Hide();}}
+    public override bool Visible {get=>_shown;set{if(value)Popup(_request);else Hide();}}
     public override Vector2I Size {get=>new((int)ScreenBox.Size.X,(int)ScreenBox.Size.Y);set{_request=new(_request.Position,value);Control.InvalidateLayout();}}
     public override Vector2I Position {get=>new((int)ScreenBox.Position.X,(int)ScreenBox.Position.Y);set{_request=new(value,_request.Size);Control.InvalidateLayout();}}
     public event Action? AboutToPopup,PopupHide;
     public PopupPanel()=>AddChild(_back,@internal:InternalMode.Front);
     public override bool IsEmbedded()=>true;
-    public void Popup(Rect2I rect=default)
+    public override void Popup(Rect2I rect=default)
     {
         if(rect.Size.X<0||rect.Size.Y<0)throw new ArgumentOutOfRangeException(nameof(rect));
         var tree=GetTree()??throw new InvalidOperationException("popup must enter the scene tree before showing");
@@ -30,7 +30,7 @@ public class PopupPanel : Window
         }
         Control.InvalidateLayout();tree.Changed();Layout2D.Arrange(tree.Root,tree.ViewportSize);
     }
-    public void Hide()=>Dismiss(true);
+    public override void Hide()=>Dismiss(true);
     public override void RequestClose(){if(_shown){Hide();NotifyCloseRequested();}}
     public override void _ExitTree()=>Dismiss(false);
     private void Dismiss(bool restoreFocus)

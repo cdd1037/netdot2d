@@ -6,6 +6,7 @@
 
 typedef struct {
     SDL_GPUDevice *gpu;
+    bool shared_device;
     SDL_Window *window;
     SDL_GPUTexture *target,*screen_snapshot;
     SDL_GPUSampler *sampler,*linear_sampler;
@@ -87,14 +88,14 @@ void s2_close(Host *h){
     if(!h)return;
     if(h->gpu){
         SDL_WaitForGPUIdle(h->gpu);
-        if(h->sampler)SDL_ReleaseGPUSampler(h->gpu,h->sampler);
-        if(h->linear_sampler)SDL_ReleaseGPUSampler(h->gpu,h->linear_sampler);
+        if(!h->shared_device&&h->sampler)SDL_ReleaseGPUSampler(h->gpu,h->sampler);
+        if(!h->shared_device&&h->linear_sampler)SDL_ReleaseGPUSampler(h->gpu,h->linear_sampler);
         if(h->target)SDL_ReleaseGPUTexture(h->gpu,h->target);
         if(h->screen_snapshot)SDL_ReleaseGPUTexture(h->gpu,h->screen_snapshot);
         for(int i=0;i<2;i++)for(int j=0;j<2;j++)
             if(h->repeating[i][j])SDL_ReleaseGPUSampler(h->gpu,h->repeating[i][j]);
         if(h->claimed)SDL_ReleaseWindowFromGPUDevice(h->gpu,h->window);
-        SDL_DestroyGPUDevice(h->gpu);
+        if(!h->shared_device)SDL_DestroyGPUDevice(h->gpu);
     }
     if(h->window){
         SDL_SetCursor(SDL_GetDefaultCursor());
@@ -104,7 +105,7 @@ void s2_close(Host *h){
         }
     }
     if(h->window)SDL_DestroyWindow(h->window);
-    SDL_Quit();
+    if(!h->shared_device)SDL_Quit();
     free(h);
 }
 Host *s2_open(int w,int h,int live){
@@ -138,6 +139,39 @@ error: {
     char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }}
+int s2_resize(Host *a,int w,int h);
+Host *s2_open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
+    if(!root||!root->window){SDL_SetError("Child window requires a live parent");return NULL;}
+    Host *a=calloc(1,sizeof *a);
+    if(!a){SDL_OutOfMemory();return NULL;}
+    a->shared_device=true;a->gpu=root->gpu;a->epoch=root->epoch;
+    a->sampler=root->sampler;a->linear_sampler=root->linear_sampler;
+    SDL_PropertiesID props=SDL_CreateProperties();
+    if(!props)goto error;
+    bool ok=SDL_SetStringProperty(props,SDL_PROP_WINDOW_CREATE_TITLE_STRING,title)&&
+        SDL_SetNumberProperty(props,SDL_PROP_WINDOW_CREATE_X_NUMBER,x)&&
+        SDL_SetNumberProperty(props,SDL_PROP_WINDOW_CREATE_Y_NUMBER,y)&&
+        SDL_SetNumberProperty(props,SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER,w)&&
+        SDL_SetNumberProperty(props,SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER,h)&&
+        SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN,true)&&
+        SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN,true)&&
+        SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN,true)&&
+        SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN,borderless!=0)&&
+        SDL_SetPointerProperty(props,SDL_PROP_WINDOW_CREATE_PARENT_POINTER,root->window);
+    if(ok)a->window=SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);
+    if(!a->window||!SDL_ClaimWindowForGPUDevice(a->gpu,a->window))goto error;
+    a->claimed=true;
+    int pw=0,ph=0;
+    if(!SDL_GetWindowSizeInPixels(a->window,&pw,&ph)||!s2_resize(a,pw,ph))goto error;
+    return a;
+error:{
+    char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
+    s2_close(a);SDL_SetError("%s",message);return NULL;
+}}
+int s2_child_visible(Host *a,int visible){return visible?SDL_ShowWindow(a->window):SDL_HideWindow(a->window);}
+int s2_child_bordered(Host *a,int bordered){return SDL_SetWindowBordered(a->window,bordered!=0);}
+int s2_child_raise(Host *a){return SDL_RaiseWindow(a->window);}
 SDL_GPUTexture *s2_texture(Host *a,int w,int h,const uint8_t *rgba){
     SDL_GPUTextureCreateInfo t={.type=SDL_GPU_TEXTURETYPE_2D,.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
         .usage=SDL_GPU_TEXTUREUSAGE_SAMPLER,.width=w,.height=h,.layer_count_or_depth=1,.num_levels=1};
@@ -373,7 +407,7 @@ int s2_resize(Host *a,int w,int h){
         .width=w,.height=h,.layer_count_or_depth=1,.num_levels=1};
     SDL_GPUTexture *target=SDL_CreateGPUTexture(a->gpu,&t);
     if(!target)return 0;
-    SDL_ReleaseGPUTexture(a->gpu,a->target);
+    if(a->target)SDL_ReleaseGPUTexture(a->gpu,a->target);
     if(a->screen_snapshot){SDL_ReleaseGPUTexture(a->gpu,a->screen_snapshot);a->screen_snapshot=NULL;}
     a->target=target;a->width=w;a->height=h;return 1;
 }
@@ -494,7 +528,8 @@ void s2_window_read(Host*h,int *state){
     }
     state[0]=x;state[1]=y;state[2]=w;state[3]=ht;
     state[4]=left;state[5]=top;state[6]=right;state[7]=bottom;
-    state[8]=flags&SDL_WINDOW_FULLSCREEN?3:flags&SDL_WINDOW_MAXIMIZED?2:flags&SDL_WINDOW_MINIMIZED?1:0;
+    state[8]=flags&SDL_WINDOW_FULLSCREEN?(SDL_GetWindowFullscreenMode(h->window)?4:3):
+        flags&SDL_WINDOW_MAXIMIZED?2:flags&SDL_WINDOW_MINIMIZED?1:0;
     state[9]=(flags&SDL_WINDOW_INPUT_FOCUS)!=0;
     state[10]=h->window?(int)SDL_GetWindowID(h->window):0;
 }
@@ -505,9 +540,29 @@ int s2_window_write(Host*h,int operation,int a,int b){
         case 0:ok=SDL_SetWindowPosition(h->window,a,b);break;
         case 1:ok=SDL_SetWindowSize(h->window,a,b);break;
         case 2:
-            if(a>=3){ok=SDL_SetWindowFullscreenMode(h->window,NULL)&&SDL_SetWindowFullscreen(h->window,true);break;}
-            if(SDL_GetWindowFlags(h->window)&SDL_WINDOW_FULLSCREEN)
-                if(!SDL_SetWindowFullscreen(h->window,false)||!SDL_SyncWindow(h->window))return 0;
+            if(a<0||a>4)return SDL_SetError("Invalid window mode");
+            if(a>=3){
+                SDL_DisplayMode selected;
+                const SDL_DisplayMode *requested=NULL;
+                if(a==4){
+                    SDL_DisplayID display=SDL_GetDisplayForWindow(h->window);
+                    const SDL_DisplayMode *desktop=SDL_GetDesktopDisplayMode(display);
+                    if(!desktop||!SDL_GetClosestFullscreenDisplayMode(display,desktop->w,desktop->h,
+                            desktop->refresh_rate,true,&selected))
+                        return SDL_SetError("The display has no compatible exclusive fullscreen mode");
+                    requested=&selected;
+                }
+                if(!SDL_SetWindowFullscreenMode(h->window,requested)||
+                   !SDL_SetWindowFullscreen(h->window,true)||!SDL_SyncWindow(h->window))return 0;
+                if(!(SDL_GetWindowFlags(h->window)&SDL_WINDOW_FULLSCREEN)||
+                   (SDL_GetWindowFullscreenMode(h->window)!=NULL)!=(a==4))
+                    return SDL_SetError("The window backend did not enter the requested fullscreen mode");
+                return 1;
+            }
+            if(SDL_GetWindowFlags(h->window)&SDL_WINDOW_FULLSCREEN){
+                if(!SDL_SetWindowFullscreen(h->window,false)||!SDL_SyncWindow(h->window)||
+                   !SDL_SetWindowFullscreenMode(h->window,NULL))return 0;
+            }
             if(a==1)ok=SDL_MinimizeWindow(h->window);
             else if(a==2)ok=SDL_MaximizeWindow(h->window);
             else if(SDL_GetWindowFlags(h->window)&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_MAXIMIZED))ok=SDL_RestoreWindow(h->window);
@@ -546,10 +601,21 @@ int s2_text_area(Host *h,int x,int y,int height){
     SDL_Rect rect={(int)((int64_t)x*w/pw),(int)((int64_t)y*ht/ph),1,SDL_max(1,(int)((int64_t)height*ht/ph))};
     return SDL_SetTextInputArea(h->window,&rect,0);
 }
-int s2_poll_v8(Host *h,float *xy,int *codes,const char **text){
+int s2_poll_v9(Host *h,float *xy,int *codes,const char **text,uint32_t *window_id){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_EVENT_QUIT)return 1;
+        *window_id=0;
+        if(e.type>=SDL_EVENT_WINDOW_FIRST&&e.type<=SDL_EVENT_WINDOW_LAST)*window_id=e.window.windowID;
+        else switch(e.type){
+            case SDL_EVENT_TEXT_INPUT:*window_id=e.text.windowID;break;
+            case SDL_EVENT_TEXT_EDITING:*window_id=e.edit.windowID;break;
+            case SDL_EVENT_KEY_DOWN:case SDL_EVENT_KEY_UP:*window_id=e.key.windowID;break;
+            case SDL_EVENT_MOUSE_MOTION:*window_id=e.motion.windowID;break;
+            case SDL_EVENT_MOUSE_WHEEL:*window_id=e.wheel.windowID;break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:case SDL_EVENT_MOUSE_BUTTON_UP:*window_id=e.button.windowID;break;
+            default:break;
+        }
         if(e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)return 17;
         if(e.type==SDL_EVENT_WINDOW_FOCUS_GAINED)return 18;
         if(e.type==SDL_EVENT_TEXT_INPUT){*text=e.text.text;return 19;}
@@ -557,7 +623,9 @@ int s2_poll_v8(Host *h,float *xy,int *codes,const char **text){
             *text=e.edit.text;codes[0]=e.edit.start;codes[1]=e.edit.length;return 20;
         }
         if(e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED){
-            int pw,ph,ww,wh;s2_window_extent(h,&pw,&ph,&ww,&wh);
+            SDL_Window *window=SDL_GetWindowFromID(*window_id);
+            int pw,ph,ww,wh;
+            if(!window||!SDL_GetWindowSizeInPixels(window,&pw,&ph)||!SDL_GetWindowSize(window,&ww,&wh))continue;
             xy[0]=pw;xy[1]=ph;xy[2]=ww;xy[3]=wh;return 4;
         }
         if(e.type==SDL_EVENT_WINDOW_MOUSE_LEAVE)return 16;

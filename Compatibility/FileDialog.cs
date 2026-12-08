@@ -21,7 +21,7 @@ public class FileDialog:Window
     private int _request;
 
     public void PopupCenteredRatio(float ratio=.8f)=>PopupCentered();
-    public void PopupCentered(Vector2I minSize=default)
+    public override void PopupCentered(Vector2I minSize=default)
     {
         if(_pending)return;
         var tree=GetTree()??throw new InvalidOperationException("FileDialog must be in the scene tree");

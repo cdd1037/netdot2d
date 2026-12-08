@@ -92,6 +92,17 @@ internal sealed unsafe partial class PlayerHost
 #if NETDOT2D_TEXT
             if(n is Label label&&r.Label is {} layout)_text!.Bind(label,layout);
 #endif
+            if(n is Window window&&r.Window is {} embedded)
+            {
+                window.Title=embedded.Title;window.Position=new(embedded.X,embedded.Y);
+                window.Size=new(embedded.Width,embedded.Height);window.Borderless=embedded.Borderless;
+                window.Visible=embedded.Visible;
+                if(embedded.Theme is {} windowTheme)window.Theme=BindTheme(windowTheme);
+                if(embedded.ThemeType is {} windowType)window.ThemeTypeVariation=windowType;
+#if NETDOT2D_TEXT
+                if(embedded.TitleFont is {} fallback)window.DefaultTitleFont=_text!.SceneFont(fallback,embedded.TitleFontPath);
+#endif
+            }
             BindPackedNode(n,r);
             nodes.Add(n);
         }

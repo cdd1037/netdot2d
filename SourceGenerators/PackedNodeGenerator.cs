@@ -20,7 +20,7 @@ public sealed class PackedNodeGenerator : IIncrementalGenerator
         "ColorRect", "Panel", "PanelContainer", "MarginContainer", "CenterContainer", "GridContainer", "ScrollContainer",
         "FileDialog", "OptionButton", "TabContainer", "Tree", "HFlowContainer", "LineEdit", "SpinBox", "TextureButton",
         "CheckButton", "CheckBox", "HSlider", "VSlider", "ProgressBar", "HSeparator", "Label", "RichTextLabel",
-        "AudioStreamPlayer"
+        "AudioStreamPlayer", "Window"
     ];
 
     private static readonly HashSet<string> SpecializedBinders =

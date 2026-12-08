@@ -62,7 +62,8 @@ public partial class Export : Node
             var scenes=extra.ToDictionary(c=>c.Key,c=>c.Value,StringComparer.Ordinal);
             var pack=new ScenePack(7,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
                 (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),nodes,ReadActions(),
-                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0],projectFont,textures.Count>0?textures.ToDictionary():null,_shaders.Count>0?_shaders.ToDictionary():null,projectTheme,ProjectSettings.GetSetting("application/config/version").AsString(),AnimationLibraries:_animationLibraries.Count==0?null:_animationLibraries.ToDictionary(),AudioBuses:ReadAudioBuses(),TooltipDelay:ProjectSettings.GetSetting("gui/timers/tooltip_delay_sec").AsDouble());
+                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0],projectFont,textures.Count>0?textures.ToDictionary():null,_shaders.Count>0?_shaders.ToDictionary():null,projectTheme,ProjectSettings.GetSetting("application/config/version").AsString(),AnimationLibraries:_animationLibraries.Count==0?null:_animationLibraries.ToDictionary(),AudioBuses:ReadAudioBuses(),TooltipDelay:ProjectSettings.GetSetting("gui/timers/tooltip_delay_sec").AsDouble(),
+                EmbedSubwindows:ProjectSettings.GetSetting("display/window/subwindows/embed_subwindows",true).AsBool());
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
             WriteBindings();
             GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count} named_textures={textures.Count} named_shaders={_shaders.Count}");
@@ -188,6 +189,7 @@ public partial class Export : Node
                     Godot.Timer => n is "wait_time" or "process_callback" or "one_shot" or "autostart" or "ignore_time_scale",
                     AudioStreamPlayer => n is "stream" or "volume_db" or "bus",
                     FileDialog => n is "title" or "file_mode" or "access" or "filters" or "use_native_dialog",
+                    Window when node.GetClass()=="Window" => n is "title" or "position" or "size" or "visible" or "borderless" or "theme" or "theme_type_variation",
                     Control => n is "anchor_left" or "anchor_top" or "anchor_right" or "anchor_bottom" or
                         "offset_left" or "offset_top" or "offset_right" or "offset_bottom" or
                         "layout_mode" or "anchors_preset" or "grow_horizontal" or "grow_vertical" or "custom_minimum_size" or "focus_mode" or
@@ -211,11 +213,13 @@ public partial class Export : Node
     {
         string here=$"{path}/{n.Name}";
         string kind=n.GetClass();
-        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "AnimationTree" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "HSeparator" or "Label" or "OptionButton" or "TabContainer" or "Tree" or "LineEdit" or "HFlowContainer" or "SpinBox" or "TextureButton" or "RichTextLabel" or "FileDialog" or "AudioStreamPlayer" or "Timer"))
+        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "AnimationTree" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "HSeparator" or "Label" or "OptionButton" or "TabContainer" or "Tree" or "LineEdit" or "HFlowContainer" or "SpinBox" or "TextureButton" or "RichTextLabel" or "FileDialog" or "Window" or "AudioStreamPlayer" or "Timer"))
             throw new InvalidDataException($"{here}: unsupported node {kind}");
-        if(n is Control control && parent>=0 && n.GetParent() is not (CanvasLayer or Control) &&
+        if(n is Control control && parent>=0 && n.GetParent() is not (CanvasLayer or Control or Window) &&
             (n.GetParent() is not Node2D || control.AnchorLeft!=0||control.AnchorRight!=0||control.AnchorTop!=0||control.AnchorBottom!=0))
             throw new InvalidDataException($"{here}: Control under Node2D requires zero anchors");
+        if(kind=="Window"&&n.GetChildren().Any(child=>child is not Control))
+            throw new InvalidDataException($"{here}: embedded Window requires Control children");
         string? script=null;
         var fields=new Dictionary<string,ExportField>(StringComparer.Ordinal);
         if(n.GetScript().AsGodotObject() is Script source)
@@ -283,8 +287,17 @@ public partial class Export : Node
             n is FileDialog dialog ? new(dialog.Title,(int)dialog.FileMode,(int)dialog.Access,dialog.UseNativeDialog,dialog.Filters):null,n is CanvasItem repeat?(int)repeat.TextureRepeat:0,
             AnimationTree:n is AnimationTree tree?ReadAnimationTree(tree,here):null,
             SpriteOffsetX:n is Sprite2D sx?sx.Offset.X:0,SpriteOffsetY:n is Sprite2D sy?sy.Offset.Y:0,
-            Node2DVisible:n is not Node2D {Visible:false}));
+            Node2DVisible:n is not Node2D {Visible:false},
+            Window:kind=="Window"&&n is Window win?ReadWindow(win,here):null));
         foreach(var child in n.GetChildren())Visit(child,index,here);
+    }
+    private WindowRecord ReadWindow(Window window,string here)
+    {
+        var font=ThemeDB.GetDefaultTheme().GetFont("title_font","Window");
+        var asset=SaveFontAsset(font,here,out var path);
+        return new(window.Title,window.Position.X,window.Position.Y,window.Size.X,window.Size.Y,
+            window.Visible,window.Borderless,window.Theme is {} theme?ReadTheme(theme,here):null,
+            window.ThemeTypeVariation.ToString() is {Length:>0} variation?variation:null,asset,path);
     }
     private void BindConnections(string scene)
     {

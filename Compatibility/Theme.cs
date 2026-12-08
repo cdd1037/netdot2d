@@ -13,6 +13,23 @@ public sealed class Theme:GodotObject
     private int _defaultSize;
     internal static long VisualRevision {get;private set;}
     internal static void Invalidate(){VisualRevision++;Control.InvalidateLayout();}
+    internal static IEnumerable<Theme> Scope(Node start)
+    {
+        for(Node? node=start;node is Control or Window;)
+        {
+            if(node is Control control)
+            {
+                if(control.Theme is {} local)yield return local;
+                node=control.ThemeParent??control.Parent;
+            }
+            else
+            {
+                if(((Window)node).Theme is {} local)yield return local;
+                node=node.Parent;
+            }
+        }
+        if((start.GetTree()??SceneTree.Active)?.ProjectTheme is {} project)yield return project;
+    }
     public Font? DefaultFont {get=>_defaultFont;set{_defaultFont=value;Invalidate();}}
     public int DefaultFontSize {get=>_defaultSize;set{_defaultSize=value;Invalidate();}}
     public void SetStylebox(StringName name,StringName type,StyleBox value){_styles[(type.Value,name.Value)]=value;Invalidate();}

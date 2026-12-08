@@ -38,8 +38,8 @@ internal sealed unsafe class SdlWindow(nint host,Assets assets):IWindowBackend
         get=>Read().Mode;
         set
         {
-            if(value is <Window.ModeEnum.Windowed or >Window.ModeEnum.Fullscreen)
-                throw new NotSupportedException("Exclusive fullscreen is not in the desktop profile");
+            if(value is <Window.ModeEnum.Windowed or >Window.ModeEnum.ExclusiveFullscreen)
+                throw new ArgumentOutOfRangeException(nameof(value));
             Apply(2,(int)value,0,"window mode");
         }
     }

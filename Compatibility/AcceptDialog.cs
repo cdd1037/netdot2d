@@ -31,8 +31,9 @@ public class AcceptDialog:Window
         set{_message.Text=value;_message.Visible=value.Length>0;Control.InvalidateLayout();}
     }
     public string OkButtonText {get=>_ok.Text;set=>_ok.Text=value;}
-    public bool Visible {get=>_visible;set{if(value)Show();else Hide();}}
-    public event Action? Confirmed,Canceled,VisibilityChanged;
+    public override bool Visible {get=>_visible;set{if(value)Show();else Hide();}}
+    public event Action? Confirmed,Canceled;
+    public override event Action? VisibilityChanged;
     public event Action<StringName>? CustomAction;
     public AcceptDialog()
     {
@@ -60,12 +61,12 @@ public class AcceptDialog:Window
         return cancel;
     }
     public void RegisterTextEnter(LineEdit line)=>line.TextSubmitted+=_=>Confirm();
-    public void PopupCentered(Vector2I minSize=default)
+    public override void PopupCentered(Vector2I minSize=default)
     {
         if(minSize.X<0||minSize.Y<0)throw new ArgumentOutOfRangeException(nameof(minSize));
         _minimumRequest=minSize;Show();
     }
-    public void Show()
+    public override void Show()
     {
         if(GetTree() is not {} tree)throw new InvalidOperationException("dialog must enter the scene tree before showing");
         if(!_visible)
@@ -78,7 +79,7 @@ public class AcceptDialog:Window
         }
         else Control.InvalidateLayout();
     }
-    public void Hide()=>HideCore(true);
+    public override void Hide()=>HideCore(true);
     private void HideCore(bool restore)
     {
         if(!_visible)return;

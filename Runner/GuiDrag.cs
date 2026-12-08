@@ -56,7 +56,7 @@ internal sealed unsafe partial class PlayerHost
     }
     private void BeginForcedDrag(Control source,Variant data,Control? preview)
     {
-        if(source.GetTree()!=_tree||!source.CanProcess()||!source.IsVisibleInTree())
+        if(source.NativeWindowOwner() is not null||source.GetTree()!=_tree||!source.CanProcess()||!source.IsVisibleInTree())
         {preview?.Free();return;}
         FinishGuiDrag();
         _tree!.Root.BeginForcedGuiDrag(data);

@@ -9,6 +9,10 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial nint s2_driver(nint h);
     [LibraryImport(Lib)] internal static partial nint s2_open(int w,int h,int live);
     [LibraryImport(Lib)] internal static partial void s2_close(nint h);
+    [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial nint s2_open_child(nint root,string title,int x,int y,int w,int h,int borderless);
+    [LibraryImport(Lib)] internal static partial int s2_child_visible(nint h,int visible);
+    [LibraryImport(Lib)] internal static partial int s2_child_bordered(nint h,int bordered);
+    [LibraryImport(Lib)] internal static partial int s2_child_raise(nint h);
     [LibraryImport(Lib)] internal static partial nint s2_texture(nint h,int w,int ht,byte* rgba);
     [LibraryImport(Lib)] internal static partial void s2_free_texture(nint h,nint t);
     [LibraryImport(Lib)] internal static partial nint s2_pipeline_v2(nint h,byte* v,int vsz,byte* f,int fsz,int mode,int instanced);
@@ -35,7 +39,7 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial void s2_window_read(nint h,int* state);
     [LibraryImport(Lib)] internal static partial int s2_window_write(nint h,int operation,int a,int b);
     [LibraryImport(Lib)] internal static partial nint s2_window_handle(nint h);
-    [LibraryImport(Lib)] internal static partial int s2_poll_v8(nint h,float* xy,int* codes,out nint text);
+    [LibraryImport(Lib)] internal static partial int s2_poll_v9(nint h,float* xy,int* codes,out nint text,out uint windowId);
     [LibraryImport(Lib)] internal static partial nint s2_clipboard_get();
     [LibraryImport(Lib)] internal static partial void s2_clipboard_free(nint text);
     [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial int s2_clipboard_set(string text);

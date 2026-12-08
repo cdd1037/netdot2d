@@ -38,7 +38,7 @@ internal sealed unsafe partial class PlayerHost
         // Give global gesture listeners a release even when the backend loses its mouse grab.
         foreach(var button in new[]{MouseButton.Left,MouseButton.Right,MouseButton.Middle,MouseButton.Xbutton1,MouseButton.Xbutton2})
             if((held&InputEventMouse.MaskFor(button))!=0)
-                DispatchMouse(new InputEventMouseButton {ButtonIndex=button},_tree!.Root.MousePosition,0,globalOnly:true);
+                DispatchMouse(new InputEventMouseButton {ButtonIndex=button},InputViewport.MousePosition,0,globalOnly:true);
     }
     private void SyncInputLayout()
     {
@@ -50,7 +50,7 @@ internal sealed unsafe partial class PlayerHost
     private void DispatchMouse(InputEventMouse @event,Vector2 point,int mods,bool globalOnly=false)
     {
         SyncInputLayout();
-        var view=_tree!.Root;
+        var view=InputViewport;
         view.MousePosition=@event.Position=@event.GlobalPosition=point;
         if(!globalOnly)TrackHover(_windowPixels.ToPoints(_surface.Transform*point));
         @event.ButtonMask=_input.MouseMask;
@@ -58,7 +58,7 @@ internal sealed unsafe partial class PlayerHost
         @event.AltPressed=(mods&4)!=0;@event.MetaPressed=(mods&8)!=0;
         view.BeginInput();
         DispatchNodeInput(@event,InputPhase.Raw);
-        if(globalOnly||GuiDragInput(@event,view.IsInputHandled()))return;
+        if(globalOnly||_activeChild is null&&GuiDragInput(@event,view.IsInputHandled()))return;
         if(!view.IsInputHandled())
         {
             SyncInputLayout();
@@ -79,12 +79,12 @@ internal sealed unsafe partial class PlayerHost
     private enum InputPhase { Raw,Shortcut,UnhandledKey,Unhandled }
     private void DispatchNodeInput(InputEvent @event,InputPhase phase)
     {
-        var nodes=_nodes;var view=_tree!.Root;
+        var nodes=_nodes;var view=InputViewport;
         for(int i=nodes.Length-1;i>=0&&!view.IsInputHandled();i--)
         {
             var node=nodes[i];
-            if(node.GetTree()!=_tree||!node.CanProcess())continue;
-            if(!_tree.AllowsModalInput(node))continue;
+            if(node.GetTree()!=_tree||!node.CanProcess()||!InCurrentSurface(node))continue;
+            if(!_tree!.AllowsModalInput(node))continue;
             switch(phase)
             {
                 case InputPhase.Raw when node.IsProcessingInput():node._Input(@event);break;
@@ -96,13 +96,13 @@ internal sealed unsafe partial class PlayerHost
     }
     private Control? HitMouse(Vector2 point)
     {
-        if(!_tree!.Root.GetVisibleRect().HasPoint(point))return null;
+        if(!InputViewport.GetVisibleRect().HasPoint(point))return null;
         // Godot GUI picking is tree order, independent of the canvas item's render Z.
         Control? best=null;int layer=int.MinValue;
         for(int i=_nodes.Length-1;i>=0;i--)
-            if(_nodes[i] is Control c&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
+            if(_nodes[i] is Control c&&InCurrentSurface(c)&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
                 c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer&&!IsTooltipBranch(c)&&
-                _tree.AllowsModalInput(c))
+                _tree!.AllowsModalInput(c))
             {best=c;layer=Layer(c);}
         return best;
     }
@@ -115,7 +115,7 @@ internal sealed unsafe partial class PlayerHost
     }
     private void DispatchGuiMouse(InputEventMouse @event)
     {
-        var view=_tree!.Root;var point=@event.Position;
+        var view=InputViewport;var point=@event.Position;
         if(_mouseFocus is {} focus&&(focus.GetTree()!=_tree||!focus.IsVisibleInTree()||focus.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore))
         {_mouseFocus=null;_mouseFocusButtons=0;EndLeft(point,false);}
         Control? target=_mouseFocus;
@@ -126,6 +126,11 @@ internal sealed unsafe partial class PlayerHost
             if(button.Pressed)
             {
                 target??=HitMouse(point);
+                if(button.ButtonIndex==MouseButton.Left)
+                {
+                    if(target?.GetWindow() is {ManagedEmbedded:true} window)window.Raise();
+                    else if(_activeChild is null)_tree!.FocusEmbedded(null);
+                }
                 if(target is not null)
                 {
                     _mouseFocus=target;_mouseFocusButtons|=InputEventMouse.MaskFor(button.ButtonIndex);

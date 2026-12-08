@@ -29,7 +29,7 @@ public interface IWindowBackend
 
 }
 
-public class Window:Viewport
+public partial class Window:Viewport
 {
     public enum ModeEnum { Windowed,Minimized,Maximized,Fullscreen,ExclusiveFullscreen }
     public enum ContentScaleModeEnum { Disabled,CanvasItems,Viewport }
@@ -69,19 +69,24 @@ public class Window:Viewport
         }
     }
     public IWindowBackend? Backend {get;set;}
+    public bool GuiEmbedSubwindows {get;internal set;}=true;
+    internal bool UsesNativeSurface {get;set;}
+    internal Action<bool>? NativeVisibilityChanged {get;set;}
+    internal Action<bool>? NativeBorderChanged {get;set;}
+    internal Action? NativeRaiseRequested {get;set;}
     public event Action? MouseEntered,MouseExited,FocusEntered,FocusExited,CloseRequested;
     public virtual Vector2I Size
     {
-        get=>Backend?.Size??new((int)(Tree?.ViewportSize.X??0),(int)(Tree?.ViewportSize.Y??0));
-        set{if(Backend is {} b)b.Size=value;}
+        get=>Backend?.Size??(Tree?.Root==this?new((int)Tree.ViewportSize.X,(int)Tree.ViewportSize.Y):_embeddedSize);
+        set{if(Backend is {} b)b.Size=value;else SetEmbeddedSize(value);}
     }
-    public virtual Vector2I Position {get=>Backend?.Position??default;set{if(Backend is {} b)b.Position=value;}}
-    public virtual string Title {get=>Backend?.Title??"";set{if(Backend is {} b)b.Title=value;}}
+    public virtual Vector2I Position {get=>Backend?.Position??_embeddedPosition;set{if(Backend is {} b)b.Position=value;else SetEmbeddedPosition(value);}}
+    public virtual string Title {get=>Backend?.Title??_embeddedTitle;set{if(Backend is {} b)b.Title=value;else SetEmbeddedTitle(value);}}
     public ModeEnum Mode {get=>Backend?.Mode??ModeEnum.Windowed;set{if(Backend is {} b)b.Mode=value;}}
     public int CurrentScreen=>Backend?.Screen??0;
     public int GetWindowId()=>Backend?.Id??0;
-    public virtual bool IsEmbedded()=>false;
-    public bool HasFocus()=>Backend?.Focused==true;
+    public virtual bool IsEmbedded()=>ManagedEmbedded;
+    public bool HasFocus()=>ManagedEmbedded?Tree?.FocusedEmbeddedWindow==this:Backend?.Focused==true;
     public Input.CursorShape CurrentCursorShape {get;private set;}
     public void SetCursorShape(Input.CursorShape shape)
     {
@@ -105,7 +110,7 @@ public class Window:Viewport
     public virtual void RequestClose()
     {
         NotifyCloseRequested();
-        if(Tree?.AutoAcceptQuit==true&&!Tree.QuitRequested)Tree.Quit();
+        if(Tree?.Root==this&&Tree.AutoAcceptQuit&&!Tree.QuitRequested)Tree.Quit();
     }
 }
 

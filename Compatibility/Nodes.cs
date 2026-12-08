@@ -126,13 +126,24 @@ public class Node:GodotObject
         void OnFinished(string _) {Detach();wait.TrySetResult();}
         void Detach() {mixer.AnimationFinished-=OnFinished;mixer.TreeExiting-=Detach;}
     }
-    public Viewport? GetViewport()=>Tree?.Root;
-    public Window? GetWindow()=>Tree?.Root;
+    internal Window? NativeWindowOwner()
+    {
+        for(Node? p=this;p is not null;p=p.Parent)
+            if(p is Window {UsesNativeSurface:true} window)return window;
+        return null;
+    }
+    public Viewport? GetViewport()=>NativeWindowOwner()??Tree?.Root;
+    public Window? GetWindow()
+    {
+        for(Node? p=this;p is not null;p=p.Parent)
+            if(p is Window window&&(window.ManagedEmbedded||window.UsesNativeSurface))return window;
+        return Tree?.Root;
+    }
     public Tween CreateTween()=>(Tree??throw new InvalidOperationException("CreateTween requires a node in the tree")).CreateTween().BindNode(this);
     public bool IsInsideTree()=>Tree is not null;
     public bool IsDialogBranchVisible()
     {
-        for(Node? p=this;p is not null;p=p.Parent)if(p is AcceptDialog {Visible:false} or PopupPanel {Visible:false})return false;
+        for(Node? p=this;p is not null;p=p.Parent)if(p is AcceptDialog {Visible:false} or PopupPanel {Visible:false} or Window {ManagedEmbedded:true,Visible:false} or Window {UsesNativeSurface:true,Visible:false})return false;
         return true;
     }
     public bool IsQueuedForDeletion()=>Queued;
@@ -213,6 +224,7 @@ public class Node:GodotObject
         child._internal=@internal;child.Attach(unique,this);
         if(Tree is {} tree)
         {
+            SceneLifecycle.SelectWindowSurfaces(child,tree);
             tree.Changed();
             tree.PrepareAttach?.Invoke(child);
             SceneLifecycle.Start(child,tree);
@@ -316,6 +328,16 @@ public class Node:GodotObject
 
 internal static class SceneLifecycle
 {
+    internal static void SelectWindowSurfaces(Node root,SceneTree tree)
+    {
+        if(root is Window window && window!=tree.Root)
+        {
+            window.UsesNativeSurface=!tree.Root.GuiEmbedSubwindows&&window is not (AcceptDialog or FileDialog or PopupPanel);
+            if(window.UsesNativeSurface&&window.Parent?.NativeWindowOwner() is not null)
+                throw new NotSupportedException("Nested native child windows are not supported");
+        }
+        foreach(var child in root.Children)SelectWindowSurfaces(child,tree);
+    }
     internal static void Start(Node root,SceneTree tree)
     {
         Enter(root,tree);Ready(root,tree);
@@ -323,7 +345,9 @@ internal static class SceneLifecycle
     private static void Enter(Node node,SceneTree tree)
     {
         if(node.Tree==tree)return;
+        if(node is Window window)window.PrepareEmbedded(tree);
         node.Tree=tree;
+        if(node is Window {UsesNativeSurface:true} native)tree.NativeWindowEntered?.Invoke(native);
         if(node is CanvasItem item)item.PrepareVisibility();
         if(node is Camera2D camera)tree.AddCamera(camera);
         if(node is CanvasItem canvas)canvas.QueueRedraw();
@@ -353,6 +377,11 @@ internal static class SceneLifecycle
         for(int i=children.Count-1;i>=0;i--)
             if(children[i].Parent==node&&children[i].Tree==node.Tree)Exit(children[i]);
         node._ExitTree();node.NotifyTreeExiting();
+        if(node is Window window)
+        {
+            window.RemoveEmbedded();
+            if(window.UsesNativeSurface)node.Tree?.NativeWindowExited?.Invoke(window);
+        }
         if(node is Control control)control.ReleaseFocus();
         if(node is Camera2D camera)node.Tree?.RemoveCamera(camera);
         node.Tree?.NotifyNodeRemoved(node);

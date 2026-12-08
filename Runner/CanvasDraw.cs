@@ -208,6 +208,7 @@ internal sealed unsafe partial class PlayerHost
         var surface=_surface.Transform;
         foreach(var n in _ordered)
         {
+            if(!InCurrentSurface(n))continue;
             if(n is CanvasItem notification)notification.FlushCanvasTransformNotification();
             if(!n.IsDialogBranchVisible())continue;
             Texture2D? drawTexture=null;
@@ -270,6 +271,5 @@ internal sealed unsafe partial class PlayerHost
             }
         }
         if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");
-        _tree?.EmitPostDraw();
     }
 }
