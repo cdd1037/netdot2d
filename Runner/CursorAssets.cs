@@ -21,7 +21,7 @@ internal sealed unsafe partial class Assets
         }
         else
         {
-            if(image.Asset.Length!=69||!image.Asset.EndsWith(".rgba",StringComparison.Ordinal)||!IsHex(image.Asset.AsSpan(0,64)))
+            if(!IsTextureKey(image.Asset))
                 throw new InvalidDataException("invalid cursor asset key");
             byte[] stored=File.ReadAllBytes(Path.Combine(directory,"textures",image.Asset));
             if(stored.Length<8)throw new InvalidDataException("invalid cursor asset");

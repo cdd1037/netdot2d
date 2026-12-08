@@ -4,15 +4,30 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 profile="${1:-full}"
 mode="${3:-aot}"
-if [[ "$mode" == jit && "$profile" =~ ^(full|silent|core)$ ]]; then
-    w="$here/.slim-cache/$profile"; mkdir -p "$w"
-    out="$(realpath -m "${2:-$w/run}")"
-elif [[ "$mode" == aot ]]; then
-    w="$(mktemp -d)"
-    out="$(realpath -m "${2:-$here/dist/$profile}")"
-else
+if ! [[ "$profile" =~ ^(full|silent|core)$ && "$mode" =~ ^(jit|aot)$ ]]; then
     echo "Usage: $0 full|silent|core [OUTPUT] [aot|jit]" >&2; exit 2
 fi
+owned_work= pack=
+cleanup() {
+    [[ -z "$pack" ]] || rm -rf -- "$pack"
+    [[ -z "$owned_work" ]] || rm -rf -- "$owned_work"
+}
+trap cleanup EXIT
+if [[ "$mode" == jit ]]; then
+    w="$here/.slim-cache/$profile"
+    out="$(realpath -m "${2:-$w/run}")"
+elif [[ -n "${SLIM2D_BUILD_WORKSPACE:-}" ]]; then
+    # Release verification needs the authored project and generated bindings.
+    w="$(realpath -m "$SLIM2D_BUILD_WORKSPACE")"
+    out="$(realpath -m "${2:-$here/dist/$profile}")"
+    if [[ -e "$w" ]] && [[ ! -d "$w" || -n "$(ls -A "$w")" ]]; then
+        echo "Build workspace must be empty: $w" >&2; exit 2
+    fi
+else
+    owned_work="$(mktemp -d)"; w="$owned_work"
+    out="$(realpath -m "${2:-$here/dist/$profile}")"
+fi
+mkdir -p "$w"
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
 : "${SDL_SRC:?SDL3 3.4.16 headers}"
 GODOT="$(realpath "$GODOT")"
@@ -34,12 +49,10 @@ case "$profile" in
   core)
     scene=ShaderMain; : "${SDL_BUILD_SILENT:?Build SDL with SLIM_AUDIO=OFF}"
     sdl="$SDL_BUILD_SILENT" ;;
-  *) echo "Usage: $0 [full|silent|core] OUTPUT" >&2; exit 2 ;;
 esac
 dotnet build "$project/Demo.csproj" -m:1 -p:UseSharedCompilation=false
 timeout 90 "$GODOT" --headless --path "$project" --editor --import >"$w/import.log" 2>&1
 pack="$(mktemp -d "$w/scan.XXXXXX")"
-trap 'rm -rf "$pack"' EXIT
 "$GODOT" --headless --path "$project" res://Export.tscn -- "res://$scene.tscn" "$pack"
 python3 "$here/Tools/compile.py" "$pack"
 python3 "$here/Tools/sync.py" "$pack" "$w/pack"

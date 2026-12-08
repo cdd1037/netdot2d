@@ -3,6 +3,7 @@ namespace Godot;
 
 public class ItemList:Control
 {
+    internal override bool ClipsBuiltInDrawing=>true;
     public enum SelectModeEnum { Single,Multi,Toggle }
     private sealed class Item(string text,Texture2D? icon,bool selectable)
     {

@@ -7,6 +7,52 @@ internal sealed unsafe partial class PlayerHost
 {
     private Slider? _drag;
     private long _layoutRevision=-1;
+    private void BindRichTextLabel(RichTextLabel richLabel,NodeRecord node)
+    {
+        if(node.Ui?.Common is not {} common)return;
+        if(common.RichText is {} rich)
+        {
+            var focus=richLabel.FocusMode;richLabel.Text=rich.Text;richLabel.BbcodeEnabled=rich.Bbcode;richLabel.FitContent=rich.Fit;
+            richLabel.ScrollActive=rich.Scroll;richLabel.ScrollFollowing=rich.Follow;richLabel.AutowrapMode=(TextServer.AutowrapMode)rich.Wrap;
+            richLabel.SelectionEnabled=rich.Selectable;richLabel.FocusMode=focus;richLabel.VisibleCharacters=rich.Characters;
+            richLabel.VisibleCharactersBehavior=(TextServer.VisibleCharactersBehavior)rich.VisibleBehavior;
+            richLabel.HorizontalAlignment=(HorizontalAlignment)rich.Alignment;
+        }
+#if SLIM2D_TEXT
+        if(common.Caption is {} caption)_text!.BindRichCaption(richLabel,caption);
+#endif
+    }
+    private void BindLineEdit(LineEdit line,NodeRecord node)
+    {
+        if(node.Ui?.Common?.LineEdit is not {} entry)return;
+        line.MaxLength=entry.MaxLength;line.Text=entry.Text;line.PlaceholderText=entry.Placeholder;
+        line.Editable=entry.Editable;line.SelectAllOnFocus=entry.SelectAll;line.ContextMenuEnabled=entry.ContextMenu;
+        line.ClearButtonEnabled=entry.Clear;line.Alignment=(HorizontalAlignment)entry.Alignment;line.KeepEditingOnTextSubmit=entry.KeepEditing;
+    }
+    private void BindOptionButton(OptionButton options,NodeRecord node)
+    {
+        if(node.Ui?.Common?.Option is not {} option)return;
+        options.AllowReselect=option.AllowReselect;options.FitToLongestItem=option.Fit;
+        foreach(var item in option.Items)
+        {
+            if(item.Separator)options.GetPopup().AddSeparator(item.Text);
+            else options.AddItem(item.Text,item.Id);
+            options.SetItemId(options.ItemCount-1,item.Id);options.SetItemDisabled(options.ItemCount-1,item.Disabled);
+        }
+        options.Selected=option.Selected;
+    }
+    private void BindSpinBox(SpinBox spin,NodeRecord node)
+    {
+        if(node.Ui?.Common?.Spin is not {} number)return;
+        spin.Prefix=number.Prefix;spin.Suffix=number.Suffix;spin.Editable=number.Editable;spin.SelectAllOnFocus=number.SelectAll;
+        spin.UpdateOnTextChanged=number.Update;spin.CustomArrowStep=number.Arrow;spin.Alignment=(HorizontalAlignment)number.Alignment;
+    }
+    private void BindFileDialog(FileDialog dialog,NodeRecord node)
+    {
+        if(node.FileDialog is not {} spec)return;
+        dialog.Title=spec.Title;dialog.FileMode=(FileDialog.FileModeEnum)spec.Mode;dialog.Access=(FileDialog.AccessEnum)spec.Access;
+        dialog.UseNativeDialog=spec.Native;dialog.Filters=spec.Filters;
+    }
     private void BindCommon(Control control,CommonUiRecord record)
     {
         if(record.Panel is {} panelStyle&&control is PanelContainer container)
@@ -64,45 +110,15 @@ internal sealed unsafe partial class PlayerHost
             textureButton.TextureFocused=_assets.Load(pic.Focused);textureButton.StretchMode=(TextureButton.StretchModeEnum)pic.Stretch;
             textureButton.IgnoreTextureSize=pic.IgnoreSize;textureButton.FlipH=pic.FlipH;textureButton.FlipV=pic.FlipV;
         }
-        if(record.RichText is {} rich&&control is RichTextLabel richLabel)
-        {
-            var focus=richLabel.FocusMode;richLabel.Text=rich.Text;richLabel.BbcodeEnabled=rich.Bbcode;richLabel.FitContent=rich.Fit;
-            richLabel.ScrollActive=rich.Scroll;richLabel.ScrollFollowing=rich.Follow;richLabel.AutowrapMode=(TextServer.AutowrapMode)rich.Wrap;
-            richLabel.SelectionEnabled=rich.Selectable;richLabel.FocusMode=focus;richLabel.VisibleCharacters=rich.Characters;
-            richLabel.VisibleCharactersBehavior=(TextServer.VisibleCharactersBehavior)rich.VisibleBehavior;
-            richLabel.HorizontalAlignment=(HorizontalAlignment)rich.Alignment;
-        }
         if(record.Button is {} btt&&control is BaseButton button)
         {
             if(button is Button ordinary){ordinary.Text=btt.Text;ordinary.Alignment=(HorizontalAlignment)btt.Alignment;ordinary.Flat=btt.Flat;}
             button.Disabled=btt.Disabled;button.ToggleMode=btt.Toggle;
             button.SetPressedNoSignal(btt.Pressed);button.ActionMode=(BaseButton.ActionModeEnum)btt.Action;
         }
-        if(record.LineEdit is {} entry&&control is LineEdit line)
-        {
-            line.MaxLength=entry.MaxLength;line.Text=entry.Text;line.PlaceholderText=entry.Placeholder;
-            line.Editable=entry.Editable;line.SelectAllOnFocus=entry.SelectAll;line.ContextMenuEnabled=entry.ContextMenu;
-            line.ClearButtonEnabled=entry.Clear;line.Alignment=(HorizontalAlignment)entry.Alignment;line.KeepEditingOnTextSubmit=entry.KeepEditing;
-        }
         if(record.FlowAlignment is {} alignment&&control is HFlowContainer flow)flow.Alignment=(HFlowContainer.AlignmentMode)alignment;
         if(record.Tab is {} tab&&control is TabContainer tabs)
         {tabs.TabsVisible=tab.Visible;tabs.UseHiddenTabsForMinSize=tab.HiddenForMinimum;}
-        if(record.Option is {} option&&control is OptionButton options)
-        {
-            options.AllowReselect=option.AllowReselect;options.FitToLongestItem=option.Fit;
-            foreach(var item in option.Items)
-            {
-                if(item.Separator)options.GetPopup().AddSeparator(item.Text);
-                else options.AddItem(item.Text,item.Id);
-                options.SetItemId(options.ItemCount-1,item.Id);options.SetItemDisabled(options.ItemCount-1,item.Disabled);
-            }
-            options.Selected=option.Selected;
-        }
-        if(record.Spin is {} number&&control is SpinBox spin)
-        {
-            spin.Prefix=number.Prefix;spin.Suffix=number.Suffix;spin.Editable=number.Editable;spin.SelectAllOnFocus=number.SelectAll;
-            spin.UpdateOnTextChanged=number.Update;spin.CustomArrowStep=number.Arrow;spin.Alignment=(HorizontalAlignment)number.Alignment;
-        }
         if(record.Range is {} range&&control is Godot.Range value)
         {
             value.MinValue=range.Min;value.MaxValue=range.Max;value.Step=range.Step;value.Page=range.Page;
@@ -123,7 +139,7 @@ internal sealed unsafe partial class PlayerHost
     {
         if(target is ScrollContainer scroll)return BeginScrollBar(scroll,point.X,point.Y);
         if(target is ScrollBar bar)return BeginStandaloneBar(bar,point);
-        if(target is LineEdit line)return line.PointerDown(line.CanvasToLocal(point).X);
+        if(target.BuiltInPointerDown(point))return true;
         if(target is BaseButton {Disabled:false} button)
         {
             _armed=button;button.EmitDown(pointer:true);return true;
@@ -162,8 +178,7 @@ internal sealed unsafe partial class PlayerHost
             if(w==0||h==0)return;
             rect[0]=x;rect[1]=y;rect[2]=w;rect[3]=h;
             SetTint(paint,tint*modulation);
-            affine[0]=surface.X.X;affine[1]=surface.X.Y;affine[2]=surface.Y.X;affine[3]=surface.Y.Y;
-            affine[4]=surface.Origin.X;affine[5]=surface.Origin.Y;
+            WriteAffine(surface,affine);
             if(viewTexture is null)DrawAffine(p,control,texture==0?_white:texture,rect,paint,affine);
             else SubmitTexture(p,control,viewTexture,source,clipUv,rect,paint,affine);
         }

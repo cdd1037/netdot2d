@@ -2,7 +2,15 @@
  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
  <PropertyGroup Condition="'$(Slim2DAudio)' == 'true'"><DefineConstants>$(DefineConstants);SLIM2D_AUDIO</DefineConstants></PropertyGroup>
  <PropertyGroup Condition="'$(Slim2DText)' == 'true'"><DefineConstants>$(DefineConstants);SLIM2D_TEXT</DefineConstants></PropertyGroup>
+ <PropertyGroup>
+   <Slim2DNodeProfile Condition="'$(Slim2DNodeProfile)' == ''">full</Slim2DNodeProfile>
+ </PropertyGroup>
  <ItemGroup>
+   <CompilerVisibleProperty Include="Slim2DNodeProfile" />
+   <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="Slim2DInput" />
+   <ProjectReference Include="../SourceGenerators/Slim2D.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+   <AdditionalFiles Include="$(Slim2DPack)/scene.json" Slim2DInput="pack" Condition="'$(Slim2DNodeProfile)' == 'scene'" />
+   <AdditionalFiles Include="$(Slim2DKeepNodes)" Slim2DInput="keep" Condition="'$(Slim2DNodeProfile)' == 'scene' and '$(Slim2DKeepNodes)' != ''" />
    <ProjectReference Include="../Compatibility/Slim2D.Compatibility.csproj" />
    <ProjectReference Include="$(Slim2DGameProject)" Condition="'$(Slim2DGameProject)' != ''" />
    <Compile Include="../Contract/Pack.cs" Link="Pack.cs" />
@@ -12,5 +20,7 @@
  </ItemGroup>
  <Target Name="CheckPack" BeforeTargets="PrepareForBuild">
    <Error Condition="'$(Slim2DPack)' == '' Or !Exists('$(Slim2DPack)/Bindings.g.cs')" Text="Export the Godot demo first and pass -p:Slim2DPack=/absolute/path."/>
+   <Error Condition="'$(Slim2DNodeProfile)' == 'scene' and !Exists('$(Slim2DPack)/scene.json')" Text="Scene node profile requires scene.json in Slim2DPack."/>
+   <Error Condition="'$(Slim2DKeepNodes)' != '' and ('$(Slim2DNodeProfile)' != 'scene' or !Exists('$(Slim2DKeepNodes)'))" Text="Slim2DKeepNodes requires scene mode and a readable keep-list file."/>
  </Target>
 </Project>

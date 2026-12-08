@@ -2,6 +2,7 @@
 # SDL event injection. Pass a compiled Slim2D pack with a usable CJK ProjectFont.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+source "$here/Checks/lib/runtime.sh"
 pack="$(realpath "${1:?Path to a compiled pack with a CJK project font}")"
 : "${SDL_SRC:?SDL3 source tree}"
 : "${SDL_BUILD_AUDIO:?SDL3 library directory}"
@@ -27,13 +28,10 @@ internal static class Bindings
     public static Node Create(NodeRecord record,Assets assets)=>new ImeProbe();
 }
 CS
-"${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror -I"$SDL_SRC/include" -L"$SDL_BUILD_AUDIO" \
-    "$here/Native/gpu.c" -lSDL3 -o "$w/native/libslim2d_gpu.so"
+check_build_gpu "$w/native/libslim2d_gpu.so"
 "${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror -I"$SDL_SRC/include" -L"$SDL_BUILD_AUDIO" \
     "$here/Checks/Ime/events.c" -lSDL3 -o "$w/native/libime_events.so"
-read -ra cf <<< "${SLIM_TEXT_CFLAGS:-$(pkg-config --cflags freetype2 harfbuzz)}"
-read -ra ll <<< "${SLIM_TEXT_LIBS:-$(pkg-config --libs freetype2 harfbuzz)}"
-"${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror "${cf[@]}" "$here/Native/text.c" "${ll[@]}" -o "$w/native/libslim2d_text.so"
+check_build_text "$w/native/libslim2d_text.so"
 dotnet build "$here/Runner" -c Release --artifacts-path "$w/build" -m:1 --disable-build-servers \
     -p:Slim2DPack="$w/pack" -p:Slim2DProbeSources="$here/Checks/Ime" -p:Slim2DText=true >"$w/build.log" 2>&1 || { cat "$w/build.log"; exit 1; }
 LD_LIBRARY_PATH="$w/native:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" SDL_VIDEODRIVER=x11 \

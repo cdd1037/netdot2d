@@ -13,9 +13,8 @@ if [[ "${1:-dev}" == dev ]]; then
 fi
 [[ "$1" == release ]] || { echo "Usage: $0 [dev|release]" >&2; exit 2; }
 w="$(mktemp -d)"; echo "Evidence: $w"
-"$here/build.sh" full "$w/release" | tee "$w/build.log"
-work="$(sed -n 's/^Build workspace: //p' "$w/build.log")"
-test -n "$work"
+work="$w/authoring"
+SLIM2D_BUILD_WORKSPACE="$work" "$here/build.sh" full "$w/release" | tee "$w/build.log"
 project="$work/GodotDemo"
 export LIBGL_ALWAYS_SOFTWARE=1
 timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy \

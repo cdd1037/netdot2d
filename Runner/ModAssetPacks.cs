@@ -14,7 +14,6 @@ internal sealed unsafe partial class Assets
     private readonly Dictionary<string,string> _overlayTextureFiles=new(StringComparer.Ordinal);
 
     public bool HasModAsset(string path)=>_overlayTextureNames.ContainsKey(path)||_overlayAnimationNames.ContainsKey(path);
-    private static bool ValidTextureKey(string key)=>key.Length==69&&key.EndsWith(".rgba",StringComparison.Ordinal)&&IsHex(key.AsSpan(0,64));
 
     public bool MountModAssetPack(string path,bool replace,IReadOnlyDictionary<string,string>? textures,
         IReadOnlyDictionary<string,AnimationLibraryRecord>? animations)
@@ -36,7 +35,7 @@ internal sealed unsafe partial class Assets
             var files=new Dictionary<string,string>(StringComparer.Ordinal);
             void CheckTexture(string key)
             {
-                if(key is null||!ValidTextureKey(key))throw new InvalidDataException("invalid overlay texture key");
+                if(!IsTextureKey(key))throw new InvalidDataException("invalid overlay texture key");
                 if(files.ContainsKey(key))return;
                 var source=Path.Combine(root,"textures",key);
                 using var stream=File.OpenRead(source);
@@ -71,20 +70,26 @@ internal sealed unsafe partial class Assets
                 }
             // Publish the indexes only after every referenced blob was checked.
             foreach(var (key,file) in files)_overlayTextureFiles.TryAdd(key,file);
-            if(pack.Textures is {} t)
-                foreach(var (name,key) in t)
-                    if(replace||!(_overlayTextureNames.ContainsKey(name)||textures?.ContainsKey(name)==true))
-                    {_overlayTextureNames[name]=key;_namedTextures.Remove(name);SceneTree.Active?.InvalidateCachedResource(name);}
-            if(pack.AnimationLibraries is {} a)
-                foreach(var (name,lib) in a)
-                    if(replace||!(_overlayAnimationNames.ContainsKey(name)||animations?.ContainsKey(name)==true))
-                    {_overlayAnimationNames[name]=lib;_namedAnimations.Remove(name);SceneTree.Active?.InvalidateCachedResource(name);}
+            PublishOverlays(pack.Textures,textures,_overlayTextureNames,_namedTextures,replace);
+            PublishOverlays(pack.AnimationLibraries,animations,_overlayAnimationNames,_namedAnimations,replace);
             return true;
         }
         catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or JsonException or InvalidDataException)
         {
             GD.PushWarning("Could not mount converted MOD assets: "+error.Message);
             return false;
+        }
+    }
+    private static void PublishOverlays<TAsset,TResource>(IReadOnlyDictionary<string,TAsset>? incoming,
+        IReadOnlyDictionary<string,TAsset>? index,Dictionary<string,TAsset> overlays,Dictionary<string,TResource> cache,bool replace)
+    {
+        if(incoming is null)return;
+        foreach(var (name,asset) in incoming)
+        {
+            if(!replace&&(overlays.ContainsKey(name)||index?.ContainsKey(name)==true))continue;
+            overlays[name]=asset;
+            cache.Remove(name);
+            SceneTree.Active?.InvalidateCachedResource(name);
         }
     }
 }

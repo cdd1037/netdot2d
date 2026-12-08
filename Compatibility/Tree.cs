@@ -62,6 +62,7 @@ public sealed class TreeItem:GodotObject
 
 public class Tree:Control
 {
+    internal override bool ClipsBuiltInDrawing=>true;
     public enum SelectModeEnum { Single,Row,Multi }
     private sealed class Column
     {

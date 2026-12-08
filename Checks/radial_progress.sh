@@ -2,32 +2,24 @@
 # Compare TextureProgressBar to the pinned official editor instead of a geometric guess.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+source "$here/Checks/lib/runtime.sh"
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
 : "${SDL_SRC:?SDL3 source tree}"
 : "${SDL_BUILD_AUDIO:?SDL3 library directory}"
 : "${DISPLAY:?Isolated X11 DISPLAY}"
 w="$(mktemp -d)"
 echo "Radial progress evidence: $w"
-python3 "$here/Tools/sync.py" "$here/GodotDemo" "$w/GodotDemo"
-python3 "$here/Tools/sync.py" "$here/Contract" "$w/Contract"
+check_stage "$w"
 p="$w/GodotDemo/RadialProgress"; mkdir -p "$p"
 cp "$here/Checks/RadialProgress/RadialProgressProbe.cs.in" "$p/RadialProgressProbe.cs"
-cat >"$w/GodotDemo/RadialProgressProbe.tscn" <<'SCENE'
-[gd_scene format=3]
-[ext_resource type="Script" path="res://RadialProgress/RadialProgressProbe.cs" id="1"]
-[node name="RadialProgress" type="Control"]
-script=ExtResource("1")
-SCENE
-dotnet build "$w/GodotDemo/Demo.csproj" -m:1 -p:UseSharedCompilation=false
-timeout 90 "$GODOT" --headless --path "$w/GodotDemo" --editor --import >"$w/import.log" 2>&1
-timeout 30 "$GODOT" --headless --path "$w/GodotDemo" res://Export.tscn -- res://RadialProgressProbe.tscn "$w/pack"
-python3 "$here/Tools/compile.py" "$w/pack"
-"${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror -I"$SDL_SRC/include" -L"$SDL_BUILD_AUDIO" \
-    "$here/Native/gpu.c" -lSDL3 -o "$w/libslim2d_gpu.so"
-dotnet build "$here/Runner" -c Release --artifacts-path "$w/build" -m:1 -p:UseSharedCompilation=false \
-    -p:Slim2DPack="$w/pack" -p:Slim2DProbeSources="$p"
-dll="$w/build/bin/Slim2D.Runner/release/Slim2D.Runner.dll"
-export LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+check_scene "$w/GodotDemo/RadialProgressProbe.tscn" "res://RadialProgress/RadialProgressProbe.cs" "RadialProgress" "Control"
+check_prepare_author "$w/GodotDemo" "$w/import.log"
+check_export "$w/GodotDemo" 30 res://RadialProgressProbe.tscn "$w/pack"
+check_compile_pack "$w/pack"
+check_build_gpu "$w/libslim2d_gpu.so"
+check_jit "$w" -p:Slim2DProbeSources="$p"
+dll="$(check_jit_dll "$w")"
+check_runtime_path "$w"
 timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy res://CameraVerify.tscn \
     -- "$w/official.png" res://RadialProgressProbe.tscn >"$w/official.log" 2>&1
 SDL_VIDEODRIVER=offscreen timeout 25 dotnet "$dll" "$w/pack" "$w/jit.ppm" --size=320x200 >"$w/jit.log" 2>&1

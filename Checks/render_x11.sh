@@ -2,6 +2,7 @@
 # One JIT build and one official X11 render. Run with an available X11 DISPLAY.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+source "$here/Checks/lib/runtime.sh"
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
 : "${SDL_SRC:?SDL 3.4.16 source tree}"
 : "${SDL_BUILD_AUDIO:?Directory containing libSDL3.so and libSDL3.so.0}"
@@ -13,12 +14,10 @@ case "${1:-camera}" in
 esac
 w="$(mktemp -d)"
 echo "$scene evidence: $w"
-python3 "$here/Tools/sync.py" "$here/GodotDemo" "$w/GodotDemo"
-python3 "$here/Tools/sync.py" "$here/Contract" "$w/Contract"
-dotnet build "$w/GodotDemo/Demo.csproj" -m:1 -p:UseSharedCompilation=false
-timeout 90 "$GODOT" --headless --path "$w/GodotDemo" --editor --import >"$w/import.log" 2>&1
-timeout 25 "$GODOT" --headless --path "$w/GodotDemo" res://Export.tscn -- "res://$scene.tscn" "$w/pack"
-python3 "$here/Tools/compile.py" "$w/pack"
+check_stage "$w"
+check_prepare_author "$w/GodotDemo" "$w/import.log"
+check_export "$w/GodotDemo" 25 "res://$scene.tscn" "$w/pack"
+check_compile_pack "$w/pack"
 if [[ "$tag" == TILE ]]; then
     sed 's/^tile_size = /tile_shape = 1\ntile_size = /' "$w/GodotDemo/TileMain.tscn" >"$w/GodotDemo/Unsupported.tscn"
     if timeout 25 "$GODOT" --headless --path "$w/GodotDemo" res://Export.tscn -- res://Unsupported.tscn "$w/unsupported" >"$w/unsupported.log" 2>&1; then
@@ -26,9 +25,8 @@ if [[ "$tag" == TILE ]]; then
     fi
     grep 'only orthogonal TileSet grids are supported' "$w/unsupported.log"
 fi
-"${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror -I"$SDL_SRC/include" -L"$SDL_BUILD_AUDIO" \
-  "$here/Native/gpu.c" -lSDL3 -o "$w/libslim2d_gpu.so"
-dotnet build "$here/Runner" -c Release --artifacts-path "$w/build" -m:1 -p:UseSharedCompilation=false -p:Slim2DPack="$w/pack"
+check_build_gpu "$w/libslim2d_gpu.so"
+check_jit "$w"
 SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   dotnet "$w/build/bin/Slim2D.Runner/release/Slim2D.Runner.dll" "$w/pack" "$w/jit.ppm" >"$w/jit.log"
 timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy \

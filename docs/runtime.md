@@ -1,0 +1,56 @@
+# 运行时与资源契约
+
+Slim2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场景、资源以及静态 C# 绑定交给独立运行器，游戏逻辑仍在游戏端。它不是 Godot 编辑器，也不是能直接打开任意 `.tscn`、`.pck` 或官方程序集的通用播放器。
+
+## 代码分层
+
+| 层 | 职责 |
+| --- | --- |
+| [GodotDemo](../GodotDemo) | 官方 Godot 工程和例子；`Export.tscn` 展开场景继承与实例、读取已导入资源，生成资源包和 C# 绑定。 |
+| [Contract](../Contract) | 场景、纹理、文字、音频、动画和着色器的数据契约；运行器读取 v7 包。 |
+| [Compatibility](../Compatibility) | 不依赖 SDL 的 Godot C# API 子集；节点、输入、布局、资源、时间与游戏语义。 |
+| [Runner](../Runner) | 消费导出包，绑定游戏 C#，运行帧循环与 SDL 渲染／音频。 |
+| [Native](../Native) | SDL3 GPU/Vulkan、设备音频、FreeType/HarfBuzz 和可选图片解码接口。 |
+| [SourceGenerators](../SourceGenerators) | 游戏 C# 的 `[Signal]` 编译期绑定；官方工程仍使用自己的生成器。 |
+| [Tools](../Tools) | 平台构建、外置着色器离线编译和针对外部游戏的发布配置。 |
+
+## 兼容范围
+
+下表描述已有的子集。运行时可由 C# 创建的对象，不一定可从场景序列化；导出器会报出不支持的场景属性。运行时渲染和控件主题也不以逐像素复刻官方实现为目标。
+
+| 模块 | 支持 | 边界 |
+| --- | --- | --- |
+| 场景与帧循环 | 节点生命周期、路径与唯一节点名（`%Name`）、延迟调用、暂停、切换／重开已打包场景、帧／固定帧信号。主线程发起的异步续体回到场景线程。 | 不解析任意 Godot 源资源，不保证后台线程直接修改场景树安全。固定步长可运行 `_PhysicsProcess`，不提供物理引擎。 |
+| 时间与动画 | `Engine.TimeScale`、定时器、Tween、`AnimatedSprite2D`、常用变换和贴图／可见性动画轨。支持编辑器动画库与扁平的 `AnimationTree` 状态机。 | 不支持任意混合树、脚本动画轨和完整动画系统。 |
+| 输入与窗口 | 逻辑键／物理键、鼠标、滚轮、焦点、快捷键、拖放和 GUI 事件拦截。支持项目动作、部分 `ui_*` 动作及失焦清理。 | 仅验证 Linux X11。无手柄、触屏事件分发、多原生窗口或独占全屏验收。 |
+| 2D 渲染 | 父子仿射变换、相机、独立于相机的 CanvasLayer、精灵、图集、裁切、自绘命令及部分混合模式。 | 相机不含拖拽边距、平滑或边界限制；无 2D 灯光。 |
+| 瓦片 | 静态正交方格、多个图集、横纵翻转、负格子坐标和多层；GPU 分块实例化及视口剔除。 | 不支持运行时写格子、转置、动画瓦片、非正交图、碰撞和导航。 |
+| UI | 锚点与常用布局容器、按钮、滑条、进度条、滚动容器、列表、页签、分栏、弹窗、树形表格和同窗口模态。支持树的 Ctrl／Shift 多选，以及 C# 创建的径向 `TextureProgressBar`。 | 树形表格不导出到场景，也不支持可编辑单元格；径向进度条不支持九宫格、自定义径向着色器或场景序列化。无跨窗口拖放、完整主题复刻或 RTL 布局。 |
+| 文字与编辑 | FreeType/HarfBuzz 字形处理；Label、字体主题与常用 LabelSettings、CJK 基础折行、描边，富文本含常用 BBCode 与行内图。LineEdit／TextEdit 支持剪贴板、字素编辑、撤销和 SDL 输入法预编辑。 | 不提供完整 BBCode、Unicode 分行或双向文本。TextEdit 的预编辑不触发临时文本重新折行；实际桌面输入法候选窗仍需验收。 |
+| 音频 | PCM16 WAV、Ogg Vorbis、48 kHz 混音、停止／完成／循环、音量和静音。支持运行时文件、位置衰减、直连 Master 的子总线与有限多声部。 | 无立体声声像、链式总线或总线效应。Linux x64 可用系统 `libmpg123.so.0` 解码 MP3，未安装时 WAV／Vorbis 不受影响。 |
+| 资源 | 已导出场景、命名贴图、命名着色器、命名动画库、PNG、原始像素及本地文件 I/O 子集。 | 不接受任意 Godot PCK、原生扩展或官方 GodotSharp 二进制；不支持 GDScript、3D、XR、2D 物理或影片。 |
+
+### 画布缩放与字体
+
+`disabled` 和 `canvas_items` 的 `keep`、`ignore`、`expand` 分数缩放受支持（项目 scale 为 1）。布局、相机和输入用逻辑坐标。文字按实际输出密度重新栅格化，换行仍按逻辑字号计算；节点动画缩放不单独刷新 Label 纹理。不提供 viewport stretch 或整数缩放策略。
+
+打包字体可以是项目 TTF／OTF、仅包装基础字体的 FontVariation，或配套 OFL 的固定版本 Godot 默认字体。示例字体只含示例字形，游戏应带自己的字体。Linux 可通过 Fontconfig 选择 TTF、OTF 或字体集合；缺字时可按区段退回包内字体，可用 `--bundled-font-only` 关闭系统字体查找。
+
+### 外置着色器与素材
+
+`canvas_item` 着色器在导出后经 shaderc 编译为 Vulkan SPIR-V，运行时只绑定管线与参数。支持顶点变换、片元、UV／COLOR／TIME、向量与标量 uniform、额外片元采样器，以及同一帧中共享的第一次屏幕拷贝。支持节点上序列化的外置 ShaderMaterial 和 C# 中参数更新。编译器并不实现全部 Godot 着色器语言，不支持 C# 内联 `Shader.Code`、灯光、顶点纹理采样或 `BackBufferCopy`。
+
+导出时加入 `--texture res://assets/icon.svg`、`--shader res://shaders/effect.gdshader` 或 `--animation-library res://assets/animations.tres`，即可在运行时用 `GD.Load<T>()` 按原路径读取。SVG 按官方导入结果保存基础层 RGBA，不分发源 SVG 或 mipmap。资源清单与运行时代码配套发布，不把 Godot 的编辑器导入缓存当作运行时资源。
+
+`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v7 目录。若传入现有 `base.pck`，运行器读取旁边的 `base.pck.slim2d/`；它识别该目录里的命名贴图和动画库，不解析 PCK 本身，也不运行目录中的脚本或场景。调用方可选择是否覆盖同名资源，损坏文件必须整包拒绝。
+
+### 原生 I/O
+
+PNG 解码可处理调色板、透明色、灰度、16 位和 Adam7，输出 8 位通道，不做 ICC 或伽马转换。JPEG 和静态 WebP 另需可选桥；支持 8 位灰度／RGB JPEG 和带透明度的 WebP，不支持 CMYK、动图或单边超过 4096 像素的图片：
+
+```sh
+cc -shared -fPIC -O2 $(pkg-config --cflags libjpeg libwebp) Native/image_codecs.c \
+  $(pkg-config --libs libjpeg libwebp) -o libslim2d_image_codecs.so
+```
+
+根窗口和文件选择器由 SDL 提供。使用文件选择器需在 SDL 构建中保持 `SLIM_DIALOG=ON`（默认），并有宿主系统的对话框后端。运行器的 `PACK_DIR -- GAME_ARGS` 把参数传给游戏；`res://` 映射到包目录，`user://` 按导出的项目用户目录设置定位，不解包或还原源资源。

@@ -41,6 +41,11 @@ internal sealed unsafe partial class PlayerHost
     {
         paint[0]=color.R;paint[1]=color.G;paint[2]=color.B;paint[3]=color.A;
     }
+    private static void WriteAffine(Transform2D transform,float* affine)
+    {
+        affine[0]=transform.X.X;affine[1]=transform.X.Y;affine[2]=transform.Y.X;affine[3]=transform.Y.Y;
+        affine[4]=transform.Origin.X;affine[5]=transform.Origin.Y;
+    }
     private void PaintDrawList(CanvasItem item,Transform2D transform,float* rect,float* paint,float* affine)
     {
         var commands=item.DrawList();
@@ -49,13 +54,13 @@ internal sealed unsafe partial class PlayerHost
         var program=CanvasPipeline(item,paint);
         var modulation=item.ResolveModulation();
         var previous=transform;
-        ApplyTransform(transform);
+        WriteAffine(transform,affine);
         int solidOffset=0;
         for(int i=0;i<commands.Count;i++)
         {
             var cmd=commands[i];
             var current=cmd.LocalTransform is {} local?transform*local:transform;
-            if(current!=previous){ApplyTransform(current);previous=current;}
+            if(current!=previous){WriteAffine(current,affine);previous=current;}
             SetTint(paint,cmd.Color*modulation);
             if(cmd.Geometry is {} geometry)
             {
@@ -91,11 +96,6 @@ internal sealed unsafe partial class PlayerHost
                 Draw(p.X,p.Y,s.X,w);Draw(p.X,p.Y+s.Y-w,s.X,w);
                 Draw(p.X,p.Y+w,w,s.Y-2*w);Draw(p.X+s.X-w,p.Y+w,w,s.Y-2*w);
             }
-        }
-        void ApplyTransform(Transform2D t)
-        {
-            affine[0]=t.X.X;affine[1]=t.X.Y;affine[2]=t.Y.X;affine[3]=t.Y.Y;
-            affine[4]=t.Origin.X;affine[5]=t.Origin.Y;
         }
         void Draw(float x,float y,float w,float h,nint texture=0)
         {
@@ -194,4 +194,81 @@ internal sealed unsafe partial class PlayerHost
         DrawShaderQuad(program,item,handle,rect,paint,affine,uv,clip,linear);
     }
 
+    private void Paint(byte* capture)
+    {
+#if SLIM2D_TEXT
+        _text?.Prepare();
+#endif
+        if(Gpu.s2_begin(_gpu)==0)throw Gpu.Fail("begin");
+        UiRect? activeClip=null;
+        SetClip(null,ref activeClip);
+        float* rect=stackalloc float[4];
+        float* paint=stackalloc float[PaintLength];
+        float* affine=stackalloc float[6];
+        var surface=_surface.Transform;
+        foreach(var n in _ordered)
+        {
+            if(n is CanvasItem notification)notification.FlushCanvasTransformNotification();
+            if(!n.IsDialogBranchVisible())continue;
+            Texture2D? drawTexture=null;
+            Rect2? sourceRegion=null;
+            var transform=surface;
+            if(n is Control control)
+            {
+                var clipping=control.AncestorClip();
+                if(control.ClipsBuiltInDrawing)clipping=clipping?.Intersect(control.CanvasBounds(control.Size))??control.CanvasBounds(control.Size);
+                if(control.IsVisibleInTree()&&SetClip(clipping,ref activeClip))
+                {
+                    var controlTransform=surface*control.GetGlobalTransformWithCanvas();
+                    PaintControl(control,controlTransform,rect,paint,affine);
+                    PaintDrawList(control,controlTransform,rect,paint,affine);
+                }
+                continue;
+            }
+            if(n is not CanvasItem item||!item.IsVisibleInTree()||!SetClip(item.AncestorClip(),ref activeClip))continue;
+            if(n is Node2D canvas)
+            {
+                PaintDrawList(canvas,surface*canvas.GetGlobalTransformWithCanvas(),rect,paint,affine);
+            }
+            if(n is TileMapLayer {Enabled:true,Visible:true} map&&_tiles.TryGetValue(map,out var mesh))
+            {
+                if(mesh.Buffer!=0)
+                {
+                    SetTint(paint,map.ResolveModulation());
+                    PaintTiles(mesh,surface*map.GetGlobalTransformWithCanvas(),CanvasPipeline(map,paint,true),paint);
+                }
+                continue;
+            }
+            if(n is Sprite2D {Visible:true,Texture:{} a} s)
+            {
+                transform=surface*s.GetGlobalTransformWithCanvas();
+                sourceRegion=s.GetFrameRegion();
+                var size=sourceRegion?.Size??a.GetSize();
+                rect[0]=s.Offset.X-(s.Centered?size.X/2:0);rect[1]=s.Offset.Y-(s.Centered?size.Y/2:0);
+                rect[2]=size.X;rect[3]=size.Y;drawTexture=a;
+            }
+            else if(n is AnimatedSprite2D {Visible:true,CurrentTexture:{} frame} animated)
+            {
+                transform=surface*animated.GetGlobalTransformWithCanvas();
+                rect[0]=animated.Offset.X-(animated.Centered?frame.GetWidth()/2f:0);
+                rect[1]=animated.Offset.Y-(animated.Centered?frame.GetHeight()/2f:0);
+                rect[2]=frame.GetWidth();rect[3]=frame.GetHeight();drawTexture=frame;
+                if(animated.FlipH||animated.FlipV)
+                {
+                    transform*=new Transform2D(new(animated.FlipH?-1:1,0),new(0,animated.FlipV?-1:1),
+                        new(animated.FlipH?2*rect[0]+rect[2]:0,animated.FlipV?2*rect[1]+rect[3]:0));
+                }
+            }
+            else continue;
+            WriteAffine(transform,affine);
+            if(drawTexture is {} viewTexture)
+            {
+                var pipeline=CanvasPipeline(item,paint);
+                SetTint(paint,item.ResolveModulation());
+                SubmitTexture(pipeline,item,viewTexture,sourceRegion,sourceRegion is not null,rect,paint,affine);
+            }
+        }
+        if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");
+        _tree?.EmitPostDraw();
+    }
 }

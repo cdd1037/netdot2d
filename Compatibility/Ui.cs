@@ -1,6 +1,9 @@
 namespace Godot;
 public partial class Control:CanvasItem
 {
+    internal virtual bool ClipsBuiltInDrawing=>false;
+    internal virtual bool BuiltInEditKey(InputEventKey key)=>false;
+    internal virtual bool BuiltInPointerDown(Vector2 at)=>false;
     public Font? CaptionFont {get;set;}
     public string AccessibilityName {get;set;}="";
     public string TooltipText {get;set;}="";
@@ -238,7 +241,8 @@ public class Button:BaseButton
     private TextServer.OverrunBehavior _overrun;
     public bool ClipText {get=>_clipText;set{if(value!=_clipText){_clipText=value;InvalidateLayout();QueueRedraw();}}}
     public TextServer.OverrunBehavior TextOverrunBehavior {get=>_overrun;set{if(value!=_overrun){_overrun=value;InvalidateLayout();QueueRedraw();}}}
-    public bool HasThemeCaption=>(UsesThemedText||ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)&&this is not (OptionButton or MenuButton);
+    public bool HasThemeCaption=>(UsesThemedText||ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)&&UsesHostCaption;
+    internal virtual bool UsesHostCaption=>true;
     public string Text {get=>_text;set{if(_text!=value){_text=value;InvalidateLayout();QueueRedraw();}}}
     public HorizontalAlignment Alignment {get;set;}=HorizontalAlignment.Center;
     public bool Flat {get;set;}

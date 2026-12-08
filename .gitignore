@@ -6,3 +6,5 @@ obj/
 dist/
 
 .slim-cache/
+
+__pycache__/

@@ -2,6 +2,7 @@ namespace Godot;
 
 public class OptionButton:Button
 {
+    internal override bool UsesHostCaption=>false;
     private readonly PopupMenu _menu=new();
     private int _selected=-1;
     public OptionButton()

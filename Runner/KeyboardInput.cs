@@ -84,7 +84,7 @@ internal sealed unsafe partial class PlayerHost
     }
     private bool BuiltInKey(InputEventKey key)
     {
-        if(_focus.Focused is LineEdit edit&&edit.IsVisibleInTree()&&edit.CanProcess()&&edit.EditKey(key))return true;
+        if(_focus.Focused is {} edit&&edit.IsVisibleInTree()&&edit.CanProcess()&&edit.BuiltInEditKey(key))return true;
         if(key.AltPressed||key.CtrlPressed||key.MetaPressed)return false;
         if(key.Pressed&&SliderKey((int)key.Keycode))return true;
         if(key.Pressed&&_focus.Focused is ScrollBar bar&&bar.IsVisibleInTree()&&bar.CanProcess()&&

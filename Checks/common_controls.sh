@@ -2,27 +2,23 @@
 # Uses an existing isolated X11 display and only the text-enabled JIT profile.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+source "$here/Checks/lib/runtime.sh"
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
 : "${SDL_SRC:?SDL 3.4.16 source tree}"
 : "${SDL_BUILD_AUDIO:?Directory containing libSDL3.so and libSDL3.so.0}"
 : "${DISPLAY:?Isolated X11 DISPLAY for comparison}"
 w="$(mktemp -d)"
 echo "Common controls evidence: $w"
-python3 "$here/Tools/sync.py" "$here/GodotDemo" "$w/GodotDemo"
-python3 "$here/Tools/sync.py" "$here/Contract" "$w/Contract"
-dotnet build "$w/GodotDemo/Demo.csproj" -m:1 -p:UseSharedCompilation=false
-timeout 90 "$GODOT" --headless --path "$w/GodotDemo" --editor --import >"$w/import.log" 2>&1
-timeout 25 "$GODOT" --headless --path "$w/GodotDemo" res://Export.tscn -- res://CommonUiMain.tscn "$w/pack"
+check_stage "$w"
+check_prepare_author "$w/GodotDemo" "$w/import.log"
+check_export "$w/GodotDemo" 25 res://CommonUiMain.tscn "$w/pack"
 test -s "$w/pack/fonts/OpenSans-OFL.txt"
-python3 "$here/Tools/compile.py" "$w/pack"
-"${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror -I"$SDL_SRC/include" -L"$SDL_BUILD_AUDIO" \
-    "$here/Native/gpu.c" -lSDL3 -o "$w/libslim2d_gpu.so"
-read -ra cf <<< "${SLIM_TEXT_CFLAGS:-$(pkg-config --cflags freetype2 harfbuzz)}"
-read -ra ll <<< "${SLIM_TEXT_LIBS:-$(pkg-config --libs freetype2 harfbuzz)}"
-"${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror "${cf[@]}" "$here/Native/text.c" "${ll[@]}" -o "$w/libslim2d_text.so"
-dotnet build "$here/Runner" -c Release --artifacts-path "$w/build" -m:1 -p:UseSharedCompilation=false -p:Slim2DPack="$w/pack" -p:Slim2DText=true
-dll="$w/build/bin/Slim2D.Runner/release/Slim2D.Runner.dll"
-export LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+check_compile_pack "$w/pack"
+check_build_gpu "$w/libslim2d_gpu.so"
+check_build_text "$w/libslim2d_text.so"
+check_jit "$w" -p:Slim2DText=true
+dll="$(check_jit_dll "$w")"
+check_runtime_path "$w"
 python3 "$here/Checks/common_controls_x11.py" "Slim2D dual-target demo" "$w/godot.log" \
     "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy res://CommonUiMain.tscn > "$w/godot.trace"
 SDL_VIDEODRIVER=x11 python3 "$here/Checks/common_controls_x11.py" "Slim2D SDL3 GPU" "$w/jit.log" \

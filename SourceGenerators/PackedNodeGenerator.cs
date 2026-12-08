@@ -1,0 +1,129 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
+
+namespace Slim2D.SourceGenerators;
+
+[Generator]
+public sealed class PackedNodeGenerator : IIncrementalGenerator
+{
+    private static readonly DiagnosticDescriptor InvalidProfile = new("S2PACK001", "Invalid Slim2D node profile",
+        "{0}", "Slim2D", DiagnosticSeverity.Error, true);
+
+    // The full and scene-specific factories share this list. Optional binders apply
+    // serialized state to both native and script-derived instances of the node.
+    private static readonly string[] Kinds =
+    [
+        "Node", "Timer", "Node2D", "Camera2D", "TileMapLayer", "CanvasLayer", "Sprite2D", "AnimatedSprite2D",
+        "AnimationPlayer", "AnimationTree", "Button", "Control", "HBoxContainer", "VBoxContainer", "TextureRect",
+        "ColorRect", "Panel", "PanelContainer", "MarginContainer", "CenterContainer", "GridContainer", "ScrollContainer",
+        "FileDialog", "OptionButton", "TabContainer", "HFlowContainer", "LineEdit", "SpinBox", "TextureButton",
+        "CheckButton", "CheckBox", "HSlider", "VSlider", "ProgressBar", "HSeparator", "Label", "RichTextLabel",
+        "AudioStreamPlayer"
+    ];
+
+    private static readonly HashSet<string> SpecializedBinders =
+        new(StringComparer.Ordinal) { "FileDialog", "OptionButton", "LineEdit", "SpinBox", "RichTextLabel" };
+
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        var profile = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
+        {
+            var global = options.GlobalOptions;
+            global.TryGetValue("build_property.Slim2DNodeProfile", out var mode);
+            return mode;
+        });
+        var inputs = context.AdditionalTextsProvider.Combine(context.AnalyzerConfigOptionsProvider)
+            .Select(static (input, token) =>
+            {
+                input.Right.GetOptions(input.Left).TryGetValue("build_metadata.AdditionalFiles.Slim2DInput", out var role);
+                return (Role: role, input.Left.Path, Text: role is "pack" or "keep" ? input.Left.GetText(token)?.ToString() : null);
+            })
+            .Where(static input => input.Role is "pack" or "keep").Collect();
+        context.RegisterSourceOutput(profile.Combine(inputs), static (context, value) =>
+        {
+            var (mode, files) = value;
+            if (string.IsNullOrEmpty(mode)) return; // The analyzer also runs in game assemblies.
+            try
+            {
+                HashSet<string> kinds;
+                if (mode == "full") kinds = new(Kinds, StringComparer.Ordinal);
+                else if (mode == "scene")
+                {
+                    kinds = new(StringComparer.Ordinal);
+                    var packs = files.Where(f => f.Role == "pack").ToArray();
+                    if (packs.Length != 1 || packs[0].Text is not { } json)
+                        throw new InvalidDataException("Scene node profile requires a readable Slim2DPack/scene.json.");
+                    using var document = JsonDocument.Parse(json);
+                    var pack = document.RootElement;
+                    if (pack.GetProperty("Version").GetInt32() != 7)
+                        throw new InvalidDataException("Scene node profile expects a v7 Slim2D pack.");
+                    AddNodes(pack.GetProperty("Nodes"));
+                    if (pack.TryGetProperty("Scenes", out var scenes) && scenes.ValueKind != JsonValueKind.Null)
+                        foreach (var scene in scenes.EnumerateObject()) AddNodes(scene.Value);
+                    foreach (var keep in files.Where(f => f.Role == "keep"))
+                    {
+                        if (keep.Text is null) throw new InvalidDataException($"Cannot read node keep-list {keep.Path}.");
+                        foreach (var line in keep.Text.Split('\n'))
+                        {
+                            var kind = line.Split('#', 2)[0].Trim();
+                            if (kind.Length != 0) kinds.Add(kind);
+                        }
+                    }
+                    void AddNodes(JsonElement nodes)
+                    {
+                        foreach (var node in nodes.EnumerateArray())
+                            kinds.Add(node.GetProperty("Kind").GetString() ?? throw new InvalidDataException("Null node kind."));
+                    }
+                }
+                else throw new InvalidDataException($"Unknown Slim2DNodeProfile '{mode}'. Use 'full' or 'scene'.");
+
+                var unknown = kinds.Except(Kinds, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+                if (unknown.Length != 0)
+                    throw new InvalidDataException("Unknown packed node kinds: " + string.Join(", ", unknown));
+                context.AddSource("PackedNodeFactory.g.cs", SourceText.From(Generate(kinds, mode == "scene"), Encoding.UTF8));
+            }
+            catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException or FormatException or KeyNotFoundException)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidProfile, Location.None, error.Message));
+            }
+        });
+    }
+
+    private static string Generate(HashSet<string> kinds, bool sceneProfile)
+    {
+        var code = new StringBuilder("""
+            // <auto-generated/>
+            using System.IO;
+            namespace Slim2D.Runner;
+            internal sealed unsafe partial class PlayerHost
+            {
+                private static global::Godot.Node CreatePackedNode(global::Slim2D.Pack.NodeRecord r) => r.Kind switch
+                {
+            """).AppendLine();
+        foreach (var kind in Kinds.Where(kinds.Contains))
+        {
+            var feature = kind is "Label" or "RichTextLabel" ? "SLIM2D_TEXT" : kind == "AudioStreamPlayer" ? "SLIM2D_AUDIO" : null;
+            if (feature is not null) code.AppendLine("#if " + feature);
+            code.AppendLine($"        \"{kind}\" => new global::Godot.{kind}(),");
+            if (feature is not null) code.AppendLine("#endif");
+        }
+        var suffix = sceneProfile ? " (not included in the scene node profile or an enabled feature)" : "";
+        code.AppendLine($"        _ => throw new InvalidDataException($\"{{r.Name}}: unsupported node {{r.Kind}}{suffix}\")");
+        code.AppendLine("    };");
+        code.AppendLine("    private void BindPackedNode(global::Godot.Node n, global::Slim2D.Pack.NodeRecord r)");
+        code.AppendLine("    {");
+        code.AppendLine("        switch (r.Kind)");
+        code.AppendLine("        {");
+        foreach (var kind in Kinds.Where(k => kinds.Contains(k) && SpecializedBinders.Contains(k)))
+        {
+            code.AppendLine($"            case \"{kind}\" when n is global::Godot.{kind} control: Bind{kind}(control, r); break;");
+        }
+        code.AppendLine("            default: break;");
+        code.AppendLine("        }");
+        code.AppendLine("    }");
+        code.AppendLine("}");
+        return code.ToString();
+    }
+}

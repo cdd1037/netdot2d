@@ -90,13 +90,16 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
         ConfigureLabel(label);
     }
     public Font SceneFont(string key,string? path,int size=16)=>BoundFont(key,path??"",OpenFont(key,size),false);
+    public void BindRichCaption(RichTextLabel rich,LabelRecord record)
+    {
+        rich.CaptionFont=SceneFont(record.Font,record.ResourcePath,record.Size);
+        if(!rich.HasLocalFontSize("normal_font_size"))rich.AddThemeFontSizeOverride("normal_font_size",record.Size);
+        if(rich.FindThemeColor("default_color") is null)rich.AddThemeColorOverride("default_color",PlayerHost.SceneColor(record.Color));
+    }
     public void BindCaption(Control control,LabelRecord record)
     {
         switch(control)
         {
-            case RichTextLabel rich:rich.CaptionFont=SceneFont(record.Font,record.ResourcePath,record.Size);
-                if(!rich.HasLocalFontSize("normal_font_size"))rich.AddThemeFontSizeOverride("normal_font_size",record.Size);
-                if(rich.FindThemeColor("default_color") is null)rich.AddThemeColorOverride("default_color",PlayerHost.SceneColor(record.Color));break;
             case Button b:BindText(b,record,()=>b.Text,()=>0,()=>(int)b.Alignment,()=>1,()=>b is CheckBox?21:3);break;
             case ProgressBar bar:BindText(bar,record,()=>bar.ShowPercentage&&!bar.Indeterminate?Math.Round((bar.MaxValue==bar.MinValue?1:bar.Ratio)*100,MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)+"%":"",()=>0,()=>1,()=>1,()=>0);break;
         }

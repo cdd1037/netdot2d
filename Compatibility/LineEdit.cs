@@ -157,6 +157,8 @@ public class LineEdit:Control,ITextInputControl
         }
         return Editable&&key.Unicode>=32;
     }
+    internal override bool BuiltInEditKey(InputEventKey key)=>EditKey(key);
+    internal override bool BuiltInPointerDown(Vector2 at)=>PointerDown(CanvasToLocal(at).X);
     public bool PointerDown(float x)
     {
         if(ClearButtonEnabled&&Editable&&_text.Length>0&&x>=Size.X-20)

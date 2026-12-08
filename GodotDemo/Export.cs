@@ -948,6 +948,7 @@ public partial class Export : Node
             writer.WriteLine(" return n; }");
         }
         writer.WriteLine("default: throw new InvalidDataException(r.Name+\": unknown script \"+r.Script);\n }\n }\n}");
+        if(_pressedBindings.Count==0)return;
         writer.WriteLine("internal static partial class SceneConnections { static partial void ConnectPacked(BaseButton source, Node dest, string method, ref bool connected) { switch(dest,method) {");
         int binding=0;
         foreach(var (script,method) in _pressedBindings)

@@ -2,13 +2,13 @@
 # Read-only resource sidecar mount (no Godot PCK decoding in the runner).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
+source "$here/Checks/lib/runtime.sh"
 : "${GODOT:?Official Godot .NET executable}"
 w="$(mktemp -d)"
 echo "MOD sidecar evidence: $w"
 export XDG_CONFIG_HOME="$w/xdg-config";mkdir "$XDG_CONFIG_HOME"
 p="$w/GodotDemo"
-python3 "$here/Tools/sync.py" "$here/GodotDemo" "$p"
-python3 "$here/Tools/sync.py" "$here/Contract" "$w/Contract"
+check_stage "$w" "$p"
 cp "$here/Checks/ModAssetPack/OverlayProbe.cs.in" "$p/OverlayProbe.cs"
 cat >"$p/OverlayProbe.tscn" <<'TSCN'
 [gd_scene format=3]
@@ -32,8 +32,8 @@ for name,width in (("first",1),("second",2),("bad",3)):
 PY
 dotnet build "$p/Demo.csproj" -m:1 --disable-build-servers >"$w/authoring.log"
 timeout 60 "$GODOT" --headless --path "$p" --editor --import >"$w/import.log" 2>&1
-timeout 25 "$GODOT" --headless --path "$p" res://Export.tscn -- res://OverlayProbe.tscn "$w/pack"
-python3 "$here/Tools/compile.py" "$w/pack"
+check_export "$p" 25 res://OverlayProbe.tscn "$w/pack"
+check_compile_pack "$w/pack"
 mkdir "$w/probe";cp "$p/OverlayProbe.cs" "$w/probe/"
 dotnet build "$here/Runner" -c Release "--artifacts-path" "$w/build" -m:1 --disable-build-servers \
     -p:Slim2DProbeSources="$w/probe" -p:Slim2DPack="$w/pack" >"$w/build.log"

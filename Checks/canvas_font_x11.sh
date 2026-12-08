@@ -1,27 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+source "$here/Checks/lib/runtime.sh"
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
 : "${SDL_SRC:?SDL 3.4.16 source tree}"
 : "${SDL_BUILD_AUDIO:?Directory containing libSDL3.so and libSDL3.so.0}"
 : "${DISPLAY:?X11 DISPLAY for the official renderer}"
 w="$(mktemp -d)"
 echo "Canvas font evidence: $w"
-python3 "$here/Tools/sync.py" "$here/GodotDemo" "$w/GodotDemo"
-python3 "$here/Tools/sync.py" "$here/Contract" "$w/Contract"
+check_stage "$w"
 sed -i '/^\[display\]/a window/stretch/mode="canvas_items"\nwindow/stretch/aspect="keep"' "$w/GodotDemo/project.godot"
-dotnet build "$w/GodotDemo/Demo.csproj" -m:1 -p:UseSharedCompilation=false
-timeout 90 "$GODOT" --headless --path "$w/GodotDemo" --editor --import >"$w/import.log" 2>&1
-timeout 25 "$GODOT" --headless --path "$w/GodotDemo" res://Export.tscn -- res://CanvasFontMain.tscn "$w/pack"
-python3 "$here/Tools/compile.py" "$w/pack"
-"${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror -I"$SDL_SRC/include" -L"$SDL_BUILD_AUDIO" \
-  "$here/Native/gpu.c" -lSDL3 -o "$w/libslim2d_gpu.so"
-read -ra cf <<< "${SLIM_TEXT_CFLAGS:-$(pkg-config --cflags freetype2 harfbuzz)}"
-read -ra ll <<< "${SLIM_TEXT_LIBS:-$(pkg-config --libs freetype2 harfbuzz)}"
-"${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror "${cf[@]}" "$here/Native/text.c" "${ll[@]}" -o "$w/libslim2d_text.so"
-dotnet build "$here/Runner" -c Release --artifacts-path "$w/build" -m:1 -p:UseSharedCompilation=false -p:Slim2DPack="$w/pack" -p:Slim2DText=true
-dll="$w/build/bin/Slim2D.Runner/release/Slim2D.Runner.dll"
-export LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+check_prepare_author "$w/GodotDemo" "$w/import.log"
+check_export "$w/GodotDemo" 25 res://CanvasFontMain.tscn "$w/pack"
+check_compile_pack "$w/pack"
+check_build_gpu "$w/libslim2d_gpu.so"
+check_build_text "$w/libslim2d_text.so"
+check_jit "$w" -p:Slim2DText=true
+dll="$(check_jit_dll "$w")"
+check_runtime_path "$w"
 SDL_VIDEODRIVER=offscreen dotnet "$dll" "$w/pack" "$w/jit" --size=320x200,640x400,704x400,320x200 >"$w/jit.log"
 SDL_VIDEODRIVER=x11 python3 "$here/Checks/canvas_input_x11.py" "$w/live.log" dotnet "$dll" "$w/pack"
 timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy \

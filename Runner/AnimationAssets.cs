@@ -10,7 +10,7 @@ internal sealed unsafe partial class Assets
     public AnimationLibrary? LoadNamedAnimation(IReadOnlyDictionary<string,AnimationLibraryRecord>? libraries,string path)
     {
         if(!PackResourcePath.IsAnimationLibrary(path))return null;
-        if(!_overlayAnimationNames.TryGetValue(path,out var packed)&&(libraries is null||!libraries.TryGetValue(path,out packed)))return null;
+        if(!TryFindNamed(path,libraries,_overlayAnimationNames,out var packed))return null;
         if(_namedAnimations.TryGetValue(path,out var library))return library;
         library=BuildLibrary(packed,path);
         _namedAnimations.Add(path,library);

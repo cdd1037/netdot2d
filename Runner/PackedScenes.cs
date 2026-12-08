@@ -1,0 +1,112 @@
+using Godot;
+using Slim2D.Pack;
+
+namespace Slim2D.Runner;
+
+internal sealed unsafe partial class PlayerHost
+{
+    private IReadOnlyDictionary<string,AnimationLibraryRecord>? _animationBank;
+    private Node BuildNodes(NodeRecord[] records)
+    {
+        var nodes=new List<Node>();
+        for(int i=0;i<records.Length;i++)
+        {
+            var r=records[i];
+            if((i==0&&r.Parent!=-1)||(i>0&&(r.Parent<0||r.Parent>=i)))throw new InvalidDataException("bad parent index");
+            Node n=r.Script!=null?Bindings.Create(r,_assets):CreatePackedNode(r);
+            n.Attach(r.Name,i==0?null:nodes[r.Parent]);
+            if(r.ProcessMode is <0 or >4)throw new InvalidDataException("invalid node process mode");
+            n.ProcessMode=(Node.ProcessModeEnum)r.ProcessMode;
+            if(r.Owner>=i||r.Owner< -1)throw new InvalidDataException("invalid scene owner");
+            if(r.Owner>=0)n.Owner=nodes[r.Owner];
+            n.UniqueNameInOwner=r.Unique;
+            if(n is CanvasItem item){item.ZIndex=r.Z;item.TextureFilter=(CanvasItem.TextureFilterEnum)r.TextureFilter;item.ShowBehindParent=r.BehindParent;item.ZAsRelative=r.ZRelative;item.TextureRepeat=(CanvasItem.TextureRepeatEnum)r.TextureRepeat;if(r.Material is {} m)item.Material=_assets.Material(m);}
+            if(n is Node2D d)
+            {
+                d.Position=new(r.X,r.Y);d.Visible=r.Node2DVisible;
+                if(r.Transform is {} t){d.Rotation=t.Rotation;d.Scale=new(t.ScaleX,t.ScaleY);d.Skew=t.Skew;}
+            }
+            if(n is Camera2D camera&&r.Camera is {} v)
+            {
+                camera.Enabled=v.Enabled;camera.Zoom=new(v.ZoomX,v.ZoomY);
+                camera.Offset=new(v.OffsetX,v.OffsetY);camera.AnchorMode=(Camera2D.AnchorModeEnum)v.Anchor;
+                camera.IgnoreRotation=v.IgnoreRotation;
+            }
+            if(n is Godot.Timer timer&&r.Timer is {} time)
+            {
+                if(time.Process is <0 or >1)throw new InvalidDataException("unsupported Timer callback");
+                timer.WaitTime=time.Wait;timer.OneShot=time.OneShot;timer.Autostart=time.Autostart;
+                timer.ProcessCallback=(Godot.Timer.TimerProcessCallback)time.Process;timer.IgnoreTimeScale=time.IgnoreTimeScale;
+            }
+            if(n is TileMapLayer map&&r.Tiles is {} tiles)
+            {
+                map.Enabled=tiles.Enabled;map.Visible=tiles.Visible;
+                var mesh=_assets.TileMap(tiles);
+                map.Bind(new(tiles.Width,tiles.Height),mesh.Cells);
+                _tiles.Add(map,mesh);
+            }
+            if(n is AnimationPlayer player&&r.AnimationPlayer is {} tracks)_assets.BindAnimationPlayer(player,tracks,_animationBank);
+            if(n is AnimationTree tree&&r.AnimationTree is {} graph)Assets.BindAnimationTree(tree,graph);
+            if(n is AnimatedSprite2D animated&&r.Animation is {} animation)
+                _assets.BindAnimation(animated,animation);
+            if(n is Sprite2D s)
+            {
+                s.Texture=_assets.Load(r.Texture);s.Centered=r.Centered;s.Hframes=r.Hframes;s.Vframes=r.Vframes;s.Frame=r.Frame;s.Offset=new(r.SpriteOffsetX,r.SpriteOffsetY);
+            }
+            if(n is CanvasLayer l)l.Layer=r.Layer;
+            if(n is Control c)
+            {
+                if(r.Ui is { } u)
+                {
+                    if(u.Anchors.Length!=4||u.Offsets.Length!=4)throw new InvalidDataException("invalid UI geometry");
+                    c.Anchors=u.Anchors;c.Offsets=u.Offsets;c.Minimum=new(u.MinWidth,u.MinHeight);
+                    c.Scale=new(u.ScaleX,u.ScaleY);c.Rotation=u.Rotation;c.PivotOffset=new(u.PivotX,u.PivotY);
+                    c.HorizontalFlags=u.Horizontal;c.VerticalFlags=u.Vertical;c.Stretch=u.Stretch;
+                    c.FocusMode=(Control.FocusModeEnum)u.FocusMode;
+                    c.Visible=u.Visible;c.MouseFilter=(Control.MouseFilterEnum)u.Mouse;
+                    if(u.ThemeType is {} variation)c.ThemeTypeVariation=variation;
+                    if(u.Tooltip is {} tooltip)c.TooltipText=tooltip;
+                    c.MouseDefaultCursorShape=(Control.CursorShape)u.Cursor;
+                    c.ClipContents=u.Clip;c.MouseForcePassScrollEvents=u.PassScroll;
+                    c.GrowHorizontal=(Control.GrowDirection)u.GrowX;c.GrowVertical=(Control.GrowDirection)u.GrowY;
+                    if(u.Common is {} common)BindCommon(c,common);
+                    if(c is BoxContainer box)
+                    {
+                        if(u.BoxAlignment is <0 or >2)throw new InvalidDataException("invalid box alignment");
+                        box.Separation=u.Separation;box.Alignment=(BoxContainer.AlignmentMode)u.BoxAlignment;
+                    }
+                }
+                else
+                {
+                    c.Offsets=[r.X,r.Y,r.X+r.Width,r.Y+r.Height];
+                    if(c is Button)c.FocusMode=Control.FocusModeEnum.All;
+                }
+            }
+#if SLIM2D_AUDIO
+            if(n is AudioStreamPlayer a&&r.Audio is {} info)_audio!.Bind(a,info);
+#endif
+#if SLIM2D_TEXT
+            if(n is Label label&&r.Label is {} layout)_text!.Bind(label,layout);
+#endif
+            BindPackedNode(n,r);
+            nodes.Add(n);
+        }
+        for(int i=0;i<records.Length;i++)
+            if(records[i].Ui?.Common?.Tab is {} tab&&nodes[i] is TabContainer tabs)
+            {
+                if(tab.Titles.Length!=tabs.GetTabCount()||tab.Disabled.Length!=tab.Titles.Length||tab.Current>=tab.Titles.Length)
+                    throw new InvalidDataException("invalid scene tabs");
+                for(int t=0;t<tab.Titles.Length;t++){tabs.SetTabTitle(t,tab.Titles[t]);tabs.SetTabDisabled(t,tab.Disabled[t]);}
+                if(tab.Current>=0)tabs.CurrentTab=tab.Current;
+            }
+        for(int i=0;i<records.Length;i++)
+            if(records[i].Pressed is {} connections)
+                foreach(var connection in connections)
+                {
+                    if(nodes[i] is not BaseButton button||(uint)connection.Target>=(uint)nodes.Count)
+                        throw new InvalidDataException("invalid authored pressed connection");
+                    SceneConnections.Connect(button,nodes[connection.Target],connection.Method);
+                }
+        return nodes[0];
+    }
+}

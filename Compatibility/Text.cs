@@ -9,6 +9,7 @@ public static class TextServer
 }
 public class Label : Control
 {
+    internal override bool ClipsBuiltInDrawing=>ClipText;
     private string _text="";
     private LabelSettings? _settings;
     private TextServer.AutowrapMode _wrap;

@@ -15,6 +15,7 @@ public interface ITextInputControl
 
 public class TextEdit:Control,ITextInputControl
 {
+    internal override bool ClipsBuiltInDrawing=>true;
     public enum LineWrappingMode { None,Boundary }
     private string _text="",_placeholder="";
     private int _caret,_anchor,_top;

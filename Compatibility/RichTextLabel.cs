@@ -7,6 +7,7 @@ namespace Godot;
 /// <summary>Styled text and inline texture runs for the 2D, left-to-right text profile.</summary>
 public partial class RichTextLabel:Control
 {
+    internal override bool ClipsBuiltInDrawing=>true;
     private string _text="";
     private HorizontalAlignment _horizontal;
     public HorizontalAlignment HorizontalAlignment

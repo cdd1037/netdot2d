@@ -2,6 +2,7 @@ namespace Godot;
 
 public class MenuButton:Button
 {
+    internal override bool UsesHostCaption=>false;
     private readonly PopupMenu _popup=new();
     public MenuButton()=>Pressed+=ShowPopup;
     public PopupMenu GetPopup()=>_popup;
