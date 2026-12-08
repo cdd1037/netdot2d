@@ -18,7 +18,7 @@ public sealed class PackedNodeGenerator : IIncrementalGenerator
         "Node", "Timer", "Node2D", "Camera2D", "TileMapLayer", "CanvasLayer", "Sprite2D", "AnimatedSprite2D",
         "AnimationPlayer", "AnimationTree", "Button", "Control", "HBoxContainer", "VBoxContainer", "TextureRect",
         "ColorRect", "Panel", "PanelContainer", "MarginContainer", "CenterContainer", "GridContainer", "ScrollContainer",
-        "FileDialog", "OptionButton", "TabContainer", "HFlowContainer", "LineEdit", "SpinBox", "TextureButton",
+        "FileDialog", "OptionButton", "TabContainer", "Tree", "HFlowContainer", "LineEdit", "SpinBox", "TextureButton",
         "CheckButton", "CheckBox", "HSlider", "VSlider", "ProgressBar", "HSeparator", "Label", "RichTextLabel",
         "AudioStreamPlayer"
     ];
@@ -104,7 +104,7 @@ public sealed class PackedNodeGenerator : IIncrementalGenerator
             """).AppendLine();
         foreach (var kind in Kinds.Where(kinds.Contains))
         {
-            var feature = kind is "Label" or "RichTextLabel" ? "NETDOT2D_TEXT" : kind == "AudioStreamPlayer" ? "NETDOT2D_AUDIO" : null;
+            var feature = kind is "Label" or "RichTextLabel" or "Tree" ? "NETDOT2D_TEXT" : kind == "AudioStreamPlayer" ? "NETDOT2D_AUDIO" : null;
             if (feature is not null) code.AppendLine("#if " + feature);
             code.AppendLine($"        \"{kind}\" => new global::Godot.{kind}(),");
             if (feature is not null) code.AppendLine("#endif");

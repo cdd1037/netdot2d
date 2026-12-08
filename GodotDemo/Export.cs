@@ -211,7 +211,7 @@ public partial class Export : Node
     {
         string here=$"{path}/{n.Name}";
         string kind=n.GetClass();
-        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "AnimationTree" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "HSeparator" or "Label" or "OptionButton" or "TabContainer" or "LineEdit" or "HFlowContainer" or "SpinBox" or "TextureButton" or "RichTextLabel" or "FileDialog" or "AudioStreamPlayer" or "Timer"))
+        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "AnimationTree" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "HSeparator" or "Label" or "OptionButton" or "TabContainer" or "Tree" or "LineEdit" or "HFlowContainer" or "SpinBox" or "TextureButton" or "RichTextLabel" or "FileDialog" or "AudioStreamPlayer" or "Timer"))
             throw new InvalidDataException($"{here}: unsupported node {kind}");
         if(n is Control control && parent>=0 && n.GetParent() is not (CanvasLayer or Control) &&
             (n.GetParent() is not Node2D || control.AnchorLeft!=0||control.AnchorRight!=0||control.AnchorTop!=0||control.AnchorBottom!=0))
@@ -612,6 +612,7 @@ public partial class Export : Node
         key is "theme" or "theme_type_variation" or "tooltip_text" or "mouse_default_cursor_shape" || IsThemeOverride(key) ||
         (c is LineEdit&&key is "text" or "placeholder_text" or "editable" or "select_all_on_focus" or "max_length" or "context_menu_enabled" or "clear_button_enabled" or "alignment" or "keep_editing_on_text_submit") ||
         (c is TabContainer&&key is "current_tab" or "tabs_visible" or "use_hidden_tabs_for_min_size") ||
+        (c is Tree&&key is "columns" or "hide_root" or "column_titles_visible" or "select_mode") ||
         (c is HFlowContainer&&key=="alignment") ||
         (c is SpinBox&&key is "prefix" or "suffix" or "editable" or "select_all_on_focus" or "update_on_text_changed" or "custom_arrow_step" or "alignment") ||
         (c is OptionButton&&(key is "selected" or "allow_reselect" or "fit_to_longest_item" or "item_count"||
@@ -812,6 +813,9 @@ public partial class Export : Node
                 common=new(LineEdit:new(line.Text,line.PlaceholderText,line.Editable,line.SelectAllOnFocus,line.MaxLength,line.ContextMenuEnabled,
                     line.ClearButtonEnabled,(int)line.Alignment,line.KeepEditingOnTextSubmit),
                     Caption:Caption(line,here,"",(int)line.Alignment));break;
+            case Tree tree:
+                common=new(Tree:new(tree.Columns,tree.HideRoot,tree.ColumnTitlesVisible,(int)tree.SelectMode),
+                    Caption:Caption(tree,here,"",0));break;
             case TabContainer tabs:
                 common=new(Tab:new(tabs.CurrentTab,tabs.TabsVisible,tabs.UseHiddenTabsForMinSize,
                     Enumerable.Range(0,tabs.GetTabCount()).Select(tabs.GetTabTitle).ToArray(),

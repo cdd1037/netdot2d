@@ -118,6 +118,12 @@ internal sealed unsafe partial class PlayerHost
             button.SetPressedNoSignal(btt.Pressed);button.ActionMode=(BaseButton.ActionModeEnum)btt.Action;
         }
         if(record.FlowAlignment is {} alignment&&control is HFlowContainer flow)flow.Alignment=(HFlowContainer.AlignmentMode)alignment;
+        if(record.Tree is {} treeSpec&&control is Tree tree)
+        {
+            if(treeSpec.Columns is <1 or >512||treeSpec.SelectMode is <0 or >2)throw new InvalidDataException("invalid scene Tree");
+            tree.Columns=treeSpec.Columns;tree.HideRoot=treeSpec.HideRoot;
+            tree.ColumnTitlesVisible=treeSpec.ColumnTitles;tree.SelectMode=(Tree.SelectModeEnum)treeSpec.SelectMode;
+        }
         if(record.Tab is {} tab&&control is TabContainer tabs)
         {tabs.TabsVisible=tab.Visible;tabs.UseHiddenTabsForMinSize=tab.HiddenForMinimum;}
         if(record.Range is {} range&&control is Godot.Range value)

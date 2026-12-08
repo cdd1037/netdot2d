@@ -20,7 +20,8 @@ case "${1:-camera}" in
     ui-line-geometry) scene=UiLineGeometryMain; tag=LINEBOX ;;
     ui-text-geometry) scene=UiTextGeometryMain; tag=TEXTBOX ;;
     ui-menu-rows) scene=UiMenuRowsMain; tag=MENU ;;
-    *) echo "Usage: $0 [camera|tiles|tile-animation|ui-theme|ui-state|ui-layout-theme|ui-scroll-gap|ui-tab-theme|ui-option-theme|ui-line-geometry|ui-text-geometry|ui-menu-rows]" >&2; exit 2 ;;
+    ui-tree-export) scene=UiTreeExportMain; tag=TREEPACK ;;
+    *) echo "Usage: $0 [camera|tiles|tile-animation|ui-theme|ui-state|ui-layout-theme|ui-scroll-gap|ui-tab-theme|ui-option-theme|ui-line-geometry|ui-text-geometry|ui-menu-rows|ui-tree-export]" >&2; exit 2 ;;
 esac
 w="$(mktemp -d)"
 echo "$scene evidence: $w"
@@ -36,9 +37,13 @@ if [[ "$tag" == TILE ]]; then
     grep 'only orthogonal TileSet grids are supported' "$w/unsupported.log"
 fi
 check_build_gpu "$w/libnetdot2d_gpu.so"
-if [[ "$tag" == THEME || "$tag" == STATE || "$tag" == LAYOUT || "$tag" == GAP || "$tag" == TABS || "$tag" == OPTION || "$tag" == LINEBOX || "$tag" == TEXTBOX || "$tag" == MENU ]]; then
+if [[ "$tag" == THEME || "$tag" == STATE || "$tag" == LAYOUT || "$tag" == GAP || "$tag" == TABS || "$tag" == OPTION || "$tag" == LINEBOX || "$tag" == TEXTBOX || "$tag" == MENU || "$tag" == TREEPACK ]]; then
     check_build_text "$w/libnetdot2d_text.so"
-    check_jit "$w" -p:NetDot2DText=true
+    if [[ "$tag" == TREEPACK ]]; then
+        check_jit "$w" -p:NetDot2DText=true -p:NetDot2DNodeProfile=scene
+    else
+        check_jit "$w" -p:NetDot2DText=true
+    fi
 else
     check_jit "$w"
 fi
@@ -103,10 +108,14 @@ w = Path(sys.argv[1])
 tag = sys.argv[2]
 a, b = (Image.open(w / name).convert('RGB') for name in ('official.png','jit.ppm'))
 assert a.size == b.size == (320, 200)
-if tag not in ('LINEBOX','TEXTBOX','MENU'):
+if tag not in ('LINEBOX','TEXTBOX','MENU','TREEPACK'):
     assert not ImageChops.difference(a, b).getbbox(), "different RGB pixels"
 lines = sum(line.startswith(tag + ' ') for line in (w / 'jit.log').read_text().splitlines())
-if tag == 'MENU':
+if tag == 'TREEPACK':
+    assert lines == 2 and sum(v>=170 for v in b.crop((26,32,260,153)).convert('L').tobytes())>20, "tree glyphs missing"
+    print('PASS 2 authored tree state traces and scene-profile tree rendering')
+    sys.exit()
+elif tag == 'MENU':
     assert lines == 2
     crop=b.crop((52,40,205,153))
     colors=crop.getcolors(10000)
