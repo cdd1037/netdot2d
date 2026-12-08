@@ -180,6 +180,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                 {
                     _frames.Drain();
                     TickScene(1.0/60);
+                    SyncInputLayout();
                 }
                 if(!_tree!.QuitRequested)throw new InvalidDataException("scene check did not finish");
             }
@@ -261,11 +262,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             TickScene(elapsed);
             if(_tree.Root.GuiIsDragging()&&!DragSourceIsAvailable())FinishGuiDrag();
             last=now;
-            if(_layoutRevision!=Control.LayoutRevision)
-            {
-                Layout2D.Arrange(_tree.Root,_tree.ViewportSize);
-                _layoutRevision=Control.LayoutRevision;
-            }
+            SyncInputLayout();
             RefreshHover();
             TickTooltip(elapsed);
             UpdateCursorShape();

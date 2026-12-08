@@ -11,7 +11,11 @@ case "${1:-camera}" in
     camera) scene=CameraMain; tag=CAM ;;
     tiles) scene=TileMain; tag=TILE ;;
     tile-animation) scene=TileAnimationMain; tag=ANIM ;;
-    *) echo "Usage: $0 [camera|tiles|tile-animation]" >&2; exit 2 ;;
+    ui-theme) scene=UiThemeMain; tag=THEME ;;
+    ui-state) scene=UiStateMain; tag=STATE ;;
+    ui-layout-theme) scene=UiLayoutThemeMain; tag=LAYOUT ;;
+    ui-scroll-gap) scene=UiScrollGapMain; tag=GAP ;;
+    *) echo "Usage: $0 [camera|tiles|tile-animation|ui-theme|ui-state|ui-layout-theme|ui-scroll-gap]" >&2; exit 2 ;;
 esac
 w="$(mktemp -d)"
 echo "$scene evidence: $w"
@@ -27,7 +31,12 @@ if [[ "$tag" == TILE ]]; then
     grep 'only orthogonal TileSet grids are supported' "$w/unsupported.log"
 fi
 check_build_gpu "$w/libnetdot2d_gpu.so"
-check_jit "$w"
+if [[ "$tag" == THEME || "$tag" == STATE || "$tag" == LAYOUT || "$tag" == GAP ]]; then
+    check_build_text "$w/libnetdot2d_text.so"
+    check_jit "$w" -p:NetDot2DText=true
+else
+    check_jit "$w"
+fi
 if [[ "$tag" == ANIM ]]; then
     for frame in 2 12 21; do
         SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
@@ -59,10 +68,18 @@ print('PASS 3 tile-animation frames: 192,000 RGB pixels match, including loop, s
 PYTEST
     exit 0
 fi
+jit_args=(); reference_args=()
+if [[ "$tag" == LAYOUT ]]; then
+    jit_args=(--scenes -- 15)
+    reference_args=(15)
+elif [[ "$tag" == GAP ]]; then
+    jit_args=(--scenes -- 16)
+    reference_args=(16)
+fi
 SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-  dotnet "$w/build/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" "$w/pack" "$w/jit.ppm" >"$w/jit.log"
+  dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/jit.ppm" "${jit_args[@]}" >"$w/jit.log"
 timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy \
-  res://CameraVerify.tscn -- "$w/official.png" "res://$scene.tscn" >"$w/official.log" 2>&1
+  res://CameraVerify.tscn -- "$w/official.png" "res://$scene.tscn" "${reference_args[@]}" >"$w/official.log" 2>&1
 diff -u <(grep "^$tag " "$w/official.log") <(grep "^$tag " "$w/jit.log")
 python3 - "$w" "$tag" <<'PY'
 from PIL import Image, ImageChops
@@ -74,10 +91,25 @@ a, b = (Image.open(w / name).convert('RGB') for name in ('official.png','jit.ppm
 assert a.size == b.size == (320, 200)
 assert not ImageChops.difference(a, b).getbbox(), "different RGB pixels"
 lines = sum(line.startswith(tag + ' ') for line in (w / 'jit.log').read_text().splitlines())
-if tag == 'CAM':
+if tag == 'GAP':
+    assert lines == 5 and a.crop((109,28,120,104)).getbbox() and a.crop((147,101,273,112)).getbbox()
+elif tag == 'CAM':
     assert a.crop((0, 0, 30, 40)).getbbox(), "missing HUD"
     assert a.crop((150, 100, 230, 200)).getbbox(), "missing transformed sprite"
     assert lines == 16
+elif tag == 'THEME':
+    assert lines == 5
+    assert a.getpixel((19,16)) != (0,0,0), "missing inherited panel background"
+    assert a.getpixel((108,100)) != a.getpixel((22,100)), "missing themed progress fill"
+elif tag == 'LAYOUT':
+    assert lines == 5 and b.getbbox()
+    traces = [line for line in (w/'jit.log').read_text().splitlines() if line.startswith('LAYOUT ')]
+    assert 'before min=43,37 grid=2,4:' in traces[0]
+    assert 'swap min=43,37 grid=6,4:' in traces[1]
+    assert 'zero min=40,37' in traces[2]
+    assert 'hide min=30,23' in traces[3]
+elif tag == 'STATE':
+    assert lines == 3 and all(a.crop(r).getbbox() for r in ((22,20,198,62),(212,25,258,148),(23,152,93,183)))
 else:
     assert lines == 7 and b.getbbox(), "missing tile render"
     nodes = json.loads((w / 'pack' / 'scene.json').read_text())['Nodes']

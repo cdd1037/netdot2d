@@ -4,7 +4,7 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
-    private sealed record ScrollDrag(ScrollContainer Owner,bool Vertical,float Offset);
+    private sealed record ScrollDrag(ScrollContainer Owner,bool Vertical,float Offset,float Pointer,double Value);
     private ScrollDrag? _barDrag;
     private sealed record StandaloneDrag(ScrollBar Bar,float Pointer,double Value);
     private StandaloneDrag? _standaloneDrag;
@@ -50,6 +50,15 @@ internal sealed unsafe partial class PlayerHost
     {
         var b=vertical?(ScrollBar)owner.GetVScrollBar():owner.GetHScrollBar();
         float length=vertical?track.Height:track.Width;
+        if(b.StyleOverride("scroll") is not null)
+        {
+            float travel=b.ThemedTravel(length);
+            float offset=b.ScrollMargin+travel*(float)b.Ratio;
+            float size=b.MaxValue>b.MinValue?b.GrabberMinimum+travel*(float)Math.Clamp(b.Page/(b.MaxValue-b.MinValue),0,1):0;
+            int inset=b.CrossPadding(false),padding=inset+b.CrossPadding(true);
+            return vertical?new(track.X+inset,track.Y+offset,Math.Max(0,track.Width-padding),size):
+                new(track.X+offset,track.Y+inset,size,Math.Max(0,track.Height-padding));
+        }
         float extent=Math.Min(length,Math.Max(8,length*(b.MaxValue>0?(float)Math.Clamp(b.Page/b.MaxValue,0,1):1)));
         float at=b.ScrollLimit>0?(length-extent)*(float)(b.Value/b.ScrollLimit):0;
         return vertical?new(track.X+1,track.Y+at,Math.Max(0,track.Width-2),extent):
@@ -68,7 +77,7 @@ internal sealed unsafe partial class PlayerHost
             var thumb=Thumb(owner,vertical,track);
             float at=vertical?y:x,top=vertical?thumb.Y:thumb.X;
             if(at>=top&&at<top+(vertical?thumb.Height:thumb.Width))
-            {_barDrag=new(owner,vertical,at-top);owner.BeginScrollGesture();}
+            {_barDrag=new(owner,vertical,at-top,at,b.Value);owner.BeginScrollGesture();}
             else
             {
                 var before=b.Value;b.Value+=at<top?-b.Page:b.Page;
@@ -91,7 +100,13 @@ internal sealed unsafe partial class PlayerHost
         var b=drag.Vertical?(ScrollBar)drag.Owner.GetVScrollBar():drag.Owner.GetHScrollBar();
         float span=drag.Vertical?track.Height-thumb.Height:track.Width-thumb.Width;
         var pos=drag.Owner.CanvasToLocal(new(x,y))+drag.Owner.GlobalPosition;
-        float at=(drag.Vertical?pos.Y-track.Y:pos.X-track.X)-drag.Offset;
+        if(b.StyleOverride("scroll") is not null)
+        {
+            float travel=b.ThemedTravel(drag.Vertical?track.Height:track.Width);
+            if(travel>0)b.Value=drag.Value+((drag.Vertical?pos.Y:pos.X)-drag.Pointer)*(b.MaxValue-b.MinValue)/travel;
+            return;
+        }
+        float at=(drag.Vertical?pos.Y-track.Y:pos.X)-drag.Offset;
         if(span>0)b.Value=Math.Clamp(at/span,0,1)*b.ScrollLimit;
     }
     private bool SetClip(UiRect? logical,ref UiRect? active)

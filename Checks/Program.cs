@@ -17,6 +17,55 @@ CleanupCheck.Run();
     Near(odd.ToLogical(new(33,88)),new(0,44),"first viewport pixel at odd letterbox edge");
 }
 Console.WriteLine("PASS window points, fractional DPI, stationary cursor and odd letterbox edges");
+using(var tree=new SceneTree(_=>null))
+{
+    var outer=new Theme();
+    outer.SetTypeVariation("Dense","Accent");
+    outer.SetTypeVariation("Accent","Button");
+    outer.SetConstant("marker","Accent",28);
+    outer.SetConstant("marker","Control",17);
+    outer.SetConstant("marker","Label",82);
+    var inner=new Theme();
+    inner.SetConstant("marker","Button",11);
+    tree.ProjectTheme=new Theme();
+    tree.ProjectTheme.SetConstant("marker","Button",7);
+    var baseControl=new Control{Theme=outer};
+    var scope=new Control{Theme=inner};
+    baseControl.AddChild(scope);
+    var target=new ThemedProbe{ThemeTypeVariation="Dense"};
+    scope.AddChild(target);
+    var gap=new Node2D();
+    scope.AddChild(gap);
+    var isolated=new Button{ThemeTypeVariation="Dense"};
+    gap.AddChild(isolated);
+    tree.Start(baseControl);
+    Check(target.GetThemeConstant("marker")==11,"nearer native theme precedes ancestor variation");
+    scope.Theme=null;
+    Check(target.GetThemeConstant("marker","Dense")==28,"variation chain from native class of C# subclass");
+    target.AddThemeConstantOverride("marker",33);
+    Check(target.GetThemeConstant("marker")==33&&target.GetThemeConstant("marker","Label")==82,
+        "local override applies only to own native scope");
+    target.RemoveThemeConstantOverride("marker");
+    Check(isolated.GetThemeConstant("marker")==7,"non-control boundary falls back to project theme");
+    outer.ClearTypeVariation("Dense");
+    Check(target.GetThemeConstant("marker")==17,"undefined variation falls back to native base type");
+    bool rejected=false;
+    try{outer.SetTypeVariation("Button","Accent");}catch(ArgumentException){rejected=true;}
+    Check(rejected,"cyclic theme variation rejected");
+}
+Console.WriteLine("PASS ordered theme scopes, native script base, variation chains and project fallback");
+{
+    var slider=new HSlider{Size=new(100,20),Position=new(14,10),Scale=new(2,2),
+        CenterGrabber=false,GrabberSpan=12,MinValue=0,MaxValue=100,Step=0};
+    var transform=slider.GetGlobalTransformWithCanvas();
+    var down=transform*new Vector2(50,10);
+    slider.BeginDrag(down.X,down.Y);
+    Check(Math.Abs(slider.Value-50)<.001,"scaled slider click maps to local axis");
+    var moved=transform*new Vector2(72,10);
+    slider.MoveDrag(moved.X,moved.Y);
+    Check(Math.Abs(slider.Value-75)<.001,"scaled slider drag uses consistent travel");
+}
+Console.WriteLine("PASS scaled slider click and drag remain in the local axis");
 var state=new ActionState([new("go",.2f,[new(1,68),new(0,4194321)]),new("fire",.2f,[new(2,1)])]);
 Input.UseState(state);
 var root=new Probe();
@@ -888,6 +937,7 @@ Console.WriteLine("PASS pack and user filesystem roots, separator and traversal 
 static void Near(Vector2 actual,Vector2 expected,string what)=>
     Check(MathF.Abs(actual.X-expected.X)<.0001f&&MathF.Abs(actual.Y-expected.Y)<.0001f,what);
 static void Check(bool ok,string what){if(!ok)throw new InvalidOperationException(what);}
+sealed class ThemedProbe:Button;
 sealed class Probe:Node
 {
     public int ProcessDown,ProcessUp,FixedDown,FixedUp,FixedSteps,Frames,FireTap,FixedFireTap;

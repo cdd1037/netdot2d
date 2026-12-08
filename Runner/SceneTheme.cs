@@ -13,6 +13,8 @@ internal sealed unsafe partial class PlayerHost
 #if NETDOT2D_TEXT
         if(r.DefaultFont is {} key)theme.DefaultFont=_text!.SceneFont(key,r.FontPath);
 #endif
+        if(r.Variations is {} variations)
+            foreach(var variation in variations)theme.SetTypeVariation(variation.Name,variation.Base);
         foreach(var item in r.Items)BindThemeItem(null,theme,item);
         return theme;
     }
@@ -29,8 +31,8 @@ internal sealed unsafe partial class PlayerHost
                 if(c is null)t!.SetConstant(n,type,item.Number);else c.AddThemeConstantOverride(n,item.Number);break;
             case "style" when item.Style is {} style:
                 if(c is null)t!.SetStylebox(n,type,SceneStyle(style));else c.AddThemeStyleboxOverride(n,SceneStyle(style));break;
-            case "icon" when c is null&&_assets.Load(item.Asset) is {} icon:
-                t!.SetIcon(n,type,icon);break;
+            case "icon" when _assets.Load(item.Asset) is {} icon:
+                if(c is null)t!.SetIcon(n,type,icon);else c.AddThemeIconOverride(n,icon);break;
 #if NETDOT2D_TEXT
             case "font" when item.Asset is {} key:
                 var font=_text!.SceneFont(key,item.Path);

@@ -60,12 +60,12 @@ internal sealed unsafe partial class PlayerHost
             if(panelStyle.Color.Length!=4||panelStyle.Color.Any(x=>!float.IsFinite(x))||
                 panelStyle.Margins.Length!=4||panelStyle.Margins.Any(x=>!float.IsFinite(x)||x<0))
                 throw new InvalidDataException("invalid panel stylebox");
-            container.AddThemeStyleboxOverride("panel",new StyleBoxFlat
+            container.ExportedFallback=new StyleBoxFlat
             {
                 BgColor=new(panelStyle.Color[0],panelStyle.Color[1],panelStyle.Color[2],panelStyle.Color[3]),
                 ContentMarginLeft=panelStyle.Margins[0],ContentMarginTop=panelStyle.Margins[1],
                 ContentMarginRight=panelStyle.Margins[2],ContentMarginBottom=panelStyle.Margins[3],
-            });
+            };
         }
         if(record.Scroll is {} scroll&&control is ScrollContainer sc)
         {
@@ -127,7 +127,7 @@ internal sealed unsafe partial class PlayerHost
             if(control is Slider s)
             {
                 s.Editable=range.Editable;s.Scrollable=range.Scrollable;s.TickCount=Math.Clamp(range.Ticks,0,1024);
-                s.TicksOnBorders=range.TicksOnBorders;s.CenterGrabber=range.CenterGrabber;s.GrabberSpan=range.Grabber;
+                s.TicksOnBorders=range.TicksOnBorders;s.TicksPosition=(Slider.TickPosition)range.TicksPosition;s.CenterGrabber=range.CenterGrabber;s.GrabberSpan=range.Grabber;
             }
             if(control is ProgressBar p){p.ShowPercentage=range.Percentage;p.FillMode=range.Fill;p.Indeterminate=range.Indeterminate;}
         }
@@ -166,6 +166,13 @@ internal sealed unsafe partial class PlayerHost
         int move=s.Vertical?(key==special+16?1:key==special+18?-1:0):(key==special+17?1:key==special+15?-1:0);
         if(move==0)return false;
         s.Value+=move*s.Step;return true;
+    }
+    private static Vector2 FitSliderIcon(Texture2D icon,int max)
+    {
+        var size=icon.GetSize();
+        float extent=MathF.Max(size.X,size.Y);
+        if(max>0&&extent>max)size*=max/extent;
+        return new(MathF.Round(size.X,MidpointRounding.AwayFromZero),MathF.Round(size.Y,MidpointRounding.AwayFromZero));
     }
     private static Color Grey(float v)=>new(v,v,v);
     private void PaintControl(Control control,Transform2D surface,float* rect,float* paint,float* affine)
@@ -243,8 +250,20 @@ internal sealed unsafe partial class PlayerHost
                     if(!bar.Visible)continue;
                     var track=sc.BarRect(vertical);
                     var thumb=Thumb(sc,vertical,track);
-                    Rect(track.X-global.X,track.Y-global.Y,track.Width,track.Height,Grey(.18f));
-                    Rect(thumb.X-global.X,thumb.Y-global.Y,thumb.Width,thumb.Height,Grey(.65f));
+                    var trackBox=bar.StyleOverride("scroll");
+                    if(trackBox is null)Rect(track.X-global.X,track.Y-global.Y,track.Width,track.Height,Grey(.18f));
+                    else PaintBox(trackBox,new(track.X-global.X,track.Y-global.Y,track.Width,track.Height));
+                    bool pressed=_barDrag is {} drag&&drag.Owner==sc&&drag.Vertical==vertical;
+                    bool hot=false;
+                    if(_hoverWindowPoint is {} cursor)
+                    {
+                        var at=sc.CanvasToLocal(WindowToCanvas(cursor))+global;
+                        hot=thumb.Contains(at.X,at.Y);
+                    }
+                    var grabBox=(pressed?bar.StyleOverride("grabber_pressed"):hot?bar.StyleOverride("grabber_highlight"):null)
+                        ??bar.StyleOverride("grabber");
+                    if(grabBox is null)Rect(thumb.X-global.X,thumb.Y-global.Y,thumb.Width,thumb.Height,Grey(.65f));
+                    else PaintBox(grabBox,new(thumb.X-global.X,thumb.Y-global.Y,thumb.Width,thumb.Height));
                 }
                 break;
             case ScrollBar standalone:
@@ -259,9 +278,9 @@ internal sealed unsafe partial class PlayerHost
                 float grabStart=standalone.GrabberStart,grabLength=standalone.GrabberLength;
                 Rect2 grab=v?new(0,grabStart,size.X,grabLength):new(grabStart,0,grabLength,size.Y);
                 if(grabStyle is null)Rect(grab.Position.X,grab.Position.Y,grab.Size.X,grab.Size.Y,Grey(.65f));else PaintBox(grabStyle,grab);
-                if(standalone.IconOverride("decrement") is {} dec&&firstArrow>0)
+                if(standalone.FindThemeIcon("decrement") is {} dec&&firstArrow>0)
                     Rect(0,0,dec.GetWidth(),dec.GetHeight(),Colors.White,viewTexture:dec);
-                if(standalone.IconOverride("increment") is {} inc&&lastArrow>0)
+                if(standalone.FindThemeIcon("increment") is {} inc&&lastArrow>0)
                     Rect(v?0:size.X-lastArrow,v?size.Y-lastArrow:0,inc.GetWidth(),inc.GetHeight(),Colors.White,viewTexture:inc);
                 break;
             case ColorRect color:Rect(0,0,size.X,size.Y,color.Color);break;
@@ -340,6 +359,7 @@ internal sealed unsafe partial class PlayerHost
                 }
                 break;
             case Button b:
+            {
                 string state=ButtonState(b);
                 var style=b.StyleOverride(state)??(state=="hover_pressed"?b.StyleOverride("pressed"):null)??b.StyleOverride("normal");
                 var focus=b.HasFocus()?b.StyleOverride("focus"):null;
@@ -365,15 +385,24 @@ internal sealed unsafe partial class PlayerHost
                         Rect(MathF.Floor(offset.X+ix),MathF.Floor(offset.Y+(available.Y-fit.Y)/2),fit.X,fit.Y,tint,viewTexture:icon);
                     }
                 }
-                if(b is CheckBox)
+                if(b is CheckBox or CheckButton&&b.IndicatorIcon(b.ButtonPressed) is {} symbol)
                 {
-                    if(b.FindThemeIcon(b.ButtonPressed?"checked":"unchecked") is {} symbol)
-                        Rect(3,(size.Y-symbol.GetHeight())/2,symbol.GetWidth(),symbol.GetHeight(),Colors.White,viewTexture:symbol);
-                    else
-                    {
-                        Rect(3,(size.Y-14)/2,14,14,Grey(.45f));
-                        Rect(5,(size.Y-10)/2,10,10,b.ButtonPressed?new(.36f,.75f,.44f):Grey(.18f));
-                    }
+                    var indicator=b.IndicatorSize;
+                    var normal=b.StyleOverride("normal");
+                    bool box=b is CheckBox;
+                    float indicatorX=box?normal?.GetMargin(Side.Left)??0:size.X-indicator.X-(normal?.GetMargin(Side.Right)??0);
+                    float indicatorY=(size.Y-indicator.Y)/2;
+                    if(box)indicatorY=(int)indicatorY;
+                    indicatorY+=b.GetThemeConstant("check_v_offset");
+                    string prefix=box?"checkbox_":"button_";
+                    var tint=b.FindThemeColor(prefix+(b.ButtonPressed?"checked_color":"unchecked_color"))??Colors.White;
+                    var fit=b.FitIndicator(symbol.GetSize());
+                    Rect(indicatorX,indicatorY,fit.X,fit.Y,tint,viewTexture:symbol);
+                }
+                else if(b is CheckBox)
+                {
+                    Rect(3,(size.Y-14)/2,14,14,Grey(.45f));
+                    Rect(5,(size.Y-10)/2,10,10,b.ButtonPressed?new(.36f,.75f,.44f):Grey(.18f));
                 }
                 else if(b is CheckButton)
                 {
@@ -381,7 +410,56 @@ internal sealed unsafe partial class PlayerHost
                     Rect(size.X-(b.ButtonPressed?13:24),(size.Y-8)/2,8,8,Grey(.83f));
                 }
                 break;
+            }
             case Slider s:
+            {
+                bool highlighted=s.Editable&&(s.IsHovered()||s.HasFocus()||s==_drag);
+                if(s.FindStyleBox("slider") is {} trackStyle&&s.GrabberIcon(highlighted) is {} grabber)
+                {
+                    bool vertical=s.Vertical;
+                    int along=(int)(vertical?size.Y:size.X),across=(int)(vertical?size.X:size.Y);
+                    var trackSize=trackStyle.GetMinimumSize();
+                    int thickness=(int)(vertical?trackSize.X:trackSize.Y);
+                    var grabSize=FitSliderIcon(grabber,s.GetThemeConstant("grabber_max_size"));
+                    int grabAxis=(int)(vertical?grabSize.Y:grabSize.X),grabCross=(int)(vertical?grabSize.X:grabSize.Y);
+                    int half=grabAxis/2,shift=s.CenterGrabber?half:0,area=along-(s.CenterGrabber?0:grabAxis);
+                    double sliderRatio=s.Ratio;
+                    int start=(across-thickness)/2;
+                    Rect2 Along(int at,int crossAt,int length,int wide)=>vertical?
+                        new(crossAt,at,wide,length):new(at,crossAt,length,wide);
+                    PaintBox(trackStyle,Along(0,vertical?across/2-thickness/2:start,along,thickness));
+                    var fillStyle=(highlighted?s.FindStyleBox("grabber_area_highlight"):null)??s.FindStyleBox("grabber_area");
+                    if(fillStyle is not null)
+                    {
+                        double length=area*sliderRatio+half-shift;
+                        int end=vertical?(int)Math.Round(length,MidpointRounding.AwayFromZero):(int)length;
+                        int at=vertical?(int)Math.Round(along-length,MidpointRounding.AwayFromZero):0;
+                        PaintBox(fillStyle,Along(at,start,end,thickness));
+                    }
+                    if(s.TickCount>1&&s.FindThemeIcon("tick") is {} tick)
+                    {
+                        var dim=FitSliderIcon(tick,s.GetThemeConstant("tick_max_size"));
+                        int axis=(int)(vertical?dim.Y:dim.X),crossSize=(int)(vertical?dim.X:dim.Y);
+                        int offset=s.GetThemeConstant("tick_offset");
+                        for(int i=s.TicksOnBorders?0:1;i<s.TickCount-(s.TicksOnBorders?0:1);i++)
+                        {
+                            int at=(int)(i*(double)area/(s.TickCount-1)+(grabAxis-axis)/2-shift);
+                            if(s.TicksPosition is Slider.TickPosition.BottomRight or Slider.TickPosition.Both)Tick(start+thickness+offset,crossSize);
+                            if(s.TicksPosition is Slider.TickPosition.TopLeft or Slider.TickPosition.Both)Tick(start-offset,-crossSize);
+                            if(s.TicksPosition==Slider.TickPosition.Center)Tick((across-crossSize)/2+offset,crossSize);
+                            void Tick(int crossAt,int wide)
+                            {
+                                var r=Along(at,crossAt,axis,wide);
+                                Rect(r.Position.X,r.Position.Y,r.Size.X,r.Size.Y,Colors.White,viewTexture:tick);
+                            }
+                        }
+                    }
+                    int grabAt=(int)(vertical?along-sliderRatio*area-grabAxis+shift:sliderRatio*area-shift);
+                    int grabAcross=across/2-grabCross/2+s.GetThemeConstant("grabber_offset");
+                    var box=Along(grabAt,grabAcross,grabAxis,grabCross);
+                    Rect(box.Position.X,box.Position.Y,box.Size.X,box.Size.Y,Colors.White,viewTexture:grabber);
+                    break;
+                }
                 float span=s.Vertical?size.Y:size.X;
                 float cross=s.Vertical?size.X:size.Y;
                 float handle=Math.Min(span,s.GrabberSpan);
@@ -399,6 +477,7 @@ internal sealed unsafe partial class PlayerHost
                         Slide(i*span/(s.TickCount-1),cross-4,1,3,Grey(.64f));
                 Slide(mark-handle/2,0,handle,cross,Grey(s.Editable?s.HasFocus()?.86f:.69f:.43f));
                 break;
+            }
             case ProgressBar progress:
                 var fill=new Color(.30f,.59f,.80f);
                 if(progress.FindStyleBox("background") is {} background)PaintBox(background,new(Vector2.Zero,size));
@@ -411,6 +490,11 @@ internal sealed unsafe partial class PlayerHost
                         if(progress.FindStyleBox("fill") is {} barStyle)PaintBox(barStyle,moving);
                         else Rect(moving.Position.X,moving.Position.Y,moving.Size.X,moving.Size.Y,fill);
                     }
+                    break;
+                }
+                if(progress.FindStyleBox("fill") is {} determinate)
+                {
+                    PaintBox(determinate,progress.DeterminateFill(determinate.GetMinimumSize()));
                     break;
                 }
                 var ratio=(float)progress.Ratio;

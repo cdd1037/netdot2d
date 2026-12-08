@@ -208,27 +208,48 @@ public class Slider(bool vertical=false):Range
     public bool Vertical {get;}=vertical;
     public bool Editable {get;set;}=true;
     public bool Scrollable {get;set;}=true;
+    public enum TickPosition { BottomRight,TopLeft,Both,Center }
+    public TickPosition TicksPosition {get;set;}
     public int TickCount {get;set;}
     public bool TicksOnBorders {get;set;}
-    public bool CenterGrabber {get;set;}=true;
+    private bool _centerGrabber=true;
+    public bool CenterGrabber {get=>FindThemeConstant("center_grabber") is {} center?center!=0:_centerGrabber;set=>_centerGrabber=value;}
     public float GrabberSpan {get;set;}=12;
+    internal Texture2D? GrabberIcon(bool highlighted)=>FindThemeIcon(!Editable?"grabber_disabled":
+        highlighted?"grabber_highlight":"grabber")??FindThemeIcon("grabber");
+    internal float GrabberAxis(Texture2D? icon)=>icon is null?GrabberSpan:Vertical?icon.GetHeight():icon.GetWidth();
+    internal override Vector2 Intrinsic
+    {
+        get
+        {
+            var track=FindStyleBox("slider")?.GetMinimumSize()??default;
+            var grab=FindThemeIcon("grabber")?.GetSize()??default;
+            return Vertical?new(MathF.Max(track.X,grab.X),track.Y):new(track.X,MathF.Max(track.Y,grab.Y));
+        }
+    }
     public event Action? DragStarted;
     public event Action<bool>? DragEnded;
     private double _startRatio,_dragRatio;
     private float _pressAt;
     public Slider():this(false){}
     private float Span=>Vertical?Size.Y:Size.X;
-    private float Travel=>Math.Max(1,Span-(CenterGrabber?0:GrabberSpan));
-    private float Pointer(float x,float y)=>Vertical?y-GlobalPosition.Y:x-GlobalPosition.X;
+    private float _travel;
+    private float Pointer(float x,float y)
+    {
+        var point=CanvasToLocal(new(x,y));
+        return Vertical?point.Y:point.X;
+    }
     public void BeginDrag(float x,float y)
     {
         _startRatio=Ratio;_pressAt=Pointer(x,y); DragStarted?.Invoke();
-        double position=(_pressAt-(CenterGrabber?0:GrabberSpan*.5f))/Travel;
+        float grab=CenterGrabber?0:GrabberAxis(GrabberIcon(IsHovered()||HasFocus()));
+        _travel=Math.Max(1,Span-grab);
+        double position=(_pressAt-grab*.5f)/_travel;
         double before=Value;
         Ratio=Vertical?1-position:position;_dragRatio=Ratio;
         if(before==Value)NotifyValueChanged();
     }
-    public void MoveDrag(float x,float y)=>Ratio=_dragRatio+(Pointer(x,y)-_pressAt)/Travel*(Vertical?-1:1);
+    public void MoveDrag(float x,float y)=>Ratio=_dragRatio+(Pointer(x,y)-_pressAt)/_travel*(Vertical?-1:1);
     public void EndDrag()=>DragEnded?.Invoke(Math.Abs(_startRatio-Ratio)>1e-6);
 }
 public class HSlider():Slider(false);
@@ -237,7 +258,23 @@ public class ProgressBar:Range
 {
     public enum FillModeEnum { BeginToEnd,EndToBegin,TopToBottom,BottomToTop }
     public int FillMode {get;set;}
-    public bool ShowPercentage {get;set;}=true;
+    private bool _showPercentage=true;
+    public bool ShowPercentage
+    {
+        get=>_showPercentage;
+        set{if(_showPercentage!=value){_showPercentage=value;InvalidateLayout();QueueRedraw();}}
+    }
+    internal override Vector2 Intrinsic
+    {
+        get
+        {
+            var background=FindStyleBox("background")?.GetMinimumSize()??default;
+            var fill=FindStyleBox("fill")?.GetMinimumSize()??default;
+            float height=ShowPercentage&&FindThemeFont() is {} font?
+                background.Y+font.GetStringSize("100%",fontSize:GetThemeFontSize("font_size")).Y:1;
+            return new(MathF.Max(1,MathF.Max(background.X,fill.X)),MathF.Max(height,MathF.Max(background.Y,fill.Y)));
+        }
+    }
     private bool _indeterminate;
     private double _progress;
     public bool Indeterminate {get=>_indeterminate;set{if(_indeterminate!=value){_indeterminate=value;_progress=0;QueueRedraw();}}}
@@ -250,6 +287,24 @@ public class ProgressBar:Range
         _progress+=dt*Math.Max(200,Math.Max(Size.X,Size.Y)*.5f);
         if(_progress>length+lengthFill)_progress=FillMode is 1 or 3?-lengthFill:0;
         QueueRedraw();
+    }
+    public Rect2 DeterminateFill(Vector2 minimum)
+    {
+        bool horizontal=FillMode<2;
+        float limit=horizontal?Size.X:Size.Y;
+        float margin=horizontal?minimum.X:minimum.Y;
+        float available=limit-(int)margin;
+        float fraction=(float)Ratio;
+        float filled=MathF.Round(fraction*available,MidpointRounding.AwayFromZero);
+        if(filled<=0)return default;
+        float remaining=MathF.Round((1-fraction)*available,MidpointRounding.AwayFromZero);
+        return FillMode switch
+        {
+            1=>new(remaining,0,filled+margin,Size.Y),
+            2=>new(0,0,Size.X,filled+margin),
+            3=>new(0,remaining,Size.X,filled+margin),
+            _=>new(0,0,filled+margin,Size.Y)
+        };
     }
     public Rect2 IndeterminateFill()
     {

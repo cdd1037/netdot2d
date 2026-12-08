@@ -8,6 +8,7 @@ public sealed class Theme:GodotObject
     private readonly Dictionary<(string Type,string Name),int> _constants=[],_sizes=[];
     private readonly Dictionary<(string Type,string Name),Font> _fonts=[];
     private readonly Dictionary<(string Type,string Name),Texture2D> _icons=[];
+    private Dictionary<string,string>? _variations;
     private Font? _defaultFont;
     private int _defaultSize;
     internal static long VisualRevision {get;private set;}
@@ -19,6 +20,20 @@ public sealed class Theme:GodotObject
     public void SetConstant(StringName name,StringName type,int value){_constants[(type.Value,name.Value)]=value;Invalidate();}
     public void SetIcon(StringName name,StringName type,Texture2D value){_icons[(type.Value,name.Value)]=value;Invalidate();}
     internal Texture2D? FindIcon(string name,string type)=>_icons.GetValueOrDefault((type,name));
+    public void SetTypeVariation(StringName themeType,StringName baseType)
+    {
+        string name=themeType.Value,type=baseType.Value;
+        if(string.IsNullOrEmpty(name)||string.IsNullOrEmpty(type))
+            throw new ArgumentException("Theme variation and base type are required");
+        for(string? current=type;current is not null;current=VariationBase(current))
+            if(current==name)throw new ArgumentException("Cyclic theme variation");
+        (_variations??=[])[name]=type;
+        Invalidate();
+    }
+    public void ClearTypeVariation(StringName themeType)
+    {if(_variations?.Remove(themeType.Value)==true)Invalidate();}
+    public StringName GetTypeVariationBase(StringName themeType)=>new(VariationBase(themeType.Value)??"");
+    internal string? VariationBase(string? type)=>string.IsNullOrEmpty(type)?null:_variations?.GetValueOrDefault(type);
     public void SetFont(StringName name,StringName type,Font value){_fonts[(type.Value,name.Value)]=value;Invalidate();}
     public void SetFontSize(StringName name,StringName type,int value){_sizes[(type.Value,name.Value)]=value;Invalidate();}
     public StyleBox GetStylebox(StringName name,StringName type)=>FindStyle(name.Value,type.Value)??new StyleBoxEmpty();

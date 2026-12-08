@@ -51,5 +51,6 @@ public class StyleBoxEmpty:StyleBox;
 public class PanelContainer:Container
 {
     private readonly StyleBox _defaultStyle=new StyleBoxFlat();
-    public StyleBox Style=>FindStyleBox("panel")??_defaultStyle;
+    internal StyleBox? ExportedFallback {get;set;}
+    public StyleBox Style=>FindStyleBox("panel")??ExportedFallback??_defaultStyle;
 }

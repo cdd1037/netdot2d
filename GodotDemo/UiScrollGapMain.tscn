@@ -1,0 +1,38 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://UiScrollGapProbe.cs" id="1"]
+
+[sub_resource type="Theme" id="Fixture"]
+ScrollContainer/constants/scrollbar_h_separation = 3
+ScrollContainer/constants/scrollbar_v_separation = 5
+
+[node name="Root" type="Control"]
+script = ExtResource("1")
+theme = SubResource("Fixture")
+
+[node name="Vertical" type="ScrollContainer" parent="."]
+offset_left = 24.0
+offset_top = 28.0
+offset_right = 120.0
+offset_bottom = 104.0
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 2
+
+[node name="Content" type="ColorRect" parent="Vertical"]
+layout_mode = 2
+size_flags_horizontal = 3
+custom_minimum_size = Vector2(20, 160)
+color = Color(0.25, 0.5, 1, 1)
+
+[node name="Horizontal" type="ScrollContainer" parent="."]
+offset_left = 147.0
+offset_top = 28.0
+offset_right = 273.0
+offset_bottom = 112.0
+horizontal_scroll_mode = 2
+vertical_scroll_mode = 0
+
+[node name="Content" type="ColorRect" parent="Horizontal"]
+layout_mode = 2
+size_flags_vertical = 3
+custom_minimum_size = Vector2(160, 20)
+color = Color(1, 0.5, 0.25, 1)

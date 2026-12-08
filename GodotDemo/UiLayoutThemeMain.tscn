@@ -1,0 +1,40 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://UiLayoutThemeProbe.cs" id="1"]
+
+[sub_resource type="Theme" id="Fixture"]
+MarginContainer/constants/margin_left = 2
+MarginContainer/constants/margin_top = 4
+MarginContainer/constants/margin_right = 6
+MarginContainer/constants/margin_bottom = 8
+GridContainer/constants/h_separation = 3
+GridContainer/constants/v_separation = 5
+
+[node name="Root" type="Control"]
+script = ExtResource("1")
+theme = SubResource("Fixture")
+
+[node name="Margin" type="MarginContainer" parent="."]
+offset_left = 20.0
+offset_top = 25.0
+offset_right = 110.0
+offset_bottom = 95.0
+
+[node name="Grid" type="GridContainer" parent="Margin"]
+layout_mode = 2
+columns = 2
+
+[node name="A" type="ColorRect" parent="Margin/Grid"]
+layout_mode = 2
+custom_minimum_size = Vector2(10, 7)
+color = Color(1, 0, 0, 1)
+
+[node name="B" type="ColorRect" parent="Margin/Grid"]
+layout_mode = 2
+custom_minimum_size = Vector2(20, 9)
+color = Color(0, 1, 0, 1)
+
+[node name="C" type="ColorRect" parent="Margin/Grid"]
+layout_mode = 2
+custom_minimum_size = Vector2(12, 11)
+color = Color(0, 0, 1, 1)

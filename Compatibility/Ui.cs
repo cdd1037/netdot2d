@@ -251,7 +251,50 @@ public class Button:BaseButton
     public Texture2D? Icon {get=>_icon;set{if(_icon!=value){_icon=value;InvalidateLayout();}}}
     public bool ExpandIcon {get=>_expandIcon;set{if(_expandIcon!=value){_expandIcon=value;InvalidateLayout();}}}
     public HorizontalAlignment IconAlignment {get;set;}
-    public Vector2 CaptionIndicatorReserve=>this switch{CheckBox=>new(18,0),CheckButton=>new(0,30),_=>default};
+    private string IndicatorName(bool pressed)=>this is CheckBox&&ButtonGroup is not null?
+        pressed?"radio_checked":"radio_unchecked":pressed?"checked":"unchecked";
+    internal Texture2D? IndicatorIcon(bool pressed)
+    {
+        string normal=IndicatorName(pressed);
+        return (Disabled?FindThemeIcon(normal+"_disabled"):null)??FindThemeIcon(normal);
+    }
+    private static readonly string[] BoxIndicators=["checked","unchecked","checked_disabled","unchecked_disabled",
+        "radio_checked","radio_unchecked","radio_checked_disabled","radio_unchecked_disabled"];
+    internal Vector2 IndicatorSize
+    {
+        get
+        {
+            Vector2 size=default;
+            if(this is CheckBox)
+            {
+                foreach(string name in BoxIndicators)Grow(FindThemeIcon(name));
+            }
+            else if(this is CheckButton)
+            {
+                Grow(IndicatorIcon(true));Grow(IndicatorIcon(false));
+            }
+            return FitIndicator(size);
+            void Grow(Texture2D? icon)
+            {
+                if(icon is not null)size=new(MathF.Max(size.X,icon.GetWidth()),MathF.Max(size.Y,icon.GetHeight()));
+            }
+        }
+    }
+    internal Vector2 FitIndicator(Vector2 size)
+    {
+        int cap=GetThemeConstant("icon_max_width");
+        return cap>0&&size.X>cap?size*(cap/size.X):size;
+    }
+    public Vector2 CaptionIndicatorReserve
+    {
+        get
+        {
+            if(this is not (CheckBox or CheckButton))return default;
+            float width=IndicatorSize.X;
+            float gap=Text.Length>0?Math.Max(0,FindThemeConstant("h_separation")??4):0;
+            return this switch {CheckBox=>new(width>0?width+gap:18,0),CheckButton=>new(0,width>0?width+gap:30),_=>default};
+        }
+    }
     public StyleBox? StyleOverride(string state)=>FindStyleBox(state);
     public Vector2 FitIcon(Vector2 available)
     {
@@ -282,7 +325,9 @@ public class Button:BaseButton
                 font.GetStringSize(Text.Replace('\n',' ').Replace('\r',' '),fontSize:GetThemeFontSize("font_size")):default;
             if(ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)text.X=0;
             var reserve=CaptionIndicatorReserve;
-            return margins+(!_expandIcon?FitIcon(default):default)+text+new Vector2(reserve.X+reserve.Y,0);
+            var content=(!_expandIcon?FitIcon(default):default)+text;
+            return margins+new Vector2(content.X+reserve.X+reserve.Y,
+                this is CheckBox or CheckButton?MathF.Max(content.Y,IndicatorSize.Y):content.Y);
         }
     }
 }

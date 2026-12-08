@@ -625,7 +625,7 @@ public partial class Export : Node
         (c is BaseButton&&key is "disabled" or "toggle_mode" or "button_pressed" or "action_mode") ||
         (c is Button&&key is "text" or "alignment" or "flat" or "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or "theme_override_colors/font_color") ||
         (c is Godot.Range&&key is "min_value" or "max_value" or "step" or "page" or "value" or "rounded" or "allow_greater" or "allow_lesser") ||
-        (c is Slider&&key is "editable" or "scrollable" or "ticks" or "ticks_on_borders" or "theme_override_constants/center_grabber") ||
+        (c is Slider&&key is "editable" or "scrollable" or "ticks" or "ticks_on_borders" or "ticks_position" or "theme_override_constants/center_grabber") ||
         (c is ProgressBar&&key is "fill_mode" or "show_percentage" or "indeterminate" or "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or "theme_override_colors/font_color") ||
         (c is ScrollContainer&&key is "scroll_horizontal" or "scroll_vertical" or "follow_focus" or
             "horizontal_scroll_mode" or "vertical_scroll_mode" or "scroll_horizontal_by_default" or
@@ -633,7 +633,7 @@ public partial class Export : Node
         key=="mouse_force_pass_scroll_events" ||
         (key=="clip_contents"&&(c is not ScrollContainer||value.AsBool()));
         private static bool IsThemeOverride(string key)=>key.StartsWith("theme_override_",StringComparison.Ordinal)&&
-        key.Split('/',2) is [var prefix,var name]&&name.Length>0&&prefix is "theme_override_colors" or "theme_override_constants" or "theme_override_fonts" or "theme_override_font_sizes" or "theme_override_styles";
+        key.Split('/',2) is [var prefix,var name]&&name.Length>0&&prefix is "theme_override_colors" or "theme_override_constants" or "theme_override_fonts" or "theme_override_font_sizes" or "theme_override_styles" or "theme_override_icons";
     private ThemeRecord? ReadProjectTheme()
     {
         string path=ProjectSettings.GetSetting("gui/theme/custom").AsString();
@@ -643,8 +643,11 @@ public partial class Export : Node
     private ThemeRecord ReadTheme(Theme theme,string here)
     {
         var items=new List<ThemeItem>();
+        var variations=new List<ThemeVariationRecord>();
         foreach(var type in theme.GetTypeList())
         {
+            var baseType=theme.GetTypeVariationBase(type).ToString();
+            if(baseType.Length>0)variations.Add(new(type,baseType));
             items.AddRange(theme.GetColorList(type).Select(n=>new ThemeItem(type,n,"color",Color:Rgba(theme.GetColor(n,type)))));
             items.AddRange(theme.GetConstantList(type).Select(n=>new ThemeItem(type,n,"constant",theme.GetConstant(n,type))));
             items.AddRange(theme.GetFontSizeList(type).Select(n=>new ThemeItem(type,n,"size",theme.GetFontSize(n,type))));
@@ -653,7 +656,8 @@ public partial class Export : Node
             items.AddRange(theme.GetIconList(type).Select(n=>new ThemeItem(type,n,"icon",Asset:Asset(theme.GetIcon(n,type),here))));
         }
         var basis=theme.DefaultFont;
-        return new(basis is null?null:SaveFontAsset(basis,here,out _),basis?.ResourcePath,theme.DefaultFontSize,items.ToArray());
+        return new(basis is null?null:SaveFontAsset(basis,here,out _),basis?.ResourcePath,theme.DefaultFontSize,items.ToArray(),
+            variations.Count==0?null:variations.ToArray());
     }
     private ThemeItem[] ReadOverrides(Control c,string here)
     {
@@ -668,6 +672,8 @@ public partial class Export : Node
             if(c.HasThemeFontSizeOverride(n)&&key.StartsWith("theme_override_font_sizes/"))items.Add(new("",n,"size",c.GetThemeFontSize(n)));
             if(c.HasThemeFontOverride(n)&&key.StartsWith("theme_override_fonts/"))
             {var f=c.GetThemeFont(n);items.Add(new("",n,"font",Asset:SaveFontAsset(f,here,out _),Path:f.ResourcePath));}
+            if(c.HasThemeIconOverride(n)&&key.StartsWith("theme_override_icons/"))
+                items.Add(new("",n,"icon",Asset:Asset(c.GetThemeIcon(n),here)));
             if(c.HasThemeStyleboxOverride(n)&&key.StartsWith("theme_override_styles/"))items.Add(new("",n,"style",Style:ReadStyle(c.GetThemeStylebox(n),here)));
         }
         return items.ToArray();
@@ -758,7 +764,7 @@ public partial class Export : Node
     }
     private UiRecord ReadUi(Control c,string here)
     {
-        Vector2 minimum=c is BoxContainer or PanelContainer or MarginContainer or CenterContainer or GridContainer or ScrollContainer or TextureRect or TabContainer or HFlowContainer
+        Vector2 minimum=c is BoxContainer or PanelContainer or MarginContainer or CenterContainer or GridContainer or ScrollContainer or TextureRect or TabContainer or HFlowContainer or ProgressBar {ShowPercentage:false}
             ?c.CustomMinimumSize:c.GetCombinedMinimumSize();
         CommonUiRecord? common=null;
         switch(c)
@@ -766,17 +772,19 @@ public partial class Export : Node
             case ColorRect color:
                 common=new(Color:Rgba(color.Color));break;
             case ScrollContainer scroll:
+                var defaultScroll=ThemeDB.GetDefaultTheme();
                 common=new(Scroll:new(scroll.ScrollHorizontal,scroll.ScrollVertical,(int)scroll.HorizontalScrollMode,(int)scroll.VerticalScrollMode,
                     scroll.FollowFocus,scroll.ScrollHorizontalByDefault,
-                    scroll.GetHScrollBar().GetCombinedMinimumSize().Y,scroll.GetVScrollBar().GetCombinedMinimumSize().X,
-                    scroll.GetThemeConstant("scrollbar_h_separation"),scroll.GetThemeConstant("scrollbar_v_separation"),
+                    DefaultScrollThickness(defaultScroll,false),DefaultScrollThickness(defaultScroll,true),
+                    defaultScroll.GetConstant("scrollbar_h_separation","ScrollContainer"),
+                    defaultScroll.GetConstant("scrollbar_v_separation","ScrollContainer"),
                     scroll.ScrollHorizontalCustomStep,scroll.ScrollVerticalCustomStep));break;
-            case PanelContainer panelContainer:
-                var style=panelContainer.GetThemeStylebox("panel");
+            case PanelContainer:
+                var style=ThemeDB.GetDefaultTheme().GetStylebox("panel","PanelContainer");
                 common=new(Panel:new(Rgba(style is StyleBoxFlat panelStyle?panelStyle.BgColor:Colors.Transparent),
                     new[]{Side.Left,Side.Top,Side.Right,Side.Bottom}.Select(style.GetMargin).ToArray()));break;
-            case Panel panel:
-                common=new(Color:Rgba(panel.GetThemeStylebox("panel") is StyleBoxFlat flat?flat.BgColor:Colors.Transparent));break;
+            case Panel:
+                common=new(Color:Rgba(ThemeDB.GetDefaultTheme().GetStylebox("panel","Panel") is StyleBoxFlat flat?flat.BgColor:Colors.Transparent));break;
             case TextureButton picture:
                 common=new(Button:new("",0,false,picture.Disabled,picture.ToggleMode,picture.ButtonPressed,(int)picture.ActionMode),
                     TextureButton:new(Asset(picture.TextureNormal,here),Asset(picture.TexturePressed,here),Asset(picture.TextureHover,here),
@@ -790,13 +798,16 @@ public partial class Export : Node
                 if((int)image.ExpandMode is <0 or >1||(int)image.StretchMode is <0 or 1 or >6)
                     throw new InvalidDataException($"{here}: unsupported TextureRect expand/stretch mode");
                 common=new(Image:new(Asset(image.Texture,here),(int)image.ExpandMode,(int)image.StretchMode,image.FlipH,image.FlipV));break;
-            case MarginContainer m:
+            case MarginContainer:
+                var defaults=ThemeDB.GetDefaultTheme();
                 common=new(Container:new(Margins:new[]{"margin_left","margin_top","margin_right","margin_bottom"}
-                    .Select(p=>m.GetThemeConstant(p)).ToArray()));break;
+                    .Select(p=>defaults.GetConstant(p,"MarginContainer")).ToArray()));break;
             case CenterContainer center:
                 common=new(Container:new(TopLeft:center.UseTopLeft));break;
             case GridContainer grid:
-                common=new(Container:new(Columns:grid.Columns,HSeparation:grid.GetThemeConstant("h_separation"),VSeparation:grid.GetThemeConstant("v_separation")));break;
+                var gridDefaults=ThemeDB.GetDefaultTheme();
+                common=new(Container:new(Columns:grid.Columns,HSeparation:gridDefaults.GetConstant("h_separation","GridContainer"),
+                    VSeparation:gridDefaults.GetConstant("v_separation","GridContainer")));break;
             case LineEdit line:
                 common=new(LineEdit:new(line.Text,line.PlaceholderText,line.Editable,line.SelectAllOnFocus,line.MaxLength,line.ContextMenuEnabled,
                     line.ClearButtonEnabled,(int)line.Alignment,line.KeepEditingOnTextSubmit));break;
@@ -823,7 +834,7 @@ public partial class Export : Node
                     Caption:button.Text.Length==0&&!button.HasThemeFontOverride("font")?null:Caption(button,here,button.Text,(int)button.Alignment));break;
             case Slider slider:
                 var icon=slider.GetThemeIcon("grabber");
-                common=new(Range:ReadRange(slider) with {Editable=slider.Editable,Scrollable=slider.Scrollable,Ticks=slider.TickCount,TicksOnBorders=slider.TicksOnBorders,
+                common=new(Range:ReadRange(slider) with {Editable=slider.Editable,Scrollable=slider.Scrollable,Ticks=slider.TickCount,TicksOnBorders=slider.TicksOnBorders,TicksPosition=(int)slider.TicksPosition,
                     CenterGrabber=slider.GetThemeConstant("center_grabber")!=0,Grabber=slider is VSlider?icon.GetHeight():icon.GetWidth()});
                 break;
             case ProgressBar bar:
@@ -835,8 +846,17 @@ public partial class Export : Node
         return new([c.AnchorLeft,c.AnchorTop,c.AnchorRight,c.AnchorBottom],
             [c.OffsetLeft,c.OffsetTop,c.OffsetRight,c.OffsetBottom],minimum.X,minimum.Y,
             (int)c.SizeFlagsHorizontal,(int)c.SizeFlagsVertical,c.SizeFlagsStretchRatio,(int)c.FocusMode,
-            c is BoxContainer b ? b.GetThemeConstant("separation") : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents,(int)c.GrowHorizontal,(int)c.GrowVertical,c is BoxContainer box?(int)box.Alignment:0,
+            c is BoxContainer b ? ThemeDB.GetDefaultTheme().GetConstant("separation",b.GetClass()) : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents,(int)c.GrowHorizontal,(int)c.GrowVertical,c is BoxContainer box?(int)box.Alignment:0,
             c.Rotation,c.Scale.X,c.Scale.Y,c.PivotOffset.X,c.PivotOffset.Y,c.ThemeTypeVariation.ToString(),c.TooltipText,(int)c.MouseDefaultCursorShape);
+    }
+    private static float DefaultScrollThickness(Theme theme,bool vertical)
+    {
+        string type=vertical?"VScrollBar":"HScrollBar";
+        var size=theme.GetStylebox("scroll",type).GetMinimumSize();
+        int a=theme.GetConstant(vertical?"padding_left":"padding_top",type);
+        int b=theme.GetConstant(vertical?"padding_right":"padding_bottom",type);
+        var icon=theme.GetIcon("increment",type);
+        return MathF.Max(vertical?size.X:size.Y,vertical?icon.GetWidth():icon.GetHeight())+Math.Max(0,a)+Math.Max(0,b);
     }
     private static RangeUiRecord ReadRange(Godot.Range r)=>new(r.MinValue,r.MaxValue,r.Step,r.Page,r.Value,r.Rounded,r.AllowGreater,r.AllowLesser);
     private static AudioBusRecord[]? ReadAudioBuses()

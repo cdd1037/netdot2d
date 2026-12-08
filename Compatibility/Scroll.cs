@@ -20,13 +20,22 @@ public class ScrollBar : Range
     public bool Vertical=>this is VScrollBar;
     public double CustomStep {get;set;}=-1;
     public double ScrollLimit=>Math.Max(MinValue,MaxValue-Page);
-    private Dictionary<string,Texture2D>? _icons;
     public StyleBox? StyleOverride(string name)=>FindStyleBox(name);
-    public Texture2D? IconOverride(string name)=>_icons?.GetValueOrDefault(name);
-    public void AddThemeIconOverride(StringName name,Texture2D texture)
-    {(_icons??=new(StringComparer.Ordinal))[name.Value]=texture;InvalidateLayout();}
     public float Axis(Vector2 v)=>Vertical?v.Y:v.X;
-    public float ArrowLength(bool increment)=>Axis(IconOverride(increment?"increment":"decrement")?.GetSize()??default);
+    public float ArrowLength(bool increment)=>Axis(FindThemeIcon(increment?"increment":"decrement")?.GetSize()??default);
+    internal int CrossPadding(bool end)=>Math.Max(0,GetThemeConstant(Vertical?
+        end?"padding_right":"padding_left":end?"padding_bottom":"padding_top"));
+    internal float? ThemedCrossSize
+    {
+        get
+        {
+            if(StyleOverride("scroll") is not {} style)return null;
+            var track=style.GetMinimumSize();
+            return (Vertical?track.X:track.Y)+CrossPadding(false)+CrossPadding(true);
+        }
+    }
+    internal float ThemedTravel(float span)=>MathF.Max(0,span-GrabberMinimum-
+        Axis(StyleOverride("scroll")?.GetMinimumSize()??default));
     public float ScrollMargin=>StyleOverride("scroll")?.GetMargin(Vertical?Side.Top:Side.Left)??0;
     public float GrabberMinimum=>Axis(StyleOverride("grabber")?.GetMinimumSize()??new Vector2(8,8));
     public float TrackArea=>MathF.Max(0,Axis(Size)-ArrowLength(false)-ArrowLength(true)-
@@ -78,6 +87,7 @@ public class ScrollContainer:Container
     public ScrollContainer()
     {
         ClipContents=true;
+        _h.ThemeParent=_v.ThemeParent=this;
         _h.ValueChanged+=_=>ApplyOffset();
         _v.ValueChanged+=_=>ApplyOffset();
     }
@@ -109,10 +119,20 @@ public class ScrollContainer:Container
     public HScrollBar GetHScrollBar()=>_h;
     public VScrollBar GetVScrollBar()=>_v;
     public Vector2 ViewSize {get;private set;}
-    public float HThickness {get;set;}=12;
-    public float VThickness {get;set;}=12;
-    public float HSeparation {get;set;}
-    public float VSeparation {get;set;}
+    private float _hThickness=12,_vThickness=12;
+    public float HThickness {get=>_h.ThemedCrossSize??_hThickness;set{_hThickness=value;InvalidateLayout();}}
+    public float VThickness {get=>_v.ThemedCrossSize??_vThickness;set{_vThickness=value;InvalidateLayout();}}
+    private float _hSeparation,_vSeparation;
+    public float HSeparation
+    {
+        get=>FindThemeConstant("scrollbar_h_separation") is {} value?value:_hSeparation;
+        set{if(_hSeparation!=value){_hSeparation=value;InvalidateLayout();}}
+    }
+    public float VSeparation
+    {
+        get=>FindThemeConstant("scrollbar_v_separation") is {} value?value:_vSeparation;
+        set{if(_vSeparation!=value){_vSeparation=value;InvalidateLayout();}}
+    }
     public UiRect ViewRect=>new(GlobalPosition.X,GlobalPosition.Y,ViewSize.X,ViewSize.Y);
     public UiRect BarRect(bool vertical)
     {
