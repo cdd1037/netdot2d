@@ -1,4 +1,6 @@
 using Godot;
+using NetDot2D.Runtime;
+CleanupCheck.Run();
 var state=new ActionState([new("go",.2f,[new(1,68),new(0,4194321)]),new("fire",.2f,[new(2,1)])]);
 Input.UseState(state);
 var root=new Probe();

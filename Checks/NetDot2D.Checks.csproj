@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="*.cs"/>
+    <Compile Include="../Runner/ResourceCleanup.cs" Link="ResourceCleanup.cs"/>
     <ProjectReference Include="../Compatibility/NetDot2D.Compatibility.csproj"/>
   </ItemGroup>
 </Project>

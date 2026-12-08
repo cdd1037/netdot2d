@@ -38,5 +38,8 @@ try
 }
 catch(Exception e) when (e is IOException or ArgumentException or InvalidDataException or JsonException or KeyNotFoundException)
 {
-    Console.Error.WriteLine(e.Message);return 1;
+    Console.Error.WriteLine(e.Message);
+    if(e.Data[ResourceCleanup.FailuresKey] is List<Exception> failures)
+        foreach(var failure in failures)Console.Error.WriteLine($"Cleanup also failed: {failure.Message}");
+    return 1;
 }

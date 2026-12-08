@@ -229,7 +229,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
                     Seek(start);_current=Read(out _l,out _r);_next=Read(out _nextL,out _nextR);
                 }
             }
-            catch{Dispose();throw;}
+            catch(Exception error){ResourceCleanup.Dispose(this,error);throw;}
         }
         private static int ToFrame(double time,int rate)=>!double.IsFinite(time)||time<0
             ?throw new InvalidDataException("invalid audio time"):(int)Math.Min(int.MaxValue,time*rate);

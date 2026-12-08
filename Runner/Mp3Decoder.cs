@@ -40,8 +40,12 @@ internal sealed unsafe partial class Mp3Decoder : IDisposable
             rate=(int)nativeRate;frames=(int)total;
         }
         catch(DllNotFoundException error)
-        {Dispose();throw new NotSupportedException("MP3 playback needs the optional system libmpg123.so.0",error);}
-        catch{Dispose();throw;}
+        {
+            var failure=new NotSupportedException("MP3 playback needs the optional system libmpg123.so.0",error);
+            ResourceCleanup.Dispose(this,failure);
+            throw failure;
+        }
+        catch(Exception error){ResourceCleanup.Dispose(this,error);throw;}
     }
     private static InvalidDataException BadFormat()=>new("invalid or unsupported MPEG audio stream");
     public int Read(float* samples,int channels,int frames)

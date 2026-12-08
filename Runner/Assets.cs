@@ -57,8 +57,7 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         if(desc.Blend is <0 or >2||desc.Names.Length>4||desc.Defaults.Length!=desc.Names.Length||
             samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid" or "radial")))
             throw new InvalidDataException("invalid shader metadata");
-        var vertex=File.ReadAllBytes(file+".vert.spv");var fragment=File.ReadAllBytes(file+".frag.spv");
-        if(!IsSpirv(vertex)||!IsSpirv(fragment))throw new InvalidDataException("invalid SPIR-V header");
+        var vertex=ReadSpirv(file+".vert.spv");var fragment=ReadSpirv(file+".frag.spv");
         fixed(byte* v=vertex,f=fragment)
         {
             nint h=samplers==0
@@ -118,8 +117,13 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
     }
     private static bool IsTextureKey(string? key)=>
         key is {Length:69}&&key.EndsWith(".rgba",StringComparison.Ordinal)&&IsHex(key.AsSpan(0,64));
-    private static bool IsSpirv(byte[] x)=>x.Length>=20 && x.Length%4==0 &&
-        BinaryPrimitives.ReadUInt32LittleEndian(x)==0x07230203;
+    private static byte[] ReadSpirv(string path)
+    {
+        var data=File.ReadAllBytes(path);
+        if(data.Length<20||data.Length%4!=0||BinaryPrimitives.ReadUInt32LittleEndian(data)!=0x07230203)
+            throw new InvalidDataException($"invalid SPIR-V header: {path}");
+        return data;
+    }
     private static bool IsHex(ReadOnlySpan<char> s)
     {
         foreach(char c in s)if(!char.IsAsciiHexDigitLower(c))return false;

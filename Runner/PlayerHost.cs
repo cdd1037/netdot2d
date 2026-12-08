@@ -120,7 +120,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             if(live)_audio?.Start();
 #endif
         }
-        catch { Dispose();throw; }
+        catch(Exception error) { ResourceCleanup.Dispose(this,error);throw; }
     }
     private static bool UsesText(ScenePack pack,NodeRecord[] records)=>
         pack.ProjectFont is not null||pack.ProjectTheme is not null||records.Any(r=>
