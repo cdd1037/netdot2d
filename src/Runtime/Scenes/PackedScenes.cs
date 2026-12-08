@@ -6,6 +6,15 @@ namespace NetDot2D.Runtime;
 internal sealed unsafe partial class PlayerHost
 {
     private IReadOnlyDictionary<string,AnimationLibraryRecord>? _animationBank;
+    private Node CreateScriptedNode(NodeRecord record)
+    {
+#if NETDOT2D_BOUND_GAME
+        return Bindings.Create(record,_assets);
+#else
+        throw new InvalidDataException($"{record.Name}: script {record.Script} is not bound. Publish the game with its exported pack and C# sources.");
+#endif
+    }
+
     private Node BuildNodes(NodeRecord[] records)
     {
         var nodes=new List<Node>();
@@ -13,7 +22,7 @@ internal sealed unsafe partial class PlayerHost
         {
             var r=records[i];
             if((i==0&&r.Parent!=-1)||(i>0&&(r.Parent<0||r.Parent>=i)))throw new InvalidDataException("bad parent index");
-            Node n=r.Script!=null?Bindings.Create(r,_assets):CreatePackedNode(r);
+            Node n=r.Script!=null?CreateScriptedNode(r):CreatePackedNode(r);
             n.Attach(r.Name,i==0?null:nodes[r.Parent]);
             if(r.ProcessMode is <0 or >4)throw new InvalidDataException("invalid node process mode");
             n.ProcessMode=(Node.ProcessModeEnum)r.ProcessMode;

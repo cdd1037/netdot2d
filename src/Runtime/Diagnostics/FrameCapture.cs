@@ -29,22 +29,26 @@ internal sealed unsafe partial class PlayerHost
         }
         else if(mode==CaptureProbe.Text)
         {
-#if NETDOT2D_TEXT
+#if NETDOT2D_TEXT && NETDOT2D_SAMPLE
             var demo=_nodes[0].GetNode<Demo.TextProbe>("TextLayer/Example");
             demo.Report("small");
             Pointer(true,270,55);Pointer(false,270,55);
             demo.Report("changed");
             Resize(448,264);demo.Report("large");
 #else
-            throw new InvalidDataException("text check requires text build");
+            throw new InvalidDataException("text check requires a sample build with text support");
 #endif
         }
         else if(mode==CaptureProbe.Ui)
         {
+#if NETDOT2D_SAMPLE
             var probe=_nodes[0].GetNode<Demo.UiProbe>("Hud/Panel");
             probe.Report("small");Resize(448,264);probe.Report("large");
             probe.BeginFocus();
             Key(5);Key(5);Key(7);Key(8);Key(6);Key(7);Key(8);
+#else
+            throw new InvalidDataException("UI check requires a sample build");
+#endif
         }
         else
         {

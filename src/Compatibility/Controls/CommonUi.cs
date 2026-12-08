@@ -2,6 +2,9 @@ namespace Godot;
 
 public record struct Color(float R,float G,float B,float A=1)
 {
+    public static Color Color8(byte r,byte g,byte b,byte a=255)=>new(r/255f,g/255f,b/255f,a/255f);
+    public readonly Color Lerp(Color other,float weight)=>new(
+        Mathf.Lerp(R,other.R,weight),Mathf.Lerp(G,other.G,weight),Mathf.Lerp(B,other.B,weight),Mathf.Lerp(A,other.A,weight));
     public static Color operator *(Color a,Color b)=>new(a.R*b.R,a.G*b.G,a.B*b.B,a.A*b.A);
     public Color(Color color,float alpha):this(color.R,color.G,color.B,alpha){}
     public Color(string html):this(ParseHex(html),true){}
@@ -47,6 +50,13 @@ public static class Colors
     public static Color Green=>new(0,1,0);
     public static Color Blue=>new(0,0,1);
     public static Color LightGray=>new("d3d3d3");
+    public static Color Gray=>new("808080");
+    public static Color DimGray=>new("696969");
+    public static Color DarkGray=>new("a9a9a9");
+    public static Color Silver=>new("c0c0c0");
+    public static Color DarkBlue=>new("00008b");
+    public static Color Plum=>new("dda0dd");
+    public static Color LightSalmon=>new("ffa07a");
     public static Color CornflowerBlue=>new("6495ed");
     public static Color Gold=>new("ffd700");
     public static Color Magenta=>new("ff00ff");

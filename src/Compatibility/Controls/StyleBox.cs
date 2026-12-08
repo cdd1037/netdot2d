@@ -29,6 +29,10 @@ public class StyleBox:GodotObject,IDisposable
         if(!float.IsFinite(size)||size< -1)throw new ArgumentOutOfRangeException(nameof(size));
         if(_content[(int)side]!=size){_content[(int)side]=size;Theme.Invalidate();}
     }
+    public void SetContentMarginAll(float size)
+    {
+        for(int i=0;i<4;i++)SetContentMargin((Side)i,size);
+    }
     protected virtual float StyleMargin(Side side)=>0;
     public float GetMargin(Side side)=>_content[(int)side]<0?StyleMargin(side):_content[(int)side];
     public Vector2 GetOffset()=>new(GetMargin(Side.Left),GetMargin(Side.Top));

@@ -1,0 +1,7 @@
+THEME scope 17/91/71
+THEME flat 9/2/0.5
+THEME texture 20/2/2
+THEME caption 24/8/1/res://assets/NetDot2D-CJK-Test.ttf
+THEME project font 23/1
+THEME overrides 16/5/63/res://assets/NetDot2D-CJK-Test.ttf
+THEME type fallback 27

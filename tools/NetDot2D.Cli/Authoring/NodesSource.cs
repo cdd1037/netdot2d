@@ -1,0 +1,198 @@
+using Godot;
+using NetDot2D.Pack;
+
+namespace NetDot2D.Cli.Authoring;
+
+internal sealed partial class SourceExporter
+{
+    private NodeRecord[] PackScene(string path)
+    {
+        var root = ReadScene(path);
+        var result = new List<NodeRecord>();
+        var ids = new Dictionary<AuthoredNode,int>();
+        Visit(root, -1);
+        return result.ToArray();
+        void Visit(AuthoredNode node, int parent)
+        {
+            int index = result.Count;
+            ids.Add(node, index);
+            int owner = node.Owner is null ? -1 : ids.GetValueOrDefault(node.Owner, -1);
+            result.Add(BakeNode(node, parent, owner));
+            foreach (var child in node.Children) Visit(child, index);
+        }
+    }
+
+    private NodeRecord BakeNode(AuthoredNode node, int parent, int owner)
+    {
+        string kind = node.Kind;
+        string location = $"{node.At} ({node.Name})";
+        bool asNode = kind is "Node2D" or "Sprite2D" or "Camera2D" or "BackBufferCopy";
+        bool asUi = kind is "Control" or "Label" or "Button" or "CheckBox" or "ColorRect" or "TextureRect" or
+            "HBoxContainer" or "VBoxContainer" or "Panel" or "PanelContainer" or "MarginContainer" or "GridContainer" or "CenterContainer" or "ScrollContainer";
+        if (!asNode && !asUi && kind is not ("Node" or "CanvasLayer" or "Timer" or "AudioStreamPlayer" or "FileDialog"))
+            throw new InvalidDataException($"{location}: unsupported node type {kind}");
+        var properties = new Dictionary<string,AuthoredValue>(node.Properties, StringComparer.Ordinal);
+        AuthoredValue? Pop(string key) => properties.Remove(key, out var raw) ? raw : null;
+        Value? Get(string key) => Pop(key)?.Value;
+        float F(string key, float fallback = 0) => Get(key)?.Float() ?? fallback;
+        int I(string key, int fallback = 0) => Get(key)?.Int() ?? fallback;
+        bool B(string key, bool fallback = false) => Get(key)?.Bool() ?? fallback;
+        string S(string key, string fallback = "") => Get(key)?.Text() ?? fallback;
+        float[] V(string key, float x = 0, float y = 0) =>
+            Get(key) is { } raw ? raw.AsCall("Vector2", 2).Args.Select(v => v.Float()).ToArray() : [x,y];
+        string? T(string key) => Pop(key) is { } image && image.Value.Data is not null ? Texture(External(image)) : null;
+        int process = I("process_mode");
+        bool unique = B("unique_name_in_owner");
+        int layer = kind == "CanvasLayer" ? I("layer",1) : 0;
+        float[] position = asNode ? V("position") : [0,0];
+        float[] scale = asNode || asUi ? V("scale", 1, 1) : [1,1];
+        float rotation = asNode || asUi ? F("rotation") : 0;
+        float skew = asNode ? F("skew") : 0;
+        bool visible = asNode || asUi ? B("visible", true) : true;
+        int z = asNode || asUi ? I("z_index") : 0;
+        bool zRelative = asNode || asUi ? B("z_as_relative", true) : true;
+        int filter = asNode || asUi ? I("texture_filter") : 0, repeat = asNode || asUi ? I("texture_repeat") : 0;
+        bool behind = asNode || asUi ? B("show_behind_parent") : false;
+        var material = kind is "Sprite2D" or "TextureRect" or "ColorRect" && Pop("material") is { } mat && mat.Value.Data is not null
+            ? Material(mat) : null;
+        var texture = kind == "Sprite2D" ? T("texture") : null;
+        bool centered = kind == "Sprite2D" && B("centered", true);
+        int hframes = kind == "Sprite2D" ? I("hframes", 1) : 1, vframes = kind == "Sprite2D" ? I("vframes", 1) : 1;
+        int frame = kind == "Sprite2D" ? I("frame") : 0;
+        float[] spriteOffset = kind == "Sprite2D" ? V("offset") : [0,0];
+        TimerRecord? timer = kind == "Timer"
+            ? new(F("wait_time", 1), I("process_callback", 1), B("one_shot"), B("autostart"), B("ignore_time_scale")) : null;
+        BackBufferRecord? buffer = null;
+        if (kind == "BackBufferCopy")
+        {
+            var rect = Get("rect") is { } raw ? raw.AsCall("Rect2",4).Args.Select(v=>v.Float()).ToArray() : [-100,-100,200,200];
+            buffer = new(I("copy_mode",1), rect[0], rect[1], rect[2], rect[3]);
+        }
+        CameraRecord? camera = null;
+        if (kind == "Camera2D")
+        {
+            var zoom = V("zoom", 1, 1); var offset = V("offset");
+            camera = new(B("enabled",true),zoom[0],zoom[1],offset[0],offset[1],I("anchor_mode",1),B("ignore_rotation",true),
+                B("limit_enabled", true), I("limit_left",-10_000_000), I("limit_top",-10_000_000),
+                I("limit_right",10_000_000),I("limit_bottom",10_000_000),B("limit_smoothed"),
+                B("position_smoothing_enabled"),F("position_smoothing_speed",5),I("process_callback",1));
+        }
+
+        UiRecord? ui = null;
+        LabelRecord? label = null;
+        float width = 0, height = 0;
+        if (asUi)
+        {
+            _ = I("layout_mode"); _ = I("anchors_preset"); // Editor hints; effective anchors and offsets are serialized below.
+            float[] anchors = [F("anchor_left"), F("anchor_top"), F("anchor_right"), F("anchor_bottom")];
+            float[] offsets = [F("offset_left"), F("offset_top"), F("offset_right"), F("offset_bottom")];
+            float[] minimum = V("custom_minimum_size"), pivot = V("pivot_offset");
+            width = Math.Max(0, offsets[2]-offsets[0]); height = Math.Max(0, offsets[3]-offsets[1]);
+            bool asButton = kind is "Button" or "CheckBox";
+            int focus = I("focus_mode",asButton?2:0);
+            ThemeRecord? theme = null;
+            if (Pop("theme") is { Value.Data: not null } themeRef)
+            {
+                var (resource, document) = Resource(themeRef, "Theme");
+                theme = ReadTheme(resource, document);
+            }
+            var themeType = S("theme_type_variation");
+            var overrides = ReadThemeOverrides(properties);
+            var common = new CommonUiRecord(Theme:theme, Overrides:overrides.Length==0?null:overrides);
+            if (kind is "MarginContainer" or "GridContainer" or "CenterContainer")
+                common = common with {Container=new(TopLeft:kind=="CenterContainer"&&B("use_top_left"),
+                    Columns:kind=="GridContainer"?I("columns",1):1)};
+            if (kind == "ScrollContainer")
+                common = common with {Scroll=new(I("scroll_horizontal"),I("scroll_vertical"),
+                    I("horizontal_scroll_mode",1),I("vertical_scroll_mode",1),B("follow_focus"),B("scroll_horizontal_by_default"),
+                    ScrollContainer.DefaultScrollbarThickness,ScrollContainer.DefaultScrollbarThickness,0,0,
+                    F("scroll_horizontal_custom_step",-1),F("scroll_vertical_custom_step",-1))};
+            if (kind == "ColorRect")
+                common = common with {Color=Color(Get("color"))};
+            if (kind == "TextureRect")
+                common = common with {Image=new(T("texture"), I("expand_mode"), I("stretch_mode"), B("flip_h"),B("flip_v"))};
+            if (asButton || kind == "Label")
+            {
+                string text = S("text");
+                int alignment = asButton?I("alignment",kind=="CheckBox"?0:1):I("horizontal_alignment");
+                var font = overrides.FirstOrDefault(item => item is { Kind:"font", Name:"font" });
+                var size = overrides.FirstOrDefault(item => item is { Kind:"size", Name:"font_size" });
+                var spacing = overrides.FirstOrDefault(item => item is { Kind:"constant", Name:"line_spacing" });
+                var fontColor = overrides.FirstOrDefault(item => item is { Kind:"color", Name:"font_color" })?.Color ?? [1,1,1,1];
+                var wrap = kind=="Label"?I("autowrap_mode"):0;
+                var vertical = kind=="Label"?I("vertical_alignment"):0;
+                bool clipText = kind=="Label"&&B("clip_text");
+                int overrun = kind=="Label"?I("text_overrun_behavior"):0;
+                int lines = kind=="Label"?I("max_lines_visible",-1):-1;
+                LabelRecord? caption = null;
+                if (text.Length != 0 || font is not null)
+                {
+                    caption = new(text,font?.Asset ?? _font?.Asset ?? DefaultFont(),size is { Number: >0 } ? size.Number : 16,
+                        spacing?.Number ?? 3,wrap,alignment,vertical,fontColor,font?.Path ?? _font?.ResourcePath,
+                        ProjectDefault:font is null&&_font is not null,ClipText:clipText,Overrun:overrun,MaxLines:lines);
+                }
+                if (kind == "Label") label = caption;
+                else common = common with { Button=new(text,alignment,B("flat"),B("disabled"),B("toggle_mode",kind=="CheckBox"),
+                    B("button_pressed"),I("action_mode")),Caption=caption };
+            }
+            ui = new(anchors,offsets,minimum[0],minimum[1],I("size_flags_horizontal",1),
+                I("size_flags_vertical",1),F("size_flags_stretch_ratio",1),focus,4,visible,
+                I("mouse_filter",kind=="Label"?2:0),common,B("clip_contents"),B("mouse_force_pass_scroll_events",true),
+                I("grow_horizontal",1),I("grow_vertical",1),kind is "HBoxContainer" or "VBoxContainer"?I("alignment"):0,
+                rotation,scale[0],scale[1],pivot[0],pivot[1],ThemeType:themeType,Tooltip:S("tooltip_text"),Cursor:I("mouse_default_cursor_shape"));
+        }
+        FileDialogRecord? dialog = kind=="FileDialog" ? new(S("title"),I("file_mode",4),I("access"),
+            B("use_native_dialog"),Get("filters") is { } filters
+                ? filters.Data is Call {Name:"PackedStringArray"} strings
+                    ? strings.Args.Select(item=>item.Text()).ToArray()
+                    : throw filters.Error("expected PackedStringArray filters")
+                : []) : null;
+        AudioRecord? audio = kind=="AudioStreamPlayer"?Audio(Pop("stream"), F("volume_db"), S("bus","Master")):null;
+        var script = Pop("script");
+        var fields = new Dictionary<string,ExportField>(StringComparer.Ordinal);
+        string? scriptName = script is not null && script.Value.Data is not null ? BindScript(External(script),properties,fields) : null;
+        if (properties.FirstOrDefault() is { Key: not null } unexpected)
+            throw unexpected.Value.Value.Error($"{location}: unsupported property {unexpected.Key}");
+
+        return new(parent,node.Name,kind,scriptName,position[0],position[1],width,height,layer,texture,centered,fields,material,
+            audio,ui,label,asNode?new(rotation,scale[0],scale[1],skew):null,camera,Timer:timer,ProcessMode:process,Owner:owner,
+            Unique:unique,Z:z,TextureFilter:filter,BehindParent:behind,ZRelative:zRelative,Hframes:hframes,Vframes:vframes,Frame:frame,
+            FileDialog:dialog,TextureRepeat:repeat,SpriteOffsetX:spriteOffset[0],SpriteOffsetY:spriteOffset[1],Node2DVisible:visible,BackBuffer:buffer);
+    }
+
+    private static float[] Color(Value? raw) => raw?.AsCall("Color",4).Args.Select(v=>v.Float()).ToArray() ?? [1,1,1,1];
+
+    private AudioRecord Audio(AuthoredValue? stream, float volume, string bus)
+    {
+        if (bus != "Master")
+            throw new InvalidDataException($"Source export currently supports only the Master audio bus: {bus}");
+        if (stream is null || stream.Value.Data is null) return new(null,null,0,0,false,0,0,0,volume,bus);
+        string path=External(stream);
+        var file=FilePath(path);
+        var ext=Path.GetExtension(path).ToLowerInvariant();
+        var settings = File.Exists(file + ".import")
+            ? GodotText.Read(FilePath(path+".import"), path+".import").FirstOrDefault(s=>s.Kind=="params")?.Properties : null;
+        if (ext is ".ogg" or ".mp3")
+        {
+            using AudioStream decoded = ext == ".ogg" ? AudioStreamOggVorbis.LoadFromFile(file) : AudioStreamMP3.LoadFromFile(file);
+            bool loop=settings?.GetValueOrDefault("loop")?.Bool() ?? false;
+            double offset=settings?.GetValueOrDefault("loop_offset")?.Number() ?? 0;
+            return new(Store("audio", ext, decoded.GetRuntimePayload()!),ext[1..],0,0,loop,0,0,offset,volume,bus);
+        }
+        if (ext != ".wav")
+            throw stream.Value.Error($"unsupported audio source {path}; expected PCM16 WAV, Ogg Vorbis or MP3");
+        var options = new Godot.Collections.Dictionary();
+        foreach (var key in new[]{"edit/loop_mode","edit/loop_begin","edit/loop_end"})
+            if (settings?.GetValueOrDefault(key) is {} option && option.Int() != -1)
+                options[key]=option.Int();
+        if (settings?.GetValueOrDefault("force/mono")?.Bool() == true ||
+            settings?.GetValueOrDefault("force/8_bit")?.Bool() == true ||
+            settings?.GetValueOrDefault("force/max_rate")?.Bool() == true ||
+            settings?.GetValueOrDefault("edit/trim")?.Bool() == true ||
+            settings?.GetValueOrDefault("edit/normalize")?.Bool() == true)
+            throw stream.Value.Error($"WAV import processing is not supported: {path}");
+        using var wav = AudioStreamWav.LoadFromFile(file,options);
+        return new(Store("audio",".pcm16",wav.GetRuntimePayload()!),"pcm16",wav.SampleRate,wav.Channels,
+            wav.Loop,wav.LoopBegin,wav.LoopEnd,0,volume,bus);
+    }
+}

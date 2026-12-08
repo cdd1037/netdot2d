@@ -4,7 +4,9 @@ check_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 check_stage() {
     local workspace="$1" project="${2:-$1/GodotDemo}"
-    "$check_root/tools/build/stage-sample.sh" "$workspace" "$project"
+    mkdir -p "$project"
+    tar -C "$check_root/samples" --exclude=.godot --exclude=bin --exclude=obj \
+        --exclude='*.import' --exclude='*.uid' -cf - . | tar -C "$project" -xf -
 }
 
 check_scene() {
@@ -19,6 +21,12 @@ EOF
 
 check_prepare_author() {
     local project="$1" log="$2"
+    # The reference exporter is injected only into disposable Godot comparison projects.
+    local fixture="$check_root/tests/lib/reference-export"
+    mkdir -p "$project/../src/Contract"
+    cp "$check_root/src/Contract/Pack.cs" "$project/../src/Contract/"
+    cp -r "$fixture/export" "$fixture/Directory.Build.targets" "$project/"
+    cp "$check_root/tools/NetDot2D.Cli/Authoring/Fonts/OpenSans-OFL.txt" "$project/assets/"
     dotnet build "$project/NetDot2D.Demo.csproj" -m:1 -p:UseSharedCompilation=false
     check_import "$project" "$log"
 }

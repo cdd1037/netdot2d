@@ -1,0 +1,57 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Probe/SourceThemeProbe.cs" id="1"]
+[ext_resource type="Theme" path="res://LocalTheme.tres" id="2"]
+[ext_resource type="Texture2D" path="res://assets/base.png" id="3"]
+[ext_resource type="FontFile" path="res://assets/NetDot2D-CJK-Test.ttf" id="4"]
+
+[sub_resource type="Theme" id="Local"]
+TightFrame/constants/local_marker = 17
+
+[sub_resource type="StyleBoxEmpty" id="Disabled"]
+content_margin_left = 5.0
+
+[node name="Root" type="Control"]
+script = ExtResource("1")
+theme = ExtResource("2")
+
+[node name="Frame" type="PanelContainer" parent="."]
+offset_left = 20.0
+offset_top = 20.0
+offset_right = 137.0
+offset_bottom = 72.0
+theme = SubResource("Local")
+theme_type_variation = &"TightFrame"
+
+[node name="Interior" type="ColorRect" parent="Frame"]
+layout_mode = 2
+color = Color(0.5, 0.125, 0.25, 1)
+
+[node name="Picture" type="Panel" parent="."]
+offset_left = 155.0
+offset_top = 20.0
+offset_right = 223.0
+offset_bottom = 67.0
+
+[node name="Caption" type="Label" parent="."]
+offset_left = 20.0
+offset_top = 80.0
+offset_right = 140.0
+offset_bottom = 144.0
+text = "你好，世界！"
+theme_override_colors/font_color = Color(0, 1, 0, 1)
+theme_override_font_sizes/font_size = 24
+
+[node name="ProjectCaption" type="Label" parent="."]
+offset_left = 156.0
+offset_top = 80.0
+offset_right = 299.0
+offset_bottom = 144.0
+text = "你好，世界！"
+
+[node name="Check" type="CheckBox" parent="."]
+visible = false
+theme_override_icons/checked = ExtResource("3")
+theme_override_styles/disabled = SubResource("Disabled")
+theme_override_fonts/font = ExtResource("4")
+theme_override_constants/marker = 63

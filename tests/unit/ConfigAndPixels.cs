@@ -1,0 +1,67 @@
+using Godot;
+
+internal static partial class UnitChecks
+{
+    private static void ConfigurationAndPixels()
+    {
+        var folder=Directory.CreateTempSubdirectory("netdot-config-");
+        try
+        {
+            ProjectSettings.ConfigurePaths(folder.FullName,"fixture");
+            using var config=new ConfigFile();
+            Check(config.Load(Path.Combine(folder.FullName,"missing.cfg"))==Error.FileNotFound,"missing config path");
+            Check(config.Parse("""
+                ; Godot text configuration
+                [display]
+                skin=3
+                scale=1.0
+                sound=true
+                directory="目录; \"quote\" \\folder"
+                "equals=key"=Vector2i(-61, 42)
+                position=Vector2(3.5, -0.25)
+                """)==Error.Ok,"load Godot configuration");
+            Check(config.GetValue("display","skin").AsInt32()==3&&
+                config.GetValue("display","scale").VariantType==Variant.Type.Float&&
+                config.GetValue("display","sound").AsBool()&&
+                config.GetValue("display","directory").AsString()=="目录; \"quote\" \\folder"&&
+                config.GetValue("display","equals=key").AsVector2I()==new Vector2I(-61,42)&&
+                config.GetValue("display","position").AsVector2()==new Vector2(3.5f,-.25f),"typed config values");
+            Check(config.Parse("[display]\nskin=4\nunsupported=Array([])")==Error.ParseError&&
+                config.GetValue("display","skin").AsInt32()==3,"failed parse is atomic");
+            config.SetValue("display","sound",default);
+            config.SetValue("window","size",new Vector2I(640,460));
+            Check(config.GetValue("display","sound",true).AsBool()&&!config.HasSectionKey("display","sound"),"remove key and fallback");
+            var target=Path.Combine(folder.FullName,"settings.cfg");
+            Check(config.Save("res://cannot-write.cfg")==Error.FileNoPermission&&config.Save(target)==Error.Ok,"safe config save");
+            using var fresh=new ConfigFile();
+            fresh.SetValue("window","remember",true);
+            Check(fresh.Load("res://settings.cfg")==Error.Ok&&fresh.GetValue("window","size").AsVector2I()==new Vector2I(640,460)&&
+                fresh.GetValue("window","remember").AsBool()&&fresh.GetValue("display","equals=key").AsVector2I()==new Vector2I(-61,42),"config merge and round trip");
+            Console.WriteLine("PASS Godot scalar config, signed window coordinates, quoted keys, merge and atomic errors");
+        }
+        finally
+        {
+            folder.Delete(recursive:true);
+        }
+
+        using var image=Image.CreateEmpty(2,2,false,Image.Format.Rgba8);
+        image.SetPixel(0,0,Color.Color8(3,80,252,49));
+        image.SetPixelv(new(1,1),new Color(1,0,0,1));
+        Check(image.GetPixelv(new(0,0))==Color.Color8(3,80,252,49),"RGBA round trip");
+        using var copy=image.Duplicate();
+        copy.FlipY();
+        Check(copy.GetPixel(0,1)==image.GetPixel(0,0)&&copy.GetPixel(1,0)==image.GetPixel(1,1),"copy and vertical flip");
+        using var texture=ImageTexture.CreateFromImage(copy);
+        using var read=texture.GetImage()!;
+        read.SetPixel(0,1,Colors.White);
+        using var readAgain=texture.GetImage()!;
+        Check(readAgain.GetPixel(0,1)==image.GetPixel(0,0),"texture image is an isolated copy");
+        using var luma=Image.CreateEmpty(1,1,false,Image.Format.La8);
+        luma.SetPixel(0,0,Color.Color8(5,64,23,128));
+        Check(luma.GetPixel(0,0)==Color.Color8(64,64,64,128),"LA8 uses HSV value and alpha");
+        using var grayTexture=ImageTexture.CreateFromImage(luma);
+        using var grayImage=grayTexture.GetImage()!;
+        Check(grayImage.GetFormat()==Image.Format.La8&&grayImage.GetPixel(0,0)==luma.GetPixel(0,0),"texture snapshot preserves LA8 encoding");
+        Console.WriteLine("PASS pixel reads, writes, copy, flip and CPU texture snapshots");
+    }
+}

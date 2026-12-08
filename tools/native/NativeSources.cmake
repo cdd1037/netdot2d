@@ -1,6 +1,4 @@
-# Pinned vendor sources for Godot 4.8 RC 2. This file is read directly by CMake.
-# To review a Godot upgrade, run check-godot-vendor.py; --update regenerates the lists.
-# Review build flags and licenses separately when changing the pinned Godot version.
+# Sources selected from the pinned upstream archives in NativePins.cmake.
 
 set(NETDOT2D_ZLIB_SOURCES
   adler32.c
@@ -124,21 +122,23 @@ set(NETDOT2D_HARFBUZZ_SOURCES
 )
 
 set(NETDOT2D_BROTLI_SOURCES
-  common/constants.c
-  common/context.c
-  common/dictionary.c
-  common/platform.c
-  common/shared_dictionary.c
-  common/transform.c
-  dec/bit_reader.c
-  dec/decode.c
-  dec/huffman.c
-  dec/prefix.c
-  dec/state.c
-  dec/static_init.c
+  c/common/constants.c
+  c/common/context.c
+  c/common/dictionary.c
+  c/common/platform.c
+  c/common/shared_dictionary.c
+  c/common/transform.c
+  c/dec/bit_reader.c
+  c/dec/decode.c
+  c/dec/huffman.c
+  c/dec/prefix.c
+  c/dec/state.c
+  c/dec/static_init.c
 )
 
 set(NETDOT2D_JPEG_COMMON_SOURCES
+  jclhuff.c
+  jdlhuff.c
   jaricom.c
   jcapimin.c
   jcarith.c
@@ -174,6 +174,10 @@ set(NETDOT2D_JPEG_COMMON_SOURCES
 )
 
 set(NETDOT2D_JPEG_DEPTH_SOURCES
+  jcdiffct.c
+  jclossls.c
+  jddiffct.c
+  jdlossls.c
   jcapistd.c
   jccoefct.c
   jccolor.c
@@ -363,4 +367,22 @@ set(NETDOT2D_THORVG_SOURCES
   src/renderer/cpu_engine/tvgSwShape.cpp
   src/renderer/cpu_engine/tvgSwStroke.cpp
   src/renderer/cpu_engine/tvgSwUtil.cpp
+)
+
+set(NETDOT2D_JPEG_16_SOURCES
+  jcapistd.c
+  jccolor.c
+  jcdiffct.c
+  jclossls.c
+  jcmainct.c
+  jcprepct.c
+  jcsample.c
+  jdapistd.c
+  jdcolor.c
+  jddiffct.c
+  jdlossls.c
+  jdmainct.c
+  jdpostct.c
+  jdsample.c
+  jutils.c
 )

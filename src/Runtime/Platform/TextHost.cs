@@ -27,15 +27,23 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
     public (Font Theme,Font Resource) BindProjectFont(ProjectFontRecord record)
     {
         static bool ValidPath(string p)=>p.StartsWith("res://",StringComparison.Ordinal)&&p.Length>6;
+        // The standalone exporter has no editor metrics. Legacy packs may still supply Godot's logical metrics.
+        bool useNativeMetrics=record.Ascent.Length==0&&record.Descent.Length==0;
         if(!ValidPath(record.ResourcePath)||!ValidPath(record.BasePath)||
             record.Variation==(record.ResourcePath==record.BasePath)||
-            record.Ascent.Length!=123||record.Descent.Length!=123||
+            (!useNativeMetrics&&(record.Ascent.Length!=123||record.Descent.Length!=123))||
             record.Ascent.Concat(record.Descent).Any(v=>!float.IsFinite(v)||v<0||v>2048))
             throw new InvalidDataException("invalid project font metadata");
         var native=OpenFont(record.Asset,16);
         _project=record;
-        (float,float) Metrics(int size)=>size is >=6 and <=128?(record.Ascent[size-6],record.Descent[size-6])
-            :throw new ArgumentOutOfRangeException(nameof(size),"project font supports sizes 6–128");
+        (float,float) Metrics(int size)
+        {
+            if(size is <6 or >128)throw new ArgumentOutOfRangeException(nameof(size),"project font supports sizes 6–128");
+            if(!useNativeMetrics)return (record.Ascent[size-6],record.Descent[size-6]);
+            Size(native,size);
+            FontNative.s2_font_metrics(native,out int asc,out int desc);
+            return (asc,desc);
+        }
         _projectFace=CreateFace(record.BasePath,native,Metrics);
         // Godot loads the theme font bypassing the path cache, but both share the same TTF bytes.
         _projectFont=record.Variation?new FontVariation(record.ResourcePath,_projectFace):CreateFace(record.BasePath,native,Metrics);

@@ -1,0 +1,17 @@
+using Godot;
+
+public partial class SourceEntryProbe : Control
+{
+    public override void _Ready()
+    {
+        var scroll=GetNode<ScrollContainer>("Scroll");
+        var dialog=GetNode<FileDialog>("Folder");
+        var tile=GetNode<TextureRect>("Tile");
+        using var packed=tile.Texture!.GetImage();
+        using var named=GD.Load<Texture2D>("res://tile.png")!.GetImage();
+        if(packed is null||named is null||packed.GetPixel(0,0)!=Colors.Red||named.GetPixel(1,1)!=Colors.White)
+            throw new System.InvalidOperationException("missing CPU pixels for imported or named texture");
+        GD.Print($"ENTRY {scroll.FollowFocus}/{scroll.GetHScrollBar().CustomStep}/{scroll.GetVScrollBar().CustomStep} {dialog.Title}/{dialog.FileMode}/{dialog.Access}/{dialog.UseNativeDialog}/{dialog.Filters[0]}");
+        GD.Print($"ENTRY offset {scroll.ScrollHorizontal}/{scroll.ScrollVertical}");
+    }
+}

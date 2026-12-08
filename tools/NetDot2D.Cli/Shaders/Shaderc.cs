@@ -29,7 +29,7 @@ internal sealed unsafe class Shaderc : IDisposable
             foreach (var name in names)
                 if (NativeLibrary.TryLoad(name, typeof(Shaderc).Assembly, null, out _library)) break;
         }
-        if (_library == 0) throw new ToolException("shaderc shared library not found. Install it or set NETDOT2D_SHADERC to its path.");
+        if (_library == 0) throw new ToolException("Compiling shader source requires shaderc. Install its shared library or set NETDOT2D_SHADERC to its path.");
 
         try
         {

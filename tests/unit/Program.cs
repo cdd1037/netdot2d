@@ -25,6 +25,7 @@ internal static partial class UnitChecks
         FrameWaiters();
         DialogModality();
         LocalAndNativeDialogPaths();
+        ConfigurationAndPixels();
     }
 
     static void Near(Vector2 actual,Vector2 expected,string what)=>

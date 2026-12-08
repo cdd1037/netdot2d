@@ -1,0 +1,23 @@
+using Godot;
+
+public partial class SourceThemeProbe : Control
+{
+    public override void _Ready()
+    {
+        var frame = GetNode<PanelContainer>("Frame");
+        var box = (StyleBoxFlat)frame.GetThemeStylebox("panel");
+        var picture = GetNode<Panel>("Picture");
+        var texture = (StyleBoxTexture)picture.GetThemeStylebox("panel");
+        var label = GetNode<Label>("Caption");
+        var projectLabel = GetNode<Label>("ProjectCaption");
+        var check = GetNode<CheckBox>("Check");
+        GD.Print($"THEME scope {frame.GetThemeConstant("local_marker")}/{frame.GetThemeConstant("near_marker")}/{picture.GetThemeConstant("project_marker")}");
+        GD.Print($"THEME flat {box.GetMargin(Side.Left)}/{box.BorderWidthLeft}/{box.BgColor.G}");
+        GD.Print($"THEME texture {texture.RegionRect.Size.X}/{texture.GetTextureMargin(Side.Right)}/{(int)texture.AxisStretchHorizontal}");
+        GD.Print($"THEME caption {label.GetThemeFontSize("font_size")}/{label.GetThemeConstant("line_spacing")}/{label.GetThemeColor("font_color").G}/{label.GetThemeFont("font").ResourcePath}");
+        GD.Print($"THEME project font {projectLabel.GetThemeFontSize("font_size")}/{projectLabel.GetThemeColor("font_color").R}");
+        GD.Print($"THEME overrides {check.GetThemeIcon("checked")?.GetWidth()}/{check.GetThemeStylebox("disabled").GetMargin(Side.Left)}/{check.GetThemeConstant("marker")}/{check.GetThemeFont("font").ResourcePath}");
+        check.RemoveThemeConstantOverride("marker");
+        GD.Print($"THEME type fallback {check.GetThemeConstant("marker")}");
+    }
+}

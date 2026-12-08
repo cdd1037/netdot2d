@@ -20,6 +20,10 @@ public record struct Vector2(float X, float Y)
     public static Vector2 operator -(Vector2 a)=>new(-a.X,-a.Y);
     public static explicit operator Vector2I(Vector2 a)=>new((int)a.X,(int)a.Y);
     public readonly Vector2 Max(Vector2 other)=>new(MathF.Max(X,other.X),MathF.Max(Y,other.Y));
+    public readonly Vector2 Min(Vector2 other)=>new(MathF.Min(X,other.X),MathF.Min(Y,other.Y));
+    public readonly Vector2 Clamp(Vector2 min,Vector2 max)=>new(Math.Clamp(X,min.X,max.X),Math.Clamp(Y,min.Y,max.Y));
+    public readonly Vector2 Round()=>new(Mathf.Round(X),Mathf.Round(Y));
+    public readonly float Length()=>MathF.Sqrt(X*X+Y*Y);
     public readonly Vector2 Floor()=>new(MathF.Floor(X),MathF.Floor(Y));
     public readonly Vector2 Ceil()=>new(MathF.Ceiling(X),MathF.Ceiling(Y));
     public readonly Vector2 Abs()=>new(MathF.Abs(X),MathF.Abs(Y));
@@ -47,6 +51,18 @@ public static partial class Mathf
     public static float Max(float a,float b)=>MathF.Max(a,b);
     public static double Max(double a,double b)=>Math.Max(a,b);
     public static int Max(int a,int b)=>Math.Max(a,b);
+    public static int Min(int a,int b)=>Math.Min(a,b);
+    public static float Min(float a,float b)=>MathF.Min(a,b);
+    public static double Min(double a,double b)=>Math.Min(a,b);
+    public static float Abs(float value)=>MathF.Abs(value);
+    public static double Abs(double value)=>Math.Abs(value);
+    public static int Abs(int value)=>Math.Abs(value);
+    public static float Floor(float value)=>MathF.Floor(value);
+    public static double Floor(double value)=>Math.Floor(value);
+    public static float Ceil(float value)=>MathF.Ceiling(value);
+    public static double Ceil(double value)=>Math.Ceiling(value);
+    public static float Round(float value)=>MathF.Round(value,MidpointRounding.AwayFromZero);
+    public static double Round(double value)=>Math.Round(value,MidpointRounding.AwayFromZero);
     public static int RoundToInt(double value)=>(int)Math.Round(value,MidpointRounding.AwayFromZero);
     public static bool IsZeroApprox(float value)=>MathF.Abs(value)<1e-5f;
     public static bool IsEqualApprox(float a,float b)=>a==b||MathF.Abs(a-b)<MathF.Max(1e-5f,MathF.Abs(a)*1e-5f);
@@ -312,6 +328,7 @@ public class Node:GodotObject
     public virtual void _EnterTree(){}
     public virtual void _Ready(){}
     public virtual void _ExitTree(){}
+    public double GetProcessDeltaTime()=>Engine.ProcessDelta;
     public virtual void _Process(double delta){}
     public virtual void _PhysicsProcess(double delta){}
     public virtual void _Input(InputEvent @event){}
@@ -434,6 +451,7 @@ public class Texture2D(string asset,int width,int height,string resourcePath="")
     public virtual int GetWidth()=>width;
     public virtual int GetHeight()=>height;
     public virtual Image.Format GetFormat()=>Image.Format.Rgba8;
+    public virtual Image? GetImage()=>null;
     public void DrawRectRegion(Rid canvasItem,Rect2 rect,Rect2 srcRect,Color? modulate=null,bool transpose=false,bool clipUv=true)
     {
         if(transpose)throw new NotSupportedException("transposed Texture2D.DrawRectRegion");

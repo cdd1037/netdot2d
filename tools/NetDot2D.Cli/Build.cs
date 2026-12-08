@@ -7,7 +7,7 @@ internal sealed partial class Workspace
     private static void RequireLinux(string operation)
     {
         if (!OperatingSystem.IsLinux())
-            throw new UsageException($"{operation} currently requires Linux. Use check unit, check list, or export on other platforms.");
+            throw new UsageException($"{operation} currently requires Linux. Use check unit, check list, or export-source on other platforms.");
     }
 
     private enum Profile { Full, Silent, Core }
@@ -20,12 +20,44 @@ internal sealed partial class Workspace
 
     public async Task<int> BuildCommand(string[] args)
     {
-        if (args.Length > 3) throw new UsageException("Usage: build [full|silent|core] [OUTPUT|-] [aot|jit]");
-        await Build(args.ElementAtOrDefault(0) ?? "full", args.ElementAtOrDefault(1), args.ElementAtOrDefault(2) ?? "aot");
+        int i = Array.FindIndex(args, a => a.StartsWith("--", StringComparison.Ordinal));
+        if (i < 0) i = args.Length;
+        if (i > 3) throw new UsageException("Usage: build [full|silent|core] [OUTPUT|-] [aot|jit] [--engine-only | --pack DIR | --project DIR --scene SCENE] [--game-project FILE] [-- EXTRA ...]");
+        var leading = args[..i];
+        string? project = null, entry = null, game = null, exported = null;
+        bool engineOnly = false;
+        while (i < args.Length && args[i] != "--")
+        {
+            string option = args[i++];
+            if ((option is "--engine-only" or "--without-game") && !engineOnly) { engineOnly = true; continue; }
+            if (i == args.Length || args[i].StartsWith("--", StringComparison.Ordinal))
+                throw new UsageException($"Expected a value after {option}.");
+            string value = args[i++];
+            switch (option)
+            {
+                case "--project" when project is null: project = Path.GetFullPath(value); break;
+                case "--scene" when entry is null: entry = value; break;
+                case "--game-project" when game is null: game = Path.GetFullPath(value); break;
+                case "--pack" when exported is null: exported = Path.GetFullPath(value); break;
+                default: throw new UsageException($"Unknown or duplicate option: {option}");
+            }
+        }
+        var extra = i < args.Length ? args[(i + 1)..] : [];
+        if (engineOnly && (project is not null || entry is not null || game is not null || exported is not null || extra.Length != 0))
+            throw new UsageException("--without-game cannot be combined with game inputs.");
+        if (exported is not null && (project is not null || entry is not null || extra.Length != 0))
+            throw new UsageException("--pack consumes an existing export; no source export options are needed.");
+        if (project is not null && entry is null) throw new UsageException("Specify --scene for an external project.");
+        if (game is not null && !File.Exists(game)) throw new UsageException($"Game project not found: {game}");
+        if (exported is not null && (!File.Exists(Path.Combine(exported,"Bindings.g.cs")) || !File.Exists(Path.Combine(exported,"scene.json"))))
+            throw new UsageException("--pack needs the export directory with scene.json and Bindings.g.cs.");
+        await Build(leading.ElementAtOrDefault(0) ?? "full",leading.ElementAtOrDefault(1),leading.ElementAtOrDefault(2) ?? "aot",
+            project,entry,game,extra,exported,engineOnly);
         return 0;
     }
 
-    private async Task<string> Build(string name, string? output, string mode)
+    private async Task<string> Build(string name, string? output, string mode, string? project = null,
+        string? entry = null, string? game = null, string[]? extra = null, string? exported = null, bool engineOnly = false)
     {
         RequireLinux("Native publishing");
         var profile = name switch
@@ -34,66 +66,86 @@ internal sealed partial class Workspace
             _ => throw new UsageException("The build profile must be full, silent or core.")
         };
         if (mode is not ("aot" or "jit")) throw new UsageException("The build mode must be aot or jit.");
-        var cache = Repo($".netdot2d-cache/{name}");
-        var defaultOutput = mode == "jit" ? Path.Combine(cache, "run") : Repo($"dist/{name}");
-        var destination = output is null or "" or "-" ? defaultOutput : Path.GetFullPath(output);
-        if (mode != "jit" || destination != defaultOutput) RequireEmpty(destination);
-        var external = mode == "aot" ? Setting("NETDOT2D_BUILD_WORKSPACE") : null;
-        var owned = mode == "aot" && external is null ? Directory.CreateTempSubdirectory("netdot2d-").FullName : null;
-        var work = mode == "jit" ? cache : owned ?? Path.GetFullPath(external!);
-        string? scan = null;
+        bool aot = mode == "aot", defaultOutput = output is null or "" or "-";
+        var flavor = engineOnly ? $"engine/{name}" : name;
+        var cache = Repo($".netdot2d-cache/{flavor}");
+        bool replaceCache = !aot && defaultOutput;
+        var destination = defaultOutput ? (aot ? Repo($"dist/{flavor}") : Path.Combine(cache,"run"))
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(output!));
+        if (!replaceCache) RequireEmpty(destination);
+        var parent = Path.GetDirectoryName(destination) ?? throw new UsageException("Choose an output below a filesystem root.");
+        var external = aot ? Setting("NETDOT2D_BUILD_WORKSPACE") : null;
+        var owned = aot && external is null ? Directory.CreateTempSubdirectory("netdot2d-").FullName : null;
+        var work = aot ? owned ?? Path.GetFullPath(external!) : cache;
+        var stage = Path.Combine(parent,$".netdot2d-publish.{Guid.NewGuid():N}");
         try
         {
             if (external is not null) RequireEmpty(work);
-            var project = Path.Combine(work, "GodotDemo");
-            var pack = Path.Combine(work, "pack");
             Directory.CreateDirectory(work);
-            scan = Path.Combine(work, $"scan.{Guid.NewGuid():N}");
-            await Sync(Repo("samples"), project);
-            await Sync(Repo("src/Contract"), Path.Combine(work, "src", "Contract"));
-            await Export(project, $"res://scenes/{ProfileScene(profile)}.tscn", scan, []);
-            Shaders(scan);
-            await Sync(scan, pack);
-            var audio = profile == Profile.Full;
-            var text = profile != Profile.Core;
-            var modeDeps = Setting("NETDOT2D_NATIVE_DEPS") ?? "static";
-            var sdl = Required(audio ? "SDL_BUILD_AUDIO" : "SDL_BUILD_SILENT");
-            var features = new HashSet<string>(StringComparer.Ordinal);
-            if (audio) features.Add("audio");
-            if (text) features.Add("text");
-            foreach (var kind in new[] { "mp3", "jpeg", "webp", "svg" })
-                if (Flag(kind)) features.Add(kind);
-            await Bridge(sdl, destination, features, modeDeps, Path.Combine(cache, "bridge"));
-            var licenses = Path.Combine(scan, "licenses");
-            Directory.CreateDirectory(licenses);
-            CollectLicenses(licenses, features, modeDeps == "static");
-            await Sync(licenses, Path.Combine(destination, "licenses"));
+            var pack = engineOnly ? null : exported ?? Path.Combine(work,"pack");
+            var stagedPack = Path.Combine(stage,"pack");
+            bool audio = profile == Profile.Full, text = profile != Profile.Core;
+            var flags = new HashSet<string>(StringComparer.Ordinal);
+            if (audio) flags.Add("audio");
+            if (text) flags.Add("text");
+            foreach (var kind in new[]{"mp3","jpeg","webp","svg"}) if (Flag(kind)) flags.Add(kind);
+            await Bridge(Required(audio?"SDL_BUILD_AUDIO":"SDL_BUILD_SILENT"),stage,flags,
+                Setting("NETDOT2D_NATIVE_DEPS") ?? "static",Path.Combine(cache,"bridge"));
+
+            bool copyPrograms = true;
+            if (pack is not null && exported is null)
+            {
+                if (!aot && Directory.Exists(pack)) Directory.Delete(pack,true);
+                ExportSource(project ?? Repo("samples"),entry ?? $"res://scenes/{ProfileScene(profile)}.tscn",pack,
+                    ["--bridge",Path.Combine(stage,"libnetdot2d.so"), ..extra ?? []]);
+                Shaders(pack);
+            }
+            else if (pack is not null && (Directory.Exists(Path.Combine(pack,"shader-source")) || !Directory.Exists(Path.Combine(pack,"programs"))))
+            {
+                Shaders(pack,Path.Combine(stagedPack,"programs"));
+                copyPrograms = false;
+            }
             var rid = RuntimeInformation.ProcessArchitecture switch
             {
-                Architecture.X64 => "linux-x64",
-                Architecture.Arm64 => "linux-arm64",
+                Architecture.X64 => "linux-x64", Architecture.Arm64 => "linux-arm64",
                 _ => throw new UsageException("Native publishing supports x64 and arm64 Linux hosts.")
             };
-            string[] common = [Repo("src/Runtime"), "-c", "Release", "-m:1", "-p:UseSharedCompilation=false",
-                $"-p:NetDot2DPack={pack}", $"-p:NetDot2DText={text}", $"-p:NetDot2DAudio={audio}"];
-            var publish = Path.Combine(work, "runtime");
-            var aot = mode == "aot";
-            await Run(Dotnet, ["publish", ..common, "-r", rid, "--self-contained", aot ? "true" : "false",
-                $"-p:PublishAot={aot}", "-p:OptimizationPreference=Speed",
-                "--artifacts-path", Path.Combine(work, "artifacts"), "-o", publish]);
+            var publish = Path.Combine(stage,".managed-publish");
+            await Run(Dotnet,["publish",Repo("src/Runtime"),"-c","Release","-m:1","-p:UseSharedCompilation=false",
+                $"-p:NetDot2DText={text}",$"-p:NetDot2DAudio={audio}",
+                ..(pack is null?Array.Empty<string>():[$"-p:NetDot2DPack={pack}"]),
+                ..(game is null?Array.Empty<string>():[$"-p:NetDot2DGameProject={game}"]),
+                "-r",rid,"--self-contained",aot?"true":"false",$"-p:PublishAot={aot}","-p:OptimizationPreference=Speed",
+                "--artifacts-path",Path.Combine(work,"artifacts"),"-o",publish]);
             if (!aot)
                 foreach (var file in Directory.EnumerateFiles(publish))
-                    if (Path.GetExtension(file) is ".dll" or ".json")
-                        File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
-            File.Copy(Path.Combine(publish, "NetDot2D.Runtime"), Path.Combine(destination, "netdot2d"), overwrite: true);
-            await Sync(pack, Path.Combine(destination, "pack"), "scene.json", "programs", "textures", "audio", "fonts");
-            Console.WriteLine($"Published {name} {mode}: {destination}");
+                    if (Path.GetExtension(file) is ".dll" or ".json") File.Move(file,Path.Combine(stage,Path.GetFileName(file)));
+            File.Move(Path.Combine(publish,"NetDot2D.Runtime"),Path.Combine(stage,"netdot2d"));
+            Directory.Delete(publish,true);
+            if (pack is not null) CopyRuntimePack(pack,stagedPack,copyPrograms);
+            if (!replaceCache) RequireEmpty(destination);
+            if (Directory.Exists(destination)) Directory.Delete(destination,replaceCache);
+            Directory.Move(stage,destination);
+            Console.WriteLine($"Published {(engineOnly?"engine ":"")}{name} {mode}: {destination}");
             return destination;
         }
         finally
         {
-            if (scan is not null && Directory.Exists(scan)) Directory.Delete(scan, true);
-            if (owned is not null && Directory.Exists(owned)) Directory.Delete(owned, true);
+            if (Directory.Exists(stage)) Directory.Delete(stage,true);
+            if (owned is not null && Directory.Exists(owned)) Directory.Delete(owned,true);
+        }
+    }
+
+    private static void CopyRuntimePack(string pack, string target, bool copyPrograms)
+    {
+        Directory.CreateDirectory(target);
+        File.Copy(Path.Combine(pack,"scene.json"),Path.Combine(target,"scene.json"));
+        foreach (var group in copyPrograms ? new[]{"programs","textures","audio","fonts"} : ["textures","audio","fonts"])
+        {
+            var source = Path.Combine(pack,group);
+            if (!Directory.Exists(source)) continue;
+            var directory = Directory.CreateDirectory(Path.Combine(target,group)).FullName;
+            foreach (var file in Directory.EnumerateFiles(source)) File.Copy(file,Path.Combine(directory,Path.GetFileName(file)));
         }
     }
 
@@ -103,32 +155,4 @@ internal sealed partial class Workspace
         _ => throw new UsageException($"NETDOT2D_{kind.ToUpperInvariant()} must be ON or OFF.")
     };
 
-    private static string PngSource() => Path.GetFullPath(Setting("LIBPNG_SRC") ?? Path.Combine(Required("NETDOT2D_GODOT_SRC"), "thirdparty", "libpng"));
-
-    private void CollectLicenses(string directory, HashSet<string> features, bool statically)
-    {
-        void Copy(string from, string to) => File.Copy(from, Path.Combine(directory, to));
-        void Vendor(string from, string to) => Copy(Path.Combine(Required("NETDOT2D_GODOT_SRC"), "thirdparty", from), to);
-        Copy(Path.Combine(Required("SDL_SRC"), "LICENSE.txt"), "SDL3.txt");
-        Copy(Path.Combine(PngSource(), "LICENSE"), "libpng.txt");
-        if (statically)
-        {
-            Vendor("zlib/LICENSE", "zlib.txt");
-            if (features.Contains("text"))
-            {
-                Vendor("harfbuzz/COPYING", "harfbuzz.txt");
-                Vendor("freetype/FTL.TXT", "freetype.txt");
-                Vendor("brotli/LICENSE", "brotli.txt");
-            }
-            if (features.Contains("jpeg"))
-            {
-                Vendor("libjpeg-turbo/LICENSE.md", "libjpeg-turbo.txt");
-                Vendor("libjpeg-turbo/README.ijg", "libjpeg-ijg.txt");
-            }
-            if (features.Contains("webp")) Vendor("libwebp/COPYING", "libwebp.txt");
-        }
-        if (features.Contains("svg")) Vendor("thorvg/LICENSE", "thorvg.txt");
-        if (features.Contains("audio") && features.Contains("mp3"))
-            Copy(Repo("src/native/vendor/dr_mp3-LICENSE.txt"), "dr_mp3-LICENSE.txt");
-    }
 }

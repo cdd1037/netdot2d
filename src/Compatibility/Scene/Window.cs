@@ -4,6 +4,10 @@ public readonly record struct Rect2I(Vector2I Position,Vector2I Size)
 {
     public Rect2I(int x,int y,int w,int h):this(new(x,y),new(w,h)){}
     public Vector2I End=>Position+Size;
+    public Vector2I GetCenter()=>Position+Size/2;
+    public bool HasArea()=>Size.X>0&&Size.Y>0;
+    public bool HasPoint(Vector2I point)=>point.X>=Position.X&&point.Y>=Position.Y&&point.X<End.X&&point.Y<End.Y;
+    public static implicit operator Rect2(Rect2I r)=>new(r.Position,r.Size);
 }
 
 public interface IWindowBackend

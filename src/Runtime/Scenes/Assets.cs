@@ -8,14 +8,14 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class Assets(nint host,string directory) : IDisposable
 {
-    private readonly Dictionary<string,(nint Handle,Texture2D Texture)> _textures=[];
+    private readonly Dictionary<string,(nint Handle,PackedTexture Texture)> _textures=[];
     private readonly Dictionary<string,Texture2D> _namedTextures=new(StringComparer.Ordinal);
     public Texture2D? LoadNamed(IReadOnlyDictionary<string,string>? index,string path)
     {
         if(!TryFindNamed(path,index,_overlayTextureNames,out var key))return null;
         if(_namedTextures.TryGetValue(path,out var cached))return cached;
-        var texture=Load(key)??throw new InvalidDataException($"missing texture asset for {path}");
-        var named=new Texture2D(texture.Asset,texture.GetWidth(),texture.GetHeight(),path);
+        Load(key);
+        var named=_textures[key].Texture.Named(path);
         _namedTextures.Add(path,named);
         return named;
     }
@@ -26,16 +26,41 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         if(!IsTextureKey(key))throw new InvalidDataException("invalid texture key");
         if(!_textures.TryGetValue(key,out var t))
         {
-            byte[] data=File.ReadAllBytes(_overlayTextureFiles.GetValueOrDefault(key)??Path.Combine(directory,"textures",key));
-            if(data.Length<8)throw new InvalidDataException("bad RGBA header");
-            int w=BinaryPrimitives.ReadInt32LittleEndian(data),h=BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(4));
-            if(w is <1 or >4096 || h is <1 or >4096 || data.Length!=8+4*w*h)
-                throw new InvalidDataException("invalid RGBA length");
-            t=(CreateTexture(w,h,data.AsSpan(8)),new(key,w,h));
+            var file=_overlayTextureFiles.GetValueOrDefault(key)??Path.Combine(directory,"textures",key);
+            var data=ReadTextureData(file,out int w,out int h);
+            t=(CreateTexture(w,h,data),new(key,w,h,file));
             _textures.Add(key,t);
         }
         return t.Texture;
     }
+    private static byte[] ReadTextureData(string path,out int width,out int height)
+    {
+        using var file=File.OpenRead(path);
+        if(file.Length is <8 or >8+4L*4096*4096)throw new InvalidDataException("bad RGBA length");
+        Span<byte> header=stackalloc byte[8];
+        file.ReadExactly(header);
+        width=BinaryPrimitives.ReadInt32LittleEndian(header);height=BinaryPrimitives.ReadInt32LittleEndian(header[4..]);
+        if(width is <1 or >4096 || height is <1 or >4096 || file.Length!=8+4L*width*height)
+            throw new InvalidDataException("invalid RGBA dimensions");
+        byte[] data=new byte[file.Length-8];
+        file.ReadExactly(data);
+        return data;
+    }
+
+    // Read the original packed pixels only on explicit GetImage; no permanent CPU copy or GPU readback.
+    private sealed class PackedTexture(string key,int width,int height,string path,string resourcePath=""):
+        Texture2D(key,width,height,resourcePath)
+    {
+        public PackedTexture Named(string name)=>new(Asset,GetWidth(),GetHeight(),path,name);
+        public override Image? GetImage()
+        {
+            if(Disposed)return null;
+            var rgba=ReadTextureData(path,out int w,out int h);
+            if(w!=GetWidth()||h!=GetHeight())throw new InvalidDataException("packed texture changed dimensions");
+            return Image.CreateFromData(w,h,false,Image.Format.Rgba8,rgba);
+        }
+    }
+
     public nint CreateTexture(int w,int h,ReadOnlySpan<byte> rgba)
     {
         fixed(byte* p=rgba)

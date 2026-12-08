@@ -91,7 +91,7 @@ internal sealed unsafe partial class PlayerHost
         }
         if(record.Image is {} i&&control is TextureRect image)
         {
-            if(i.Expand is <0 or >1||i.Stretch is <0 or 1 or >6)throw new InvalidDataException("unsupported texture mode");
+            if(i.Expand is <0 or >1||i.Stretch is <0 or >6)throw new InvalidDataException("unsupported texture mode");
             image.Texture=_assets.Load(i.Asset);image.ExpandMode=(TextureRect.ExpandModeEnum)i.Expand;
             image.StretchMode=(TextureRect.StretchModeEnum)i.Stretch;image.FlipH=i.FlipH;image.FlipV=i.FlipV;
         }
@@ -199,6 +199,22 @@ internal sealed unsafe partial class PlayerHost
             WriteAffine(surface,affine);
             if(viewTexture is null)DrawAffine(p,control,texture==0?_white:texture,rect,paint,affine);
             else SubmitTexture(p,control,viewTexture,source,clipUv,rect,paint,affine);
+        }
+        void PaintRepeated(Texture2D texture,Texture2D? overlay,Vector2 sourceSize,bool flipH,bool flipV)
+        {
+            if(sourceSize.X<=0||sourceSize.Y<=0)return;
+            int nx=(int)MathF.Ceiling(size.X/sourceSize.X),ny=(int)MathF.Ceiling(size.Y/sourceSize.Y);
+            if(nx<=0||ny<=0||(long)nx*ny>65536)return;
+            for(int iy=0;iy<ny;iy++)for(int ix=0;ix<nx;ix++)
+            {
+                var pos=new Vector2(ix*sourceSize.X,iy*sourceSize.Y);
+                var tile=new Vector2(MathF.Min(sourceSize.X,size.X-pos.X),MathF.Min(sourceSize.Y,size.Y-pos.Y));
+                var source=new Rect2(new(flipH?sourceSize.X-tile.X:0,flipV?sourceSize.Y-tile.Y:0),tile);
+                float x=pos.X+(flipH?tile.X:0),y=pos.Y+(flipV?tile.Y:0);
+                float w=flipH?-tile.X:tile.X,h=flipV?-tile.Y:tile.Y;
+                Rect(x,y,w,h,Colors.White,viewTexture:texture,source:source);
+                if(overlay is not null)Rect(x,y,w,h,Colors.White,viewTexture:overlay,source:source);
+            }
         }
         void PaintBox(StyleBox box,Rect2 destination)
         {
@@ -314,6 +330,8 @@ internal sealed unsafe partial class PlayerHost
                 else Rect(0,0,size.X,size.Y,panel.Background);
                 break;
             case TextureRect {Texture:{} tex} image:
+                if(image.StretchMode==TextureRect.StretchModeEnum.Tile)
+                {PaintRepeated(tex,null,tex.GetSize(),image.FlipH,image.FlipV);break;}
                 float w=size.X,h=size.Y,x=0,y=0;
                 switch(image.StretchMode)
                 {
@@ -349,15 +367,7 @@ internal sealed unsafe partial class PlayerHost
                     switch(picture.StretchMode)
                     {
                         case TextureButton.StretchModeEnum.Tile:
-                            int nx=(int)MathF.Ceiling(size.X/imageSize.X),ny=(int)MathF.Ceiling(size.Y/imageSize.Y);
-                            if(nx>0&&ny>0&&(long)nx*ny<=65536)
-                                for(int iy=0;iy<ny;iy++)for(int ix=0;ix<nx;ix++)
-                                {
-                                    var pos=new Vector2(imageSize.X*ix,imageSize.Y*iy);
-                                    var tile=new Vector2(MathF.Min(imageSize.X,size.X-pos.X),MathF.Min(imageSize.Y,size.Y-pos.Y));
-                                    var source=new Rect2(new Vector2(picture.FlipH?imageSize.X-tile.X:0,picture.FlipV?imageSize.Y-tile.Y:0),tile);
-                                    PaintTile(draw,pos,tile,source);PaintTile(overlay,pos,tile,source);
-                                }
+                            PaintRepeated(reference,draw is null?null:overlay,imageSize,picture.FlipH,picture.FlipV);
                             break;
                         case TextureButton.StretchModeEnum.Scale:extent=size;break;
                         case TextureButton.StretchModeEnum.KeepCentered:start=(size-imageSize)/2;break;

@@ -26,12 +26,13 @@ esac
 w="$(mktemp -d)"
 echo "$scene evidence: $w"
 check_stage "$w"
-check_prepare_author "$w/GodotDemo" "$w/import.log"
-check_export "$w/GodotDemo" 25 "res://scenes/$scene.tscn" "$w/pack"
+project="$w/GodotDemo"
+check_prepare_author "$project" "$w/import.log"
+check_export "$project" 25 "res://scenes/$scene.tscn" "$w/pack"
 check_compile_pack "$w/pack"
 if [[ "$tag" == TILE ]]; then
-    sed 's/^tile_size = /tile_shape = 1\ntile_size = /' "$w/GodotDemo/scenes/TileMain.tscn" >"$w/GodotDemo/Unsupported.tscn"
-    if timeout 25 "$GODOT" --headless --path "$w/GodotDemo" res://export/Export.tscn -- res://Unsupported.tscn "$w/unsupported" >"$w/unsupported.log" 2>&1; then
+    sed 's/^tile_size = /tile_shape = 1\ntile_size = /' "$project/scenes/TileMain.tscn" >"$project/Unsupported.tscn"
+    if check_export "$project" 25 res://Unsupported.tscn "$w/unsupported" >"$w/unsupported.log" 2>&1; then
         echo "Expected the isometric fixture to be rejected" >&2; exit 1
     fi
     grep 'only orthogonal TileSet grids are supported' "$w/unsupported.log"
@@ -51,7 +52,7 @@ if [[ "$tag" == ANIM ]]; then
     for frame in 2 12 21; do
         SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
             dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/jit-$frame.ppm" --scenes -- "$frame" >"$w/jit-$frame.log"
-        timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy --fixed-fps 60 \
+        timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy --fixed-fps 60 \
             res://scenes/CameraVerify.tscn -- "$w/official-$frame.png" "res://scenes/$scene.tscn" "$frame" >"$w/official-$frame.log" 2>&1
     done
     python3 - "$w" <<'PYTEST'
@@ -97,7 +98,7 @@ elif [[ "$tag" == MENU ]]; then
 fi
 SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/jit.ppm" "${jit_args[@]}" >"$w/jit.log"
-timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy \
+timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy \
   res://scenes/CameraVerify.tscn -- "$w/official.png" "res://scenes/$scene.tscn" "${reference_args[@]}" >"$w/official.log" 2>&1
 diff -u <(grep "^$tag " "$w/official.log") <(grep "^$tag " "$w/jit.log")
 python3 - "$w" "$tag" <<'PY'

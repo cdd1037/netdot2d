@@ -62,7 +62,6 @@ public sealed partial class Image:IDisposable
     public bool IsEmpty()=>_data.Length==0;
     public void Fill(Color color)
     {
-        static byte Channel(float f)=>(byte)Math.Clamp((int)MathF.Floor(f*255+.5f),0,255);
         byte r=Channel(color.R),g=Channel(color.G),b=Channel(color.B),a=Channel(color.A);
         if(_channels==1){Array.Fill(_data,Math.Max(r,Math.Max(g,b)));return;}
         for(int i=0;i<_data.Length;i+=_channels)
@@ -94,17 +93,27 @@ public sealed partial class Image:IDisposable
 public sealed class ImageTexture:Texture2D
 {
     private byte[] _rgba;
+    private Image.Format _format=Image.Format.Rgba8;
     public long Revision {get;private set;}
     public event Action<ImageTexture>? Released;
     public ImageTexture():base("",0,0)=>_rgba=[];
-    private ImageTexture(Image image):base("",image.GetWidth(),image.GetHeight())=>_rgba=image.CopyRgba();
+    private ImageTexture(Image image):base("",image.GetWidth(),image.GetHeight())
+    {_rgba=image.CopyRgba();_format=image.GetFormat();}
+    public override Image.Format GetFormat()=>_format;
+    public override Image? GetImage()
+    {
+        if(Disposed||_rgba.Length==0)return null;
+        var copy=Image.CreateFromData(GetWidth(),GetHeight(),false,Image.Format.Rgba8,_rgba);
+        copy.Convert(_format);
+        return copy;
+    }
     public static ImageTexture CreateFromImage(Image image)=>new(image);
     public void Update(Image image)
     {
         ObjectDisposedException.ThrowIf(Disposed,this);
         if(image.GetWidth()!=GetWidth()||image.GetHeight()!=GetHeight())
             throw new ArgumentException("Texture update must preserve dimensions");
-        _rgba=image.CopyRgba();Revision++;
+        _rgba=image.CopyRgba();_format=image.GetFormat();Revision++;
     }
     public ReadOnlySpan<byte> Pixels=>_rgba;
     public override void Dispose()

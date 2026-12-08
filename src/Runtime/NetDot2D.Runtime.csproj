@@ -3,6 +3,9 @@
  <PropertyGroup Condition="'$(NetDot2DAudio)' == 'true'"><DefineConstants>$(DefineConstants);NETDOT2D_AUDIO</DefineConstants></PropertyGroup>
  <PropertyGroup Condition="'$(NetDot2DText)' == 'true'"><DefineConstants>$(DefineConstants);NETDOT2D_TEXT</DefineConstants></PropertyGroup>
  <PropertyGroup>
+   <NetDot2DIncludeSamples Condition="'$(NetDot2DIncludeSamples)' == '' and '$(NetDot2DPack)' != '' and '$(NetDot2DGameProject)' == ''">true</NetDot2DIncludeSamples>
+   <DefineConstants Condition="'$(NetDot2DPack)' != ''">$(DefineConstants);NETDOT2D_BOUND_GAME</DefineConstants>
+   <DefineConstants Condition="'$(NetDot2DIncludeSamples)' == 'true'">$(DefineConstants);NETDOT2D_SAMPLE</DefineConstants>
    <NetDot2DNodeProfile Condition="'$(NetDot2DNodeProfile)' == ''">full</NetDot2DNodeProfile>
  </PropertyGroup>
  <ItemGroup>
@@ -14,13 +17,14 @@
    <ProjectReference Include="../Compatibility/NetDot2D.Compatibility.csproj" />
    <ProjectReference Include="$(NetDot2DGameProject)" Condition="'$(NetDot2DGameProject)' != ''" />
    <Compile Include="../Contract/Pack.cs" Link="Pack.cs" />
-   <Compile Include="../../samples/**/*.cs" Exclude="../../samples/export/**;../../samples/scripts/verification/**;../../samples/.godot/**;../../samples/obj/**;../../samples/bin/**" />
-   <Compile Include="$(NetDot2DPack)/Bindings.g.cs" />
+   <Compile Include="../../samples/**/*.cs" Condition="'$(NetDot2DIncludeSamples)' == 'true'" Exclude="../../samples/scripts/verification/**;../../samples/.godot/**;../../samples/obj/**;../../samples/bin/**" />
+   <Compile Include="$(NetDot2DPack)/Bindings.g.cs" Condition="'$(NetDot2DPack)' != ''" />
    <Compile Include="$(NetDot2DProbeSources)/*.cs" Condition="'$(NetDot2DProbeSources)' != ''" />
  </ItemGroup>
  <Target Name="CheckPack" BeforeTargets="PrepareForBuild">
-   <Error Condition="'$(NetDot2DPack)' == '' Or !Exists('$(NetDot2DPack)/Bindings.g.cs')" Text="Export the Godot demo first and pass -p:NetDot2DPack=/absolute/path."/>
-   <Error Condition="'$(NetDot2DNodeProfile)' == 'scene' and !Exists('$(NetDot2DPack)/scene.json')" Text="Scene node profile requires scene.json in NetDot2DPack."/>
+   <Error Condition="'$(NetDot2DPack)' != '' And !Exists('$(NetDot2DPack)/Bindings.g.cs')" Text="A bound game build needs Bindings.g.cs in NetDot2DPack."/>
+   <Error Condition="'$(NetDot2DPack)' == '' and ('$(NetDot2DGameProject)' != '' or '$(NetDot2DProbeSources)' != '' or '$(NetDot2DIncludeSamples)' == 'true')" Text="Game projects, probe scripts and sample code require a NetDot2DPack."/>
+   <Error Condition="'$(NetDot2DNodeProfile)' == 'scene' and ('$(NetDot2DPack)' == '' or !Exists('$(NetDot2DPack)/scene.json'))" Text="Scene node profile requires scene.json in NetDot2DPack."/>
    <Error Condition="'$(NetDot2DKeepNodes)' != '' and ('$(NetDot2DNodeProfile)' != 'scene' or !Exists('$(NetDot2DKeepNodes)'))" Text="NetDot2DKeepNodes requires scene mode and a readable keep-list file."/>
  </Target>
 </Project>

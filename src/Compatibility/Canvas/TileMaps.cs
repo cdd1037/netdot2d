@@ -4,6 +4,12 @@ public readonly record struct Vector2I(int X,int Y)
 {
     public static Vector2I Zero=>default;
     public static Vector2I One=>new(1,1);
+    public static Vector2I Up=>new(0,-1);
+    public static Vector2I Down=>new(0,1);
+    public static Vector2I Left=>new(-1,0);
+    public static Vector2I Right=>new(1,0);
+    public static implicit operator Vector2(Vector2I point)=>new(point.X,point.Y);
+    public Vector2I Min(Vector2I other)=>new(Math.Min(X,other.X),Math.Min(Y,other.Y));
     public static Vector2I operator +(Vector2I a,Vector2I b)=>new(a.X+b.X,a.Y+b.Y);
     public static Vector2I operator -(Vector2I a,Vector2I b)=>new(a.X-b.X,a.Y-b.Y);
     public static Vector2I operator /(Vector2I a,int d)=>new(a.X/d,a.Y/d);

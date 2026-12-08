@@ -1,0 +1,11 @@
+[gd_resource type="Theme" format=3]
+
+[ext_resource type="FontFile" path="res://assets/NetDot2D-CJK-Test.ttf" id="1"]
+
+[resource]
+default_font = ExtResource("1")
+default_font_size = 23
+Label/colors/font_color = Color(1, 0, 0, 1)
+Label/constants/line_spacing = 8
+Button/constants/marker = 27
+Panel/constants/project_marker = 71

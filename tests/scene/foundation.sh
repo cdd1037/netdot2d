@@ -9,8 +9,9 @@ source "$here/tests/lib/runtime.sh"
 w="$(mktemp -d)"
 echo "Foundation evidence: $w"
 check_stage "$w"
-check_prepare_author "$w/GodotDemo" "$w/import.log"
-check_export "$w/GodotDemo" 25 \
+project="$w/GodotDemo"
+check_prepare_author "$project" "$w/import.log"
+check_export "$project" 25 \
  res://scenes/FoundationMain.tscn "$w/pack" res://scenes/FoundationVisual.tscn
 check_compile_pack "$w/pack"
 check_build_bridge "$w"
@@ -19,7 +20,7 @@ dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"
 export SDL_VIDEODRIVER=offscreen
 dotnet "$dll" "$w/pack" "$w/jit.ppm" --scenes >"$w/jit.log"
-timeout 25 "$GODOT" --headless --fixed-fps 60 --path "$w/GodotDemo" res://scenes/FoundationMain.tscn >"$w/official.log" 2>&1
+timeout 25 "$GODOT" --headless --fixed-fps 60 --path "$project" res://scenes/FoundationMain.tscn >"$w/official.log" 2>&1
 diff -u <(grep '^BASE ' "$w/official.log") <(grep '^BASE ' "$w/jit.log")
 test "$(grep -c '^BASE ' "$w/jit.log")" = 13
 echo "PASS 13 traces: atlas animation with variable frame times, loop and backward one-shot, physics timer, idle tween and transform track"
@@ -34,7 +35,7 @@ pack['Nodes']=pack['Scenes']['res://scenes/FoundationVisual.tscn']
 p.write_text(json.dumps(pack))
 PY
   dotnet "$dll" "$w/pack" "$w/visual.ppm" --size=320x200 >"$w/visual.log"
-  timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy res://scenes/CameraVerify.tscn \
+  timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy res://scenes/CameraVerify.tscn \
       -- "$w/official.png" res://scenes/FoundationVisual.tscn >"$w/visual-official.log" 2>&1
   python3 - "$w" <<'PY'
 from PIL import Image,ImageChops

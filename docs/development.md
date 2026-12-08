@@ -2,19 +2,38 @@
 
 [快速开始](../README.md)列出 Linux 构建依赖，[运行时契约](runtime.md)列出可用功能和边界。下面命令从 NetDot2D 仓库根目录执行。
 
+## 独立文本导出
+
+```sh
+dotnet run --project tools/NetDot2D.Cli -- export-source samples res://scenes/Mainline.tscn ./out/export \
+  --bridge /path/to/libnetdot2d.so
+dotnet run --project tools/NetDot2D.Cli -- build full ./out/game jit --pack ./out/export
+```
+
+输出仍是 v7 包和 `Bindings.g.cs`，不用 Godot 编辑器、GodotSharp 或 `.godot/imported`。有图像时用 `native bridge` 生成的原生桥解码（`--bridge` 或 `NETDOT2D_EXPORT_BRIDGE` 指定路径）（SVG／JPEG／WebP 需要打开对应模块）。用普通纹理的默认导入行为；支持已记录的 SVG 缩放和透明边修正，遇到不兼容的压缩、通道转换或 DPITexture 会报错。
+
+支持 Godot 4 文本场景的继承、实例、序列化覆盖、常用 2D 节点及布局（含 ScrollContainer 和原生文件／目录选择 FileDialog）、源贴图、显式 TTF/OTF、PCM16 WAV／Ogg Vorbis／MP3，以及外部 `.gdshader` 的 ShaderMaterial（内嵌或 `.tres`）。识别同名 C# 脚本类和几个常见的公开 `[Export]` 字段；不用运行 C# 来取默认值，未覆盖的字段保留原初始化。暂不支持二进制场景／资源、TileMap、编辑器导入插件、场景内序列化信号连接和任意 C# 导出类型。只在 `.tscn`／`.tres` 上实现支持的子集。定向回归：`check probe SourceExport`、`check probe SourceEntry`。
+
+### Theme
+
+支持项目级 `gui/theme/custom`、控件的 `theme` 和内嵌 / 外部文本 Theme（`.tres`），沿用运行时的父控件主题和变体查找。可导出颜色、常量、字体／字号、源图标、控件覆盖，以及 `StyleBoxFlat`、`StyleBoxTexture`、`StyleBoxEmpty`。图标和 StyleBoxTexture 引用普通源图。可使用 TTF/OTF 或没有额外参数的 FontVariation；既无控件字体覆盖也无项目自定义字体时，Label/Button 带上 Godot 默认 Open Sans 作为后备，每包最多附带一份（约 63 KiB，附 OFL）。主题字体仍优先。使用独立导出的项目自定义字体时，字体度量由运行时计算。
+
+主题沿用运行时控件和样式绘制的支持范围；不支持 StyleBoxLine、自定义 StyleBox、非中性字体变形、样式盒斜切或边框混色。圆角细分与抗锯齿由运行时绘制决定。不会还原 Godot 编辑器里的完整默认皮肤或资源共享身份。
+
+定向回归：`check probe SourceTheme`；设置 `GODOT` 可额外核对官方 Godot 的主题查询结果。导出本身始终不调用 Godot。
+
 ## 构建与检查
 
 统一入口是 `dotnet run --project tools/NetDot2D.Cli -- <命令>`。例如：
 
 ```sh
-dotnet run --project tools/NetDot2D.Cli -- export samples res://scenes/Mainline.tscn ./dist/pack
-dotnet run --project tools/NetDot2D.Cli -- shaders ./dist/pack
+dotnet run --project tools/NetDot2D.Cli -- build full ./dist/game jit --project samples --scene res://scenes/Mainline.tscn
 ```
 
-`GODOT` 指向官方 Godot .NET 可执行文件；可用 `PYTHON`、`CMAKE` 指定可执行文件路径。Windows 上 Python 默认命令是 `python`，其他平台为 `python3`。Python 只用于资源同步、部分回归和可选的依赖版本校验；`shaders` 由 .NET 调用 shaderc 动态库。非系统安装可用 `NETDOT2D_SHADERC` 指向库的完整路径。
+只有官方对照测试需要设置 `GODOT`（官方 Godot .NET 可执行文件）。`CMAKE` 可指定 CMake 路径。Bash 和 Python 只用于部分测试。内置着色器直接复制预编译 SPIR-V；包里有自定义 `.gdshader` 源文件才加载 shaderc。非系统安装可用 `NETDOT2D_SHADERC` 指向动态库的完整路径。
 
-1. 在官方 Godot .NET 中编辑项目。CLI 的 `export` 在 Godot 工程内调用 `res://export/Export.tscn`，入口场景之后传入空输出目录和附加场景／命名资源。外部项目需带通用导出器和共享包定义。
-2. 用 `shaders PACK` 编译包内着色器。把 `PACK` 传给运行器的 `NetDot2DPack` 构建属性，外部游戏以 `NetDot2DGameProject` 引用适配后的 C# 项目。游戏项目可导入 `src/SourceGenerators/NetDot2D.Signals.props` 生成静态信号绑定。
+1. 可在官方 Godot .NET 中编辑项目。发布用 `build` 直接从源工程导出和编译；用 `--` 传入附加场景或命名资源。也可先单独运行 `export-source`，之后用 `build --pack` 发布。游戏工程不需要安装导出脚本。
+2. `build` 自动准备着色器。手动构建时也可用 `shaders PACK`，再将 `PACK` 传给运行器的 `NetDot2DPack` 构建属性。外部游戏可用 `--game-project FILE`，或直接设置 `NetDot2DGameProject`。游戏项目可导入 `src/SourceGenerators/NetDot2D.Signals.props` 生成静态信号绑定。
 3. `dotnet build` 用于 JIT 开发；发布 Native AOT 时使用 `dotnet publish src/Runtime -r linux-x64 -p:PublishAot=true -p:OptimizationPreference=Speed`。将运行器、匹配的 SDL／原生桥和导出包一起分发，不包含生成源码、编辑器导入缓存或调试符号。
 
 | 目的 | 入口 |
@@ -33,9 +52,24 @@ dotnet run --project tools/NetDot2D.Cli -- shaders ./dist/pack
 
 `native sdl SDL_SOURCE BUILD_DIR [audio]` 配置和编译 SDL。Linux 上使用 `native bridge SDL_BUILD OUTPUT [audio] [text] [mp3] [jpeg] [webp] [svg]` 构建并安装桥和 SDL，使用 `tools/native/CMakePresets.json` 的 `linux-release` 配置。Windows／macOS 的原生桥适配仍未开放；CMake 不会把 Linux 的驱动、库或链接参数套到其他平台。
 
-静态依赖的源码清单锁定到 Godot 4.8 RC2。日常原生构建由 CMake 直接编译，不需要 Python；编辑源码只重编受影响的对象。升级 Godot 时手动运行 `python3 tools/native/check-godot-vendor.py /path/to/godot`，核对差异后再用 `--update` 更新清单。
+原生依赖使用 `NativePins.cmake` 中的独立上游提交和 SHA-256，CMake 只下载启用的库，并缓存源码和编译结果。离线时 `NETDOT2D_NATIVE_SOURCE_ROOT` 指向含各库展开目录（如 `libpng/`、`zlib/`）的路径。升级原生依赖时可手动运行 `cmake -DSOURCE_ROOT=/path/to/sources -DARCHIVE_DIR=/path/to/archives -P tools/native/CheckNativeSources.cmake`。省略 `ARCHIVE_DIR` 时只检查源文件；正常构建已校验下载包，不调用此检查。
+
+## 依赖边界
+
+| 用途 | 需要什么 |
+| --- | --- |
+| 游戏运行（Linux，默认静态依赖配置） | 随包的 SDL3 和 `libnetdot2d.so`，以及系统 libc、Vulkan loader／驱动和窗口系统；JIT 版还需系统 .NET 10。默认的 .NET 区域和 Unicode 支持会加载系统 ICU，Vulkan 驱动也可能再带入系统库。默认桥内含 libpng、zlib；启用文字时再含 FreeType、HarfBuzz、Brotli；音频版含 stb_vorbis。MP3（dr_mp3）、JPEG、WebP、SVG 默认关闭。 |
+| 编译／发布 | .NET SDK（Roslyn 随 SDK；引擎和 CLI 无第三方 NuGet 包）、CMake 和 C/C++ 工具链。Native AOT 另需 .NET 对应的 AOT 工具包和本机链接器。选择系统原生库时，额外需要相应开发包和 pkg-config。 |
+| 独立导出 | 文本解析只用 .NET；读取源图片时需要包含对应解码器的原生桥。只有编译自定义着色器才需 shaderc，发布包不带它。 |
+| 托管测试／官方对照 | `check unit` 只用 .NET。部分定向测试需要 Bash、Python／Pillow 或 X11 测试工具；官方对照才需要 Godot .NET。 |
+
+SDL 按系统可用性动态加载驱动。要检查发布包里原生库直接依赖的动态库，可对 `libnetdot2d.so`、`libSDL3.so.0` 运行 `readelf -d`；Vulkan loader 等按需加载的依赖不出现在这个列表里。开发用 `NETDOT2D_NATIVE_DEPS=system` 的包可能还依赖系统 FreeType、HarfBuzz 等，不能按默认静态版分发。
+
+维护内置着色器时，修改模板后运行 `dotnet run --project tools/NetDot2D.Cli -- shaders --rebuild-builtins tools/NetDot2D.Cli/Shaders/Builtins.zip` 并提交归档。定向测试：`check probe BuiltinShaders`。
 
 ## 项目与产物命名
+
+`dotnet build src/Runtime` 可以直接编引擎，不需要任何游戏包。正常 `build` 先准备原生桥，再直接从原工程独立导出，不启动 Godot 或复制工程；`--pack` 重新发布已有导出目录时不启动 Godot，也不改该目录。`--without-game` 只发布引擎运行器和原生桥，不附带游戏。官方对照用例只在临时项目中注入参考导出夹具。
 
 `build` 的发布目录包含 `netdot2d`（JIT 应用宿主或 AOT 可执行文件）。直接使用 `dotnet publish src/Runtime` 时，.NET 的产物名称是 `NetDot2D.Runtime`。JIT 的托管入口是 `NetDot2D.Runtime.dll`，C# 兼容库是 `NetDot2D.Compatibility.dll`。Linux 原生桥是 `libnetdot2d.so`，SDL 独立为 `libSDL3.so.0`。
 

@@ -1,12 +1,13 @@
 # 运行时与资源契约
 
-NetDot2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场景、资源以及静态 C# 绑定交给独立运行器，游戏逻辑仍在游戏端。它不是 Godot 编辑器，也不是能直接打开任意 `.tscn`、`.pck` 或官方程序集的通用播放器。
+NetDot2D 可用官方 Godot 编辑和预览。发布工具把场景、资源及静态 C# 绑定交给独立运行器；发布直接从支持的文本工程导出，不依赖 Godot。它不是 Godot 编辑器，也不是能直接打开任意 `.tscn`、`.pck` 或官方程序集的通用播放器。
 
 ## 代码分层
 
 | 层 | 职责 |
 | --- | --- |
-| [samples](../samples) | 官方 Godot 工程和例子；`export/Export.tscn` 调用同目录的导出模块，展开场景继承与实例、读取已导入资源，生成资源包和 C# 绑定。 |
+| [samples](../samples) | 可在官方 Godot 打开和运行的示例工程。 |
+| [tools/NetDot2D.Cli/Authoring](../tools/NetDot2D.Cli/Authoring) | 独立解析 Godot 文本场景，转换源素材并生成包和 C# 绑定。 |
 | [src/Contract](../src/Contract) | 场景、纹理、文字、音频、动画和着色器的数据契约；运行器读取 v7 包。 |
 | [src/Compatibility](../src/Compatibility) | 不依赖 SDL 的 Godot C# API 子集。按场景、画布、控件、输入、资源、动画和音频组织；公开命名空间仍是 `Godot`。 |
 | [src/Runtime](../src/Runtime) | 场景绑定、渲染、输入、平台和音频各自分组；现场帧循环在 `PlayerHost`，离屏截图与探针在 `Diagnostics/`。 |
@@ -31,6 +32,12 @@ NetDot2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场�
 | 文字与编辑 | FreeType/HarfBuzz 字形处理；Label、字体主题与常用 LabelSettings、CJK 基础折行、描边，富文本含常用 BBCode 与行内图。LineEdit／TextEdit 支持剪贴板、字素编辑、撤销和 SDL 输入法预编辑；单行和多行输入的文字、点击和光标共用主题内容边距。 | 不提供完整 BBCode、Unicode 分行或双向文本。TextEdit 的预编辑不触发临时文本重新折行；实际桌面输入法候选窗仍需验收。 |
 | 音频 | PCM16 WAV、Ogg Vorbis、48 kHz 混音、停止／完成／循环、音量和静音。支持运行时文件、位置衰减、直连 Master 的子总线与有限多声部。 | 无立体声声像、链式总线或总线效应。MP3 默认关闭；`NETDOT2D_MP3=ON` 将 dr_mp3 编入音频桥，不依赖系统 MP3 库。 |
 | 资源 | 已导出场景、命名贴图、命名着色器、命名动画库、PNG、原始像素及本地文件 I/O 子集。 | 不接受任意 Godot PCK、原生扩展或官方 GodotSharp 二进制；不支持 GDScript、3D、XR、2D 物理或影片。 |
+
+### 本地配置与像素
+
+`ConfigFile` 读写 Godot 文本配置，包括字符串、布尔、整数、浮点数、Vector2 和 Vector2I。支持本地路径与 `user://`，`res://` 只读。出错不会半写文件或部分更新当前配置；暂不支持加密或复杂 Variant 值。
+
+`Image` 可读写单像素、复制和垂直翻转。普通 `ImageTexture` 和包内源贴图可用 `GetImage()` 取独立 CPU 副本；包内图按需从磁盘读，不走 GPU 回读。TextureRect 支持按原像素平铺并裁切末尾。
 
 ### 窗口
 
@@ -106,7 +113,7 @@ libpng 的 SSE2 只改读侧的行过滤，Paeth 输入可受益，None 不触�
 
 JPEG 和静态 WebP 是同一原生桥里的独立功能，分别用 `NETDOT2D_JPEG=ON` 和 `NETDOT2D_WEBP=ON` 打开。支持 8 位灰度／RGB JPEG 和带透明度的 WebP；不支持 CMYK、动图或单边超过 4096 像素的图片。关闭某个编解码器时，其运行时 API 返回不可用；已导入成像素的贴图不受影响。
 
-`NETDOT2D_SVG=ON` 将 Godot 4.8 RC2 随附的 ThorVG CPU 光栅化器编入同一个原生桥，不单发动态库。运行时支持 `Image.Load("path.svg")`、`LoadSvgFromBuffer` 和 `LoadSvgFromString`，输出直通 alpha 的 RGBA8。支持基本路径、描边、渐变和裁切；不加载外链或内嵌位图，不支持 SVG 文本、动画或滤镜；缩放后单边上限 4096 像素。关闭时返回 `Error.Unavailable`，不影响编辑器预烘焙的 SVG 贴图。
+`NETDOT2D_SVG=ON` 将锁定上游版本的 ThorVG CPU 光栅化器编入同一个原生桥，不单发动态库。运行时支持 `Image.Load("path.svg")`、`LoadSvgFromBuffer` 和 `LoadSvgFromString`，输出直通 alpha 的 RGBA8。支持基本路径、描边、渐变和裁切；不加载外链或内嵌位图，不支持 SVG 文本、动画或滤镜；缩放后单边上限 4096 像素。关闭时返回 `Error.Unavailable`，不影响编辑器预烘焙的 SVG 贴图。
 
 根窗口和文件选择器由 SDL 提供。使用文件选择器需在 SDL 构建中保持 `NETDOT2D_DIALOG=ON`（默认），并有宿主系统的对话框后端。运行器的 `PACK_DIR -- GAME_ARGS` 把参数传给游戏；`res://` 映射到包目录，`user://` 按导出的项目用户目录设置定位，不解包或还原源资源。
 
@@ -116,7 +123,7 @@ MP3 开启时使用 Godot 4.8 RC2 随附的 dr_mp3 0.7.4，保留其许可证；
 
 ### 正式跨平台发布前：原生依赖改造
 
-图形、文字、音频和图片使用一个 `libnetdot2d.so`。SDL3 维持独立的 `libSDL3.so.0`。Linux 发布默认使用 `NETDOT2D_NATIVE_DEPS=static`，把选用的 FreeType、HarfBuzz、Brotli、libpng、zlib 及可选 JPEG、WebP、ThorVG 编到桥里；音频编解码器也随功能编入。CMake 按锁定的 Godot 源码清单编译所选依赖，日常原生构建不调用 Python。上述源文件均启用 full LTO，在单次 native 链接中优化，不跨 SDL 或托管边界。保留 `NETDOT2D_NATIVE_DEPS=system` 是为了本地构建和定向对照；仅改 C# 时复用已编译的桥。SDL、系统 C 运行库和 Vulkan 驱动的部署条件不变。
+图形、文字、音频和图片使用一个 `libnetdot2d.so`。SDL3 维持独立的 `libSDL3.so.0`。Linux 发布默认使用 `NETDOT2D_NATIVE_DEPS=static`，把选用的 FreeType、HarfBuzz、Brotli、libpng、zlib 及可选 JPEG、WebP、ThorVG 编到桥里；音频编解码器也随功能编入。CMake 编译固定上游提交的依赖，不需要 Godot 源码树或 Python。上述源文件均启用 full LTO，在单次 native 链接中优化，不跨 SDL 或托管边界。保留 `NETDOT2D_NATIVE_DEPS=system` 是为了本地构建和定向对照；仅改 C# 时复用已编译的桥。SDL、系统 C 运行库和 Vulkan 驱动的部署条件不变。
 
 SDL3、JPEG／WebP、可选 dr_mp3 等其他原生依赖也按目标系统和 CPU 架构逐项核对：只依赖系统公开、稳定的接口；其余明确由包管理器安装、随包提供或静态纳入桥接层。锁定依赖版本和构建选项，保留分发所需的许可文件。发布前在未安装开发工具和第三方库的目标系统上检查实际动态依赖，运行对应功能的用例（文字至少覆盖 CJK、字体回退和测量），并实测发布体积，不把静态链接预设为一定更小。
 

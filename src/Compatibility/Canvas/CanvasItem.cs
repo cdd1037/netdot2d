@@ -15,6 +15,11 @@ public record struct Rect2(Vector2 Position,Vector2 Size)
         var begin=new Vector2(MathF.Max(Position.X,b.Position.X),MathF.Max(Position.Y,b.Position.Y));
         return new(begin,new Vector2(MathF.Min(End.X,b.End.X),MathF.Min(End.Y,b.End.Y))-begin);
     }
+    public readonly Rect2 Merge(Rect2 other)
+    {
+        var start=Position.Min(other.Position);
+        return new(start,End.Max(other.End)-start);
+    }
     public readonly Rect2 Grow(float by)=>new(Position-new Vector2(by,by),Size+new Vector2(2*by,2*by));
     public readonly Rect2 Expand(Vector2 to)
     {
@@ -90,6 +95,7 @@ public partial class CanvasItem:Node
         Window {ManagedEmbedded:true} w=>Transform2D.Identity with {Origin=new(w.Position.X,w.Position.Y)},
         _=>Transform2D.Identity
     };
+    public Transform2D GetTransform()=>LocalCanvasTransform;
     public Transform2D GetGlobalTransform()=>ParentCanvasItemTransform*LocalCanvasTransform;
     public Transform2D GetCanvasTransform()=>HasCanvasLayer()?Transform2D.Identity:GetViewport()?.CanvasTransform??Transform2D.Identity;
     public Transform2D GetGlobalTransformWithCanvas()=>GetCanvasTransform()*GetGlobalTransform();

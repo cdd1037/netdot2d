@@ -119,7 +119,8 @@ public class ScrollContainer:Container
     public HScrollBar GetHScrollBar()=>_h;
     public VScrollBar GetVScrollBar()=>_v;
     public Vector2 ViewSize {get;private set;}
-    private float _hThickness=12,_vThickness=12;
+    public const float DefaultScrollbarThickness=12;
+    private float _hThickness=DefaultScrollbarThickness,_vThickness=DefaultScrollbarThickness;
     public float HThickness {get=>_h.ThemedCrossSize??_hThickness;set{_hThickness=value;InvalidateLayout();}}
     public float VThickness {get=>_v.ThemedCrossSize??_vThickness;set{_vThickness=value;InvalidateLayout();}}
     private float _hSeparation,_vSeparation;

@@ -1,0 +1,136 @@
+using System.Text.Json;
+using NetDot2D.Pack;
+
+namespace NetDot2D.Cli.Authoring;
+
+internal sealed partial class SourceExporter(string project, string output)
+{
+    private readonly SortedDictionary<string,NodeRecord[]> _scenes = new(StringComparer.Ordinal);
+    private readonly SortedSet<string> _references = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string,string> _shaders = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string,string> _textures = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string,SortedDictionary<string,string>> _scripts = new(StringComparer.Ordinal);
+    private ProjectFontRecord? _font;
+
+    public void Export(string entry, string[] extras)
+    {
+        var settings = GodotText.Read(Path.Combine(project, "project.godot"), "project.godot");
+        Value? Setting(string section, string property) =>
+            settings.FirstOrDefault(s => s.Kind == section)?.Properties.GetValueOrDefault(property);
+        int width = Setting("display", "window/size/viewport_width")?.Int() ?? 1152;
+        int height = Setting("display", "window/size/viewport_height")?.Int() ?? 648;
+        if (width is < 1 or > 4096 || height is < 1 or > 4096)
+            throw new InvalidDataException("project.godot: viewport dimensions must be 1–4096");
+        ThemeRecord? projectTheme = null;
+        if (Setting("gui","theme/custom") is { } theme && theme.Text().Length != 0)
+        {
+            var (resource, document, type) = ReadTextResource(theme.Text(), theme);
+            if (type != "Theme") throw theme.Error($"expected a Theme, got {type}");
+            projectTheme = ReadTheme(resource, document);
+        }
+        if (Setting("gui","theme/custom_font") is { } font && font.Text() != "")
+        {
+            var path = font.Text();
+            var basis = ResolveFontPath(path, font);
+            _font = new(path, basis, StoreFont(basis), path != basis, [], []);
+        }
+        const string prefix = "window/stretch/";
+        string mode = Setting("display", prefix + "mode")?.Text() ?? "disabled";
+        string aspect = Setting("display", prefix + "aspect")?.Text() ?? "keep";
+        if ((Setting("display", prefix + "scale")?.Number() ?? 1) != 1 ||
+            (Setting("display", prefix + "scale_mode")?.Text() ?? "fractional") != "fractional" ||
+            mode is not ("disabled" or "canvas_items") || aspect is not ("keep" or "ignore" or "expand"))
+            throw new InvalidDataException("project.godot: unsupported stretch settings");
+        var config = Setting("application", "config/name")?.Text() ?? "Unnamed Project";
+        string safeName = string.Concat(config.Select(c => c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' || char.IsControl(c) ? '_' : c));
+        var special = Setting("application", "config/use_custom_user_dir")?.Bool() ?? false;
+        string user = special ? Setting("application", "config/custom_user_dir_name")?.Text() ?? safeName : $"godot/app_userdata/{safeName}";
+        if (user.Length == 0 || user.Contains('\\') || user.Contains(':') || user.Split('/').Any(p => p is "" or "." or ".."))
+            throw new InvalidDataException("project.godot: unsupported user data path");
+        var nodes = PackScene(entry);
+        for (int i = 0; i < extras.Length; i++)
+        {
+            var arg = extras[i];
+            if (arg is "--texture" or "--shader")
+            {
+                if (++i == extras.Length) throw new InvalidDataException($"{arg}: missing res:// path");
+                var path = extras[i];
+                if (arg == "--shader") Shader(path);
+                else
+                {
+                    if (!PackResourcePath.IsTexture(path)) throw new InvalidDataException($"--texture: expected a PNG or SVG: {path}");
+                    if (!_textures.TryAdd(path, Texture(path))) throw new InvalidDataException($"duplicate texture {path}");
+                }
+            }
+            else if (arg.StartsWith("--", StringComparison.Ordinal)) throw new InvalidDataException($"Unsupported text-export option: {arg}");
+            else if (arg == entry || !_scenes.TryAdd(arg, PackScene(arg))) throw new InvalidDataException($"duplicate scene {arg}");
+        }
+        while (_references.FirstOrDefault(path => path != entry && !_scenes.ContainsKey(path)) is { } extra)
+            _scenes.Add(extra, PackScene(extra));
+
+        var pack = new ScenePack(ScenePack.CurrentVersion, width, height, nodes, ReadActions(settings),
+            PhysicsHz: Setting("physics", "common/physics_ticks_per_second")?.Int() ?? 60,
+            Scenes: _scenes.ToDictionary(), Canvas: mode == "disabled" ? null : new(aspect == "keep", aspect == "expand"),
+            UserData: user, EntryScene: entry, ProjectFont: _font, ProjectTheme: projectTheme,
+            Textures: _textures.Count == 0 ? null : _textures.ToDictionary(),
+            Shaders: _shaders.Count == 0 ? null : _shaders.ToDictionary(),
+            ApplicationVersion: Setting("application", "config/version")?.Text() ?? "",
+            TooltipDelay: Setting("gui", "timers/tooltip_delay_sec")?.Number() ?? .5,
+            EmbedSubwindows: Setting("display", "window/subwindows/embed_subwindows")?.Bool() ?? true);
+        WriteBindings();
+        File.WriteAllBytes(Path.Combine(output, "scene.json"), JsonSerializer.SerializeToUtf8Bytes(pack, PackJson.Default.ScenePack));
+        Console.WriteLine($"SOURCE PACK nodes={nodes.Length} extra_scenes={_scenes.Count} scripts={_scripts.Count}");
+    }
+
+    private string FilePath(string path)
+    {
+        if (!path.StartsWith("res://", StringComparison.Ordinal) || path.Contains('\\') ||
+            path.AsSpan(6).Contains(':') || path[6..].Split('/').Any(p => p is "" or "." or ".."))
+            throw new InvalidDataException($"Expected a canonical res:// resource path: {path}");
+        // Do not resolve resources through project symlinks outside the source tree.
+        var current = project;
+        foreach (var part in path[6..].Split('/'))
+        {
+            current = Path.Combine(current, part);
+            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException($"Resource symlinks are not supported: {path}");
+        }
+        return current;
+    }
+
+    private static ActionRecord[] ReadActions(Section[] settings)
+    {
+        var result = new List<ActionRecord>();
+        foreach (var (name, raw) in settings.FirstOrDefault(s => s.Kind == "input")?.Properties ?? [])
+        {
+            if (raw.Data is not Dictionary<string,Value> action || !action.TryGetValue("events", out var events) ||
+                events.Data is not Value[] items) throw raw.Error($"invalid input action {name}");
+            float deadzone = action.GetValueOrDefault("deadzone")?.Float() ?? .5f;
+            if (deadzone is < 0 or > 1) throw raw.Error($"invalid input deadzone for {name}");
+            var bindings = new List<InputBinding>();
+            foreach (var item in items)
+            {
+                if (item.Data is not Call { Name:"Object", Args.Length:>0 } input ||
+                    input.Args.Skip(1).Any(a => a.Data is not Pair)) throw item.Error($"unsupported input event for {name}");
+                var pairs = input.Args.Skip(1).Select(a => (Pair)a.Data!).ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
+                if (new[] {"shift_pressed","alt_pressed","ctrl_pressed","meta_pressed"}.Any(k => pairs.GetValueOrDefault(k)?.Bool() == true))
+                    throw item.Error($"input modifiers are not supported for {name}");
+                int Get(string key) => pairs.GetValueOrDefault(key)?.Int() ?? 0;
+                var kind = input.Args[0].Text();
+                int physical = Get("physical_keycode"), code = physical != 0 ? physical : Get("keycode");
+                if (kind == "InputEventKey" && SupportedKey(code))
+                    bindings.Add(new(physical != 0 ? 1 : 0, code));
+                else if (kind == "InputEventMouseButton" && Get("button_index") is >= 1 and <= 3)
+                    bindings.Add(new(2, Get("button_index")));
+                else throw item.Error($"unsupported event for {name}: {kind}");
+            }
+            result.Add(new(name, deadzone, bindings.Distinct().ToArray()));
+        }
+        return result.OrderBy(a => a.Name, StringComparer.Ordinal).ToArray();
+    }
+
+    private static bool SupportedKey(int code) => code is >= 32 and <= 126 ||
+        (Godot.Key)code is Godot.Key.Up or Godot.Key.Down or Godot.Key.Left or Godot.Key.Right or
+        Godot.Key.Tab or Godot.Key.Enter or Godot.Key.Backspace or Godot.Key.Escape or Godot.Key.Ctrl ||
+        code >= (int)Godot.Key.F1 && code <= (int)Godot.Key.F24;
+}

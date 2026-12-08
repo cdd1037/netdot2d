@@ -6,7 +6,10 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 w="$(mktemp -d)"; echo "Evidence: $w"
 work="$w/authoring"
 NETDOT2D_BUILD_WORKSPACE="$work" dotnet run --project "$here/tools/NetDot2D.Cli" -- build full "$w/release" aot | tee "$w/build.log"
-project="$work/GodotDemo"
+source "$here/tests/lib/runtime.sh"
+check_stage "$w"
+project="$w/GodotDemo"
+check_prepare_author "$project" "$w/import.log"
 export LIBGL_ALWAYS_SOFTWARE=1
 timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy \
  res://scenes/TextVerify.tscn -- "$w/official.png" >"$w/official-text.log" 2>&1

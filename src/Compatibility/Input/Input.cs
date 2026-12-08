@@ -73,6 +73,8 @@ public static class Engine
     public static bool IsInPhysicsFrame()=>Input.State.InPhysics;
     public static long GetPhysicsFrames()=>Input.State.PhysicsFrames;
     public static long GetProcessFrames()=>Input.State.ProcessFrames;
+    public static bool IsEmbeddedInEditor()=>false;
+    internal static double ProcessDelta {get;set;}
 }
 public sealed class ActionState
 {
@@ -207,6 +209,7 @@ public sealed class FrameLoop
     private void Dispatch(Node root,ActionState input,double rawDelta,bool physics)
     {
         double delta=rawDelta*Engine.TimeScale;
+        if(!physics)Engine.ProcessDelta=delta;
         input.Enter(physics);
         try
         {

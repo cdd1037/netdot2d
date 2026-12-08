@@ -1,1 +1,7 @@
+stb_vorbis.c
 https://github.com/nothings/stb/blob/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_vorbis.c
+SHA-256 (vendored): 97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764
+
+dr_mp3.h (v0.7.4)
+https://github.com/mackron/dr_libs
+SHA-256 (vendored): f5c8020eeebb79877184432efdd2651f24869f5bb8f379d45450fd0aed1ee915
