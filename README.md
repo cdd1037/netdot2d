@@ -31,7 +31,7 @@ libpng 源码编进现有原生桥，当前 Linux 构建复用系统 zlib。
 (cd ./dist/full && ./netdot2d ./pack)
 ```
 
-`full` 带文字和音频；`silent` 只保留文字；`core` 两者均不带。后两种共用一个关闭 SDL 音频的构建，路径设为 `SDL_BUILD_SILENT`。三种配置使用同一套运行时代码。
+`full` 带文字和 WAV/Ogg 音频（需要 MP3 时设 `NETDOT2D_MP3=ON`）；`silent` 只保留文字；`core` 两者均不带。后两种共用一个关闭 SDL 音频的构建，路径设为 `SDL_BUILD_SILENT`。三种配置使用同一套运行时代码。
 
 ## 文档
 

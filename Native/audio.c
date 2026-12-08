@@ -40,3 +40,59 @@ int s2_vorbis_read(Vorbis*x,float*out,int channels,int frames){
 }
 int s2_vorbis_seek(Vorbis*x,unsigned frame){return stb_vorbis_seek(x->v,frame);}
 void s2_vorbis_close(Vorbis*x){stb_vorbis_close(x->v);free(x->data);free(x);}
+
+#ifdef NETDOT2D_MP3
+#define DR_MP3_IMPLEMENTATION
+#define DR_MP3_ONLY_MP3
+#define DR_MP3_NO_STDIO
+#define DRMP3_API static
+#include "vendor/dr_mp3.h"
+#include <limits.h>
+
+typedef struct {
+    drmp3 decoder;
+    drmp3_seek_point *index;
+} Mp3;
+
+void s2_mp3_close(Mp3 *mp3)
+{
+    drmp3_uninit(&mp3->decoder);
+    free(mp3->index);
+    free(mp3);
+}
+
+// The caller pins immutable compressed bytes for this voice's lifetime.
+Mp3 *s2_mp3_open(const void *source,int size,int *rate,int *channels,int *frames)
+{
+    if(size<=0)return NULL;
+    Mp3 *mp3=calloc(1,sizeof *mp3);
+    if(!mp3)return NULL;
+    if(!drmp3_init_memory(&mp3->decoder,source,(size_t)size,NULL)){
+        free(mp3);return NULL;
+    }
+    drmp3 *d=&mp3->decoder;
+    drmp3_uint64 total=drmp3_get_pcm_frame_count(d);
+    if(d->sampleRate<8000||d->sampleRate>192000||d->channels<1||d->channels>2||total==0||total>INT_MAX){
+        s2_mp3_close(mp3);return NULL;
+    }
+
+    // Keep seeks on long BGM bounded. Build the sparse index outside the mixer.
+    drmp3_uint64 slots=total/d->sampleRate;
+    if(slots>=10){
+        drmp3_uint32 count=(drmp3_uint32)(slots>4096?4096:slots);
+        mp3->index=calloc(count,sizeof *mp3->index);
+        if(mp3->index&&drmp3_calculate_seek_points(d,&count,mp3->index))
+            drmp3_bind_seek_table(d,count,mp3->index);
+    }
+    *rate=(int)d->sampleRate;*channels=(int)d->channels;*frames=(int)total;
+    return mp3;
+}
+int s2_mp3_read(Mp3 *mp3,float *out,int frames)
+{
+    return (int)drmp3_read_pcm_frames_f32(&mp3->decoder,(drmp3_uint64)frames,out);
+}
+int s2_mp3_seek(Mp3 *mp3,int frame)
+{
+    return frame>=0&&drmp3_seek_to_pcm_frame(&mp3->decoder,(drmp3_uint64)frame);
+}
+#endif

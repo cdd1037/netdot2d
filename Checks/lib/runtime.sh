@@ -53,8 +53,7 @@ check_build_gpu() {
 }
 
 check_build_audio() {
-    "${CC:-cc}" -shared -fPIC -O2 -I"$SDL_SRC/include" -L"$SDL_BUILD_AUDIO" \
-        "$check_root/Native/audio.c" -lSDL3 -o "$1"
+    "$check_root/Tools/build-native-audio.sh" "$1" "$SDL_BUILD_AUDIO"
 }
 
 check_build_text() {

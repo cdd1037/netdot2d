@@ -59,8 +59,12 @@ python3 "$here/Tools/compile.py" "$pack"
 python3 "$here/Tools/sync.py" "$pack" "$w/pack"
 "$here/Tools/build-native-gpu.sh" "$out/libnetdot2d_gpu.so" "$sdl"
 if ((audio)); then
-    "${CC:-cc}" -shared -fPIC -O2 -Wl,-rpath,'$ORIGIN' -I"$SDL_SRC/include" -L"$sdl" \
-        "$here/Native/audio.c" -lSDL3 -o "$out/libnetdot2d_audio.so"
+    "$here/Tools/build-native-audio.sh" "$out/libnetdot2d_audio.so" "$sdl"
+    if [[ "${NETDOT2D_MP3:-OFF}" == ON ]]; then
+        cp "$here/Native/vendor/dr_mp3-LICENSE.txt" "$out/"
+    else
+        rm -f -- "$out/dr_mp3-LICENSE.txt"
+    fi
 fi
 if ((text)); then
     read -ra cf <<< "${NETDOT2D_TEXT_CFLAGS:-$(pkg-config --cflags freetype2 harfbuzz)}"

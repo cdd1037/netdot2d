@@ -249,7 +249,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
                 var buffer=_decoded!;
                 if(_decodeCursor>=_decodeCount)
                 {
-                    fixed(float* p=buffer)_decodeCount=_mp3 is {} mp3?mp3.Read(p,_channels,512):AudioNative.s2_vorbis_read(_vorbis,p,_channels,512);
+                    fixed(float* p=buffer)_decodeCount=_mp3 is {} mp3?mp3.Read(p,512):AudioNative.s2_vorbis_read(_vorbis,p,_channels,512);
                     _decodeCursor=0;
                     if(_decodeCount<=0)throw new InvalidDataException("unexpected compressed audio end");
                 }

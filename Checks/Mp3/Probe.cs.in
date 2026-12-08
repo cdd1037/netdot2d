@@ -1,0 +1,58 @@
+using NetDot2D.Runtime;
+
+namespace NetDot2D.Checks.Mp3;
+
+internal static unsafe class Probe
+{
+    static void Main(string[] args)
+    {
+        byte[] input=File.ReadAllBytes(args[0]);
+        if(args.Length==2&&args[1]=="off")
+        {
+            try{using var unexpected=new Mp3Decoder(input,out _,out _,out _);}
+            catch(NotSupportedException e) when(e.Message.Contains("NETDOT2D_MP3=ON"))
+            {Console.WriteLine("MP3 OFF reports unavailable");return;}
+            throw new Exception("MP3 should not be available");
+        }
+
+        using var shortTrack=new Mp3Decoder(input,out int rate,out int channels,out int frames);
+        Require((rate,channels,frames)==(44100,1,3528),$"MP3 gapless length: {rate}/{channels}/{frames}");
+        var shortSamples=DecodeAll(shortTrack,channels,frames);
+        Require(shortSamples.Max(v=>Math.Abs(v))>.01f,"short track decoded silence");
+
+        byte[] data=File.ReadAllBytes(args[1]);
+        using var longTrack=new Mp3Decoder(data,out rate,out channels,out frames);
+        Require((rate,channels,frames)==(48000,2,576000),$"VBR metadata: {rate}/{channels}/{frames}");
+        var expected=DecodeAll(longTrack,channels,frames);
+        using var seeking=new Mp3Decoder(data,out _,out _,out _);
+        GC.Collect(2,GCCollectionMode.Forced,blocking:true,compacting:true);
+        var block=new float[512*channels];
+        foreach(int offset in new[]{0,15573,241230,frames-512,53423,0})
+        {
+            seeking.Seek(offset);
+            fixed(float* b=block)Require(seeking.Read(b,512)==512,"seek returned a short block");
+            float error=0;
+            for(int i=0;i<block.Length;i++)error=Math.Max(error,Math.Abs(expected[offset*channels+i]-block[i]));
+            Require(error<0.0005f,$"seek changed PCM at {offset}: {error}");
+        }
+        try{using var bad=new Mp3Decoder(new byte[128],out _,out _,out _);}
+        catch(InvalidDataException){Console.WriteLine("MP3 ON: gapless, stereo VBR, indexed seek, backwards seek, end and malformed input passed");return;}
+        throw new Exception("corrupt MP3 was accepted");
+    }
+    private static float[] DecodeAll(Mp3Decoder d,int channels,int frames)
+    {
+        var output=new float[frames*channels];
+        fixed(float* p=output)
+        {
+            for(int f=0;f<frames;)
+            {
+                int n=d.Read(p+f*channels,Math.Min(512,frames-f));
+                Require(n>0,"premature end");f+=n;
+            }
+            float* scratch=stackalloc float[2];
+            Require(d.Read(scratch,1)==0,"stream extended past the gapless end");
+        }
+        return output;
+    }
+    private static void Require(bool ok,string why){if(!ok)throw new Exception(why);}
+}
