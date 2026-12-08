@@ -1,14 +1,14 @@
-#if SLIM2D_AUDIO
+#if NETDOT2D_AUDIO
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 internal static unsafe partial class AudioNative
 {
-    private const string Lib="slim2d_audio";
+    private const string Lib="netdot2d_audio";
     [LibraryImport(Lib)] internal static partial nint s2_audio_open();
     [LibraryImport(Lib)] internal static partial nint s2_audio_error();
     [LibraryImport(Lib)] internal static partial nint s2_audio_driver();
@@ -120,7 +120,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     {
         if(_thread is not null)return;
         _running=true;
-        _thread=new Thread(Work){IsBackground=true,Name="Slim2D Audio"};_thread.Start();
+        _thread=new Thread(Work){IsBackground=true,Name="NetDot2D Audio"};_thread.Start();
     }
     private void Work()
     {

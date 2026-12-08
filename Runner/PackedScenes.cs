@@ -1,7 +1,7 @@
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
@@ -82,10 +82,10 @@ internal sealed unsafe partial class PlayerHost
                     if(c is Button)c.FocusMode=Control.FocusModeEnum.All;
                 }
             }
-#if SLIM2D_AUDIO
+#if NETDOT2D_AUDIO
             if(n is AudioStreamPlayer a&&r.Audio is {} info)_audio!.Bind(a,info);
 #endif
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
             if(n is Label label&&r.Label is {} layout)_text!.Bind(label,layout);
 #endif
             BindPackedNode(n,r);

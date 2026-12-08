@@ -2,7 +2,7 @@ namespace Godot;
 
 public static class ProjectSettings
 {
-    private const string DefaultUserPath="godot/app_userdata/Slim2D";
+    private const string DefaultUserPath="godot/app_userdata/NetDot2D";
     private static string _userPath=DefaultUserPath;
     private static string? _projectRoot;
     private static string? _version;

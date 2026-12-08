@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 /// <summary>Run captured .NET continuations on the SDL/scene owner thread.</summary>
 internal sealed class FrameContext:SynchronizationContext,IDisposable

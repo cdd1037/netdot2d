@@ -114,7 +114,7 @@ Host *s2_open(int w,int h,int live){
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE,"0");
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI,"composition");
     if(!SDL_Init(SDL_INIT_VIDEO))goto error;
-    if(live && !(a->window=SDL_CreateWindow("Slim2D SDL3 GPU",w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)))goto error;
+    if(live && !(a->window=SDL_CreateWindow("NetDot2D SDL3 GPU",w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)))goto error;
     a->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,false,"vulkan");
     if(!a->gpu)goto error;
     if(a->window){

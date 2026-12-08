@@ -811,7 +811,7 @@ foreach(var bad in new[]{"res://../secret","res:///outside","res://C:/outside","
     Check(rejected,$"reject cross-root path {bad}");
 }
 ProjectSettings.ConfigurePaths(launchPack,null);
-Check(Path.GetFileName(ProjectSettings.GlobalizePath("user://"))=="Slim2D","omitted user path resets default");
+Check(Path.GetFileName(ProjectSettings.GlobalizePath("user://"))=="NetDot2D","omitted user path resets default");
 using(var tree=new SceneTree(_=>null))
 {
     var dialogOwner=new Node();tree.Start(dialogOwner);

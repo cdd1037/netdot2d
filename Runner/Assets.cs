@@ -1,10 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 using System.Buffers.Binary;
 using System.Text.Json;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class Assets(nint host,string directory) : IDisposable
 {

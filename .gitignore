@@ -5,6 +5,6 @@ obj/
 *.import
 dist/
 
-.slim-cache/
+.netdot2d-cache/
 
 __pycache__/

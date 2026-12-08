@@ -1,9 +1,9 @@
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 // Resource overlays are baked by the authoring tool. They can replace named
 // assets, but never supply scenes, scripts, or an executable entry point.
@@ -24,7 +24,7 @@ internal sealed unsafe partial class Assets
             // JYXR validates the original .pck path in its manifest. A matching
             // offline-converted sidecar preserves the same mod selection and IDs.
             var root=Directory.Exists(supplied)?supplied:
-                File.Exists(supplied)&&supplied.EndsWith(".pck",StringComparison.OrdinalIgnoreCase)?supplied+".slim2d":null;
+                File.Exists(supplied)&&supplied.EndsWith(".pck",StringComparison.OrdinalIgnoreCase)?supplied+".netdot2d":null;
             if(root is null)return false;
             var manifest=new FileInfo(Path.Combine(root,"scene.json"));
             if(!manifest.Exists||manifest.Length>32*1024*1024)return false;

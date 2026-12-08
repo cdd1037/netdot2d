@@ -13,9 +13,9 @@ sed -i '/^\[display\]/a window/stretch/mode="canvas_items"\nwindow/stretch/aspec
 check_prepare_author "$w/GodotDemo" "$w/import.log"
 check_export "$w/GodotDemo" 25 res://CanvasFontMain.tscn "$w/pack"
 check_compile_pack "$w/pack"
-check_build_gpu "$w/libslim2d_gpu.so"
-check_build_text "$w/libslim2d_text.so"
-check_jit "$w" -p:Slim2DText=true
+check_build_gpu "$w/libnetdot2d_gpu.so"
+check_build_text "$w/libnetdot2d_text.so"
+check_jit "$w" -p:NetDot2DText=true
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"
 SDL_VIDEODRIVER=offscreen dotnet "$dll" "$w/pack" "$w/jit" --size=320x200,640x400,704x400,320x200 >"$w/jit.log"

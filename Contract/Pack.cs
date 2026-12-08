@@ -1,5 +1,5 @@
 using System.Text.Json.Serialization;
-namespace Slim2D.Pack;
+namespace NetDot2D.Pack;
 public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null,Dictionary<string,string>? Shaders=null,ThemeRecord? ProjectTheme=null,string? ApplicationVersion=null,Dictionary<string,AnimationLibraryRecord>? AnimationLibraries=null,AudioBusRecord[]? AudioBuses=null,double TooltipDelay=.5);
 public static class PackResourcePath
 {

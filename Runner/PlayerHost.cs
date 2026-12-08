@@ -1,8 +1,8 @@
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 using System.Text;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost : IDisposable
 {
@@ -23,10 +23,10 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private SceneTree? _tree;
     private long _sceneRevision=-1;
     public int ExitCode=>_tree?.ExitCode??0;
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
     private TextHost? _text;
 #endif
-#if SLIM2D_AUDIO
+#if NETDOT2D_AUDIO
     private AudioHost? _audio;
 #endif
     private readonly FrameContext _frames;
@@ -53,7 +53,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             Console.WriteLine($"GPU {Gpu.String(Gpu.s2_driver(_gpu))}");
             var records=pack.Nodes.Concat((pack.Scenes??new()).Values.SelectMany(n=>n)).ToArray();
             _white=_assets.CreateTexture(1,1,[255,255,255,255]);_assets.Program("default");
-#if SLIM2D_AUDIO
+#if NETDOT2D_AUDIO
             AudioServer.Configure((pack.AudioBuses??[]).Select(b=>(b.Name,b.VolumeDb,b.Muted)));
             if(records.Any(n=>n.Audio is not null))_audio=new AudioHost(directory);
 #else
@@ -61,7 +61,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
 #endif
             if(UsesText(pack,records))
             {
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
                 _text=new TextHost(_gpu,_assets,directory){RasterScale=_surface.TextScale};
 #else
                 throw new InvalidDataException("Label pack requires the text build");
@@ -80,14 +80,14 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                     startCanvas.KeepAspect?Window.ContentScaleAspectEnum.Keep:Window.ContentScaleAspectEnum.Ignore;
             }
             _tree.Root.ContentScaleChanged+=RecalculateCanvas;
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
             if(pack.ProjectFont is {} font)
             {
                 var (theme,resource)=_text!.BindProjectFont(font);
                 _tree.BindProjectFont(theme,resource);
             }
 #endif
-#if SLIM2D_AUDIO
+#if NETDOT2D_AUDIO
             _tree.AudioHostFactory=()=>
             {
                 _audio??=new AudioHost(directory);
@@ -116,7 +116,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tree.Start(BuildNodes(pack.Nodes));
             // _Ready can restyle or resize existing controls without changing the tree.
             SyncInputLayout();
-#if SLIM2D_AUDIO
+#if NETDOT2D_AUDIO
             if(live)_audio?.Start();
 #endif
         }
@@ -152,7 +152,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         if(_drag!=null&&!_nodes.Contains(_drag))_drag=null;
         if(_barDrag is {} bar&&!_nodes.Contains(bar.Owner))_barDrag=null;
         if(_standaloneDrag is {} standalone&&!_nodes.Contains(standalone.Bar))_standaloneDrag=null;
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
         if(_text is {} text)
             foreach(var label in _nodes.OfType<Label>())text.BindDynamic(label);
 #endif
@@ -163,7 +163,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     {
         if(audioCapture is not null)
         {
-#if SLIM2D_AUDIO
+#if NETDOT2D_AUDIO
             (_audio??throw new InvalidDataException("no audio in pack")).Capture(audioCapture);
 #else
             throw new InvalidDataException("Audio capture requires the audio build");
@@ -182,7 +182,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             }
             else if(textCheck)
             {
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
                 var demo=_nodes[0].GetNode<Demo.TextProbe>("TextLayer/Example");
                 demo.Report("small");
                 Pointer(true,270,55);Pointer(false,270,55);
@@ -213,7 +213,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         long last=System.Diagnostics.Stopwatch.GetTimestamp();
         while(!_tree!.QuitRequested)
         {
-#if SLIM2D_AUDIO
+#if NETDOT2D_AUDIO
             _audio?.PumpSignals();
 #endif
             int e;
@@ -306,7 +306,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             if(root.ContentScaleSize is {X:>0,Y:>0} size){wantedX=size.X;wantedY=size.Y;}
         }
         _surface=CanvasSurface.Fit(canvas,wantedX,wantedY,_width,_height);
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
         if(_text is {} text)text.RasterScale=_surface.TextScale;
 #endif
         if(_tree is {} tree&&tree.ViewportSize!=_surface.LogicalSize)
@@ -335,10 +335,10 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     public void Dispose()
     {
         _tree?.Dispose();
-#if SLIM2D_AUDIO
+#if NETDOT2D_AUDIO
         _audio?.Dispose();
 #endif
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
         _text?.Dispose();
 #endif
         ClearSolidBatches();

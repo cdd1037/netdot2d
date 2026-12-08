@@ -13,7 +13,7 @@ check_prepare_author "$w/GodotDemo" "$w/import.log"
 check_export "$w/GodotDemo" 25 \
  res://FoundationMain.tscn "$w/pack" res://FoundationVisual.tscn
 check_compile_pack "$w/pack"
-check_build_gpu "$w/libslim2d_gpu.so"
+check_build_gpu "$w/libnetdot2d_gpu.so"
 check_jit "$w"
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"

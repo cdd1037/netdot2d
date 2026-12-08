@@ -185,7 +185,7 @@ cp "$work/Probe.cs" "$work/slim/Probe.cs"
 cat > "$work/slim/Check.csproj" <<XML
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><OutputType>Exe</OutputType></PropertyGroup>
-  <ItemGroup><ProjectReference Include="$here/Compatibility/Slim2D.Compatibility.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="$here/Compatibility/NetDot2D.Compatibility.csproj" /></ItemGroup>
 </Project>
 XML
 cat > "$work/slim/Program.cs" <<'CS'

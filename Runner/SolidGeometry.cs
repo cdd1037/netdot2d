@@ -1,5 +1,5 @@
 using Godot;
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {

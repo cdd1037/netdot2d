@@ -1,8 +1,8 @@
-#if SLIM2D_AUDIO
+#if NETDOT2D_AUDIO
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 /// <summary>Optional Linux LP64 mpg123 decoder. Each voice shares immutable compressed bytes and decodes a small float block.</summary>
 internal sealed unsafe partial class Mp3Decoder : IDisposable

@@ -7,7 +7,7 @@ usage() {
 }
 
 case "${1:-unit}" in
-  unit) exec dotnet run --project "$checks/Slim2D.Checks.csproj" -c Release ;;
+  unit) exec dotnet run --project "$checks/NetDot2D.Checks.csproj" -c Release ;;
   smoke) exec "$checks/../verify.sh" dev ;;
   list)
     for script in "$checks"/*.sh "$checks"/*/check.sh; do

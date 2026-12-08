@@ -1,6 +1,6 @@
 # 运行时与资源契约
 
-Slim2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场景、资源以及静态 C# 绑定交给独立运行器，游戏逻辑仍在游戏端。它不是 Godot 编辑器，也不是能直接打开任意 `.tscn`、`.pck` 或官方程序集的通用播放器。
+NetDot2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场景、资源以及静态 C# 绑定交给独立运行器，游戏逻辑仍在游戏端。它不是 Godot 编辑器，也不是能直接打开任意 `.tscn`、`.pck` 或官方程序集的通用播放器。
 
 ## 代码分层
 
@@ -42,7 +42,7 @@ Slim2D 保留官方 Godot 编辑、预览和导入环节。发布工具把场景
 
 导出时加入 `--texture res://assets/icon.svg`、`--shader res://shaders/effect.gdshader` 或 `--animation-library res://assets/animations.tres`，即可在运行时用 `GD.Load<T>()` 按原路径读取。SVG 按官方导入结果保存基础层 RGBA，不分发源 SVG 或 mipmap。资源清单与运行时代码配套发布，不把 Godot 的编辑器导入缓存当作运行时资源。
 
-`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v7 目录。若传入现有 `base.pck`，运行器读取旁边的 `base.pck.slim2d/`；它识别该目录里的命名贴图和动画库，不解析 PCK 本身，也不运行目录中的脚本或场景。调用方可选择是否覆盖同名资源，损坏文件必须整包拒绝。
+`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v7 目录。若传入现有 `base.pck`，运行器读取旁边的 `base.pck.netdot2d/`；它识别该目录里的命名贴图和动画库，不解析 PCK 本身，也不运行目录中的脚本或场景。调用方可选择是否覆盖同名资源，损坏文件必须整包拒绝。
 
 ### 原生 I/O
 
@@ -50,7 +50,7 @@ PNG 解码可处理调色板、透明色、灰度、16 位和 Adam7，输出 8 �
 
 ```sh
 cc -shared -fPIC -O2 $(pkg-config --cflags libjpeg libwebp) Native/image_codecs.c \
-  $(pkg-config --libs libjpeg libwebp) -o libslim2d_image_codecs.so
+  $(pkg-config --libs libjpeg libwebp) -o libnetdot2d_image_codecs.so
 ```
 
-根窗口和文件选择器由 SDL 提供。使用文件选择器需在 SDL 构建中保持 `SLIM_DIALOG=ON`（默认），并有宿主系统的对话框后端。运行器的 `PACK_DIR -- GAME_ARGS` 把参数传给游戏；`res://` 映射到包目录，`user://` 按导出的项目用户目录设置定位，不解包或还原源资源。
+根窗口和文件选择器由 SDL 提供。使用文件选择器需在 SDL 构建中保持 `NETDOT2D_DIALOG=ON`（默认），并有宿主系统的对话框后端。运行器的 `PACK_DIR -- GAME_ARGS` 把参数传给游戏；`res://` 映射到包目录，`user://` 按导出的项目用户目录设置定位，不解包或还原源资源。

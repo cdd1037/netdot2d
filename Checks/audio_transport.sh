@@ -27,9 +27,9 @@ check_scene "$w/GodotDemo/AudioTransportProbe.tscn" "res://AudioTransport/AudioT
 check_prepare_author "$w/GodotDemo" "$w/import.log"
 check_export "$w/GodotDemo" 30 res://AudioTransportProbe.tscn "$w/pack"
 check_compile_pack "$w/pack"
-check_build_gpu "$w/libslim2d_gpu.so"
-check_build_audio "$w/libslim2d_audio.so"
-check_jit "$w" -p:Slim2DProbeSources="$p" -p:Slim2DAudio=true
+check_build_gpu "$w/libnetdot2d_gpu.so"
+check_build_audio "$w/libnetdot2d_audio.so"
+check_jit "$w" -p:NetDot2DProbeSources="$p" -p:NetDot2DAudio=true
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"
 SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=offscreen timeout 25 dotnet "$dll" "$w/pack" "$w/jit.ppm" "$w/mix.f32" -- "$w" >"$w/jit.log" 2>&1

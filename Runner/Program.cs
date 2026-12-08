@@ -1,12 +1,12 @@
 using Godot;
-using Slim2D.Pack;
-using Slim2D.Runner;
+using NetDot2D.Pack;
+using NetDot2D.Runtime;
 using System.Text.Json;
 
 int split=Array.IndexOf(args,"--");
 OS.ConfigureArgs([],split>=0?args[(split+1)..]:[]);
 if(split>=0)args=args[..split];
-if(args.Length is <1 or >4){Console.Error.WriteLine("Usage: Slim2D.Runner PACK_DIR [OUTPUT_PPM [--ui|--text|--scenes|--size=WxH|MIX_F32] [MIX_F32]] [-- GAME_ARGS]");return 2;}
+if(args.Length is <1 or >4){Console.Error.WriteLine("Usage: netdot2d PACK_DIR [OUTPUT_PPM [--ui|--text|--scenes|--size=WxH|MIX_F32] [MIX_F32]] [-- GAME_ARGS]");return 2;}
 try
 {
     string dir=Path.GetFullPath(args[0]);

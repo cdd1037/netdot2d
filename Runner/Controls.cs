@@ -1,7 +1,7 @@
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
@@ -18,7 +18,7 @@ internal sealed unsafe partial class PlayerHost
             richLabel.VisibleCharactersBehavior=(TextServer.VisibleCharactersBehavior)rich.VisibleBehavior;
             richLabel.HorizontalAlignment=(HorizontalAlignment)rich.Alignment;
         }
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
         if(common.Caption is {} caption)_text!.BindRichCaption(richLabel,caption);
 #endif
     }
@@ -131,7 +131,7 @@ internal sealed unsafe partial class PlayerHost
             }
             if(control is ProgressBar p){p.ShowPercentage=range.Percentage;p.FillMode=range.Fill;p.Indeterminate=range.Indeterminate;}
         }
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
         if(record.Caption is {} caption)_text!.BindCaption(control,caption);
 #endif
     }
@@ -420,7 +420,7 @@ internal sealed unsafe partial class PlayerHost
                 else Rect(0,0,size.X*ratio,size.Y,fill);
                 break;
         }
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
         if(_text is {} text)
         {
             if(control is Label styled&&(styled.LabelSettings is not null||styled.UsesThemedText))

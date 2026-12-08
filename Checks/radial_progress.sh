@@ -16,8 +16,8 @@ check_scene "$w/GodotDemo/RadialProgressProbe.tscn" "res://RadialProgress/Radial
 check_prepare_author "$w/GodotDemo" "$w/import.log"
 check_export "$w/GodotDemo" 30 res://RadialProgressProbe.tscn "$w/pack"
 check_compile_pack "$w/pack"
-check_build_gpu "$w/libslim2d_gpu.so"
-check_jit "$w" -p:Slim2DProbeSources="$p"
+check_build_gpu "$w/libnetdot2d_gpu.so"
+check_jit "$w" -p:NetDot2DProbeSources="$p"
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"
 timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy res://CameraVerify.tscn \

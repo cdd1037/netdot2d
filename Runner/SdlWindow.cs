@@ -1,6 +1,6 @@
 using Godot;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal sealed unsafe class SdlWindow(nint host,Assets assets):IWindowBackend
 {

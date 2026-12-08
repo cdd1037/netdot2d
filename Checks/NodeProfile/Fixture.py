@@ -27,6 +27,6 @@ scene["Scenes"] = {"res://extra.tscn": [node("OptionButton", "Options",
     ]}}))]}
 (pack / "scene.json").write_text(json.dumps(scene), encoding="utf-8")
 (pack / "Bindings.g.cs").write_text(
-    "using Godot;\nusing Slim2D.Pack;\nnamespace Slim2D.Runner;\n"
+    "using Godot;\nusing NetDot2D.Pack;\nnamespace NetDot2D.Runtime;\n"
     "internal static class Bindings { public static Node Create(NodeRecord r, Assets a) => new global::Fixture(); }\n",
     encoding="utf-8")

@@ -1,5 +1,5 @@
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -692,7 +692,7 @@ public partial class Export : Node
             string license=Path.Combine(dir,"OpenSans-OFL.txt");
             if(!File.Exists(license))
             {
-                using var notice=typeof(Export).Assembly.GetManifestResourceStream("Slim2D.OpenSansOFL")
+                using var notice=typeof(Export).Assembly.GetManifestResourceStream("NetDot2D.OpenSansOFL")
                     ??throw new InvalidDataException("missing Open Sans font license");
                 using var file=File.Create(license);
                 notice.CopyTo(file);
@@ -932,7 +932,7 @@ public partial class Export : Node
     private void WriteBindings()
     {
         using var writer=File.CreateText(Path.Combine(_out,"Bindings.g.cs"));
-        writer.WriteLine("#nullable enable\nusing System.IO;\nusing Godot;\nusing Slim2D.Pack;\nnamespace Slim2D.Runner;\ninternal static class Bindings {\n public static Node Create(NodeRecord r, Assets a) {\n switch(r.Script) {");
+        writer.WriteLine("#nullable enable\nusing System.IO;\nusing Godot;\nusing NetDot2D.Pack;\nnamespace NetDot2D.Runtime;\ninternal static class Bindings {\n public static Node Create(NodeRecord r, Assets a) {\n switch(r.Script) {");
         foreach(var (script,fields) in _scripts)
         {
             writer.WriteLine($"case \"{script}\": {{ var n=new global::{string.Join('.',script.Split('.').Select(s=>"@"+s))}();");

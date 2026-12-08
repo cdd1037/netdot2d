@@ -1,14 +1,14 @@
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 internal static unsafe partial class FontNative
 {
-    private const string Lib="slim2d_text";
+    private const string Lib="netdot2d_text";
     [LibraryImport(Lib)] internal static partial nint s2_font_open(byte* source,int bytes,int point);
     [LibraryImport(Lib)] internal static partial void s2_font_close(nint font);
     [LibraryImport(Lib)] internal static partial int s2_font_size(nint font,int point);

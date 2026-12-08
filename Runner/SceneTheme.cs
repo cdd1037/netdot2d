@@ -1,7 +1,7 @@
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
@@ -10,7 +10,7 @@ internal sealed unsafe partial class PlayerHost
     private Theme BindTheme(ThemeRecord r)
     {
         var theme=new Theme {DefaultFontSize=r.DefaultSize};
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
         if(r.DefaultFont is {} key)theme.DefaultFont=_text!.SceneFont(key,r.FontPath);
 #endif
         foreach(var item in r.Items)BindThemeItem(null,theme,item);
@@ -31,7 +31,7 @@ internal sealed unsafe partial class PlayerHost
                 if(c is null)t!.SetStylebox(n,type,SceneStyle(style));else c.AddThemeStyleboxOverride(n,SceneStyle(style));break;
             case "icon" when c is null&&_assets.Load(item.Asset) is {} icon:
                 t!.SetIcon(n,type,icon);break;
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
             case "font" when item.Asset is {} key:
                 var font=_text!.SceneFont(key,item.Path);
                 if(c is null)t!.SetFont(n,type,font);else c.AddThemeFontOverride(n,font);break;

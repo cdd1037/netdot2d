@@ -1,7 +1,0 @@
-<Project>
-  <!-- Import only in the Slim2D game build. The official Godot build keeps its own generator. -->
-  <ItemGroup>
-    <ProjectReference Include="$(MSBuildThisFileDirectory)Slim2D.SourceGenerators.csproj"
-                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
-  </ItemGroup>
-</Project>

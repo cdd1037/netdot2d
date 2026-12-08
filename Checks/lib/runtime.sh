@@ -30,7 +30,7 @@ check_san9_font() {
 
 check_prepare_author() {
     local project="$1" log="$2"
-    dotnet build "$project/Demo.csproj" -m:1 -p:UseSharedCompilation=false
+    dotnet build "$project/NetDot2D.Demo.csproj" -m:1 -p:UseSharedCompilation=false
     check_import "$project" "$log"
 }
 
@@ -60,8 +60,8 @@ check_build_audio() {
 
 check_build_text() {
     local -a cflags libs
-    read -r -a cflags <<< "${SLIM_TEXT_CFLAGS:-$(pkg-config --cflags freetype2 harfbuzz)}"
-    read -r -a libs <<< "${SLIM_TEXT_LIBS:-$(pkg-config --libs freetype2 harfbuzz)}"
+    read -r -a cflags <<< "${NETDOT2D_TEXT_CFLAGS:-$(pkg-config --cflags freetype2 harfbuzz)}"
+    read -r -a libs <<< "${NETDOT2D_TEXT_LIBS:-$(pkg-config --libs freetype2 harfbuzz)}"
     "${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror "${cflags[@]}" "$check_root/Native/text.c" "${libs[@]}" -o "$1"
 }
 
@@ -69,11 +69,11 @@ check_jit() {
     local workspace="$1"
     shift
     dotnet build "$check_root/Runner" -c Release --artifacts-path "$workspace/build" -m:1 \
-        -p:UseSharedCompilation=false -p:Slim2DPack="$workspace/pack" "$@"
+        -p:UseSharedCompilation=false -p:NetDot2DPack="$workspace/pack" "$@"
 }
 
 check_jit_dll() {
-    printf '%s/build/bin/Slim2D.Runner/release/Slim2D.Runner.dll\n' "$1"
+    printf '%s/build/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll\n' "$1"
 }
 
 check_runtime_path() {

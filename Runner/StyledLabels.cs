@@ -1,8 +1,8 @@
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
 using Godot;
 using System.Globalization;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class TextHost
 {

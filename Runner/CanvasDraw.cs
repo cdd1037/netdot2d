@@ -1,6 +1,6 @@
 using Godot;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
@@ -73,7 +73,7 @@ internal sealed unsafe partial class PlayerHost
             var (p,s)=cmd.Rect;
             if(cmd.Text is {} text)
             {
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
                 var host=_text??throw new InvalidDataException("Canvas text requires a packed font");
                 var (handle,box)=host.GetRun(text,current);
                 if(handle!=0)Draw(box.Position.X,box.Position.Y,box.Size.X,box.Size.Y,handle);
@@ -196,7 +196,7 @@ internal sealed unsafe partial class PlayerHost
 
     private void Paint(byte* capture)
     {
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
         _text?.Prepare();
 #endif
         if(Gpu.s2_begin(_gpu)==0)throw Gpu.Fail("begin");

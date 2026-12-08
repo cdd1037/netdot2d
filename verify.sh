@@ -5,16 +5,16 @@ here="$(cd "$(dirname "$0")" && pwd)"
 : "${GODOT:?Official Godot 4.8 RC2 .NET}"
 if [[ "${1:-dev}" == dev ]]; then
     "$here/build.sh" full "" jit
-    d="$here/.slim-cache/full/run"
+    d="$here/.netdot2d-cache/full/run"
     SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LD_LIBRARY_PATH="$d${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-      dotnet "$d/Slim2D.Runner.dll" "$d/pack" "$d/dev.ppm" --text >/dev/null
+      "$d/netdot2d" "$d/pack" "$d/dev.ppm" --text >/dev/null
     echo "Development smoke passed (JIT, one profile)"
     exit
 fi
 [[ "$1" == release ]] || { echo "Usage: $0 [dev|release]" >&2; exit 2; }
 w="$(mktemp -d)"; echo "Evidence: $w"
 work="$w/authoring"
-SLIM2D_BUILD_WORKSPACE="$work" "$here/build.sh" full "$w/release" | tee "$w/build.log"
+NETDOT2D_BUILD_WORKSPACE="$work" "$here/build.sh" full "$w/release" | tee "$w/build.log"
 project="$work/GodotDemo"
 export LIBGL_ALWAYS_SOFTWARE=1
 timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy \
@@ -22,10 +22,10 @@ timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy 
 timeout 25 "$GODOT" --headless --path "$project" --audio-driver Dummy res://AudioVerify.tscn >"$w/official.log" 2>&1
 timeout 25 "$GODOT" --headless --path "$project" --audio-driver Dummy res://UiVerify.tscn >"$w/ui-official.log" 2>&1
 dotnet build "$here/Runner" -c Release --artifacts-path "$w/jit" -m:1 -p:UseSharedCompilation=false \
- -p:Slim2DPack="$work/pack" -p:Slim2DAudio=true -p:Slim2DText=true
+ -p:NetDot2DPack="$work/pack" -p:NetDot2DAudio=true -p:NetDot2DText=true
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LD_LIBRARY_PATH="$w/release${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
- dotnet "$w/jit/bin/Slim2D.Runner/release/Slim2D.Runner.dll" "$w/release/pack" "$w/jit.ppm" --text "$w/jit.f32" | tee "$w/jit.log"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/release/Slim2D.Runner" "$w/release/pack" "$w/native.ppm" --text "$w/native.f32" | tee "$w/native.log"
+ dotnet "$w/jit/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" "$w/release/pack" "$w/jit.ppm" --text "$w/jit.f32" | tee "$w/jit.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/release/netdot2d" "$w/release/pack" "$w/native.ppm" --text "$w/native.f32" | tee "$w/native.log"
 for mode in jit native; do
     diff <(grep '^TEXT ' "$w/official-text.log") <(grep '^TEXT ' "$w/$mode.log")
 done

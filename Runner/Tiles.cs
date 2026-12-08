@@ -1,7 +1,7 @@
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal sealed record TileMesh(nint Buffer,TileChunk[] Chunks,IReadOnlyDictionary<Vector2I,TileMapLayer.Cell> Cells);
 internal readonly record struct TileChunk(nint Texture,int First,int Count,Vector2 Min,Vector2 Max);

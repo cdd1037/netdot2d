@@ -15,14 +15,14 @@ python3 "$here/Fixture.py" "$w/pack"
 for mode in full scene; do
     dotnet publish "$here/../../Runner" -c Release -r linux-x64 --self-contained --artifacts-path "$w/build-$mode" \
         --output "$w/$mode" -m:1 --disable-build-servers -p:PublishTrimmed=true -p:TrimMode=full \
-        -p:Slim2DPack="$w/pack" -p:Slim2DProbeSources="$w/probe" -p:Slim2DNodeProfile="$mode" \
-        -p:Slim2DText=true -p:Slim2DAudio=true "$@" >"$w/$mode.log" 2>&1 || { cat "$w/$mode.log"; exit 1; }
+        -p:NetDot2DPack="$w/pack" -p:NetDot2DProbeSources="$w/probe" -p:NetDot2DNodeProfile="$mode" \
+        -p:NetDot2DText=true -p:NetDot2DAudio=true "$@" >"$w/$mode.log" 2>&1 || { cat "$w/$mode.log"; exit 1; }
 done
 dotnet run --project "$w/inspect/Inspect.csproj" -- "$w/full" "$w/scene"
-if [[ "${SLIM2D_PROFILE_RENDER:-0}" == "1" ]]; then
+if [[ "${NETDOT2D_PROFILE_RENDER:-0}" == "1" ]]; then
     python3 "$here/../../Tools/compile.py" "$w/pack"
     for mode in full scene; do
-        timeout 25 "$w/$mode/Slim2D.Runner" "$w/pack" "$w/$mode.ppm" | tee "$w/$mode.run"
+        timeout 25 "$w/$mode/NetDot2D.Runtime" "$w/pack" "$w/$mode.ppm" | tee "$w/$mode.run"
         grep -Fq 'PASS programmatic control and packed nested option' "$w/$mode.run"
     done
     cmp "$w/full.ppm" "$w/scene.ppm"

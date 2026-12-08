@@ -14,14 +14,14 @@ check_prepare_author "$w/GodotDemo" "$w/import.log"
 check_export "$w/GodotDemo" 25 res://CommonUiMain.tscn "$w/pack"
 test -s "$w/pack/fonts/OpenSans-OFL.txt"
 check_compile_pack "$w/pack"
-check_build_gpu "$w/libslim2d_gpu.so"
-check_build_text "$w/libslim2d_text.so"
-check_jit "$w" -p:Slim2DText=true
+check_build_gpu "$w/libnetdot2d_gpu.so"
+check_build_text "$w/libnetdot2d_text.so"
+check_jit "$w" -p:NetDot2DText=true
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"
-python3 "$here/Checks/common_controls_x11.py" "Slim2D dual-target demo" "$w/godot.log" \
+python3 "$here/Checks/common_controls_x11.py" "NetDot2D dual-target demo" "$w/godot.log" \
     "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy res://CommonUiMain.tscn > "$w/godot.trace"
-SDL_VIDEODRIVER=x11 python3 "$here/Checks/common_controls_x11.py" "Slim2D SDL3 GPU" "$w/jit.log" \
+SDL_VIDEODRIVER=x11 python3 "$here/Checks/common_controls_x11.py" "NetDot2D SDL3 GPU" "$w/jit.log" \
     dotnet "$dll" "$w/pack" > "$w/jit.trace"
 diff -u "$w/godot.trace" "$w/jit.trace"
 SDL_VIDEODRIVER=offscreen dotnet "$dll" "$w/pack" "$w/jit.ppm" --size=320x200 >"$w/capture.log"

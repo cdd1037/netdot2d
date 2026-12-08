@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SDL event injection. Pass a compiled Slim2D pack with a usable CJK ProjectFont.
+# SDL event injection. Pass a compiled NetDot2D pack with a usable CJK ProjectFont.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 source "$here/Checks/lib/runtime.sh"
@@ -21,21 +21,21 @@ json.dump(out,open(sys.argv[2],"w"))
 PY
 cat >"$w/pack/Bindings.g.cs" <<'CS'
 using Godot;
-using Slim2D.Pack;
-namespace Slim2D.Runner;
+using NetDot2D.Pack;
+namespace NetDot2D.Runtime;
 internal static class Bindings
 {
     public static Node Create(NodeRecord record,Assets assets)=>new ImeProbe();
 }
 CS
-check_build_gpu "$w/native/libslim2d_gpu.so"
+check_build_gpu "$w/native/libnetdot2d_gpu.so"
 "${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror -I"$SDL_SRC/include" -L"$SDL_BUILD_AUDIO" \
     "$here/Checks/Ime/events.c" -lSDL3 -o "$w/native/libime_events.so"
-check_build_text "$w/native/libslim2d_text.so"
+check_build_text "$w/native/libnetdot2d_text.so"
 dotnet build "$here/Runner" -c Release --artifacts-path "$w/build" -m:1 --disable-build-servers \
-    -p:Slim2DPack="$w/pack" -p:Slim2DProbeSources="$here/Checks/Ime" -p:Slim2DText=true >"$w/build.log" 2>&1 || { cat "$w/build.log"; exit 1; }
+    -p:NetDot2DPack="$w/pack" -p:NetDot2DProbeSources="$here/Checks/Ime" -p:NetDot2DText=true >"$w/build.log" 2>&1 || { cat "$w/build.log"; exit 1; }
 LD_LIBRARY_PATH="$w/native:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" SDL_VIDEODRIVER=x11 \
-    timeout 35 dotnet "$w/build/bin/Slim2D.Runner/release/Slim2D.Runner.dll" "$w/pack" -- "$w" >"$w/run.log" 2>&1 &
+    timeout 35 dotnet "$w/build/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" "$w/pack" -- "$w" >"$w/run.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 python3 - "$w" <<'PY'

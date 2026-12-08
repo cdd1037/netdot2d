@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
-namespace Slim2D.SourceGenerators;
+namespace NetDot2D.SourceGenerators;
 
 [Generator]
 public sealed class SignalGenerator : IIncrementalGenerator
@@ -13,7 +13,7 @@ public sealed class SignalGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor Unsupported = new(
         "S2SIG001", "Unsupported signal declaration",
         "Signal '{0}' must be a void EventHandler delegate with by-value arguments in a non-generic, top-level partial GodotObject class",
-        "Slim2D", DiagnosticSeverity.Error, true);
+        "NetDot2D", DiagnosticSeverity.Error, true);
     private const string Suffix = "EventHandler";
 
     public void Initialize(IncrementalGeneratorInitializationContext context)

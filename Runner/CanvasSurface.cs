@@ -1,7 +1,7 @@
 using Godot;
-using Slim2D.Pack;
+using NetDot2D.Pack;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal readonly record struct CanvasSurface(Vector2 LogicalSize,int X,int Y,int Width,int Height)
 {

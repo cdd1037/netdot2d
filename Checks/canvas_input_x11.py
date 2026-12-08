@@ -24,7 +24,7 @@ def test(log, command):
             def window():
                 assert p.poll() is None,path.read_text()
                 entries=check_output(["xwininfo","-root","-tree"],text=True).splitlines()
-                return next((int(line.split()[0],16) for line in entries if "Slim2D SDL3 GPU" in line),None)
+                return next((int(line.split()[0],16) for line in entries if "NetDot2D SDL3 GPU" in line),None)
             wid=c_ulong(wait(window))
             wait(lambda:"STRETCH ready" in path.read_text())
             x=CDLL("libX11.so.6")

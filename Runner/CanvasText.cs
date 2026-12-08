@@ -1,9 +1,9 @@
-#if SLIM2D_TEXT
+#if NETDOT2D_TEXT
 using Godot;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 
 internal static unsafe partial class FontNative
 {

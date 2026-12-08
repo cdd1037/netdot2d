@@ -1,7 +1,7 @@
 [gd_scene format=3]
 [ext_resource type="Script" path="res://CommonUiProbe.cs" id="1"]
 [ext_resource type="Texture2D" path="res://assets/base.png" id="2"]
-[ext_resource type="FontFile" path="res://assets/Slim2D-CJK-Test.ttf" id="3"]
+[ext_resource type="FontFile" path="res://assets/NetDot2D-CJK-Test.ttf" id="3"]
 
 [sub_resource type="StyleBoxFlat" id="PanelStyle"]
 bg_color = Color(0.2, 0.4, 0.6, 1)

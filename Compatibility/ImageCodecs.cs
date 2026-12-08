@@ -44,9 +44,9 @@ public sealed partial class Image
 
     private static class NativeStillImage
     {
-        [DllImport("slim2d_image_codecs",EntryPoint="s2_image_decode",CallingConvention=CallingConvention.Cdecl)]
+        [DllImport("netdot2d_image_codecs",EntryPoint="s2_image_decode",CallingConvention=CallingConvention.Cdecl)]
         internal static extern nint Decode(int kind,[In] byte[] data,int length,out int width,out int height,out int channels);
-        [DllImport("slim2d_image_codecs",EntryPoint="s2_image_release",CallingConvention=CallingConvention.Cdecl)]
+        [DllImport("netdot2d_image_codecs",EntryPoint="s2_image_release",CallingConvention=CallingConvention.Cdecl)]
         internal static extern void Release(nint pixels);
     }
 }

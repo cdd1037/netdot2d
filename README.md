@@ -1,8 +1,10 @@
-# Slim2D
+# NetDot2D
 
-Slim2D 用于发布一部分 Godot 2D C# 工程。开发和调试仍在官方 Godot .NET 编辑器中完成；发布时导出场景资源，再把同一份游戏 C# 源码编入独立运行器。运行器不加载 Godot C++、官方 GodotSharp、MonoGame 或 OpenAL，也不在启动时自解包。
+兼容 Godot 场景的 .NET 2D 运行时。
 
-当前运行与验证目标是 **Linux x64、X11、Vulkan、.NET 10**。Slim2D 提供按项目验证的 API 子集，不支持 GDScript、3D、2D 物理或直接替换官方 GodotSharp 二进制。
+NetDot2D 用于发布一部分 Godot 2D C# 工程。开发和调试仍在官方 Godot .NET 编辑器中完成；发布时导出场景资源，再把同一份游戏 C# 源码编入独立运行器。运行器不加载 Godot C++、官方 GodotSharp、MonoGame 或 OpenAL，也不在启动时自解包。
+
+当前运行与验证目标是 **Linux x64、X11、Vulkan、.NET 10**。NetDot2D 提供按项目验证的 API 子集，不支持 GDScript、3D、2D 物理或直接替换官方 GodotSharp 二进制。
 
 ## 快速开始
 
@@ -15,7 +17,7 @@ export GODOT=/path/to/godot
 export SDL_SRC=/path/to/SDL3-3.4.16
 export SDL_BUILD_AUDIO=/path/to/sdl-audio
 
-SLIM_AUDIO=ON ./Tools/build-sdl.sh "$SDL_SRC" "$SDL_BUILD_AUDIO"
+NETDOT2D_AUDIO=ON ./Tools/build-sdl.sh "$SDL_SRC" "$SDL_BUILD_AUDIO"
 ./verify.sh dev
 ```
 
@@ -23,7 +25,7 @@ SLIM_AUDIO=ON ./Tools/build-sdl.sh "$SDL_SRC" "$SDL_BUILD_AUDIO"
 
 ```sh
 ./build.sh full ./dist/full aot
-(cd ./dist/full && ./Slim2D.Runner ./pack)
+(cd ./dist/full && ./netdot2d ./pack)
 ```
 
 `full` 带文字和音频；`silent` 只保留文字；`core` 两者均不带。后两种共用一个关闭 SDL 音频的构建，路径设为 `SDL_BUILD_SILENT`。三种配置使用同一套运行时代码。

@@ -5,7 +5,7 @@ string[] excluded = ["FileDialog", "SpinBox"];
 string[] included = ["LineEdit", "OptionButton"];
 foreach (var profile in args)
 {
-    using var reader = new PEReader(File.OpenRead(Path.Combine(profile, "Slim2D.Compatibility.dll")));
+    using var reader = new PEReader(File.OpenRead(Path.Combine(profile, "NetDot2D.Compatibility.dll")));
     var md = reader.GetMetadataReader();
     var types = md.TypeDefinitions.Select(md.GetTypeDefinition).Where(t => md.GetString(t.Namespace) == "Godot")
         .Select(t => md.GetString(t.Name)).ToHashSet(StringComparer.Ordinal);

@@ -25,10 +25,10 @@ if [[ "$tag" == TILE ]]; then
     fi
     grep 'only orthogonal TileSet grids are supported' "$w/unsupported.log"
 fi
-check_build_gpu "$w/libslim2d_gpu.so"
+check_build_gpu "$w/libnetdot2d_gpu.so"
 check_jit "$w"
 SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-  dotnet "$w/build/bin/Slim2D.Runner/release/Slim2D.Runner.dll" "$w/pack" "$w/jit.ppm" >"$w/jit.log"
+  dotnet "$w/build/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" "$w/pack" "$w/jit.ppm" >"$w/jit.log"
 timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy \
   res://CameraVerify.tscn -- "$w/official.png" "res://$scene.tscn" >"$w/official.log" 2>&1
 diff -u <(grep "^$tag " "$w/official.log") <(grep "^$tag " "$w/jit.log")

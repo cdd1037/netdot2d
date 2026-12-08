@@ -1,0 +1,7 @@
+<Project>
+  <!-- Import only in the NetDot2D game build. The official Godot build keeps its own generator. -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)NetDot2D.SourceGenerators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

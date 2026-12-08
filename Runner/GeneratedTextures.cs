@@ -1,6 +1,6 @@
 using Godot;
 
-namespace Slim2D.Runner;
+namespace NetDot2D.Runtime;
 internal sealed unsafe partial class Assets
 {
     private readonly Dictionary<ImageTexture,(nint Handle,long Revision)> _generated=new(ReferenceEqualityComparer.Instance);
