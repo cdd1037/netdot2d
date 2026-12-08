@@ -21,7 +21,8 @@ public sealed class AtlasTexture:Texture2D
     private float RegionHeight=>MathF.Floor(Region.Size.Y);
     public override int GetWidth()=>RegionWidth==0?Atlas?.GetWidth()??1:(int)(RegionWidth+Margin.Size.X);
     public override int GetHeight()=>RegionHeight==0?Atlas?.GetHeight()??1:(int)(RegionHeight+Margin.Size.Y);
-    public override void Dispose()=>Atlas=null;
+    public override Image.Format GetFormat()=>Atlas?.GetFormat()??Image.Format.Rgba8;
+    public override void Dispose(){base.Dispose();Atlas=null;}
     internal Rect2 PixelRegion(Texture2D atlas)=>new(Region.Position,new(RegionWidth==0?atlas.GetWidth():RegionWidth,
         RegionHeight==0?atlas.GetHeight():RegionHeight));
 }

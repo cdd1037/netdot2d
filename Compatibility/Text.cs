@@ -31,9 +31,8 @@ public class Label : Control
 }
 
 
-public abstract class Font(string path):GodotObject
+public abstract class Font(string path):Resource(path)
 {
-    public string ResourcePath {get;}=path;
     public abstract float GetAscent(int fontSize=16);
     public abstract float GetDescent(int fontSize=16);
     public float GetHeight(int fontSize=16)=>GetAscent(fontSize)+GetDescent(fontSize);

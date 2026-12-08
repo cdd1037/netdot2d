@@ -20,6 +20,7 @@ public class FileDialog:Window
     private bool _pending;
     private int _request;
 
+    public void PopupCenteredRatio(float ratio=.8f)=>PopupCentered();
     public void PopupCentered(Vector2I minSize=default)
     {
         if(_pending)return;
@@ -49,8 +50,8 @@ public class FileDialog:Window
     }
     private static (string Label,string Pattern) ParseFilter(string text)
     {
-        var parts=text.Split(';',2, StringSplitOptions.TrimEntries);
-        string labels=parts.Length==2&&parts[1].Length!=0?parts[1]:parts[0];
+        var parts=text.Split(';',3, StringSplitOptions.TrimEntries);
+        string labels=parts.Length>=2&&parts[1].Length!=0?parts[1]:parts[0];
         var globs=parts[0].Split(',',StringSplitOptions.TrimEntries);
         if(globs.Length==1&&globs[0] is "*" or "*.*")return(labels,"*");
         if(globs.Any(g=>!g.StartsWith("*.",StringComparison.Ordinal)||g.Length<3||

@@ -1,10 +1,12 @@
 using System.Text.Json.Serialization;
 namespace Slim2D.Pack;
-public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null,Dictionary<string,string>? Shaders=null);
+public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null,Dictionary<string,string>? Shaders=null,ThemeRecord? ProjectTheme=null,string? ApplicationVersion=null,Dictionary<string,AnimationLibraryRecord>? AnimationLibraries=null,AudioBusRecord[]? AudioBuses=null,double TooltipDelay=.5);
 public static class PackResourcePath
 {
     public static bool IsTexture(string path)=>Canonical(path)&&
         (path.EndsWith(".svg",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".png",StringComparison.OrdinalIgnoreCase));
+    public static bool IsAnimationLibrary(string path)=>Canonical(path)&&!path.Contains("::",StringComparison.Ordinal)&&
+        (path.EndsWith(".tres",StringComparison.Ordinal)||path.EndsWith(".res",StringComparison.Ordinal));
     public static bool IsShader(string path)=>Canonical(path)&&path.EndsWith(".gdshader",StringComparison.Ordinal);
     private static bool Canonical(string path)=>path.StartsWith("res://",StringComparison.Ordinal)&&
         !path.Contains('\\')&&!path.AsSpan(6).Contains(':')&&path[6..].Split('/').All(p=>p is not ("" or "." or ".."));
@@ -13,11 +15,11 @@ public sealed record ProjectFontRecord(string ResourcePath,string BasePath,strin
 public sealed record CanvasRecord(bool KeepAspect,bool Expand=false);
 public sealed record NodeRecord(int Parent,string Name,string Kind,string? Script,float X,float Y,
     float Width,float Height,int Layer,string? Texture,bool Centered,Dictionary<string,ExportField> Fields,MaterialRecord? Material = null,AudioRecord? Audio = null,UiRecord? Ui=null,LabelRecord? Label=null,
-    TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0,int Owner=-1,bool Unique=false,int Z=0,int TextureFilter=0,bool BehindParent=false,bool ZRelative=true,int Hframes=1,int Vframes=1,int Frame=0);
-public sealed record AnimationPlayerRecord(string Root,string Autoplay,float Speed,int Process,TrackClipRecord[] Clips);
+    TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0,int Owner=-1,bool Unique=false,int Z=0,int TextureFilter=0,bool BehindParent=false,bool ZRelative=true,int Hframes=1,int Vframes=1,int Frame=0,FileDialogRecord? FileDialog=null,int TextureRepeat=0,PressedConnection[]? Pressed=null,AnimationTreeRecord? AnimationTree=null,float SpriteOffsetX=0,float SpriteOffsetY=0,bool Node2DVisible=true);
+public sealed record AnimationPlayerRecord(string Root,string Autoplay,float Speed,int Process,TrackClipRecord[] Clips,AnimationLibraryBinding[]? Libraries=null);
 public sealed record TrackClipRecord(string Name,double Length,int Loop,ValueTrackRecord[] Tracks);
-public sealed record ValueTrackRecord(string Target,string Property,bool Nearest,bool Vector,TrackKeyRecord[] Keys);
-public sealed record TrackKeyRecord(double Time,float X,float Y);
+public sealed record ValueTrackRecord(string Target,string Property,bool Nearest,bool Vector,TrackKeyRecord[] Keys,int Kind=0,bool Wrap=false);
+public sealed record TrackKeyRecord(double Time,float X,float Y,float Z=0,float W=0,float Ease=1,string? Texture=null);
 public sealed record SpriteAnimationRecord(string Animation,string Autoplay,int Frame,float Progress,float Speed,bool Centered,
     float OffsetX,float OffsetY,bool FlipX,bool FlipY,bool Visible,AnimationClipRecord[] Clips);
 public sealed record AnimationClipRecord(string Name,double Fps,int Loop,AnimationFrameRecord[] Frames);
@@ -32,15 +34,17 @@ public sealed record ExportField(string Kind,int Number,string? Asset,string? Te
 [JsonSerializable(typeof(ShaderDescriptor))]
 public partial class PackJson : JsonSerializerContext;
 
-public sealed record MaterialRecord(string Shader,Dictionary<string,float> Params,string? SourcePath=null,Dictionary<string,float[]>? VectorParams=null,Dictionary<string,string>? SamplerParams=null);
-public sealed record ShaderDescriptor(int Blend,string[] Names,float[] Defaults,string[]? VectorNames=null,string[]? VectorKinds=null,float[]? VectorDefaults=null,string[]? SamplerNames=null,bool[]? SamplerLinear=null);
+public sealed record MaterialRecord(string Shader,Dictionary<string,float> Params,string? SourcePath=null,Dictionary<string,float[]>? VectorParams=null,Dictionary<string,string>? SamplerParams=null,Dictionary<string,int>? IntParams=null,Dictionary<string,bool>? BoolParams=null);
+public sealed record ShaderDescriptor(int Blend,string[] Names,float[] Defaults,string[]? VectorNames=null,string[]? VectorKinds=null,float[]? VectorDefaults=null,string[]? SamplerNames=null,bool[]? SamplerLinear=null,bool CanvasBuiltins=false,int ScreenSampler=-1);
 
-public sealed record AudioRecord(string? Asset,string? Codec,int Rate,int Channels,bool Loop,int LoopBegin,int LoopEnd,double LoopOffset,float VolumeDb);
+public sealed record AudioRecord(string? Asset,string? Codec,int Rate,int Channels,bool Loop,int LoopBegin,int LoopEnd,double LoopOffset,float VolumeDb,string Bus="Master",int Polyphony=0);
+public sealed record AudioBusRecord(string Name,float VolumeDb,bool Muted);
 
 public sealed record UiRecord(float[] Anchors,float[] Offsets,float MinWidth,float MinHeight,int Horizontal,int Vertical,float Stretch,int FocusMode,int Separation,
-    bool Visible=true,int Mouse=0,CommonUiRecord? Common=null,bool Clip=false,bool PassScroll=true,int GrowX=1,int GrowY=1,int BoxAlignment=0,float Rotation=0,float ScaleX=1,float ScaleY=1,float PivotX=0,float PivotY=0);
+    bool Visible=true,int Mouse=0,CommonUiRecord? Common=null,bool Clip=false,bool PassScroll=true,int GrowX=1,int GrowY=1,int BoxAlignment=0,float Rotation=0,float ScaleX=1,float ScaleY=1,float PivotX=0,float PivotY=0,string? ThemeType=null,string? Tooltip=null,int Cursor=0);
 public sealed record CommonUiRecord(float[]? Color=null,ImageUiRecord? Image=null,
-    ContainerUiRecord? Container=null,ButtonUiRecord? Button=null,RangeUiRecord? Range=null,LabelRecord? Caption=null,ScrollUiRecord? Scroll=null,PanelUiRecord? Panel=null);
+    ContainerUiRecord? Container=null,ButtonUiRecord? Button=null,RangeUiRecord? Range=null,LabelRecord? Caption=null,ScrollUiRecord? Scroll=null,PanelUiRecord? Panel=null,
+    TextureButtonRecord? TextureButton=null,RichTextRecord? RichText=null,ThemeRecord? Theme=null,ThemeItem[]? Overrides=null,LineEditRecord? LineEdit=null,TabRecord? Tab=null,OptionRecord? Option=null,SpinRecord? Spin=null,int? FlowAlignment=null);
 public sealed record PanelUiRecord(float[] Color,float[] Margins);
 public sealed record ScrollUiRecord(int X,int Y,int Horizontal,int Vertical,bool Follow,bool HorizontalDefault,float HThickness,float VThickness,int HSeparation,int VSeparation,double HStep,double VStep);
 public sealed record ImageUiRecord(string? Asset,int Expand,int Stretch,bool FlipH,bool FlipV);
@@ -50,7 +54,30 @@ public sealed record RangeUiRecord(double Min,double Max,double Step,double Page
     bool AllowLesser,bool Editable=true,bool Scrollable=true,int Ticks=0,bool TicksOnBorders=false,bool CenterGrabber=false,
     int Grabber=12,bool Percentage=true,int Fill=0,bool Indeterminate=false);
 
-public sealed record LabelRecord(string Text,string Font,int Size,int Spacing,int Wrap,int Horizontal,int Vertical,float[] Color,string? ResourcePath=null,bool ProjectDefault=false,bool ClipText=false,int Overrun=0,int MaxLines=-1);
+public sealed record LabelRecord(string Text,string Font,int Size,int Spacing,int Wrap,int Horizontal,int Vertical,float[] Color,string? ResourcePath=null,bool ProjectDefault=false,bool ClipText=false,int Overrun=0,int MaxLines=-1,LabelSettingsRecord? Settings=null);
 
 public sealed record ActionRecord(string Name,float Deadzone,InputBinding[] Bindings);
 public sealed record InputBinding(int Kind,int Code);
+
+public sealed record FileDialogRecord(string Title,int Mode,int Access,bool Native,string[] Filters);
+public sealed record TextureButtonRecord(string? Normal,string? Pressed,string? Hover,string? Disabled,string? Focused,int Stretch,bool IgnoreSize,bool FlipH,bool FlipV);
+public sealed record RichTextRecord(string Text,bool Bbcode,bool Fit,bool Scroll,bool Follow,int Wrap,bool Selectable,int Characters,int VisibleBehavior,int Alignment=0);
+public sealed record LabelSettingsRecord(string? Font,string? Path,int Size,float Spacing,float[] Color,int Outline,float[] OutlineColor,int Shadow,float ShadowX,float ShadowY,float[] ShadowColor);
+public sealed record ThemeRecord(string? DefaultFont,string? FontPath,int DefaultSize,ThemeItem[] Items);
+public sealed record ThemeItem(string Type,string Name,string Kind,int Number=0,float[]? Color=null,string? Asset=null,string? Path=null,StyleRecord? Style=null);
+public sealed record StyleRecord(string Kind,float[] Margins,float[]? Color=null,float[]? Border=null,int[]? Widths=null,int[]? Corners=null,
+    float[]? Expand=null,bool Center=true,string? Texture=null,float[]? Region=null,float[]? TextureMargins=null,int H=0,int V=0,int ShadowSize=0,float[]? ShadowColor=null,float[]? ShadowOffset=null);
+
+public sealed record PressedConnection(int Target,string Method);
+
+public sealed record LineEditRecord(string Text,string Placeholder,bool Editable,bool SelectAll,int MaxLength,bool ContextMenu,bool Clear,int Alignment,bool KeepEditing);
+public sealed record SpinRecord(string Prefix,string Suffix,bool Editable,bool SelectAll,bool Update,double Arrow,int Alignment);
+public sealed record TabRecord(int Current,bool Visible,bool HiddenForMinimum,string[] Titles,bool[] Disabled);
+public sealed record OptionRecord(int Selected,bool AllowReselect,bool Fit,OptionItem[] Items);
+public sealed record OptionItem(string Text,int Id,bool Disabled,bool Separator);
+
+public sealed record AnimationLibraryRecord(TrackClipRecord[] Clips);
+public sealed record AnimationLibraryBinding(string Name,string? Path,AnimationLibraryRecord? Inline);
+public sealed record AnimationTreeRecord(string Root,string Player,bool Active,int Process,AnimationStateRecord[] States,AnimationTransitionRecord[] Transitions,float StartX=0,float StartY=0,float EndX=0,float EndY=0);
+public sealed record AnimationStateRecord(string Name,string Clip,float X=0,float Y=0);
+public sealed record AnimationTransitionRecord(string From,string To,int Switch,int Advance,bool Reset,int Priority);

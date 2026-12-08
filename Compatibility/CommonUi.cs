@@ -47,6 +47,11 @@ public static class Colors
     public static Color Green=>new(0,1,0);
     public static Color Blue=>new(0,0,1);
     public static Color LightGray=>new("d3d3d3");
+    public static Color CornflowerBlue=>new("6495ed");
+    public static Color Gold=>new("ffd700");
+    public static Color Magenta=>new("ff00ff");
+    public static Color Orange=>new("ffa500");
+    public static Color Yellow=>new("ffff00");
     public static Color OrangeRed=>new("ff4500");
     public static Color LightGreen=>new("90ee90");
 }
@@ -164,10 +169,12 @@ public class CheckBox:Button { public CheckBox(){ToggleMode=true;Alignment=Horiz
 public class Range:Control
 {
     private double _min,_max=100,_step=1,_page,_value;
-    public double MinValue {get=>_min;set{if(!double.IsFinite(value))return;if(_min!=value)QueueRedraw();_min=value;if(_max<_min)_max=_min;Value=_value;}}
-    public double MaxValue {get=>_max;set{if(!double.IsFinite(value))return;if(_max!=value)QueueRedraw();_max=value;if(_min>_max)_min=_max;Value=_value;}}
-    public double Step {get=>_step;set { if(double.IsFinite(value)&&value>=0)_step=value; }}
-    public double Page {get=>_page;set {if(double.IsFinite(value)){_page=Math.Max(0,value);Value=_value;}}}
+    public event Action? Changed;
+    private void NotifyRangeChanged(){if(!_blockSignals)Changed?.Invoke();}
+    public double MinValue {get=>_min;set{if(!double.IsFinite(value)||_min==value)return;QueueRedraw();_min=value;if(_max<_min)_max=_min;Value=_value;NotifyRangeChanged();}}
+    public double MaxValue {get=>_max;set{if(!double.IsFinite(value)||_max==value)return;QueueRedraw();_max=value;if(_min>_max)_min=_max;Value=_value;NotifyRangeChanged();}}
+    public double Step {get=>_step;set { if(double.IsFinite(value)&&value>=0&&_step!=value){_step=value;NotifyRangeChanged();} }}
+    public double Page {get=>_page;set {if(double.IsFinite(value)&&_page!=Math.Max(0,value)){_page=Math.Max(0,value);Value=_value;NotifyRangeChanged();}}}
     public bool Rounded {get;set;}
     public bool AllowGreater {get;set;}
     public bool AllowLesser {get;set;}

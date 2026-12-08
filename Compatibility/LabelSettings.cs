@@ -16,5 +16,10 @@ public sealed class LabelSettings : GodotObject,IDisposable
     public int ShadowSize {get;set;}=1;
     public Vector2 ShadowOffset {get;set;}=Vector2.One;
     public Color ShadowColor {get;set;}=Colors.Transparent;
+    public LabelSettings Duplicate(bool subresources=false)=>new()
+    {
+        Font=Font,FontSize=FontSize,LineSpacing=LineSpacing,FontColor=FontColor,
+        OutlineSize=OutlineSize,OutlineColor=OutlineColor,ShadowSize=ShadowSize,ShadowOffset=ShadowOffset,ShadowColor=ShadowColor
+    };
     public void Dispose(){} // Managed state can outlive its caller while a Label still holds it.
 }

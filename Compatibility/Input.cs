@@ -37,6 +37,8 @@ public static class Input
     public static bool IsPhysicalKeyPressed(Key key)=>State.PhysicalKeyPressed((int)key);
     public static bool IsMouseButtonPressed(MouseButton button)=>State.MousePressed((int)button);
     public static MouseButtonMask GetMouseButtonMask()=>State.MouseMask;
+    // Handheld vibration is optional and has no device on the SDL desktop profile.
+    public static void VibrateHandheld(int durationMs=500,float amplitude=-1){}
     public static bool IsActionPressed(StringName action,bool exactMatch=false)=>GetActionStrength(action,exactMatch)>0;
     public static bool IsActionJustPressed(StringName action,bool exactMatch=false)=>State.Edge(action.Value,true);
     public static bool IsActionJustReleased(StringName action,bool exactMatch=false)=>State.Edge(action.Value,false);
@@ -57,6 +59,17 @@ public static class Input
 }
 public static class Engine
 {
+    private static double _timeScale=1;
+    public static double TimeScale
+    {
+        get=>_timeScale;
+        set
+        {
+            if(!double.IsFinite(value)||value<0)throw new ArgumentOutOfRangeException(nameof(value));
+            _timeScale=value;
+        }
+    }
+    public static SceneTree? GetMainLoop()=>SceneTree.Active;
     public static bool IsInPhysicsFrame()=>Input.State.InPhysics;
     public static long GetPhysicsFrames()=>Input.State.PhysicsFrames;
     public static long GetProcessFrames()=>Input.State.ProcessFrames;
@@ -81,6 +94,31 @@ public sealed class ActionState
     public bool KeyPressed(int key)=>Modifier(key) is >0 and var bit?(_modifiers&bit)!=0:_held.Contains(new(0,key));
     public bool PhysicalKeyPressed(int key)=>Modifier(key) is >0 and var bit?(_modifiers&bit)!=0:_held.Contains(new(1,key));
     public bool Has(string? name)=>name is not null&&_entries.ContainsKey(name);
+    internal bool EventMatches(InputEvent source,string? name,bool exactMatch)
+    {
+        if(exactMatch&&source is InputEventWithModifiers {ShiftPressed:true} or InputEventWithModifiers {CtrlPressed:true}
+            or InputEventWithModifiers {AltPressed:true} or InputEventWithModifiers {MetaPressed:true})return false;
+        if(name is not null&&_entries.TryGetValue(name,out var entry))
+            return entry.Spec.Bindings.Any(binding=>source switch
+            {
+                InputEventKey key=>binding.Kind switch {0=>(int)key.Keycode==binding.Code,1=>(int)key.PhysicalKeycode==binding.Code,_=>false},
+                InputEventMouseButton mouse=>binding.Kind==2&&(int)mouse.ButtonIndex==binding.Code,
+                _=>false
+            });
+        if(source is not InputEventKey keyboard)return false;
+        return name switch
+        {
+            "ui_cancel"=>keyboard.Keycode==Godot.Key.Escape,
+            "ui_accept"=>keyboard.Keycode is Godot.Key.Enter or Godot.Key.KpEnter or Godot.Key.Space,
+            "ui_text_submit"=>keyboard.Keycode is Godot.Key.Enter or Godot.Key.KpEnter,
+            "ui_select"=>keyboard.Keycode==Godot.Key.Space,
+            "ui_left"=>keyboard.Keycode==Godot.Key.Left,
+            "ui_right"=>keyboard.Keycode==Godot.Key.Right,
+            "ui_up"=>keyboard.Keycode==Godot.Key.Up,
+            "ui_down"=>keyboard.Keycode==Godot.Key.Down,
+            _=>false
+        };
+    }
     public float Deadzone(string? name)=>name is not null&&_entries.TryGetValue(name,out var e)?e.Spec.Deadzone:0;
     public float Strength(string? name)=>name is not null&&_entries.TryGetValue(name,out var e)?e.Strength:0;
     public bool Edge(string? name,bool down)=>name is not null&&_entries.TryGetValue(name,out var e)&&
@@ -166,8 +204,9 @@ public sealed class FrameLoop
         Collect(root,nodes);
         return _priorityOrder=nodes.Any(n=>n.ProcessPriority!=0)?nodes.OrderBy(n=>n.ProcessPriority).ToArray():null;
     }
-    private void Dispatch(Node root,ActionState input,double delta,bool physics)
+    private void Dispatch(Node root,ActionState input,double rawDelta,bool physics)
     {
+        double delta=rawDelta*Engine.TimeScale;
         input.Enter(physics);
         try
         {
@@ -176,30 +215,30 @@ public sealed class FrameLoop
             if(!physics&&tree is not null&&GetPriorityOrder(root,tree) is {} ordered)
             {
                 foreach(var node in ordered)
-                    if(node.Tree==tree)DispatchSingle(node,tree,delta,false);
+                    if(node.Tree==tree)DispatchSingle(node,tree,delta,rawDelta,false);
             }
-            else Walk(root,tree,delta,physics);
-            tree?.AdvanceScheduled(delta,physics);
+            else Walk(root,tree,delta,rawDelta,physics);
+            tree?.AdvanceScheduled(delta,rawDelta,physics);
         }
         finally{input.Leave();}
     }
-    private static void Walk(Node n,SceneTree? tree,double delta,bool physics)
+    private static void Walk(Node n,SceneTree? tree,double delta,double rawDelta,bool physics)
     {
-        DispatchSingle(n,tree,delta,physics);
-        if(n.Tree==tree)foreach(var child in n.Children)if(child.Parent==n&&child.Tree==tree)Walk(child,tree,delta,physics);
+        DispatchSingle(n,tree,delta,rawDelta,physics);
+        if(n.Tree==tree)foreach(var child in n.Children)if(child.Parent==n&&child.Tree==tree)Walk(child,tree,delta,rawDelta,physics);
     }
-    private static void DispatchSingle(Node n,SceneTree? tree,double delta,bool physics)
+    private static void DispatchSingle(Node n,SceneTree? tree,double delta,double rawDelta,bool physics)
     {
         if(tree is null||n.CanProcess())
         {
             if(tree is not null)
             {
-                if(n is Timer timer)timer.Advance(delta,physics);
+                if(n is Timer timer)timer.Advance(timer.IgnoreTimeScale?rawDelta:delta,physics);
                 if(!physics&&n is AnimatedSprite2D sprite)sprite.Advance(delta);
                 if(!physics&&n is ProgressBar progress)progress.AdvanceIndeterminate(delta);
-                if(n is AnimationPlayer animation&&animation.CallbackModeProcess==
-                   (physics?AnimationMixer.AnimationCallbackModeProcess.Physics:AnimationMixer.AnimationCallbackModeProcess.Idle))
-                    animation.Advance(delta);
+                var clock=physics?AnimationMixer.AnimationCallbackModeProcess.Physics:AnimationMixer.AnimationCallbackModeProcess.Idle;
+                if(n is AnimationPlayer animation&&animation.CallbackModeProcess==clock)animation.Advance(delta);
+                if(n is AnimationTree animationTree&&animationTree.CallbackModeProcess==clock)animationTree.Advance(delta);
             }
             if(n.Tree!=tree)return;
             if(physics) {if(n.WantsPhysics)n._PhysicsProcess(delta);}

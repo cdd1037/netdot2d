@@ -62,6 +62,14 @@ public partial class CanvasItem:Node
     }
     public enum TextureFilterEnum { ParentNode,Nearest,Linear,NearestWithMipmaps,LinearWithMipmaps,NearestWithMipmapsAnisotropic,LinearWithMipmapsAnisotropic }
     public TextureFilterEnum TextureFilter {get;set;}
+    public enum TextureRepeatEnum { ParentNode,Disabled,Enabled,Mirror }
+    public TextureRepeatEnum TextureRepeat {get;set;}
+    public TextureRepeatEnum ResolveTextureRepeat()
+    {
+        for(CanvasItem? p=this;p is not null;p=p.GetParent() as CanvasItem)
+            if(p.TextureRepeat!=TextureRepeatEnum.ParentNode)return p.TextureRepeat;
+        return TextureRepeatEnum.Disabled;
+    }
     public bool UsesLinearTextureFilter()
     {
         for(CanvasItem? p=this;p is not null;p=p.Parent as CanvasItem)
@@ -83,12 +91,20 @@ public partial class CanvasItem:Node
     public UiRect? AncestorClip()
     {
         UiRect? clip=null;
-        for(var item=Parent as CanvasItem;item is not null;item=item.Parent as CanvasItem)
+        for(var item=Parent;item is not null;item=item.Parent)
+        {
+            if(item is PopupPanel popup)
+            {
+                var r=popup.ScreenBox;UiRect bounds=new(r.Position.X,r.Position.Y,r.Size.X,r.Size.Y);
+                return clip?.Intersect(bounds)??bounds;
+            }
+            if(item is not CanvasItem)break;
             if(item is Control {ClipContents:true} control)
             {
                 UiRect bounds=control.CanvasBounds(control is ScrollContainer scroll?scroll.ViewSize:control.Size);
                 clip=clip?.Intersect(bounds)??bounds;
             }
+        }
         return clip;
     }
     public Vector2 CanvasToLocal(Vector2 point)=>GetGlobalTransformWithCanvas().AffineInverse()*point;
@@ -113,7 +129,7 @@ public partial class CanvasItem:Node
     public bool HasCanvasLayer()
     {
         for(var n=Parent;n is not null;n=n.Parent)
-            if(n is CanvasLayer)return true;
+            if(n is CanvasLayer or PopupPanel)return true;
         return false;
     }
     public const int NotificationVisibilityChanged=31;
@@ -135,6 +151,7 @@ public partial class CanvasItem:Node
     {
         CanvasItem item=>item.IsVisibleInTree(),
         CanvasLayer layer=>layer.Visible,
+        PopupPanel panel=>panel.Visible,
         _=>true
     };
     public bool IsVisibleInTree()=>Visible&&IsDialogBranchVisible()&&(Tree is null?ParentVisible:_parentVisible);

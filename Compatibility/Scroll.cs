@@ -85,6 +85,23 @@ public class ScrollContainer:Container
     public ScrollMode VerticalScrollMode {get=>_vertical;set{if(_vertical!=value){_vertical=value;InvalidateLayout();}}}
     public int ScrollHorizontal {get=>_laidOut?(int)_h.Value:_requestedX;set{_requestedX=value;if(_laidOut)_h.Value=_horizontal==ScrollMode.Disabled?0:value;}}
     public int ScrollVertical {get=>_laidOut?(int)_v.Value:_requestedY;set{_requestedY=value;if(_laidOut)_v.Value=_vertical==ScrollMode.Disabled?0:value;}}
+    public event Action? ScrollStarted,ScrollEnded;
+    private bool _scrollGesture;
+    internal void BeginScrollGesture()
+    {
+        if(_scrollGesture)return;
+        _scrollGesture=true;NotifyScroll(this,NotificationScrollBegin);ScrollStarted?.Invoke();
+    }
+    internal void EndScrollGesture()
+    {
+        if(!_scrollGesture)return;
+        _scrollGesture=false;NotifyScroll(this,NotificationScrollEnd);ScrollEnded?.Invoke();
+    }
+    private static void NotifyScroll(Node node,int notification)
+    {
+        if(node is Control c)c._Notification(notification);
+        foreach(var child in node.Children)if(child.GetParent()==node)NotifyScroll(child,notification);
+    }
     public bool FollowFocus {get;set;}
     public bool ScrollHorizontalByDefault {get;set;}
     public double ScrollHorizontalCustomStep {get=>_h.CustomStep;set=>_h.CustomStep=value;}
@@ -153,7 +170,9 @@ public class ScrollContainer:Container
         if((vertical?_vertical:_horizontal)==ScrollMode.Disabled)return false;
         ScrollBar b=vertical?_v:_h;
         double before=b.Value;b.Value+=amount*b.Page/8;
-        return before!=b.Value;
+        if(before==b.Value)return false;
+        if(!_scrollGesture){BeginScrollGesture();EndScrollGesture();}
+        return true;
     }
     public void EnsureControlVisible(Control control)
     {

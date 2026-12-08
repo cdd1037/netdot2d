@@ -1,8 +1,33 @@
 namespace Godot;
 
-public sealed class SceneTreeTimer
+internal sealed class SignalWaiters
 {
-    internal SceneTreeTimer(double time,bool physics,bool processAlways){TimeLeft=time;Physics=physics;ProcessAlways=processAlways;}
+    private List<TaskCompletionSource>? _pending;
+    internal Task Wait(bool active)
+    {
+        var wait=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if(active)(_pending??=[]).Add(wait);
+        return wait.Task;
+    }
+    // An interrupted signal source never emits its success signal. Drop the
+    // subscriptions without resuming game code that is awaiting that signal.
+    internal void Clear()=>_pending=null;
+    internal void Emit()
+    {
+        var ready=_pending;_pending=null;
+        if(ready is not null)foreach(var wait in ready)wait.TrySetResult();
+    }
+}
+public sealed class SceneTreeTimer:GodotObject
+{
+    public static class SignalName {public const string Timeout="timeout";}
+    private SignalWaiters? _waiters;
+    private bool _finished;
+    internal Task WaitTimeout()=>(_waiters??=new()).Wait(!_finished);
+    internal void Discard(){_finished=true;_waiters?.Clear();}
+    internal SceneTreeTimer(double time,bool physics,bool processAlways,bool ignoreTimeScale)
+    {TimeLeft=time;Physics=physics;ProcessAlways=processAlways;IgnoreTimeScale=ignoreTimeScale;}
+    internal bool IgnoreTimeScale {get;}
     internal bool ProcessAlways {get;}
     internal bool Physics {get;}
     public double TimeLeft {get;set;}
@@ -11,12 +36,15 @@ public sealed class SceneTreeTimer
     {
         TimeLeft-=delta;
         if(TimeLeft>0)return true;
-        Timeout?.Invoke();return false;
+        _finished=true;try{Timeout?.Invoke();}finally{_waiters?.Emit();}return false;
     }
 }
 
-public sealed class Tween
+public sealed class Tween:GodotObject
 {
+    public static class SignalName {public const string Finished="finished";}
+    private SignalWaiters? _waiters;
+    internal Task WaitFinished()=>(_waiters??=new()).Wait(!_done);
     public enum TweenProcessMode { Physics,Idle }
     public enum TransitionType { Linear,Sine,Quint,Quart,Quad,Expo,Elastic,Cubic,Circ,Bounce,Back,Spring }
     public enum EaseType { In,Out,InOut,OutIn }
@@ -46,9 +74,12 @@ public sealed class Tween
     public void Pause()=>_running=false;
     public void Play(){if(!_done)_running=true;}
     public void Stop(){if(!_done){Reset();_running=false;_started=false;_completed=0;}}
-    public void Kill(){_done=true;_running=false;}
+    public void Kill(){_done=true;_running=false;_waiters?.Clear();}
+    private void Complete(){_done=true;_running=false;try{Finished?.Invoke();}finally{_waiters?.Emit();}}
     public PropertyTweener TweenProperty(Node target,string property,object finalVal,double duration)=>
         Add(new PropertyTweener(target,property,finalVal,duration,_transition,_ease));
+    public MethodTweener TweenMethod(Callable method,Variant from,Variant to,double duration)=>
+        Add(new MethodTweener(method,from,to,duration,_transition,_ease));
     public CallbackTweener TweenCallback(Callable callback)=>Add(new CallbackTweener(callback));
     public IntervalTweener TweenInterval(double time)=>Add(new IntervalTweener(time));
     private T Add<T>(T tweener) where T:Tweener
@@ -88,7 +119,7 @@ public sealed class Tween
             if(_index==_groups.Count)
             {
                 _completed++;
-                if(_loops!=0&&_completed>=_loops){Kill();Finished?.Invoke();return false;}
+                if(_loops!=0&&_completed>=_loops){Complete();return false;}
                 Reset();LoopFinished?.Invoke(_completed);
                 if(left>=delta&&_loops==0){Kill();return false;} // Endless zero-duration sequence.
             }
@@ -134,6 +165,46 @@ public sealed class IntervalTweener : Tweener
 {
     internal IntervalTweener(double duration):base(duration){}
 }
+public sealed class MethodTweener : Tweener
+{
+    private readonly Action<Variant> _call;
+    private readonly Func<double,Variant> _blend;
+    private Tween.TransitionType _transition;
+    private Tween.EaseType _ease;
+    internal MethodTweener(Callable method,Variant from,Variant to,double duration,Tween.TransitionType transition,Tween.EaseType ease):base(duration)
+    {
+        _call=method.OneArgument??throw new ArgumentException("TweenMethod requires one-argument Callable",nameof(method));
+        _blend=Interpolate(from,to);_transition=transition;_ease=ease;
+    }
+    public MethodTweener SetDelay(double delay){Delay=ValidateTime(delay);return this;}
+    public MethodTweener SetTrans(Tween.TransitionType trans){PropertyTweener.Validate(trans);_transition=trans;return this;}
+    public MethodTweener SetEase(Tween.EaseType ease){_ease=ease;return this;}
+    protected override void Apply(double progress)=>_call(_blend(PropertyTweener.Ease(progress,_transition,_ease)));
+    private static Func<double,Variant> Interpolate(Variant from,Variant to)
+    {
+        if(from.VariantType is Variant.Type.Int or Variant.Type.Float&&to.VariantType is Variant.Type.Int or Variant.Type.Float)
+        {
+            double a=from.AsDouble(),b=to.AsDouble();
+            if(!double.IsFinite(a)||!double.IsFinite(b))throw new ArgumentException("TweenMethod endpoints must be finite");
+            if(from.VariantType==Variant.Type.Int&&to.VariantType==Variant.Type.Int)
+                return t=>t==0?from:t==1?to:(Variant)(long)Math.Round(a+(b-a)*t,MidpointRounding.AwayFromZero);
+            return t=>t==0?from:t==1?to:(Variant)(a+(b-a)*t);
+        }
+        if(from.VariantType==Variant.Type.Vector2&&to.VariantType==Variant.Type.Vector2)
+        {
+            var a=from.AsVector2();var b=to.AsVector2();
+            return t=>t==0?from:t==1?to:(Variant)(a+(b-a)*(float)t);
+        }
+        if(from.VariantType==Variant.Type.Color&&to.VariantType==Variant.Type.Color)
+        {
+            var a=from.AsColor();var b=to.AsColor();
+            return t=>t==0?from:t==1?to:(Variant)new Color(
+                Mathf.Lerp(a.R,b.R,(float)t),Mathf.Lerp(a.G,b.G,(float)t),
+                Mathf.Lerp(a.B,b.B,(float)t),Mathf.Lerp(a.A,b.A,(float)t));
+        }
+        throw new NotSupportedException($"TweenMethod endpoints {from.VariantType}/{to.VariantType}");
+    }
+}
 public sealed class PropertyTweener : Tweener
 {
     private readonly Node _node;
@@ -168,19 +239,35 @@ public sealed class PropertyTweener : Tweener
     }
     internal static void Validate(Tween.TransitionType trans)
     {
-        if(trans is not (Tween.TransitionType.Linear or Tween.TransitionType.Sine or Tween.TransitionType.Quad or Tween.TransitionType.Cubic))
+        if(trans is not (Tween.TransitionType.Linear or Tween.TransitionType.Sine or Tween.TransitionType.Quad or Tween.TransitionType.Cubic or Tween.TransitionType.Expo or Tween.TransitionType.Elastic))
             throw new NotSupportedException($"Tween transition {trans}");
     }
-    private static double Ease(double t,Tween.TransitionType trans,Tween.EaseType ease)
+    internal static double Ease(double t,Tween.TransitionType trans,Tween.EaseType ease)
     {
+        if(t<=0||t>=1)return t<=0?0:1;
         double In(double p)=>trans switch
         {
             Tween.TransitionType.Sine=>1-Math.Cos(p*Math.PI/2),
             Tween.TransitionType.Quad=>p*p,
             Tween.TransitionType.Cubic=>p*p*p,
+            Tween.TransitionType.Expo=>p==0?0:Math.Pow(2,10*(p-1))-.001,
+            Tween.TransitionType.Elastic=>p is 0 or 1?p:Math.Pow(2,10*(p-1))*Math.Cos(Math.Tau*(p-1)/.3),
             _=>p
         };
-        double Out(double p)=>1-In(1-p);
+        double Out(double p)=>trans switch
+        {
+            Tween.TransitionType.Expo=>p==1?1:1.001*(1-Math.Pow(2,-10*p)),
+            Tween.TransitionType.Elastic=>p is 0 or 1?p:1-Math.Pow(2,-10*p)*Math.Cos(Math.Tau*p/.3),
+            _=>1-In(1-p)
+        };
+        if(ease==Tween.EaseType.InOut)
+        {
+            double h=2*t-1;
+            if(trans==Tween.TransitionType.Expo)
+                return h<0?.5*Math.Pow(2,10*h)-.0005:.50025*(2-Math.Pow(2,-10*h));
+            if(trans==Tween.TransitionType.Elastic)
+                return h<0?.5*Math.Pow(2,10*h)*Math.Cos(Math.Tau*h/.45):1-.5*Math.Pow(2,-10*h)*Math.Cos(Math.Tau*h/.45);
+        }
         return ease switch
         {
             Tween.EaseType.In=>In(t),
@@ -211,9 +298,10 @@ public sealed class PropertyTweener : Tweener
     {
         var parts=path.Split(':');
         if(parts.Length is <1 or >2)throw new NotSupportedException($"Tween property {path}");
+        (Func<object> Get,Action<object> Set) access;
         if(node is Node2D n)
         {
-            (Func<object> Get,Action<object> Set) access=parts[0] switch
+            access=parts[0] switch
             {
                 "position"=>(()=>n.Position,value=>n.Position=(Vector2)value),
                 "global_position"=>(()=>n.GlobalPosition,value=>n.GlobalPosition=(Vector2)value),
@@ -223,15 +311,28 @@ public sealed class PropertyTweener : Tweener
                 "skew"=>(()=>n.Skew,value=>n.Skew=(float)value),
                 _=>throw new NotSupportedException($"Tween property {path}")
             };
-            if(parts.Length==1)return access;
-            var (get,set)=access;
-            if(get() is Vector2&&(parts[1] is "x" or "y"))
+        }
+        else if(node is Control control)
+        {
+            access=parts[0] switch
             {
-                bool x=parts[1]=="x";
-                float Read(){var v=(Vector2)get();return x?v.X:v.Y;}
-                void Write(object value){var v=(Vector2)get();set(x?new Vector2((float)value,v.Y):new Vector2(v.X,(float)value));}
-                return (()=>Read(),Write);
-            }
+                "position"=>(()=>control.Position,v=>control.Position=(Vector2)v),
+                "size"=>(()=>control.Size,v=>control.Size=(Vector2)v),
+                "scale"=>(()=>control.Scale,v=>control.Scale=(Vector2)v),
+                "pivot_offset"=>(()=>control.PivotOffset,v=>control.PivotOffset=(Vector2)v),
+                "rotation"=>(()=>control.Rotation,v=>control.Rotation=(float)v),
+                _=>throw new NotSupportedException($"Tween property {path}")
+            };
+        }
+        else throw new NotSupportedException($"Tween property {node.GetType().Name}.{path}");
+        if(parts.Length==1)return access;
+        var (get,set)=access;
+        if(get() is Vector2&&(parts[1] is "x" or "y"))
+        {
+            bool x=parts[1]=="x";
+            float Read(){var v=(Vector2)get();return x?v.X:v.Y;}
+            void Write(object value){var v=(Vector2)get();set(x?new Vector2((float)value,v.Y):new Vector2(v.X,(float)value));}
+            return (()=>Read(),Write);
         }
         throw new NotSupportedException($"Tween property {node.GetType().Name}.{path}");
     }

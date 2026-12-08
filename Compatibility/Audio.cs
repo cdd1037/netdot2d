@@ -2,13 +2,12 @@ using System.Buffers.Binary;
 
 namespace Godot;
 
-public abstract class AudioStream(string asset):GodotObject,IDisposable
+public abstract class AudioStream(string asset):Resource()
 {
     public string Asset {get;}=asset;
     internal byte[]? Payload {get;set;}
-    public bool Disposed {get;private set;}
     public byte[]? GetRuntimePayload()=>Payload;
-    public virtual void Dispose(){Disposed=true;Payload=null;}
+    public override void Dispose(){base.Dispose();Payload=null;}
     internal static byte[] ReadBounded(string path)
     {
         using var file=File.OpenRead(ProjectSettings.GlobalizePath(path));
@@ -73,27 +72,52 @@ public sealed class AudioStreamOggVorbis(string asset):AudioStream(asset)
         return new(path){Payload=data};
     }
 }
+public sealed class AudioStreamMP3(string asset):AudioStream(asset)
+{
+    public bool Loop {get;set;}
+    public double LoopOffset {get;set;}
+    public static AudioStreamMP3 LoadFromFile(string path)=>new(path){Payload=ReadBounded(path)};
+}
 public interface IAudioHost
 {
     void Play(AudioStreamPlayer node,AudioStream stream,float position,int generation);
     void Stop(AudioStreamPlayer node);
+    bool PlaySubvoice(AudioStreamPlayer node,AudioStream stream,float position,int generation,int limit,string bus,float gain,float pitch)
+        =>throw new NotSupportedException("polyphonic mixer unavailable");
+    void StopSubvoice(AudioStreamPlayer node,int generation){}
+    void SetSubvoiceVolume(AudioStreamPlayer node,int generation,float gain){}
+    void SetSubvoicePitch(AudioStreamPlayer node,int generation,float pitch){}
 }
 public class AudioStreamPlayer:Node
 {
-    public AudioStream? Stream {get;set;}
+    private AudioStream? _stream;
+    public AudioStream? Stream
+    {
+        get=>_stream;
+        set{if(!ReferenceEquals(_stream,value)){if(_playback is not null)Stop();_stream=value;}}
+    }
+    private string _bus="Master";
+    public StringName Bus {get=>Volatile.Read(ref _bus);set=>Volatile.Write(ref _bus,value.Value??"Master");}
     private float _db;
     internal float LinearVolume=1,DistanceGain=1;
     public float VolumeDb
     {
         get=>_db;
-        set{if(float.IsNaN(value)||float.IsPositiveInfinity(value))throw new ArgumentOutOfRangeException(nameof(value));_db=value;
-            Volatile.Write(ref LinearVolume,float.IsNegativeInfinity(value)?0:MathF.Pow(10,Math.Clamp(value,-120,24)/20));}
+        set{var gain=DecibelsToGain(value);_db=value;Volatile.Write(ref LinearVolume,gain);}
     }
+    internal static float DecibelsToGain(float value)
+    {
+        if(float.IsNaN(value)||float.IsPositiveInfinity(value))throw new ArgumentOutOfRangeException(nameof(value));
+        return float.IsNegativeInfinity(value)?0:MathF.Pow(10,Math.Clamp(value,-120,24)/20);
+    }
+    internal static float ValidatePitch(float pitch)=>pitch is >0 and <=16&&float.IsFinite(pitch)?pitch:throw new ArgumentOutOfRangeException(nameof(pitch));
+    internal float GainFor(string? bus)=>Gain*AudioServer.GetGain(bus??Volatile.Read(ref _bus));
     public float Gain=>Volatile.Read(ref LinearVolume)*Volatile.Read(ref DistanceGain);
     private readonly HashSet<int> _voices=[];
+    private AudioStreamPlaybackPolyphonic? _playback;
     private volatile bool _streamPaused;
     private int _generation,_maxPolyphony=1;
-    public bool Playing=>_voices.Count!=0;
+    public bool Playing=>_playback is not null||_voices.Count!=0;
     public bool StreamPaused {get=>_streamPaused;set=>_streamPaused=value;}
     public int MaxPolyphony
     {
@@ -108,13 +132,37 @@ public class AudioStreamPlayer:Node
         ObjectDisposedException.ThrowIf(Stream.Disposed,Stream);
         ArgumentOutOfRangeException.ThrowIfNegative(fromPosition);
         if(!float.IsFinite(fromPosition))throw new ArgumentOutOfRangeException(nameof(fromPosition));
-        int generation=++_generation;
-        (Host??=GetTree()?.AudioHostFactory?.Invoke()??throw new InvalidOperationException("Audio module unavailable")).Play(this,Stream,fromPosition,generation);
+        if(Stream is AudioStreamPolyphonic polyphonic)
+        {
+            Stop();EngineHost();_playback=new(this,polyphonic.Polyphony);return;
+        }
+        int generation=NextGeneration();
+        EngineHost().Play(this,Stream,fromPosition,generation);
         _voices.Add(generation);
     }
-    public void Stop(){++_generation;_voices.Clear();Host?.Stop(this);}
+    private int NextGeneration()=>checked(++_generation);
+    private IAudioHost EngineHost()=>Host??=GetTree()?.AudioHostFactory?.Invoke()??throw new InvalidOperationException("Audio module unavailable");
+    public GodotObject? GetStreamPlayback()=>_playback;
+    internal long PlaySubvoice(AudioStreamPlaybackPolyphonic owner,AudioStream stream,float position,float db,float pitch,string bus)
+    {
+        if(!ReferenceEquals(owner,_playback))return AudioStreamPlaybackPolyphonic.InvalidId;
+        ObjectDisposedException.ThrowIf(stream.Disposed,stream);
+        if(position<0||!float.IsFinite(position))throw new ArgumentOutOfRangeException(nameof(position));
+        int id=NextGeneration();
+        if(!EngineHost().PlaySubvoice(this,stream,position,id,owner.Capacity,bus,DecibelsToGain(db),ValidatePitch(pitch)))
+            return AudioStreamPlaybackPolyphonic.InvalidId;
+        _voices.Add(id);return id;
+    }
+    internal bool HasSubvoice(AudioStreamPlaybackPolyphonic owner,long id)=>ReferenceEquals(owner,_playback)&&id is >0 and <=int.MaxValue&&_voices.Contains((int)id);
+    internal void StopSubvoice(AudioStreamPlaybackPolyphonic owner,long id)
+    {if(HasSubvoice(owner,id)){_voices.Remove((int)id);Host?.StopSubvoice(this,(int)id);}}
+    internal void SetSubvoiceVolume(AudioStreamPlaybackPolyphonic owner,long id,float db)
+    {if(HasSubvoice(owner,id))Host?.SetSubvoiceVolume(this,(int)id,DecibelsToGain(db));}
+    internal void SetSubvoicePitch(AudioStreamPlaybackPolyphonic owner,long id,float pitch)
+    {if(HasSubvoice(owner,id))Host?.SetSubvoicePitch(this,(int)id,ValidatePitch(pitch));}
+    public void Stop(){_playback=null;_voices.Clear();Host?.Stop(this);}
     public void ForgetVoice(int generation)=>_voices.Remove(generation);
-    public void Complete(int generation){if(_voices.Remove(generation))Finished?.Invoke();}
+    public void Complete(int generation){if(_voices.Remove(generation)&&_playback is null)Finished?.Invoke();}
     public override void _ExitTree()=>Stop();
 }
 

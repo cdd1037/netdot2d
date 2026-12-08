@@ -67,8 +67,13 @@ internal sealed unsafe partial class PlayerHost
             if(!b.Visible||!track.Contains(x,y))continue;
             var thumb=Thumb(owner,vertical,track);
             float at=vertical?y:x,top=vertical?thumb.Y:thumb.X;
-            if(at>=top&&at<top+(vertical?thumb.Height:thumb.Width))_barDrag=new(owner,vertical,at-top);
-            else b.Value+=at<top?-b.Page:b.Page;
+            if(at>=top&&at<top+(vertical?thumb.Height:thumb.Width))
+            {_barDrag=new(owner,vertical,at-top);owner.BeginScrollGesture();}
+            else
+            {
+                var before=b.Value;b.Value+=at<top?-b.Page:b.Page;
+                if(b.Value!=before){owner.BeginScrollGesture();owner.EndScrollGesture();}
+            }
             return true;
         }
         return false;

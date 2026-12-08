@@ -32,6 +32,8 @@ public class StyleBoxFlat:StyleBox
     private bool _drawCenter=true;
     public bool DrawCenter {get=>_drawCenter;set=>Change(ref _drawCenter,value);}
     public int ShadowSize {get;set;}
+    public Color ShadowColor {get;set;}=new(0,0,0,.6f);
+    public Vector2 ShadowOffset {get;set;}
     private static void Change<T>(ref T field,T value) where T:struct
     {
         if(EqualityComparer<T>.Default.Equals(field,value))return;

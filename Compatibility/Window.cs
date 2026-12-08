@@ -32,6 +32,42 @@ public interface IWindowBackend
 public class Window:Viewport
 {
     public enum ModeEnum { Windowed,Minimized,Maximized,Fullscreen,ExclusiveFullscreen }
+    public enum ContentScaleModeEnum { Disabled,CanvasItems,Viewport }
+    public enum ContentScaleAspectEnum { Ignore,Keep,KeepWidth,KeepHeight,Expand }
+    private ContentScaleModeEnum _contentScaleMode;
+    private ContentScaleAspectEnum _contentScaleAspect;
+    private Vector2I _contentScaleSize;
+    internal event Action? ContentScaleChanged;
+    public ContentScaleModeEnum ContentScaleMode
+    {
+        get=>_contentScaleMode;
+        set
+        {
+            if(value is not (ContentScaleModeEnum.Disabled or ContentScaleModeEnum.CanvasItems))
+                throw new NotSupportedException($"Desktop content scale mode {value}");
+            if(_contentScaleMode!=value){_contentScaleMode=value;ContentScaleChanged?.Invoke();}
+        }
+    }
+    public ContentScaleAspectEnum ContentScaleAspect
+    {
+        get=>_contentScaleAspect;
+        set
+        {
+            if(value is not (ContentScaleAspectEnum.Ignore or ContentScaleAspectEnum.Keep or ContentScaleAspectEnum.Expand))
+                throw new NotSupportedException($"Desktop content scale aspect {value}");
+            if(_contentScaleAspect!=value){_contentScaleAspect=value;ContentScaleChanged?.Invoke();}
+        }
+    }
+    public Vector2I ContentScaleSize
+    {
+        get=>_contentScaleSize;
+        set
+        {
+            if(value.X is <0 or >16384||value.Y is <0 or >16384||((value.X==0)!=(value.Y==0)))
+                throw new ArgumentOutOfRangeException(nameof(value));
+            if(_contentScaleSize!=value){_contentScaleSize=value;ContentScaleChanged?.Invoke();}
+        }
+    }
     public IWindowBackend? Backend {get;set;}
     public event Action? MouseEntered,MouseExited,FocusEntered,FocusExited,CloseRequested;
     public virtual Vector2I Size
@@ -119,6 +155,9 @@ public static class OS
     public static string GetName()=>OperatingSystem.IsWindows()?"Windows":OperatingSystem.IsMacOS()?"macOS":
         OperatingSystem.IsLinux()?"Linux":"Unknown";
     public static bool HasFeature(string name)=>name=="template"||name.Equals(GetName(),StringComparison.OrdinalIgnoreCase);
+    public static string GetUserDataDir()=>ProjectSettings.GlobalizePath("user://");
+    public static string[] GetGrantedPermissions()=>[];
+    public static bool RequestPermission(string name)=>false;
     public static string GetExecutablePath()
     {
         string process=Environment.ProcessPath??"";

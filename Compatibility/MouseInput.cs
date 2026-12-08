@@ -5,8 +5,12 @@ public enum MouseButton { None,Left,Right,Middle,WheelUp,WheelDown,WheelLeft,Whe
 public enum MouseButtonMask { Left=1,Right=2,Middle=4,MbXbutton1=128,MbXbutton2=256 }
 public class InputEvent:GodotObject
 {
+    public const int DeviceIdEmulation=-1;
+    public int Device {get;set;}
     public bool Pressed {get;set;}
     public bool IsPressed()=>Pressed;
+    public bool IsActionPressed(StringName action,bool allowEcho=false,bool exactMatch=false)=>
+        Pressed&&(allowEcho||!IsEcho())&&Input.State.EventMatches(this,action.Value,exactMatch);
     public virtual bool IsEcho()=>false;
 }
 public class InputEventWithModifiers:InputEvent
@@ -56,6 +60,8 @@ public class Viewport:Node
     private Control? _pendingDragPreview;
     public bool GuiIsDragging()=>_dragData.VariantType!=Variant.Type.Nil;
     public Variant GuiGetDragData()=>_dragData;
+    internal Action<Control,Variant,Control?>? ForceDragRequested {get;set;}
+    internal void BeginForcedGuiDrag(Variant data)=>_dragData=data;
     public void SetGuiDragPreview(Control preview)
     {
         if(!_queryingDrag||preview.IsInsideTree()||preview.Parent is not null||preview.IsFreed)
@@ -83,6 +89,8 @@ public class Viewport:Node
     public Transform2D CanvasTransform=>Tree?.CanvasTransform??Transform2D.Identity;
     public Vector2 MousePosition {get;set;}
     public Func<Control?>? FocusOwner {get;set;}
+    internal Func<Control?>? HoveredControl {get;set;}
+    public Control? GuiGetHoveredControl()=>HoveredControl?.Invoke();
     public Vector2 GetMousePosition()=>MousePosition;
     public Control? GuiGetFocusOwner()=>FocusOwner?.Invoke();
     public event Action<Control>? GuiFocusChanged;

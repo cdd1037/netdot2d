@@ -1,7 +1,13 @@
 namespace Godot;
 
+public enum PropertyHint { None=0,Range=1 }
+
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
-public sealed class ExportAttribute : Attribute;
+public sealed class ExportAttribute(PropertyHint hint=PropertyHint.None,string hintString="") : Attribute
+{
+    public PropertyHint Hint {get;}=hint;
+    public string HintString {get;}=hintString;
+}
 
 public record struct Vector2(float X, float Y)
 {
@@ -25,6 +31,8 @@ public record struct Vector2(float X, float Y)
         return d.X*d.X+d.Y*d.Y;
     }
     public readonly float DistanceTo(Vector2 to)=>MathF.Sqrt(DistanceSquaredTo(to));
+    public readonly Vector2 Lerp(Vector2 to,float weight)=>this+(to-this)*weight;
+    public readonly bool IsEqualApprox(Vector2 other)=>Mathf.IsEqualApprox(X,other.X)&&Mathf.IsEqualApprox(Y,other.Y);
     public static Vector2 operator -(Vector2 a, Vector2 b)=>new(a.X-b.X,a.Y-b.Y);
     public static Vector2 operator *(Vector2 a,float b)=>new(a.X*b,a.Y*b);
     public static Vector2 operator /(Vector2 a,float b)=>new(a.X/b,a.Y/b);
@@ -35,6 +43,13 @@ public static partial class Mathf
 {
     public const float Pi=MathF.PI,Tau=MathF.Tau;
     public static float Lerp(float from,float to,float weight)=>from+(to-from)*weight;
+    public static double Clamp(double value,double min,double max)=>Math.Clamp(value,min,max);
+    public static float Max(float a,float b)=>MathF.Max(a,b);
+    public static double Max(double a,double b)=>Math.Max(a,b);
+    public static int Max(int a,int b)=>Math.Max(a,b);
+    public static int RoundToInt(double value)=>(int)Math.Round(value,MidpointRounding.AwayFromZero);
+    public static bool IsZeroApprox(float value)=>MathF.Abs(value)<1e-5f;
+    public static bool IsEqualApprox(float a,float b)=>a==b||MathF.Abs(a-b)<MathF.Max(1e-5f,MathF.Abs(a)*1e-5f);
     public static float LinearToDb(float linear)=>20*MathF.Log10(linear);
     public static float DbToLinear(float db)=>MathF.Pow(10,db/20);
     public static float DegToRad(float degrees)=>degrees*(MathF.PI/180);
@@ -48,6 +63,9 @@ public static class GD
     public static void PushWarning(string message)=>Console.Error.WriteLine("WARNING: "+message);
     public static void PushError(string message)=>Console.Error.WriteLine(message);
     public static T? Load<T>(string path) where T:class=>ResourceLoader.Load<T>(path);
+    public static WeakRef? WeakRef(GodotObject? item)=>GodotObject.WeakRef(item);
+    public static double RandRange(double from,double to)=>from+(to-from)*Random.Shared.NextDouble();
+    public static float Randf()=>Random.Shared.NextSingle();
 }
 
 public class GodotObject
@@ -55,12 +73,17 @@ public class GodotObject
     private static long _nextId;
     private readonly ulong _instanceId=(ulong)Interlocked.Increment(ref _nextId);
     public ulong GetInstanceId()=>_instanceId;
-    public static bool IsInstanceValid(GodotObject? item)=>item is not (null or Node {IsFreed:true} or ImageTexture {Disposed:true} or TreeItem {Current:false} or SceneTree {IsDisposed:true});
+    public Error EmitSignal(string signal,params object?[] args)=>
+        DispatchGeneratedSignal(signal,args)?Error.Ok:Error.Unavailable;
+    protected virtual bool DispatchGeneratedSignal(string name,object?[] args)=>false;
+    public static WeakRef? WeakRef(GodotObject? item)=>IsInstanceValid(item)?new(item!):null;
+    public static bool IsInstanceValid(GodotObject? item)=>item is not (null or Node {IsFreed:true} or Resource {Disposed:true} or TreeItem {Current:false} or SceneTree {IsDisposed:true});
 }
 
 public class Node:GodotObject
 {
     public const int NotificationApplicationFocusIn=2016,NotificationApplicationFocusOut=2017;
+    public const int NotificationApplicationResumed=2014,NotificationApplicationPaused=2015;
     public const int NotificationWMWindowFocusIn=1004,NotificationWMWindowFocusOut=1005;
     public virtual void _Notification(int what){}
     public string Name {get;set;}="";
@@ -84,20 +107,39 @@ public class Node:GodotObject
     }
     internal bool Freed,Queued;
     public SceneTree? GetTree()=>Tree;
-    public Task ToSignal(GodotObject? source,string signal)=>source is SceneTree scene?scene.WaitFrame(signal):
-        throw new NotSupportedException($"signal {signal} is not in the frame profile");
+    public Task ToSignal(GodotObject? source,string signal)=>source switch
+    {
+        SceneTree scene=>scene.WaitFrame(signal),
+        RenderingServer when signal==RenderingServer.SignalName.FramePostDraw && Tree is {} tree=>tree.WaitPostDraw(),
+        SceneTreeTimer timer when signal==SceneTreeTimer.SignalName.Timeout=>timer.WaitTimeout(),
+        Tween tween when signal==Tween.SignalName.Finished=>tween.WaitFinished(),
+        AnimationMixer mixer when signal==AnimationMixer.SignalName.AnimationFinished=>WaitAnimationFinished(mixer),
+        _=>throw new NotSupportedException($"signal {signal} is not in the frame profile")
+    };
+    private static Task WaitAnimationFinished(AnimationMixer mixer)
+    {
+        var wait=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if(mixer.IsFreed)return wait.Task;
+        mixer.AnimationFinished+=OnFinished;
+        mixer.TreeExiting+=Detach;
+        return wait.Task;
+        void OnFinished(string _) {Detach();wait.TrySetResult();}
+        void Detach() {mixer.AnimationFinished-=OnFinished;mixer.TreeExiting-=Detach;}
+    }
     public Viewport? GetViewport()=>Tree?.Root;
     public Window? GetWindow()=>Tree?.Root;
     public Tween CreateTween()=>(Tree??throw new InvalidOperationException("CreateTween requires a node in the tree")).CreateTween().BindNode(this);
     public bool IsInsideTree()=>Tree is not null;
     public bool IsDialogBranchVisible()
     {
-        for(Node? p=this;p is not null;p=p.Parent)if(p is AcceptDialog {Visible:false})return false;
+        for(Node? p=this;p is not null;p=p.Parent)if(p is AcceptDialog {Visible:false} or PopupPanel {Visible:false})return false;
         return true;
     }
     public bool IsQueuedForDeletion()=>Queued;
     public bool IsFreed=>Freed;
     public event Action? TreeExiting;
+    public event Action? TreeExited;
+    internal void NotifyTreeExited()=>TreeExited?.Invoke();
     internal void NotifyTreeExiting()=>TreeExiting?.Invoke();
     public void Free()=>Release();
     public enum InternalMode { Disabled,Front,Back }
@@ -315,6 +357,7 @@ internal static class SceneLifecycle
         if(node is Camera2D camera)node.Tree?.RemoveCamera(camera);
         node.Tree?.NotifyNodeRemoved(node);
         node.Tree=null;node.ReadyInTree=false;
+        node.NotifyTreeExited();
     }
 }
 
@@ -337,33 +380,25 @@ public class CanvasLayer : Node
     public void Show()=>Visible=true;
     public void Hide()=>Visible=false;
 }
-public class Texture2D(string asset,int width,int height,string resourcePath=""):GodotObject,IDisposable
+public class Texture2D(string asset,int width,int height,string resourcePath=""):Resource(resourcePath)
 {
     public string Asset {get;}=asset;
-    public string ResourcePath {get;private set;}=resourcePath;
-    public void TakeOverPath(string path)
-    {
-        if(!path.StartsWith("res://",StringComparison.Ordinal)||path[6..].Split('/').Any(p=>p is "" or "." or "..")||
-            path.Contains('\\')||path.AsSpan(6).Contains(':'))
-            throw new ArgumentException("expected a canonical res:// path",nameof(path));
-        var tree=SceneTree.Active??throw new InvalidOperationException("resource aliases require an active scene");
-        tree.NameTexture(this,ResourcePath,path);ResourcePath=path;
-    }
     public Vector2 GetSize()=>new(GetWidth(),GetHeight());
     public virtual int GetWidth()=>width;
     public virtual int GetHeight()=>height;
+    public virtual Image.Format GetFormat()=>Image.Format.Rgba8;
     public void DrawRectRegion(Rid canvasItem,Rect2 rect,Rect2 srcRect,Color? modulate=null,bool transpose=false,bool clipUv=true)
     {
         if(transpose)throw new NotSupportedException("transposed Texture2D.DrawRectRegion");
         if(rect.HasArea()&&srcRect.HasArea()&&GetWidth()>0&&GetHeight()>0)
             canvasItem.DrawRegion(this,rect,srcRect,modulate??Colors.White,clipUv);
     }
-    public virtual void Dispose(){}
 }
 public class Sprite2D : Node2D
 {
     public Texture2D? Texture {get;set;}
     public bool Centered {get;set;}=true;
+    public Vector2 Offset {get;set;}
     private int _horizontal=1,_vertical=1,_frame;
     public int Hframes {get=>_horizontal;set{_horizontal=Math.Clamp(value,1,1024);_frame=Math.Min(_frame,_horizontal*_vertical-1);}}
     public int Vframes {get=>_vertical;set{_vertical=Math.Clamp(value,1,1024);_frame=Math.Min(_frame,_horizontal*_vertical-1);}}

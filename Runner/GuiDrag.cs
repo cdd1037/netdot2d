@@ -8,6 +8,7 @@ internal sealed unsafe partial class PlayerHost
     private Control? _guiDragSource;
     private CanvasLayer? _dragLayer;
     private Control? _dragPreview;
+    private bool _guiDragForced;
 
     private bool GuiDragInput(InputEventMouse input,bool rawHandled)
     {
@@ -26,7 +27,7 @@ internal sealed unsafe partial class PlayerHost
             }
             else if(input is InputEventMouseMotion)
             {
-                if(!DragSourceIsAvailable()||(input.ButtonMask&MouseButtonMask.Left)==0){FinishGuiDrag();return true;}
+                if(!DragSourceIsAvailable()||(!_guiDragForced&&(input.ButtonMask&MouseButtonMask.Left)==0)){FinishGuiDrag();return true;}
                 MoveDragPreview(point);DropTarget(point);
             }
             view.SetInputAsHandled();return true;
@@ -45,25 +46,36 @@ internal sealed unsafe partial class PlayerHost
             if(view.BeginGuiDrag(candidate,candidate.CanvasToLocal(press.Position),out var preview))
             {
                 if(candidate.GetTree()!=_tree){preview?.Free();FinishGuiDrag();return true;}
-                _guiDragSource=candidate;
-                _mouseFocus=null;_mouseFocusButtons=0;
-                EndLeft(point,false);
-                if(preview is not null)
-                {
-                    _dragPreview=preview;
-                    preview.MouseBehaviorRecursive=Control.MouseBehaviorRecursiveEnum.Disabled;
-                    if(preview is Label&&preview.FindThemeFont() is {} font)
-                        preview.AddThemeFontOverride("font",font);
-                    _dragLayer=new CanvasLayer {Layer=int.MaxValue};
-                    _dragLayer.AddChild(preview);view.AddChild(_dragLayer);
-                    MoveDragPreview(point);
-                }
+                StartGuiDrag(candidate,preview,point,false);
                 DropTarget(point);
                 view.SetInputAsHandled();return true;
             }
             if(candidate.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Stop)break;
         }
         return false;
+    }
+    private void BeginForcedDrag(Control source,Variant data,Control? preview)
+    {
+        if(source.GetTree()!=_tree||!source.CanProcess()||!source.IsVisibleInTree())
+        {preview?.Free();return;}
+        FinishGuiDrag();
+        _tree!.Root.BeginForcedGuiDrag(data);
+        StartGuiDrag(source,preview,_tree.Root.GetMousePosition(),true);
+    }
+    private void StartGuiDrag(Control source,Control? preview,Vector2 point,bool forced)
+    {
+        _guiDragSource=source;_guiDragForced=forced;
+        _mouseFocus=null;_mouseFocusButtons=0;
+        EndLeft(point,false);
+        if(preview is not null)
+        {
+            _dragPreview=preview;preview.MouseBehaviorRecursive=Control.MouseBehaviorRecursiveEnum.Disabled;
+            if(preview is Label&&preview.FindThemeFont() is {} font)preview.AddThemeFontOverride("font",font);
+            _dragLayer=new CanvasLayer {Layer=int.MaxValue};
+            _dragLayer.AddChild(preview);_tree!.Root.AddChild(_dragLayer);
+            MoveDragPreview(point);
+        }
+        source._Notification(Control.NotificationDragBegin);
     }
     private bool DragSourceIsAvailable()=>_guiDragSource is {} source&&source.GetTree()==_tree&&source.IsVisibleInTree()&&source.CanProcess();
     private Control? DropTarget(Vector2 point)
@@ -85,7 +97,9 @@ internal sealed unsafe partial class PlayerHost
     }
     private void FinishGuiDrag()
     {
-        _tree?.Root.EndGuiDrag();_dragPress=null;_guiDragSource=null;_dragPreview=null;
+        var source=_guiDragSource;
+        _tree?.Root.EndGuiDrag();_dragPress=null;_guiDragSource=null;_dragPreview=null;_guiDragForced=false;
         var old=_dragLayer;_dragLayer=null;old?.Free();
+        if(source?.GetTree()==_tree&&source?.IsFreed==false)source._Notification(Control.NotificationDragEnd);
     }
 }

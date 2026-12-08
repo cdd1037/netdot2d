@@ -1,0 +1,30 @@
+using System;
+using System.IO;
+using Godot;
+
+public partial class OverlayProbe : Node
+{
+    public override void _Ready()
+    {
+        var dir=OS.GetCmdlineUserArgs()[0];
+        const string path="res://mod/probe.png";
+        const string motion="res://mod/unit.tres";
+        double? Length()=>GD.Load<AnimationLibrary>(motion)?.GetAnimation("idle")?.Length;
+        if(ProjectSettings.LoadResourcePack(Path.Combine(dir,"missing.pck"))||ResourceLoader.Exists(path))
+            throw new InvalidOperationException("missing pack mounted");
+        if(!ProjectSettings.LoadResourcePack(Path.Combine(dir,"first.pck"))||
+            GD.Load<Texture2D>(path)?.GetWidth()!=1||Length()!=.5)
+            throw new InvalidOperationException("first pack did not register its asset");
+        if(!ProjectSettings.LoadResourcePack(Path.Combine(dir,"second.pck"),false)||
+            GD.Load<Texture2D>(path)?.GetWidth()!=1||Length()!=.5)
+            throw new InvalidOperationException("non-replacing mount changed existing resource");
+        if(!ProjectSettings.LoadResourcePack(Path.Combine(dir,"second.pck"),true)||
+            GD.Load<Texture2D>(path)?.GetWidth()!=2||Length()!=1)
+            throw new InvalidOperationException("replacing mount returned the old texture");
+        if(ProjectSettings.LoadResourcePack(Path.Combine(dir,"bad.pck"))||
+            GD.Load<Texture2D>(path)?.GetWidth()!=2||Length()!=1)
+            throw new InvalidOperationException("bad overlay altered the good index");
+        GD.Print("PASS converted MOD lookup, non-replacing and replacing order, corrupted blob rejection");
+        GetTree()!.Quit();
+    }
+}

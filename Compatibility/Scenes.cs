@@ -1,18 +1,74 @@
 namespace Godot;
 
-public enum Error { Ok,Failed,Unavailable,FileNotFound=7,FileUnrecognized=15,FileCorrupt=16,CantOpen=19 }
-public sealed class PackedScene(Func<Node> instantiate)
+public enum Error { Ok,Failed,Unavailable,FileNotFound=7,FileBadPath=9,FileNoPermission=10,FileCantOpen=12,FileCantWrite=13,FileCantRead=14,FileUnrecognized=15,FileCorrupt=16,FileEof=18,CantOpen=19 }
+public sealed class PackedScene(Func<Node> instantiate):Resource
 {
     public Node Instantiate()=>instantiate();
     public T Instantiate<T>() where T:Node=>(T)Instantiate();
 }
 public static class ResourceLoader
 {
-    public static T? Load<T>(string path) where T:class=>SceneTree.Active?.GetResource(path) as T;
+    public static T? Load<T>(string path) where T:class=>TryName(path,out var name)?SceneTree.Active?.GetResource(name) as T:null;
+    public static bool Exists(string path)=>TryName(path,out var name)&&SceneTree.Active?.HasResource(name)==true;
+    public static bool HasCached(string path)=>GetCachedRef(path) is not null;
+    public static Resource? GetCachedRef(string path)=>TryName(path,out var name)?SceneTree.Active?.CachedResource(name):null;
+    internal static string CanonicalName(string path)
+    {
+        if(!TryName(path,out var name))throw new ArgumentException("expected canonical virtual or absolute local resource path",nameof(path));
+        return name;
+    }
+    private static bool TryName(string path,out string name)
+    {
+        name=path;
+        if(string.IsNullOrEmpty(path)||path.Contains('\0'))return false;
+        if(path.StartsWith("res://",StringComparison.Ordinal)||path.StartsWith("user://",StringComparison.Ordinal))
+        {
+            var relative=path[(path[0]=='r'?6:7)..];
+            return !relative.Contains('\\')&&!relative.Contains(':')&&!relative.Split('/').Any(p=>p is "" or "." or "..");
+        }
+        if(!Path.IsPathFullyQualified(path))return false;
+        try{name=Path.GetFullPath(path);return true;}
+        catch(ArgumentException){return false;}
+    }
 }
 public readonly record struct Callable(Action Handler)
 {
     public static Callable From(Action a)=>new(a);
+    internal Func<Variant>? Function {get;init;}
+    public static Callable From(Func<Variant> value)=>new(()=>{_ = value();}){Function=value};
+    internal Action<Variant>? OneArgument {get;init;}
+    public static Callable From<T>(Action<T> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return new(()=>throw new ArgumentException("this Callable requires one argument"))
+        {
+            OneArgument=value=>action(ConvertOneArgument<T>(value))
+        };
+    }
+    private static T ConvertOneArgument<T>(Variant value)
+    {
+        if(typeof(T)==typeof(Variant))return (T)(object)value;
+        if(value.VariantType is Variant.Type.Int or Variant.Type.Float)
+        {
+            if(typeof(T)==typeof(float))return (T)(object)(float)value.AsDouble();
+            if(typeof(T)==typeof(double))return (T)(object)value.AsDouble();
+            if(typeof(T)==typeof(long))return (T)(object)value.AsInt64();
+            if(typeof(T)==typeof(int))return (T)(object)checked((int)value.AsInt64());
+        }
+        if(value.TryGetExact<T>(out var typed))return typed;
+        if(value.VariantType==Variant.Type.Nil&&default(T) is null)return default!;
+        throw new ArgumentException($"Callable argument cannot be converted to {typeof(T).Name}");
+    }
+    public Variant Call(Variant argument)
+    {
+        (OneArgument??throw new ArgumentException("this Callable does not take one argument"))(argument);
+        return default;
+    }
+    public Variant Call()
+    {
+        if(Function is {} get)return get();
+        Handler?.Invoke();return default;
+    }
     public void CallDeferred()=>(SceneTree.Active??throw new InvalidOperationException("no active tree")).Defer(Handler);
 }
 public sealed class SceneTree : GodotObject,IDisposable
@@ -31,13 +87,13 @@ public sealed class SceneTree : GodotObject,IDisposable
     public SceneTreeTimer CreateTimer(double timeSec,bool processAlways=true,bool processInPhysics=false,bool ignoreTimeScale=false)
     {
         if(!double.IsFinite(timeSec)||timeSec<0)throw new ArgumentOutOfRangeException(nameof(timeSec));
-        var timer=new SceneTreeTimer(timeSec,processInPhysics,processAlways);_timers.Add(timer);return timer;
+        var timer=new SceneTreeTimer(timeSec,processInPhysics,processAlways,ignoreTimeScale);_timers.Add(timer);return timer;
     }
-    internal void AdvanceScheduled(double delta,bool physics)
+    internal void AdvanceScheduled(double delta,double rawDelta,bool physics)
     {
         int timerCount=_timers.Count;
         for(int i=0;i<timerCount;i++)
-            if(_timers[i].Physics==physics&&(!Paused||_timers[i].ProcessAlways)&&!_timers[i].Advance(delta))
+            if(_timers[i].Physics==physics&&(!Paused||_timers[i].ProcessAlways)&&!_timers[i].Advance(_timers[i].IgnoreTimeScale?rawDelta:delta))
             {_timers.RemoveAt(i--);timerCount--;}
         int tweenCount=_tweens.Count;
         for(int i=0;i<tweenCount;i++)
@@ -67,6 +123,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     public static SceneTree? Active {get;private set;}
     public Window Root {get;}
     public PopupMenu? ActivePopup {get;internal set;}
+    public PopupPanel? ActivePopupPanel {get;internal set;}
     private readonly List<AcceptDialog> _dialogs=[];
     public AcceptDialog? TopDialog=>_dialogs.Count==0?null:_dialogs[^1];
     public AcceptDialog? ActiveDialog
@@ -76,6 +133,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     internal void PushDialog(AcceptDialog dialog)
     {
         ActivePopup?.ClosePopup(false);
+        ActivePopupPanel?.Hide();
         _dialogs.Remove(dialog);_dialogs.Add(dialog);OrderDialogs();
     }
     internal void RemoveDialog(AcceptDialog dialog)
@@ -88,6 +146,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     public bool AllowsModalInput(Node node)
     {
         if(ActivePopup is {} menu)return node==menu||menu.IsAncestorOf(node);
+        if(ActivePopupPanel is {} popup)return node==popup||popup.IsAncestorOf(node);
         if(ActiveDialog is not {} dialog)return true;
         for(Node? parent=node;parent is not null;parent=parent.Parent)
             if(parent is AcceptDialog {Visible:true} window)return window.OverlayLayer>=dialog.OverlayLayer;
@@ -103,6 +162,20 @@ public sealed class SceneTree : GodotObject,IDisposable
     }
     public event Action? SceneChanged,ProcessFrame,PhysicsFrame;
     private readonly HashSet<TaskCompletionSource> _frameWaiters=[];
+    private readonly List<TaskCompletionSource> _postDrawWaiters=[];
+    internal Task WaitPostDraw()
+    {
+        if(IsDisposed)return Task.FromCanceled(new CancellationToken(true));
+        var waiter=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _postDrawWaiters.Add(waiter);return waiter.Task;
+    }
+    internal void EmitPostDraw()
+    {
+        // Complete a snapshot so a continuation waiting for another draw never consumes this one twice.
+        if(_postDrawWaiters.Count==0)return;
+        var ready=_postDrawWaiters.ToArray();_postDrawWaiters.Clear();
+        foreach(var waiter in ready)waiter.TrySetResult();
+    }
     internal void EmitFrame(bool physics)
     {
         if(physics)PhysicsFrame?.Invoke();else ProcessFrame?.Invoke();
@@ -153,33 +226,71 @@ public sealed class SceneTree : GodotObject,IDisposable
     }
     internal PackedScene? GetScene(string path)=>_loader(path);
     public Font? ProjectFont {get;private set;}
+    public Theme? ProjectTheme {get;set;}
     private Font? _projectFontResource,_projectFontBase;
     public void BindProjectFont(Font font,Font resource)
     {
         ProjectFont=font;_projectFontResource=resource;_projectFontBase=resource is FontVariation wrapper?wrapper.BaseFont:resource;
     }
-    private readonly Dictionary<string,WeakReference<Texture2D>> _namedManagedTextures=new(StringComparer.Ordinal);
-    internal void NameTexture(Texture2D texture,string oldPath,string path)
+    private readonly Dictionary<string,WeakReference<Resource>> _namedResources=new(StringComparer.Ordinal);
+    internal Resource? CachedResource(string path)
     {
-        if(_namedManagedTextures.TryGetValue(oldPath,out var old)&&old.TryGetTarget(out var previous)&&previous==texture)
-            _namedManagedTextures.Remove(oldPath);
-        if(_namedManagedTextures.Count>=4096)
-            foreach(var key in _namedManagedTextures.Where(p=>!p.Value.TryGetTarget(out var item)||!GodotObject.IsInstanceValid(item)).Select(p=>p.Key).ToArray())
-                _namedManagedTextures.Remove(key);
-        if(_namedManagedTextures.Count>=4096&&!_namedManagedTextures.ContainsKey(path))
-            throw new InvalidOperationException("managed texture path count exceeds profile limit");
-        _namedManagedTextures[path]=new(texture);
+        if(!_namedResources.TryGetValue(path,out var reference))return null;
+        if(reference.TryGetTarget(out var item)&&GodotObject.IsInstanceValid(item))return item;
+        _namedResources.Remove(path);return null;
     }
-    internal object? GetResource(string path)
+    internal void InvalidateCachedResource(string path)
     {
-        if(_namedManagedTextures.TryGetValue(path,out var alias))
+        CachedResource(path)?.Relinquish(path);
+        _namedResources.Remove(path);
+    }
+    internal void ForgetResource(string path,Resource item)
+    {
+        if(CachedResource(path)==item)_namedResources.Remove(path);
+    }
+    internal void RememberResource(string path,Resource item,bool replace)
+    {
+        if(_namedResources.ContainsKey(path))
         {
-            if(alias.TryGetTarget(out var texture)&&GodotObject.IsInstanceValid(texture))return texture;
-            _namedManagedTextures.Remove(path);
+            var previous=CachedResource(path);
+            if(replace||previous is null)
+            {
+                if(previous!=item)previous?.Relinquish(path);
+                _namedResources[path]=new(item);
+            }
+            return;
         }
+        if(_namedResources.Count>=4096)
+            foreach(var key in _namedResources.Where(p=>!p.Value.TryGetTarget(out var old)||!GodotObject.IsInstanceValid(old)).Select(p=>p.Key).ToArray())
+                _namedResources.Remove(key);
+        if(_namedResources.Count>=4096)
+        {
+            if(replace)throw new InvalidOperationException("managed resource path count exceeds profile limit");
+            return;
+        }
+        _namedResources[path]=new(item);
+    }
+    public Func<string,AnimationLibrary?>? ResolveAnimationLibrary {get;set;}
+    internal Func<string,bool,bool>? MountAssetPack {get;set;}
+    public Func<string,bool>? IsPackResource {get;set;}
+    internal bool HasResource(string path)
+    {
+        if(CachedResource(path) is not null||_projectFontResource?.ResourcePath==path||_projectFontBase?.ResourcePath==path)return true;
+        return IsPackResource?.Invoke(path)??ResolveResource(path) is not null;
+    }
+    internal Resource? GetResource(string path)
+    {
+        if(CachedResource(path) is {} cached)return cached;
+        var item=ResolveResource(path);
+        if(!GodotObject.IsInstanceValid(item))return null;
+        if(item!.ResourcePath.Length==0)item.ResourcePath=path;
+        RememberResource(path,item,replace:false);return item;
+    }
+    private Resource? ResolveResource(string path)
+    {
         if(_projectFontResource is { } font&&font.ResourcePath==path)return font;
         if(_projectFontBase is {} baseFont&&baseFont.ResourcePath==path)return baseFont;
-        return (object?)GetScene(path)??(object?)_loadTexture?.Invoke(path)??_loadShader?.Invoke(path);
+        return (Resource?)GetScene(path)??(Resource?)_loadTexture?.Invoke(path)??(Resource?)_loadShader?.Invoke(path)??ResolveAnimationLibrary?.Invoke(path);
     }
     internal void Defer(Action a)=>_deferred.Enqueue(a);
     internal void Queue(Node n)=>_free.Enqueue(n);
@@ -233,9 +344,12 @@ public sealed class SceneTree : GodotObject,IDisposable
         IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;
         foreach(var wait in _frameWaiters)wait.TrySetCanceled();
         _frameWaiters.Clear();
+        foreach(var wait in _postDrawWaiters)wait.TrySetCanceled();
+        _postDrawWaiters.Clear();
         while(_free.TryDequeue(out var node))node.Release();
-        _deferred.Clear();_namedManagedTextures.Clear();
+        _deferred.Clear();_namedResources.Clear();
         foreach(var tween in _tweens)tween.Kill();
+        foreach(var timer in _timers)timer.Discard();
         _tweens.Clear();_timers.Clear();CurrentScene=null;
         if(Active==this)Active=null;
     }

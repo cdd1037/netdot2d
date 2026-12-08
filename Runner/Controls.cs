@@ -44,7 +44,7 @@ internal sealed unsafe partial class PlayerHost
         }
         if(record.Image is {} i&&control is TextureRect image)
         {
-            if(i.Expand is <0 or >1||i.Stretch is <0 or 1 or >5)throw new InvalidDataException("unsupported texture mode");
+            if(i.Expand is <0 or >1||i.Stretch is <0 or 1 or >6)throw new InvalidDataException("unsupported texture mode");
             image.Texture=_assets.Load(i.Asset);image.ExpandMode=(TextureRect.ExpandModeEnum)i.Expand;
             image.StretchMode=(TextureRect.StretchModeEnum)i.Stretch;image.FlipH=i.FlipH;image.FlipV=i.FlipV;
         }
@@ -55,11 +55,53 @@ internal sealed unsafe partial class PlayerHost
             if(control is CenterContainer center)center.UseTopLeft=ctn.TopLeft;
             if(control is GridContainer g){g.Columns=ctn.Columns;g.HSeparation=ctn.HSeparation;g.VSeparation=ctn.VSeparation;}
         }
-        if(record.Button is {} btt&&control is Button button)
+        if(record.Theme is {} theme)control.Theme=BindTheme(theme);
+        if(record.Overrides is {} overrides)foreach(var item in overrides)BindThemeItem(control,null,item);
+        if(record.TextureButton is {} pic&&control is TextureButton textureButton)
         {
-            button.Text=btt.Text;button.Alignment=(HorizontalAlignment)btt.Alignment;button.Flat=btt.Flat;
+            textureButton.TextureNormal=_assets.Load(pic.Normal);textureButton.TexturePressed=_assets.Load(pic.Pressed);
+            textureButton.TextureHover=_assets.Load(pic.Hover);textureButton.TextureDisabled=_assets.Load(pic.Disabled);
+            textureButton.TextureFocused=_assets.Load(pic.Focused);textureButton.StretchMode=(TextureButton.StretchModeEnum)pic.Stretch;
+            textureButton.IgnoreTextureSize=pic.IgnoreSize;textureButton.FlipH=pic.FlipH;textureButton.FlipV=pic.FlipV;
+        }
+        if(record.RichText is {} rich&&control is RichTextLabel richLabel)
+        {
+            var focus=richLabel.FocusMode;richLabel.Text=rich.Text;richLabel.BbcodeEnabled=rich.Bbcode;richLabel.FitContent=rich.Fit;
+            richLabel.ScrollActive=rich.Scroll;richLabel.ScrollFollowing=rich.Follow;richLabel.AutowrapMode=(TextServer.AutowrapMode)rich.Wrap;
+            richLabel.SelectionEnabled=rich.Selectable;richLabel.FocusMode=focus;richLabel.VisibleCharacters=rich.Characters;
+            richLabel.VisibleCharactersBehavior=(TextServer.VisibleCharactersBehavior)rich.VisibleBehavior;
+            richLabel.HorizontalAlignment=(HorizontalAlignment)rich.Alignment;
+        }
+        if(record.Button is {} btt&&control is BaseButton button)
+        {
+            if(button is Button ordinary){ordinary.Text=btt.Text;ordinary.Alignment=(HorizontalAlignment)btt.Alignment;ordinary.Flat=btt.Flat;}
             button.Disabled=btt.Disabled;button.ToggleMode=btt.Toggle;
             button.SetPressedNoSignal(btt.Pressed);button.ActionMode=(BaseButton.ActionModeEnum)btt.Action;
+        }
+        if(record.LineEdit is {} entry&&control is LineEdit line)
+        {
+            line.MaxLength=entry.MaxLength;line.Text=entry.Text;line.PlaceholderText=entry.Placeholder;
+            line.Editable=entry.Editable;line.SelectAllOnFocus=entry.SelectAll;line.ContextMenuEnabled=entry.ContextMenu;
+            line.ClearButtonEnabled=entry.Clear;line.Alignment=(HorizontalAlignment)entry.Alignment;line.KeepEditingOnTextSubmit=entry.KeepEditing;
+        }
+        if(record.FlowAlignment is {} alignment&&control is HFlowContainer flow)flow.Alignment=(HFlowContainer.AlignmentMode)alignment;
+        if(record.Tab is {} tab&&control is TabContainer tabs)
+        {tabs.TabsVisible=tab.Visible;tabs.UseHiddenTabsForMinSize=tab.HiddenForMinimum;}
+        if(record.Option is {} option&&control is OptionButton options)
+        {
+            options.AllowReselect=option.AllowReselect;options.FitToLongestItem=option.Fit;
+            foreach(var item in option.Items)
+            {
+                if(item.Separator)options.GetPopup().AddSeparator(item.Text);
+                else options.AddItem(item.Text,item.Id);
+                options.SetItemId(options.ItemCount-1,item.Id);options.SetItemDisabled(options.ItemCount-1,item.Disabled);
+            }
+            options.Selected=option.Selected;
+        }
+        if(record.Spin is {} number&&control is SpinBox spin)
+        {
+            spin.Prefix=number.Prefix;spin.Suffix=number.Suffix;spin.Editable=number.Editable;spin.SelectAllOnFocus=number.SelectAll;
+            spin.UpdateOnTextChanged=number.Update;spin.CustomArrowStep=number.Arrow;spin.Alignment=(HorizontalAlignment)number.Alignment;
         }
         if(record.Range is {} range&&control is Godot.Range value)
         {
@@ -94,8 +136,9 @@ internal sealed unsafe partial class PlayerHost
     }
     private bool EndLeft(Vector2 point,bool activate)
     {
-        var button=_armed;var slider=_drag;bool owned=button is not null||slider is not null||_barDrag is not null||_standaloneDrag is not null;
+        var button=_armed;var slider=_drag;var scroll=_barDrag?.Owner;bool owned=button is not null||slider is not null||_barDrag is not null||_standaloneDrag is not null;
         _armed=null;_barDrag=null;_standaloneDrag=null;_drag=null;
+        scroll?.EndScrollGesture();
         if(button is not null)button.EmitUp(activate&&button.IsVisibleInTree()&&button.CanProcess()&&button.HasVisiblePoint(point.X,point.Y));
         if(slider is {Editable:true})slider.EndDrag();
         return owned;
@@ -131,6 +174,20 @@ internal sealed unsafe partial class PlayerHost
             switch(box)
             {
                 case StyleBoxFlat fill:
+                    if(fill.ShadowSize>0&&fill.ShadowColor.A>0)
+                    {
+                        // A bounded soft-edge approximation for the otherwise flat style renderer.
+                        int layers=Math.Clamp(fill.ShadowSize,1,8);
+                        var tint=fill.ShadowColor;
+                        var topLeft=pos+fill.ExpandedOffset+fill.ShadowOffset;
+                        var bounds=extent+new Vector2(fill.ExpandMarginLeft+fill.ExpandMarginRight,fill.ExpandMarginTop+fill.ExpandMarginBottom);
+                        for(int i=layers;i>0;i--)
+                        {
+                            float spread=(float)(i*fill.ShadowSize)/layers;
+                            Rect(topLeft.X-spread,topLeft.Y-spread,bounds.X+2*spread,bounds.Y+2*spread,
+                                new Color(tint.R,tint.G,tint.B,1-MathF.Pow(1-tint.A,1f/layers)));
+                        }
+                    }
                     var at=pos+fill.ExpandedOffset;
                     foreach(var piece in fill.GetPieces(extent))
                     {
@@ -202,6 +259,13 @@ internal sealed unsafe partial class PlayerHost
                 float w=size.X,h=size.Y,x=0,y=0;
                 switch(image.StretchMode)
                 {
+                    case TextureRect.StretchModeEnum.KeepAspectCovered:
+                        float cover=MathF.Max(size.X/tex.GetWidth(),size.Y/tex.GetHeight());
+                        if(cover<=0)break;
+                        var covered=size/cover;
+                        var crop=new Rect2((tex.GetSize()-covered)/2,covered);
+                        Rect(image.FlipH?size.X:0,image.FlipV?size.Y:0,image.FlipH?-size.X:size.X,image.FlipV?-size.Y:size.Y,
+                            Colors.White,viewTexture:tex,source:crop);break;
                     case TextureRect.StretchModeEnum.Keep:
                     case TextureRect.StretchModeEnum.KeepCentered:
                         w=tex.GetWidth();h=tex.GetHeight();break;
@@ -212,6 +276,7 @@ internal sealed unsafe partial class PlayerHost
                 }
                 if(image.StretchMode is TextureRect.StretchModeEnum.KeepCentered or TextureRect.StretchModeEnum.KeepAspectCentered)
                 {x=(size.X-w)/2;y=(size.Y-h)/2;}
+                if(image.StretchMode==TextureRect.StretchModeEnum.KeepAspectCovered)break;
                 Rect(x+(image.FlipH?w:0),y+(image.FlipV?h:0),image.FlipH?-w:w,image.FlipV?-h:h,Colors.White,viewTexture:tex);break;
             case TextureButton picture:
                 var draw=picture.TextureFor(ButtonState(picture));
@@ -287,8 +352,13 @@ internal sealed unsafe partial class PlayerHost
                 }
                 if(b is CheckBox)
                 {
-                    Rect(3,(size.Y-14)/2,14,14,Grey(.45f));
-                    Rect(5,(size.Y-10)/2,10,10,b.ButtonPressed?new(.36f,.75f,.44f):Grey(.18f));
+                    if(b.FindThemeIcon(b.ButtonPressed?"checked":"unchecked") is {} symbol)
+                        Rect(3,(size.Y-symbol.GetHeight())/2,symbol.GetWidth(),symbol.GetHeight(),Colors.White,viewTexture:symbol);
+                    else
+                    {
+                        Rect(3,(size.Y-14)/2,14,14,Grey(.45f));
+                        Rect(5,(size.Y-10)/2,10,10,b.ButtonPressed?new(.36f,.75f,.44f):Grey(.18f));
+                    }
                 }
                 else if(b is CheckButton)
                 {

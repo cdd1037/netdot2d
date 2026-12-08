@@ -8,8 +8,21 @@ namespace Godot;
 public partial class RichTextLabel:Control
 {
     private string _text="";
+    private HorizontalAlignment _horizontal;
+    public HorizontalAlignment HorizontalAlignment
+    {get=>_horizontal;set{if(_horizontal!=value){_horizontal=value;Changed();}}}
     private bool _bbcode,_fit,_scroll=true,_follow;
     private float _scrollY;
+    private readonly VScrollBar _scrollbar=new()
+    {
+        Name="RichTextScroll",Visible=false,Step=0,Anchors=[1,0,1,1],Offsets=[-12,0,0,0],
+        FocusMode=FocusModeEnum.None
+    };
+    private bool _syncingScroll;
+    public VScrollBar GetVScrollBar(){GetDocument();return _scrollbar;}
+    public bool Threaded
+    {get=>false;set{if(value)throw new NotSupportedException("parallel rich text layout is unsupported");}}
+
     private int _visibleCharacters=-1;
     private TextServer.AutowrapMode _wrap=TextServer.AutowrapMode.WordSmart;
     private Document? _document;
@@ -30,7 +43,17 @@ public partial class RichTextLabel:Control
             if(!value){Deselect();_selecting=false;}
         }
     }
-    public RichTextLabel()=>FocusExited+=()=>{_selecting=false;Deselect();};
+    public RichTextLabel()
+    {
+        FocusExited+=()=>{_selecting=false;Deselect();};
+        AddChild(_scrollbar,@internal:InternalMode.Back);
+        _scrollbar.ValueChanged+=value=>
+        {
+            if(_syncingScroll)return;
+            _scrollY=(float)value;_follow=false;QueueRedraw();
+        };
+    }
+
     public string GetSelectedText()
     {
         if(!_selectable||_anchor==_active)return "";
@@ -47,6 +70,8 @@ public partial class RichTextLabel:Control
         return at;
     }
     public string Text {get=>_text;set{ArgumentNullException.ThrowIfNull(value);if(_text!=value){_text=value;Changed();}}}
+    public void Clear()=>Text="";
+    public void AppendText(string text)=>Text+=text;
     public bool BbcodeEnabled {get=>_bbcode;set{if(_bbcode!=value){_bbcode=value;Changed();}}}
     public bool FitContent {get=>_fit;set{if(_fit!=value){_fit=value;Changed();}}}
     public bool ScrollActive {get=>_scroll;set{if(_scroll!=value){_scroll=value;_scrollY=0;QueueRedraw();}}}
@@ -62,6 +87,11 @@ public partial class RichTextLabel:Control
     public int GetContentWidth()=>(int)MathF.Ceiling(GetDocument().Width);
     public int GetContentHeight()=>(int)MathF.Ceiling(GetDocument().Height);
     public float GetLineOffset(int line)=>GetDocument().Lines[line].Y;
+    public float GetParagraphOffset(int paragraph)
+    {
+        var doc=GetDocument();
+        return (uint)paragraph<(uint)doc.ParagraphStarts.Count?doc.Lines[doc.ParagraphStarts[paragraph]].Y:0;
+    }
     public int GetLineHeight(int line)=>(int)MathF.Ceiling(GetDocument().Lines[line].Advance);
     public Vector2I GetLineRange(int line)
     {
@@ -112,7 +142,7 @@ public partial class RichTextLabel:Control
         float before=_scrollY;
         _scrollY=Math.Clamp((_follow?MathF.Max(0,GetContentHeight()-Size.Y):_scrollY)+
             (wheel.ButtonIndex==MouseButton.WheelUp?-1:1)*(float)wheel.Factor*32,0,MathF.Max(0,GetContentHeight()-Size.Y));
-        _follow=false;
+        _follow=false;SyncScrollbar(GetDocument());
         if(before!=_scrollY){QueueRedraw();AcceptEvent();}
     }
 
@@ -162,7 +192,7 @@ public partial class RichTextLabel:Control
         HorizontalAlignment.Right=>Size.X-line.Width,
         _=>0
     };
-    private sealed record Document(Font? Font,List<Line> Lines,string Plain,int Characters,float Width,float Height,int LastParagraphStart);
+    private sealed record Document(Font? Font,List<Line> Lines,string Plain,int Characters,float Width,float Height,int LastParagraphStart,List<int> ParagraphStarts);
     [GeneratedRegex(@"\G\[img(?<opts>[^\]]*)\](?<path>[^\[]+)\[/img\]",RegexOptions.CultureInvariant)]
     private static partial Regex ImageTag();
     [GeneratedRegex(@"(?:^|\s)(?<name>width|height)=(?<pixels>\d+)",RegexOptions.CultureInvariant)]
@@ -172,7 +202,7 @@ public partial class RichTextLabel:Control
     {
         var font=FindThemeFont("normal_font");
         float limit=_wrap==TextServer.AutowrapMode.Off||Size.X<=0?float.PositiveInfinity:Size.X;
-        if(_document is {} cached&&_themeRevision==Godot.Theme.VisualRevision&&_layoutWidth==limit&&_layoutFont==font)return cached;
+        if(_document is {} cached&&_themeRevision==Godot.Theme.VisualRevision&&_layoutWidth==limit&&_layoutFont==font){SyncScrollbar(cached);return cached;}
         if(_text.Length>32768)throw new InvalidDataException("rich text exceeds 32,768 UTF-16 units");
         _themeRevision=Godot.Theme.VisualRevision;_layoutWidth=limit;_layoutFont=font;
         int defaultSize=Math.Clamp(GetThemeFontSize("normal_font_size"),6,128);
@@ -180,9 +210,10 @@ public partial class RichTextLabel:Control
             Math.Clamp(GetThemeConstant("outline_size"),0,32),FindThemeColor("font_outline_color")??Colors.Transparent);
         int separation=FindThemeConstant("line_separation")??0;
         var scopes=new Stack<(string Key,Style Style,HorizontalAlignment Alignment)>();
-        var alignment=HorizontalAlignment.Left;
+        var alignment=_horizontal;
         var paragraphAlignment=alignment;
         var lines=new List<Line>();List<Run> runs=[];
+        var paragraphs=new List<int>{0};
         var plain=new StringBuilder();var pending=new StringBuilder();
         int index=0,start=0,lastParagraphStart=0;
         float width=0,maxWidth=0,y=0;
@@ -260,7 +291,7 @@ public partial class RichTextLabel:Control
             if(c is '\r' or '\n')
             {
                 Flush();if(c=='\r'&&i+1<_text.Length&&_text[i+1]=='\n')i++;
-                plain.Append('\n');index++;Finish();lastParagraphStart=lines.Count;paragraphAlignment=alignment;i++;continue;
+                plain.Append('\n');index++;Finish();lastParagraphStart=lines.Count;paragraphs.Add(lastParagraphStart);paragraphAlignment=alignment;i++;continue;
             }
             if(_bbcode&&c=='['&&_text.IndexOf(']',i+1) is >0 and var end)
             {
@@ -285,10 +316,12 @@ public partial class RichTextLabel:Control
                         i+=match.Length;continue;
                     }
                 }
+                if(tag=="wave"||tag.StartsWith("wave ",StringComparison.Ordinal))
+                {Flush();scopes.Push(("wave",style,alignment));i=end+1;continue;}
                 if(tag is "left" or "center" or "right")
                 {
                     Flush();
-                    if(runs.Count>0){Finish();lastParagraphStart=lines.Count;}
+                    if(runs.Count>0){Finish();lastParagraphStart=lines.Count;paragraphs.Add(lastParagraphStart);}
                     scopes.Push((tag,style,alignment));
                     paragraphAlignment=alignment=tag switch
                     {
@@ -308,7 +341,24 @@ public partial class RichTextLabel:Control
         }
         Flush();Finish();
         float height=lines[^1].Y+lines[^1].Height;
-        return _document=new(font,lines,plain.ToString(),index,maxWidth,height,lastParagraphStart);
+        _document=new(font,lines,plain.ToString(),index,maxWidth,height,lastParagraphStart,paragraphs);
+        SyncScrollbar(_document);
+        return _document;
+    }
+
+    private void SyncScrollbar(Document doc)
+    {
+        if(_syncingScroll)return;
+        _syncingScroll=true;
+        try
+        {
+            _scrollbar.Page=Size.Y;
+            _scrollbar.MaxValue=_scroll?doc.Height:Size.Y;
+            _scrollbar.SetValueNoSignal(ScrollFor(doc));
+            _scrollbar.Visible=_scroll&&Size.Y>0&&doc.Height>Size.Y;
+            _scrollY=(float)_scrollbar.Value;
+        }
+        finally {_syncingScroll=false;}
     }
 
     private static bool TryStyle(string key,string value,Style style,out Style result)

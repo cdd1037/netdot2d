@@ -20,6 +20,8 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial void s2_draw_region(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear);
     [LibraryImport(Lib)] internal static partial void s2_draw_vectors(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear);
     [LibraryImport(Lib)] internal static partial void s2_draw_samplers(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear,int vectors,nint* extra,int count,uint linearBits);
+    [LibraryImport(Lib)] internal static partial nint s2_screen_texture(nint h);
+    [LibraryImport(Lib)] internal static partial int s2_draw_canvas_v2(nint h,nint p,nint t,float* rect,float* paint,float* affine,float* uv,float* clip,int linear,int vectors,nint* extra,int count,uint linearBits,int repeat);
     [LibraryImport(Lib)] internal static partial void s2_draw_affine(nint h,nint p,nint t,float* rect,float* paint,float* affine);
     [LibraryImport(Lib)] internal static partial nint s2_tiles(nint h,float* instances,int count);
     [LibraryImport(Lib)] internal static partial void s2_free_tiles(nint h,nint buffer);

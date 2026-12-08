@@ -6,7 +6,7 @@ internal sealed unsafe partial class PlayerHost
 {
     // Four tint values, four scalar uniforms and six vec4 uniforms precede draw flags.
     private const int PaintFlags=32, PaintLength=PaintFlags+1;
-    private const int VectorUniforms=1, ExtraSamplers=2;
+    private const int VectorUniforms=1, ExtraSamplers=2, CanvasBuiltins=4;
 
     private nint CanvasPipeline(CanvasItem item,float* paint,bool tiles=false)
     {
@@ -23,6 +23,7 @@ internal sealed unsafe partial class PlayerHost
                 paint[PaintFlags]=VectorUniforms;
             }
             if(!shader.SamplerTextures.IsEmpty)paint[PaintFlags]+=ExtraSamplers;
+            if(shaderAsset.CanvasBuiltins)paint[PaintFlags]+=CanvasBuiltins;
             return _assets.Program(shaderAsset.ProgramId).Handle;
         }
         return _assets.Program(tiles?"tiles":"default",Blend(material)).Handle;
@@ -121,13 +122,14 @@ internal sealed unsafe partial class PlayerHost
 
     private void DrawAffine(nint program,CanvasItem item,nint texture,float* rect,float* paint,float* affine)
     {
-        if(paint[PaintFlags]==0)Gpu.s2_draw_affine(_gpu,program,texture,rect,paint,affine);
+        if(paint[PaintFlags]==0&&item.ResolveTextureRepeat()==CanvasItem.TextureRepeatEnum.Disabled)Gpu.s2_draw_affine(_gpu,program,texture,rect,paint,affine);
         else DrawShaderQuad(program,item,texture,rect,paint,affine,null,null,false);
     }
     private void DrawShaderQuad(nint program,CanvasItem item,nint primary,float* rect,float* paint,float* affine,float* uv,float* clip,bool linear)
     {
         int flags=(int)paint[PaintFlags];
-        if((flags&ExtraSamplers)!=0)
+        var repeat=item.ResolveTextureRepeat();
+        if((flags&(ExtraSamplers|CanvasBuiltins))!=0)
         {
             var material=(ShaderMaterial)item.ResolveMaterial()!;
             var textures=material.SamplerTextures;
@@ -136,10 +138,28 @@ internal sealed unsafe partial class PlayerHost
             uint bits=0;
             for(int i=0;i<textures.Length;i++)
             {
-                handles[i]=textures[i] is {} texture?_assets.Get(texture):_white;
+                if(i==material.Shader.ScreenSampler)
+                {
+                    handles[i]=Gpu.s2_screen_texture(_gpu);
+                    if(handles[i]==0)throw Gpu.Fail("copy canvas for screen shader");
+                }
+                else handles[i]=textures[i] is {} texture?_assets.Get(texture):_white;
                 if(filters[i])bits|=1u<<i;
             }
-            Gpu.s2_draw_samplers(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0,(flags&VectorUniforms)!=0?1:0,handles,textures.Length,bits);
+            if((flags&CanvasBuiltins)!=0)
+            {
+                if(Gpu.s2_draw_canvas_v2(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0,
+                    (flags&VectorUniforms)!=0?1:0,handles,textures.Length,bits,(int)repeat)==0)
+                    throw Gpu.Fail("draw external canvas shader");
+            }
+            else Gpu.s2_draw_samplers(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0,
+                (flags&VectorUniforms)!=0?1:0,handles,textures.Length,bits);
+        }
+        else if(repeat is CanvasItem.TextureRepeatEnum.Enabled or CanvasItem.TextureRepeatEnum.Mirror)
+        {
+            if(Gpu.s2_draw_canvas_v2(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0,
+                (flags&VectorUniforms)!=0?1:0,null,0,0,(int)repeat)==0)
+                throw Gpu.Fail("draw repeating canvas texture");
         }
         else if((flags&VectorUniforms)!=0)Gpu.s2_draw_vectors(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0);
         else Gpu.s2_draw_region(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0);

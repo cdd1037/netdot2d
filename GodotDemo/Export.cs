@@ -8,7 +8,10 @@ public partial class Export : Node
 {
     private readonly SortedDictionary<string,SortedDictionary<string,string>> _scripts = new(StringComparer.Ordinal);
     private readonly List<NodeRecord> _nodes=[];
+    private readonly SortedSet<(string Script,string Method)> _pressedBindings=[];
+    private readonly SortedSet<string> _referencedScenes=new(StringComparer.Ordinal);
     private readonly Dictionary<Node,int> _indices=new();
+    private readonly SortedDictionary<string,AnimationLibraryRecord> _animationLibraries=new(StringComparer.Ordinal);
     private readonly SortedDictionary<string,string> _shaders=new(StringComparer.Ordinal);
     private string _out = "";
     public override void _Ready()
@@ -17,12 +20,13 @@ public partial class Export : Node
         {
             var args=OS.GetCmdlineUserArgs();
             if(args.Length<2 || !args[0].StartsWith("res://",StringComparison.Ordinal))
-                throw new ArgumentException("Usage: -- res://Main.tscn OUTPUT_DIRECTORY [res://Extra.tscn ...] [--texture res://Image.svg ...] [--shader res://Effect.gdshader ...]");
+                throw new ArgumentException("Usage: -- res://Main.tscn OUTPUT_DIRECTORY [res://Extra.tscn ...] [--texture res://Image.svg ...] [--shader res://Effect.gdshader ...] [--animation-library res://Library.tres ...]");
             _out=Path.GetFullPath(args[1]);
             if(Directory.Exists(_out) && Directory.EnumerateFileSystemEntries(_out).Any())
                 throw new IOException("Output directory must be empty");
             Directory.CreateDirectory(_out);
             var projectFont=ReadProjectFont();
+            var projectTheme=ReadProjectTheme();
             var nodes=ExportScene(args[0]);
             var extra=new SortedDictionary<string,NodeRecord[]>(StringComparer.Ordinal);
             var textures=new SortedDictionary<string,string>(StringComparer.Ordinal);
@@ -44,13 +48,21 @@ public partial class Export : Node
                         throw new InvalidDataException($"--shader: expected an external Godot shader: {path}");
                     WriteShader(shader,path,"--shader");
                 }
+                else if(path=="--animation-library")
+                {
+                    if(++i==args.Length||!IsAnimationLibraryPath(args[i])||ResourceLoader.Load<AnimationLibrary>(args[i]) is not {} library)
+                        throw new InvalidDataException("--animation-library: expected a project AnimationLibrary .tres or .res");
+                    AddNamedLibrary(args[i],library);
+                }
                 else if(!extra.TryAdd(path,ExportScene(path)))
                     throw new InvalidDataException($"duplicate scene path {path}");
             }
+            while(_referencedScenes.FirstOrDefault(p=>p!=args[0]&&!extra.ContainsKey(p)) is {} referred)
+                extra.Add(referred,ExportScene(referred));
             var scenes=extra.ToDictionary(c=>c.Key,c=>c.Value,StringComparer.Ordinal);
             var pack=new ScenePack(7,(int)ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt64(),
                 (int)ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt64(),nodes,ReadActions(),
-                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0],projectFont,textures.Count>0?textures.ToDictionary():null,_shaders.Count>0?_shaders.ToDictionary():null);
+                (int)ProjectSettings.GetSetting("physics/common/physics_ticks_per_second").AsInt64(),scenes,ReadCanvas(),ReadUserData(),args[0],projectFont,textures.Count>0?textures.ToDictionary():null,_shaders.Count>0?_shaders.ToDictionary():null,projectTheme,ProjectSettings.GetSetting("application/config/version").AsString(),AnimationLibraries:_animationLibraries.Count==0?null:_animationLibraries.ToDictionary(),AudioBuses:ReadAudioBuses(),TooltipDelay:ProjectSettings.GetSetting("gui/timers/tooltip_delay_sec").AsDouble());
             File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
             WriteBindings();
             GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count} named_textures={textures.Count} named_shaders={_shaders.Count}");
@@ -68,6 +80,7 @@ public partial class Export : Node
         try
         {
             CheckProperties(scene.GetState(),root,new());_nodes.Clear();_indices.Clear();Visit(root,-1,path);
+            BindConnections(path);
             return _nodes.ToArray();
         }
         finally{root.Free();}
@@ -124,11 +137,15 @@ public partial class Export : Node
     }
     private static bool SupportedKey(int code) => code is >=32 and <=126 ||
         code==(int)Key.Up || code==(int)Key.Down || code==(int)Key.Left || code==(int)Key.Right ||
-        code==(int)Key.Tab || code==(int)Key.Enter || code==(int)Key.Backspace || code==(int)Key.Escape;
+        code==(int)Key.Tab || code==(int)Key.Enter || code==(int)Key.Backspace || code==(int)Key.Escape||
+        code==(int)Key.Ctrl||code>=(int)Key.F1&&code<=(int)Key.F24;
     private static void CheckScene(SceneState s,HashSet<ulong> seen)
     {
         if(!seen.Add(s.GetInstanceId()))return;
-        if(s.GetConnectionCount()!=0)throw new InvalidDataException($"{s.GetPath()}: editor-wired signals are unsupported; connect from C#");
+        for(int i=0;i<s.GetConnectionCount();i++)
+            if(s.GetConnectionSignal(i)!="pressed"||s.GetConnectionBinds(i).Count!=0||
+                s.GetConnectionUnbinds(i)!=0||s.GetConnectionFlags(i)!=(uint)GodotObject.ConnectFlags.Persist)
+                throw new InvalidDataException($"{s.GetPath()}: only ordinary editor-wired pressed signals without binds are supported");
         if(s.GetBaseSceneState() is { } b)CheckScene(b,seen);
         for(int i=0;i<s.GetNodeCount();i++)
         {
@@ -154,19 +171,21 @@ public partial class Export : Node
             for(int j=0;j<s.GetNodePropertyCount(i);j++)
             {
                 string n=s.GetNodePropertyName(i,j);
-                bool known=n is "script" or "process_mode" or "unique_name_in_owner" || node is CanvasItem&&n is "z_index" or "texture_filter" or "z_as_relative" or "show_behind_parent" || node switch
+                bool known=n is "script" or "process_mode" or "unique_name_in_owner" || node is CanvasItem&&n is "z_index" or "texture_filter" or "texture_repeat" or "z_as_relative" or "show_behind_parent" || node is Sprite2D or TextureRect or ColorRect or TextureButton && n=="material" || node switch
                 {
                     TileMapLayer => NodeTransformProperty(n)||n is "tile_set" or "tile_map_data" or "enabled" or "visible" or "rendering_quadrant_size" ||
                         (n is "collision_enabled" or "navigation_enabled" or "occlusion_enabled" && !s.GetNodePropertyValue(i,j).AsBool()),
                     Camera2D => NodeTransformProperty(n)||n is "enabled" or "zoom" or "offset" or "anchor_mode" or "ignore_rotation",
                     AnimatedSprite2D => NodeTransformProperty(n)||n is "sprite_frames" or "animation" or "autoplay" or "frame" or
                         "frame_progress" or "speed_scale" or "centered" or "offset" or "flip_h" or "flip_v" or "visible",
-                    Sprite2D => NodeTransformProperty(n)||n is "texture" or "centered" or "material" or "hframes" or "vframes" or "frame",
-                    Node2D => NodeTransformProperty(n),
+                    Sprite2D => NodeTransformProperty(n)||n is "texture" or "centered" or "material" or "hframes" or "vframes" or "frame" or "offset" or "visible",
+                    Node2D => NodeTransformProperty(n)||n=="visible",
                     CanvasLayer => n=="layer",
-                    AnimationPlayer => n is "root_node" or "libraries" or "autoplay" or "speed_scale" or "callback_mode_process",
+                    AnimationPlayer => n is "root_node" or "libraries" or "autoplay" or "speed_scale" or "callback_mode_process"||n.StartsWith("libraries/",StringComparison.Ordinal),
+                    AnimationTree => n is "root_node" or "anim_player" or "active" or "tree_root" or "advance_expression_base_node" or "callback_mode_process",
                     Godot.Timer => n is "wait_time" or "process_callback" or "one_shot" or "autostart" or "ignore_time_scale",
-                    AudioStreamPlayer => n is "stream" or "volume_db",
+                    AudioStreamPlayer => n is "stream" or "volume_db" or "bus",
+                    FileDialog => n is "title" or "file_mode" or "access" or "filters" or "use_native_dialog",
                     Control => n is "anchor_left" or "anchor_top" or "anchor_right" or "anchor_bottom" or
                         "offset_left" or "offset_top" or "offset_right" or "offset_bottom" or
                         "layout_mode" or "anchors_preset" or "grow_horizontal" or "grow_vertical" or "custom_minimum_size" or "focus_mode" or
@@ -175,12 +194,12 @@ public partial class Export : Node
                         CommonUiProperty((Control)node,n,s.GetNodePropertyValue(i,j)) ||
                         (node is BoxContainer && n is "theme_override_constants/separation" or "alignment") ||
                         (node is Label && n is "text" or "horizontal_alignment" or "vertical_alignment" or "autowrap_mode" or
-                          "clip_text" or "text_overrun_behavior" or "max_lines_visible" or
+                          "clip_text" or "text_overrun_behavior" or "max_lines_visible" or "label_settings" or
                           "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or
                           "theme_override_constants/line_spacing" or "theme_override_colors/font_color"),
                     _=>false
                 };
-                if(!known && node.GetType().GetProperty(n,BindingFlags.Public|BindingFlags.Instance)?.IsDefined(typeof(ExportAttribute),true)!=true)
+                if(!known && !(n=="metadata/_tab_index"&&node.GetParent() is TabContainer) && node.GetType().GetProperty(n,BindingFlags.Public|BindingFlags.Instance)?.IsDefined(typeof(ExportAttribute),true)!=true)
                     throw new InvalidDataException($"{s.GetPath()}:{path}: unsupported property {n}");
             }
         }
@@ -190,12 +209,11 @@ public partial class Export : Node
     {
         string here=$"{path}/{n.Name}";
         string kind=n.GetClass();
-        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "HSeparator" or "Label" or "AudioStreamPlayer" or "Timer"))
+        if(kind is not ("Node" or "Node2D" or "TileMapLayer" or "Camera2D" or "Sprite2D" or "AnimatedSprite2D" or "AnimationPlayer" or "AnimationTree" or "CanvasLayer" or "Button" or "Control" or "HBoxContainer" or "VBoxContainer" or "ColorRect" or "TextureRect" or "Panel" or "PanelContainer" or "MarginContainer" or "CenterContainer" or "GridContainer" or "ScrollContainer" or "CheckButton" or "CheckBox" or "HSlider" or "VSlider" or "ProgressBar" or "HSeparator" or "Label" or "OptionButton" or "TabContainer" or "LineEdit" or "HFlowContainer" or "SpinBox" or "TextureButton" or "RichTextLabel" or "FileDialog" or "AudioStreamPlayer" or "Timer"))
             throw new InvalidDataException($"{here}: unsupported node {kind}");
-        if(n is Control && parent>=0 && n.GetParent() is not (CanvasLayer or Control))
-            throw new InvalidDataException($"{here}: Control requires a Control or CanvasLayer parent");
-        if(n is Node2D && n.GetParent() is Control)
-            throw new InvalidDataException($"{here}: Node2D under Control is unsupported");
+        if(n is Control control && parent>=0 && n.GetParent() is not (CanvasLayer or Control) &&
+            (n.GetParent() is not Node2D || control.AnchorLeft!=0||control.AnchorRight!=0||control.AnchorTop!=0||control.AnchorBottom!=0))
+            throw new InvalidDataException($"{here}: Control under Node2D requires zero anchors");
         string? script=null;
         var fields=new Dictionary<string,ExportField>(StringComparer.Ordinal);
         if(n.GetScript().AsGodotObject() is Script source)
@@ -226,6 +244,21 @@ public partial class Export : Node
                 {
                     fields.Add(prop.Name,new("texture",0,Asset((Texture2D?)v,here)));map.Add(prop.Name,"Texture");
                 }
+                else if(prop.PropertyType==typeof(NodePath))
+                {
+                    fields.Add(prop.Name,new("node_path",0,null,v?.ToString()));map.Add(prop.Name,"NodePath");
+                }
+                else if(prop.PropertyType==typeof(PackedScene))
+                {
+                    string? reference=(v as PackedScene)?.ResourcePath;
+                    if(reference is not null)
+                    {
+                        if(!reference.StartsWith("res://",StringComparison.Ordinal)||!reference.EndsWith(".tscn",StringComparison.Ordinal))
+                            throw new InvalidDataException($"{here}:{prop.Name}: expected an external PackedScene");
+                        _referencedScenes.Add(reference);
+                    }
+                    fields.Add(prop.Name,new("scene",0,null,reference));map.Add(prop.Name,"Scene");
+                }
                 else throw new InvalidDataException($"{here}:{prop.Name}: unsupported C# export type {prop.PropertyType.Name}");
             }
             _scripts.TryAdd(script,map);
@@ -234,7 +267,7 @@ public partial class Export : Node
         Vector2 size = n is Button btn ? btn.Size : Vector2.Zero;
         int index=_nodes.Count;_indices.Add(n,index);
         _nodes.Add(new(parent,n.Name,kind,script,pos.X,pos.Y,size.X,size.Y,n is CanvasLayer layer?layer.Layer:0,
-            n is Sprite2D s ? Asset(s.Texture,here) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D sp ? ReadMaterial(sp,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c,here) : null,n is Label l?ReadLabel(l,here):null,
+            n is Sprite2D s ? Asset(s.Texture,here,true) : null,n is Sprite2D {Centered:true},fields,n is Sprite2D or TextureRect or ColorRect or TextureButton ? ReadMaterial((CanvasItem)n,here) : null,n is AudioStreamPlayer audio ? ReadAudio(audio,here) : null,n is Control c ? ReadUi(c,here) : null,n is Label l?ReadLabel(l,here):null,
             n is Node2D transformed?new(transformed.Rotation,transformed.Scale.X,transformed.Scale.Y,transformed.Skew):null,
             n is Camera2D camera?new(camera.Enabled,camera.Zoom.X,camera.Zoom.Y,camera.Offset.X,camera.Offset.Y,(int)camera.AnchorMode,camera.IgnoreRotation):null,
             n is TileMapLayer tiles?ReadTiles(tiles,here):null,
@@ -242,8 +275,31 @@ public partial class Export : Node
             n is AnimatedSprite2D animated?ReadAnimation(animated,here):null,
             n is AnimationPlayer animationPlayer?ReadAnimationPlayer(animationPlayer,here):null,(int)n.ProcessMode,
             n.Owner is {} owner&&_indices.TryGetValue(owner,out int ownerIndex)?ownerIndex:-1,n.UniqueNameInOwner,n is CanvasItem item?item.ZIndex:0,n is CanvasItem filter?(int)filter.TextureFilter:0,n is CanvasItem {ShowBehindParent:true},n is not CanvasItem {ZAsRelative:false},
-            n is Sprite2D hs?hs.Hframes:1,n is Sprite2D vs?vs.Vframes:1,n is Sprite2D fs?fs.Frame:0));
+            n is Sprite2D hs?hs.Hframes:1,n is Sprite2D vs?vs.Vframes:1,n is Sprite2D fs?fs.Frame:0,
+            n is FileDialog dialog ? new(dialog.Title,(int)dialog.FileMode,(int)dialog.Access,dialog.UseNativeDialog,dialog.Filters):null,n is CanvasItem repeat?(int)repeat.TextureRepeat:0,
+            AnimationTree:n is AnimationTree tree?ReadAnimationTree(tree,here):null,
+            SpriteOffsetX:n is Sprite2D sx?sx.Offset.X:0,SpriteOffsetY:n is Sprite2D sy?sy.Offset.Y:0,
+            Node2DVisible:n is not Node2D {Visible:false}));
         foreach(var child in n.GetChildren())Visit(child,index,here);
+    }
+    private void BindConnections(string scene)
+    {
+        foreach(var (node,index) in _indices)
+        {
+            if(node is not BaseButton)continue;
+            var connections=new List<PressedConnection>();
+            foreach(var item in node.GetSignalConnectionList("pressed"))
+            {
+                var cb=item["callable"].AsCallable();
+                if(cb.Target is not Node target||!_indices.TryGetValue(target,out int dest)||_nodes[dest].Script is not {} script||
+                    !IsId(cb.Method.ToString())||target.GetType().GetMethod(cb.Method.ToString(),BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance,
+                        null,Type.EmptyTypes,null) is not {ReturnType:{} ret}||ret!=typeof(void))
+                    throw new InvalidDataException($"{scene}:{node.Name}: pressed handler needs a scripted target and parameterless void method");
+                string method=cb.Method.ToString();
+                connections.Add(new(dest,method));_pressedBindings.Add((script,method));
+            }
+            if(connections.Count>0)_nodes[index]=_nodes[index] with {Pressed=connections.ToArray()};
+        }
     }
     private TileMapRecord ReadTiles(TileMapLayer layer,string path)
     {
@@ -290,48 +346,109 @@ public partial class Export : Node
         }
         return new(size.X,size.Y,layer.Enabled,layer.Visible,defs.ToArray(),cells.ToArray());
     }
-    private static AnimationPlayerRecord ReadAnimationPlayer(AnimationPlayer player,string here)
+    private static bool IsAnimationLibraryPath(string path)=>PackResourcePath.IsAnimationLibrary(path);
+    private void AddNamedLibrary(string path,AnimationLibrary library)
     {
-        var clips=new List<TrackClipRecord>();
-        foreach(string name in player.GetAnimationList())
+        if(!_animationLibraries.ContainsKey(path))_animationLibraries.Add(path,ReadAnimationLibrary(library,path));
+    }
+    private AnimationPlayerRecord ReadAnimationPlayer(AnimationPlayer player,string here)
+    {
+        var bindings=new List<AnimationLibraryBinding>();
+        foreach(var name in player.GetAnimationLibraryList())
         {
-            var animation=player.GetAnimation(name);
+            var library=player.GetAnimationLibrary(name);
+            string path=library.ResourcePath;
+            if(IsAnimationLibraryPath(path)){AddNamedLibrary(path,library);bindings.Add(new(name,path,null));}
+            else bindings.Add(new(name,null,ReadAnimationLibrary(library,here+":"+name)));
+        }
+        return new(player.RootNode.ToString(),player.Autoplay,player.SpeedScale,(int)player.CallbackModeProcess,[],bindings.ToArray());
+    }
+    private AnimationLibraryRecord ReadAnimationLibrary(AnimationLibrary library,string here)
+    {
+        if(library.ResourceLocalToScene)throw new InvalidDataException($"{here}: scene-local animation libraries are unsupported");
+        var clips=new List<TrackClipRecord>();
+        foreach(var name in library.GetAnimationList())
+        {
+            var animation=library.GetAnimation(name);
+            if(!double.IsFinite(animation.Length)||animation.Length<=0)
+                throw new InvalidDataException($"{here}:{name}: invalid animation duration");
             var tracks=new List<ValueTrackRecord>();
             for(int i=0;i<animation.GetTrackCount();i++)
             {
                 if(!animation.TrackIsEnabled(i))continue;
                 string path=animation.TrackGetPath(i).ToString(),location=$"{here}:{name}:{path}";
                 string[] parts=path.Split(':',2);
-                string s=parts.Length>1?parts[1]:"";
-                string prop=s.Split(':')[0];
-                bool isVector=prop is "position" or "global_position" or "scale";
-                bool vector=isVector&&s==prop;
+                string property=parts.Length>1?parts[1]:"";
+                string[] components=property.Split(':');
+                string prop=components[0];
+                string component=components.Length==2?components[1]:"";
+                int kind=(prop,component) switch
+                {
+                    ("position" or "global_position" or "scale" or "offset" or "size" or "pivot_offset","")=>1,
+                    ("position" or "global_position" or "scale" or "offset" or "size" or "pivot_offset","x" or "y")=>0,
+                    ("rotation" or "rotation_degrees" or "skew","")=>0,
+                    ("modulate" or "self_modulate","")=>2,
+                    ("modulate" or "self_modulate","r" or "g" or "b" or "a")=>0,
+                    ("visible","")=>3,("frame","")=>4,("texture","")=>5,
+                    _=>-1
+                };
                 var inter=animation.TrackGetInterpolationType(i);
-                if(animation.TrackGetType(i)!=Animation.TrackType.Value||
-                    animation.ValueTrackGetUpdateMode(i)!=Animation.UpdateMode.Continuous||
-                    inter is not (Animation.InterpolationType.Linear or Animation.InterpolationType.Nearest)||
-                    !(isVector&&(s==prop||s==prop+":x"||s==prop+":y")||
-                      s is "rotation" or "rotation_degrees" or "skew"))
-                    throw new InvalidDataException($"{location}: only continuous Node2D transform tracks with linear or nearest interpolation are supported");
+                if(animation.TrackGetType(i)!=Animation.TrackType.Value||kind<0||components.Length>2||
+                    inter is not (Animation.InterpolationType.Linear or Animation.InterpolationType.Nearest))
+                    throw new InvalidDataException($"{location}: unsupported animation track type, interpolation or property");
+                var update=animation.ValueTrackGetUpdateMode(i);
+                if(update is not (Animation.UpdateMode.Continuous or Animation.UpdateMode.Discrete))
+                    throw new InvalidDataException($"{location}: unsupported value-track update mode");
                 var keys=new TrackKeyRecord[animation.TrackGetKeyCount(i)];
                 for(int k=0;k<keys.Length;k++)
                 {
+                    double time=animation.TrackGetKeyTime(i,k);
+                    float ease=animation.TrackGetKeyTransition(i,k);
                     var value=animation.TrackGetKeyValue(i,k);
-                    if(animation.TrackGetKeyTransition(i,k)!=1||
-                       (vector?value.VariantType!=Variant.Type.Vector2:
-                         value.VariantType is not (Variant.Type.Float or Variant.Type.Int)))
-                        throw new InvalidDataException($"{location}: unsupported key value or transition");
-                    Vector2 v=vector?value.AsVector2():new(value.AsSingle(),0);
-                    keys[k]=new(animation.TrackGetKeyTime(i,k),v.X,v.Y);
+                    keys[k]=kind switch
+                    {
+                        0 or 4 when value.VariantType is Variant.Type.Float or Variant.Type.Int=>new(time,value.AsSingle(),0,Ease:ease),
+                        1 when value.VariantType==Variant.Type.Vector2=>new(time,value.AsVector2().X,value.AsVector2().Y,Ease:ease),
+                        2 when value.VariantType==Variant.Type.Color=>new(time,value.AsColor().R,value.AsColor().G,value.AsColor().B,value.AsColor().A,ease),
+                        3 when value.VariantType==Variant.Type.Bool=>new(time,value.AsBool()?1:0,0),
+                        5 when value.VariantType==Variant.Type.Nil||value.AsGodotObject() is Texture2D=>new(time,0,0,Texture:Asset(value.AsGodotObject() as Texture2D,location,true)),
+                        _=>throw new InvalidDataException($"{location}: wrong key value type {value.VariantType}")
+                    };
                 }
-                if((int)animation.LoopMode!=0&&animation.TrackGetInterpolationLoopWrap(i)&&
-                    keys.Length>1&&(keys[0].Time!=0||Math.Abs(keys[^1].Time-animation.Length)>0.00001))
-                    throw new InvalidDataException($"{location}: wrapped tracks require first and last keys at the clip boundaries");
-                tracks.Add(new(parts[0],s,inter==Animation.InterpolationType.Nearest,vector,keys));
+                tracks.Add(new(parts[0],property,inter==Animation.InterpolationType.Nearest||update==Animation.UpdateMode.Discrete,kind==1,keys,kind,
+                    animation.TrackGetInterpolationLoopWrap(i)));
             }
             clips.Add(new(name,animation.Length,(int)animation.LoopMode,tracks.ToArray()));
         }
-        return new(player.RootNode.ToString(),player.Autoplay,player.SpeedScale,(int)player.CallbackModeProcess,clips.ToArray());
+        return new(clips.ToArray());
+    }
+    private static AnimationTreeRecord ReadAnimationTree(AnimationTree tree,string here)
+    {
+        if(tree.TreeRoot is not AnimationNodeStateMachine machine||
+            machine.StateMachineType!=AnimationNodeStateMachine.StateMachineTypeEnum.Root||
+            string.IsNullOrEmpty(tree.AnimPlayer.ToString()))
+            throw new InvalidDataException($"{here}: only AnimationTree root state machines driving an AnimationPlayer are supported");
+        var states=new List<AnimationStateRecord>();
+        foreach(var entry in machine.GetNodeList())
+        {
+            string name=entry.ToString();
+            if(name is "Start" or "End")continue;
+            if(machine.GetNode(entry) is not AnimationNodeAnimation node||node.UseCustomTimeline||
+                node.PlayMode!=AnimationNodeAnimation.PlayModeEnum.Forward)
+                throw new InvalidDataException($"{here}:{name}: expected a forward animation state without custom timeline");
+            var at=machine.GetNodePosition(name);states.Add(new(name,node.Animation,at.X,at.Y));
+        }
+        var transitions=new List<AnimationTransitionRecord>();
+        for(int i=0;i<machine.GetTransitionCount();i++)
+        {
+            var t=machine.GetTransition(i);
+            if(t.XfadeTime!=0||!string.IsNullOrEmpty(t.AdvanceCondition.ToString())||!string.IsNullOrEmpty(t.AdvanceExpression))
+                throw new InvalidDataException($"{here}: crossfade and conditional state transitions are unsupported");
+            transitions.Add(new(machine.GetTransitionFrom(i),machine.GetTransitionTo(i),(int)t.SwitchMode,(int)t.AdvanceMode,t.Reset,t.Priority));
+        }
+        var start=machine.GetNodePosition("Start");var end=machine.GetNodePosition("End");
+        return new(tree.RootNode.ToString(),tree.AnimPlayer.ToString(),tree.Active,(int)tree.CallbackModeProcess,states.ToArray(),transitions.ToArray(),
+            start.X,start.Y,end.X,end.Y);
     }
     private SpriteAnimationRecord ReadAnimation(AnimatedSprite2D sprite,string here)
     {
@@ -355,7 +472,7 @@ public partial class Export : Node
         if(t is null)return null;
         if(t is AtlasTexture atlas)
         {
-            if(!frameAtlas)throw new InvalidDataException($"{here}: AtlasTexture is supported only for animation frames");
+            if(!frameAtlas)throw new InvalidDataException($"{here}: AtlasTexture requires a static sprite or animation frame");
             if(atlas.Atlas is not { } sheet || sheet is AtlasTexture || atlas.Margin!=new Rect2())
                 throw new InvalidDataException($"{here}: atlas needs a PNG source without margin");
             using var source=DecodePng(sheet,here);
@@ -366,7 +483,8 @@ public partial class Export : Node
             using var cropped=source.GetRegion(r);
             return StoreTexture(cropped);
         }
-        using var image=DecodePng(t,here);
+        if(t.ResourcePath.EndsWith(".svg",StringComparison.OrdinalIgnoreCase))return RasterSvg(t,t.ResourcePath);
+        using var image=DecodeImage(t,here);
         return StoreTexture(image);
     }
     private string ExportNamedTexture(string path)
@@ -377,7 +495,10 @@ public partial class Export : Node
             ??throw new InvalidDataException($"--texture: texture must be imported by Godot: {path}");
         if(path.EndsWith(".png",StringComparison.OrdinalIgnoreCase))
             return Asset(texture,path)!;
-
+        return RasterSvg(texture,path);
+    }
+    private string RasterSvg(Texture2D texture,string path)
+    {
         // Headless Godot cannot read back a GPU texture. Rasterize the same SVG at its imported
         // scale with the editor's CPU decoder; package only the base image, not the mip chain.
         using var options=new ConfigFile();
@@ -396,11 +517,13 @@ public partial class Export : Node
         if(options.GetValue("params","process/fix_alpha_border",true).AsBool())image.FixAlphaEdges();
         return StoreTexture(image);
     }
-    private static Image DecodePng(Texture2D t,string here)
+    private static Image DecodePng(Texture2D t,string here)=>DecodeImage(t,here,true);
+    private static Image DecodeImage(Texture2D t,string here,bool onlyPng=false)
     {
         string p=t.ResourcePath;
-        if(!p.StartsWith("res://",StringComparison.Ordinal) || !p.EndsWith(".png",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"{here}: texture must be external PNG: {p}");
+        string ext=Path.GetExtension(p).ToLowerInvariant();
+        if(!p.StartsWith("res://",StringComparison.Ordinal)||ext is not (".png" or ".jpg" or ".jpeg" or ".webp")||onlyPng&&ext!=".png")
+            throw new InvalidDataException($"{here}: texture must be an external PNG, JPEG or WebP: {p}");
         // CPU decode via Godot. The narrow profile does not reproduce arbitrary texture import transformations.
         using var options=new ConfigFile();
         if(options.Load(p+".import")!=Error.Ok || options.GetValue("remap","importer","").AsString()!="texture")
@@ -409,7 +532,9 @@ public partial class Export : Node
             if(options.GetValue("params",key).ToString()!=expected)
                 throw new InvalidDataException($"{here}: unsupported import setting {p}:{key}");
         var image=new Image();
-        if(image.LoadPngFromBuffer(Godot.FileAccess.GetFileAsBytes(p))!=Error.Ok || image.IsEmpty() || image.GetWidth()!=t.GetWidth() || image.GetHeight()!=t.GetHeight())
+        byte[] data=Godot.FileAccess.GetFileAsBytes(p);
+        var err=ext switch {".png"=>image.LoadPngFromBuffer(data),".webp"=>image.LoadWebpFromBuffer(data),_=>image.LoadJpgFromBuffer(data)};
+        if(err!=Error.Ok || image.IsEmpty() || image.GetWidth()!=t.GetWidth() || image.GetHeight()!=t.GetHeight())
         {
             image.Dispose();
             throw new InvalidDataException($"{here}: unsupported imported texture dimensions: {p}");
@@ -435,13 +560,23 @@ public partial class Export : Node
             throw new InvalidDataException($"{here}: unsupported vertical alignment");
         return Caption(l,here,l.Text,(int)l.HorizontalAlignment) with {
             Spacing=l.GetThemeConstant("line_spacing"),Wrap=(int)l.AutowrapMode,Vertical=(int)l.VerticalAlignment,
-            ClipText=l.ClipText,Overrun=(int)l.TextOverrunBehavior,MaxLines=l.MaxLinesVisible
+            ClipText=l.ClipText,Overrun=(int)l.TextOverrunBehavior,MaxLines=l.MaxLinesVisible,
+            Settings=l.LabelSettings is {} a ? new(a.Font is {} face?SaveFontAsset(face,here,out _):null,a.Font?.ResourcePath,
+                a.FontSize,a.LineSpacing,Rgba(a.FontColor),a.OutlineSize,Rgba(a.OutlineColor),a.ShadowSize,a.ShadowOffset.X,a.ShadowOffset.Y,Rgba(a.ShadowColor)):null
         };
     }
     private static bool CommonUiProperty(Control c,string key,Variant value) =>
         (c is ColorRect&&key=="color") ||
         (c is TextureRect&&key is "texture" or "expand_mode" or "stretch_mode" or "flip_h" or "flip_v") ||
-        (c is Panel or PanelContainer&&key=="theme_override_styles/panel") ||
+        key is "theme" or "theme_type_variation" or "tooltip_text" or "mouse_default_cursor_shape" || IsThemeOverride(key) ||
+        (c is LineEdit&&key is "text" or "placeholder_text" or "editable" or "select_all_on_focus" or "max_length" or "context_menu_enabled" or "clear_button_enabled" or "alignment" or "keep_editing_on_text_submit") ||
+        (c is TabContainer&&key is "current_tab" or "tabs_visible" or "use_hidden_tabs_for_min_size") ||
+        (c is HFlowContainer&&key=="alignment") ||
+        (c is SpinBox&&key is "prefix" or "suffix" or "editable" or "select_all_on_focus" or "update_on_text_changed" or "custom_arrow_step" or "alignment") ||
+        (c is OptionButton&&(key is "selected" or "allow_reselect" or "fit_to_longest_item" or "item_count"||
+            key.StartsWith("popup/item_",StringComparison.Ordinal)&&key.Split('/',3) is [_,_,var option]&&option is "text" or "id" or "disabled" or "separator")) ||
+        (c is TextureButton&&key is "texture_normal" or "texture_pressed" or "texture_hover" or "texture_disabled" or "texture_focused" or "stretch_mode" or "ignore_texture_size" or "flip_h" or "flip_v") ||
+        (c is RichTextLabel&&key is "text" or "bbcode_enabled" or "fit_content" or "scroll_active" or "scroll_following" or "autowrap_mode" or "selection_enabled" or "visible_characters" or "visible_characters_behavior" or "horizontal_alignment") ||
         (c is MarginContainer&&key is "theme_override_constants/margin_left" or "theme_override_constants/margin_top" or
             "theme_override_constants/margin_right" or "theme_override_constants/margin_bottom") ||
         (c is CenterContainer&&key=="use_top_left") ||
@@ -456,6 +591,63 @@ public partial class Export : Node
             "scroll_horizontal_custom_step" or "scroll_vertical_custom_step") ||
         key=="mouse_force_pass_scroll_events" ||
         (key=="clip_contents"&&(c is not ScrollContainer||value.AsBool()));
+        private static bool IsThemeOverride(string key)=>key.StartsWith("theme_override_",StringComparison.Ordinal)&&
+        key.Split('/',2) is [var prefix,var name]&&name.Length>0&&prefix is "theme_override_colors" or "theme_override_constants" or "theme_override_fonts" or "theme_override_font_sizes" or "theme_override_styles";
+    private ThemeRecord? ReadProjectTheme()
+    {
+        string path=ProjectSettings.GetSetting("gui/theme/custom").AsString();
+        if(path.Length==0)return null;
+        return ReadTheme(ResourceLoader.Load<Theme>(path)??throw new InvalidDataException("project.godot: cannot load custom Theme "+path),path);
+    }
+    private ThemeRecord ReadTheme(Theme theme,string here)
+    {
+        var items=new List<ThemeItem>();
+        foreach(var type in theme.GetTypeList())
+        {
+            items.AddRange(theme.GetColorList(type).Select(n=>new ThemeItem(type,n,"color",Color:Rgba(theme.GetColor(n,type)))));
+            items.AddRange(theme.GetConstantList(type).Select(n=>new ThemeItem(type,n,"constant",theme.GetConstant(n,type))));
+            items.AddRange(theme.GetFontSizeList(type).Select(n=>new ThemeItem(type,n,"size",theme.GetFontSize(n,type))));
+            items.AddRange(theme.GetFontList(type).Select(n=>{var f=theme.GetFont(n,type);return new ThemeItem(type,n,"font",Asset:SaveFontAsset(f,here,out _),Path:f.ResourcePath);}));
+            items.AddRange(theme.GetStyleboxList(type).Select(n=>new ThemeItem(type,n,"style",Style:ReadStyle(theme.GetStylebox(n,type),here))));
+            items.AddRange(theme.GetIconList(type).Select(n=>new ThemeItem(type,n,"icon",Asset:Asset(theme.GetIcon(n,type),here))));
+        }
+        var basis=theme.DefaultFont;
+        return new(basis is null?null:SaveFontAsset(basis,here,out _),basis?.ResourcePath,theme.DefaultFontSize,items.ToArray());
+    }
+    private ThemeItem[] ReadOverrides(Control c,string here)
+    {
+        var items=new List<ThemeItem>();
+        foreach(var metadata in c.GetPropertyList())
+        {
+            var key=metadata["name"].AsString();
+            if(!IsThemeOverride(key))continue;
+            string n=key.Split('/',2)[1];
+            if(c.HasThemeColorOverride(n)&&key.StartsWith("theme_override_colors/"))items.Add(new("",n,"color",Color:Rgba(c.GetThemeColor(n))));
+            if(c.HasThemeConstantOverride(n)&&key.StartsWith("theme_override_constants/"))items.Add(new("",n,"constant",c.GetThemeConstant(n)));
+            if(c.HasThemeFontSizeOverride(n)&&key.StartsWith("theme_override_font_sizes/"))items.Add(new("",n,"size",c.GetThemeFontSize(n)));
+            if(c.HasThemeFontOverride(n)&&key.StartsWith("theme_override_fonts/"))
+            {var f=c.GetThemeFont(n);items.Add(new("",n,"font",Asset:SaveFontAsset(f,here,out _),Path:f.ResourcePath));}
+            if(c.HasThemeStyleboxOverride(n)&&key.StartsWith("theme_override_styles/"))items.Add(new("",n,"style",Style:ReadStyle(c.GetThemeStylebox(n),here)));
+        }
+        return items.ToArray();
+    }
+    private StyleRecord ReadStyle(StyleBox s,string here)
+    {
+        float[] margins=[s.ContentMarginLeft,s.ContentMarginTop,s.ContentMarginRight,s.ContentMarginBottom];
+        return s switch
+        {
+            StyleBoxFlat f=>new("flat",margins,Rgba(f.BgColor),Rgba(f.BorderColor),
+                [f.BorderWidthLeft,f.BorderWidthTop,f.BorderWidthRight,f.BorderWidthBottom],
+                [f.CornerRadiusTopLeft,f.CornerRadiusTopRight,f.CornerRadiusBottomRight,f.CornerRadiusBottomLeft],
+                [f.ExpandMarginLeft,f.ExpandMarginTop,f.ExpandMarginRight,f.ExpandMarginBottom],f.DrawCenter,
+                ShadowSize:f.ShadowSize,ShadowColor:Rgba(f.ShadowColor),ShadowOffset:[f.ShadowOffset.X,f.ShadowOffset.Y]),
+            StyleBoxTexture t=>new("texture",margins,Rgba(t.ModulateColor),Expand:[t.ExpandMarginLeft,t.ExpandMarginTop,t.ExpandMarginRight,t.ExpandMarginBottom],
+                Center:t.DrawCenter,Texture:Asset(t.Texture,here),Region:[t.RegionRect.Position.X,t.RegionRect.Position.Y,t.RegionRect.Size.X,t.RegionRect.Size.Y],
+                TextureMargins:[t.TextureMarginLeft,t.TextureMarginTop,t.TextureMarginRight,t.TextureMarginBottom],H:(int)t.AxisStretchHorizontal,V:(int)t.AxisStretchVertical),
+            StyleBoxEmpty=>new("empty",margins),
+            _=>throw new InvalidDataException($"{here}: unsupported stylebox {s.GetClass()}")
+        };
+    }
     private static float[] Rgba(Color c)=>[c.R,c.G,c.B,c.A];
     private ProjectFontRecord? ReadProjectFont()
     {
@@ -485,9 +677,10 @@ public partial class Export : Node
     {
         Font font=PlainFont(source,here);
         path=font.ResourcePath;
-        byte[] bytes=path.StartsWith("res://",StringComparison.Ordinal)&&path.EndsWith(".ttf",StringComparison.OrdinalIgnoreCase)
+        string ext=Path.GetExtension(path).ToLowerInvariant();
+        byte[] bytes=path.StartsWith("res://",StringComparison.Ordinal)&&ext is ".ttf" or ".otf"
             ?Godot.FileAccess.GetFileAsBytes(path):font is FontFile raw?raw.Data:[];
-        if(bytes.Length==0)throw new InvalidDataException($"{here}: expected a TTF font");
+        if(bytes.Length==0)throw new InvalidDataException($"{here}: expected a TTF or OTF font");
         string sha=Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         string dir=Path.Combine(_out,"fonts"); Directory.CreateDirectory(dir);
         bool builtIn=path.Length==0;
@@ -495,7 +688,7 @@ public partial class Export : Node
         {
             // The pinned official Godot build embeds Open Sans Semibold as WOFF2.
             if(sha!="55809808749613ed9ef9ad4f61424a14d2aa265d74369ad43403b9761aa6bac4")
-                throw new InvalidDataException($"{here}: unknown built-in font; use an explicit external TTF");
+                throw new InvalidDataException($"{here}: unknown built-in font; use an explicit external TTF or OTF");
             string license=Path.Combine(dir,"OpenSans-OFL.txt");
             if(!File.Exists(license))
             {
@@ -505,9 +698,9 @@ public partial class Export : Node
                 notice.CopyTo(file);
             }
         }
-        else if(!path.StartsWith("res://",StringComparison.Ordinal)||!path.EndsWith(".ttf",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"{here}: use an explicit external TTF");
-        string key=sha+(builtIn?".woff2":".ttf");
+        else if(!path.StartsWith("res://",StringComparison.Ordinal)||ext is not (".ttf" or ".otf"))
+            throw new InvalidDataException($"{here}: use an explicit external TTF or OTF");
+        string key=sha+(builtIn?".woff2":ext);
         string output=Path.Combine(dir,key);
         if(!File.Exists(output))File.WriteAllBytes(output,bytes);
         return key;
@@ -524,7 +717,7 @@ public partial class Export : Node
     }
     private UiRecord ReadUi(Control c,string here)
     {
-        Vector2 minimum=c is BoxContainer or PanelContainer or MarginContainer or CenterContainer or GridContainer or ScrollContainer or TextureRect
+        Vector2 minimum=c is BoxContainer or PanelContainer or MarginContainer or CenterContainer or GridContainer or ScrollContainer or TextureRect or TabContainer or HFlowContainer
             ?c.CustomMinimumSize:c.GetCombinedMinimumSize();
         CommonUiRecord? common=null;
         switch(c)
@@ -539,25 +732,21 @@ public partial class Export : Node
                     scroll.ScrollHorizontalCustomStep,scroll.ScrollVerticalCustomStep));break;
             case PanelContainer panelContainer:
                 var style=panelContainer.GetThemeStylebox("panel");
-                if(style is not (StyleBoxFlat or StyleBoxEmpty))
-                    throw new InvalidDataException($"{here}: PanelContainer needs a flat or empty stylebox");
-                if(panelContainer.HasThemeStyleboxOverride("panel")&&style is StyleBoxFlat custom&&
-                    (custom.BorderWidthTop!=0||custom.BorderWidthBottom!=0||custom.BorderWidthLeft!=0||custom.BorderWidthRight!=0||
-                    custom.CornerRadiusTopLeft!=0||custom.CornerRadiusTopRight!=0||custom.CornerRadiusBottomLeft!=0||custom.CornerRadiusBottomRight!=0||
-                    custom.ShadowSize!=0||!custom.DrawCenter))
-                    throw new InvalidDataException($"{here}: PanelContainer explicit override needs a plain flat background");
                 common=new(Panel:new(Rgba(style is StyleBoxFlat panelStyle?panelStyle.BgColor:Colors.Transparent),
                     new[]{Side.Left,Side.Top,Side.Right,Side.Bottom}.Select(style.GetMargin).ToArray()));break;
             case Panel panel:
-                if(panel.GetThemeStylebox("panel") is not StyleBoxFlat flat||
-                   (panel.HasThemeStyleboxOverride("panel")&&
-                    (flat.BorderWidthTop!=0||flat.BorderWidthBottom!=0||flat.BorderWidthLeft!=0||flat.BorderWidthRight!=0||
-                    flat.CornerRadiusTopLeft!=0||flat.CornerRadiusTopRight!=0||flat.CornerRadiusBottomLeft!=0||flat.CornerRadiusBottomRight!=0||
-                    flat.ShadowSize!=0||!flat.DrawCenter)))
-                    throw new InvalidDataException($"{here}: Panel supports a flat background without custom borders, corners or shadow");
-                common=new(Color:Rgba(flat.BgColor));break;
+                common=new(Color:Rgba(panel.GetThemeStylebox("panel") is StyleBoxFlat flat?flat.BgColor:Colors.Transparent));break;
+            case TextureButton picture:
+                common=new(Button:new("",0,false,picture.Disabled,picture.ToggleMode,picture.ButtonPressed,(int)picture.ActionMode),
+                    TextureButton:new(Asset(picture.TextureNormal,here),Asset(picture.TexturePressed,here),Asset(picture.TextureHover,here),
+                        Asset(picture.TextureDisabled,here),Asset(picture.TextureFocused,here),(int)picture.StretchMode,picture.IgnoreTextureSize,picture.FlipH,picture.FlipV));break;
+            case RichTextLabel rich:
+                var font=rich.GetThemeFont("normal_font");
+                common=new(RichText:new(rich.Text,rich.BbcodeEnabled,rich.FitContent,rich.ScrollActive,rich.ScrollFollowing,(int)rich.AutowrapMode,
+                    rich.SelectionEnabled,rich.VisibleCharacters,(int)rich.VisibleCharactersBehavior,(int)rich.HorizontalAlignment),
+                    Caption:new("",SaveFontAsset(font,here,out _),rich.GetThemeFontSize("normal_font_size"),0,0,0,0,Rgba(rich.GetThemeColor("default_color")),font.ResourcePath));break;
             case TextureRect image:
-                if((int)image.ExpandMode is <0 or >1||(int)image.StretchMode is <0 or 1 or >5)
+                if((int)image.ExpandMode is <0 or >1||(int)image.StretchMode is <0 or 1 or >6)
                     throw new InvalidDataException($"{here}: unsupported TextureRect expand/stretch mode");
                 common=new(Image:new(Asset(image.Texture,here),(int)image.ExpandMode,(int)image.StretchMode,image.FlipH,image.FlipV));break;
             case MarginContainer m:
@@ -567,6 +756,26 @@ public partial class Export : Node
                 common=new(Container:new(TopLeft:center.UseTopLeft));break;
             case GridContainer grid:
                 common=new(Container:new(Columns:grid.Columns,HSeparation:grid.GetThemeConstant("h_separation"),VSeparation:grid.GetThemeConstant("v_separation")));break;
+            case LineEdit line:
+                common=new(LineEdit:new(line.Text,line.PlaceholderText,line.Editable,line.SelectAllOnFocus,line.MaxLength,line.ContextMenuEnabled,
+                    line.ClearButtonEnabled,(int)line.Alignment,line.KeepEditingOnTextSubmit));break;
+            case TabContainer tabs:
+                common=new(Tab:new(tabs.CurrentTab,tabs.TabsVisible,tabs.UseHiddenTabsForMinSize,
+                    Enumerable.Range(0,tabs.GetTabCount()).Select(tabs.GetTabTitle).ToArray(),
+                    Enumerable.Range(0,tabs.GetTabCount()).Select(tabs.IsTabDisabled).ToArray()));break;
+            case HFlowContainer flow:
+                common=new(FlowAlignment:(int)flow.Alignment);break;
+            case SpinBox spin:
+                // Read 4.7 projects with the RC2 compatibility properties for serialized prefix/suffix.
+#pragma warning disable CS0618
+                common=new(Range:ReadRange(spin),Spin:new(spin.Prefix,spin.Suffix,spin.Editable,spin.SelectAllOnFocus,spin.UpdateOnTextChanged,
+                    spin.CustomArrowStep,(int)spin.Alignment));break;
+#pragma warning restore CS0618
+            case OptionButton options:
+                common=new(Button:new(options.Text,(int)options.Alignment,options.Flat,options.Disabled,options.ToggleMode,options.ButtonPressed,(int)options.ActionMode),
+                    Option:new(options.Selected,options.AllowReselect,options.FitToLongestItem,
+                        Enumerable.Range(0,options.ItemCount).Select(i=>new OptionItem(options.GetItemText(i),options.GetItemId(i),
+                            options.IsItemDisabled(i),options.IsItemSeparator(i))).ToArray()));break;
             case Button button:
                 // Keep the previous text-free, dependency-free path for empty ordinary buttons.
                 common=new(Button:new(button.Text,(int)button.Alignment,button.Flat,button.Disabled,button.ToggleMode,button.ButtonPressed,(int)button.ActionMode),
@@ -580,20 +789,43 @@ public partial class Export : Node
                 common=new(Range:ReadRange(bar) with {Percentage=bar.ShowPercentage,Fill=(int)bar.FillMode,Indeterminate=bar.Indeterminate},
                     Caption:bar.ShowPercentage&&!bar.Indeterminate?Caption(bar,here,"",1):null);break;
         }
+        var overrides=ReadOverrides(c,here);
+        if(c.Theme is not null||overrides.Length>0)common=(common??new()) with {Theme=c.Theme is {} ownTheme?ReadTheme(ownTheme,here):null,Overrides=overrides};
         return new([c.AnchorLeft,c.AnchorTop,c.AnchorRight,c.AnchorBottom],
             [c.OffsetLeft,c.OffsetTop,c.OffsetRight,c.OffsetBottom],minimum.X,minimum.Y,
             (int)c.SizeFlagsHorizontal,(int)c.SizeFlagsVertical,c.SizeFlagsStretchRatio,(int)c.FocusMode,
             c is BoxContainer b ? b.GetThemeConstant("separation") : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents,(int)c.GrowHorizontal,(int)c.GrowVertical,c is BoxContainer box?(int)box.Alignment:0,
-            c.Rotation,c.Scale.X,c.Scale.Y,c.PivotOffset.X,c.PivotOffset.Y);
+            c.Rotation,c.Scale.X,c.Scale.Y,c.PivotOffset.X,c.PivotOffset.Y,c.ThemeTypeVariation.ToString(),c.TooltipText,(int)c.MouseDefaultCursorShape);
     }
     private static RangeUiRecord ReadRange(Godot.Range r)=>new(r.MinValue,r.MaxValue,r.Step,r.Page,r.Value,r.Rounded,r.AllowGreater,r.AllowLesser);
+    private static AudioBusRecord[]? ReadAudioBuses()
+    {
+        var buses=new AudioBusRecord[AudioServer.BusCount];
+        for(int i=0;i<buses.Length;i++)
+        {
+            if(i>0&&AudioServer.GetBusSend(i)!="Master"||AudioServer.GetBusEffectCount(i)!=0||AudioServer.IsBusSolo(i))
+                throw new InvalidDataException("audio layout supports direct-to-Master buses without solo or effects");
+            float db=AudioServer.GetBusVolumeDb(i);
+            if(!float.IsFinite(db))throw new InvalidDataException("non-finite audio bus gain");
+            buses[i]=new(AudioServer.GetBusName(i).ToString(),db,AudioServer.IsBusMute(i));
+        }
+        return buses is [{Name:"Master",VolumeDb:0,Muted:false}]?null:buses;
+    }
     private AudioRecord ReadAudio(AudioStreamPlayer a,string here)
     {
         var s=a.Stream;
-        if(s is null)return new(null,null,0,0,false,0,0,0,a.VolumeDb);
+        string bus=a.Bus.ToString();
+        if(s is null)return new(null,null,0,0,false,0,0,0,a.VolumeDb,bus);
+        if(s is AudioStreamPolyphonic poly)
+            return new(null,null,0,0,false,0,0,0,a.VolumeDb,bus,poly.Polyphony);
+        if(s is AudioStreamMP3 mp3)
+        {
+            if(mp3.Loop&&mp3.BeatCount!=0)throw new InvalidDataException($"{here}: MP3 beat-based loops are not supported");
+            return new(AudioFile(mp3.Data,"mp3"),"mp3",0,0,mp3.Loop,0,0,mp3.LoopOffset,a.VolumeDb,bus);
+        }
         if(s is AudioStreamWav wav)
         {
-            if(wav.Format==AudioStreamWav.FormatEnum.Format16Bits)return Wav(wav,here,a.VolumeDb);
+            if(wav.Format==AudioStreamWav.FormatEnum.Format16Bits)return Wav(wav,here,a.VolumeDb,bus);
             string path=wav.ResourcePath;
             if(path.StartsWith("res://")&&path.EndsWith(".wav",StringComparison.OrdinalIgnoreCase))
             {
@@ -604,23 +836,23 @@ public partial class Export : Node
                     foreach(string key in cfg.GetSectionKeys("params"))options[key]=cfg.GetValue("params",key);
                     options["compress/mode"]=0;
                     using var pcm=AudioStreamWav.LoadFromBuffer(Godot.FileAccess.GetFileAsBytes(path),options);
-                    if(pcm is not null)return Wav(pcm,here,a.VolumeDb);
+                    if(pcm is not null)return Wav(pcm,here,a.VolumeDb,bus);
                 }
             }
         }
         if(s is AudioStreamOggVorbis ogg && ogg.ResourcePath.StartsWith("res://") &&
             ogg.ResourcePath.EndsWith(".ogg",StringComparison.OrdinalIgnoreCase))
             return new(AudioFile(Godot.FileAccess.GetFileAsBytes(ogg.ResourcePath),"ogg"),"ogg",0,0,
-                       ogg.Loop,0,0,ogg.LoopOffset,a.VolumeDb);
-        throw new InvalidDataException($"{here}: only 16-bit PCM WAV and external Ogg Vorbis are supported");
+                       ogg.Loop,0,0,ogg.LoopOffset,a.VolumeDb,bus);
+        throw new InvalidDataException($"{here}: unsupported audio stream type");
     }
-    private AudioRecord Wav(AudioStreamWav wav,string here,float volume)
+    private AudioRecord Wav(AudioStreamWav wav,string here,float volume,string bus)
     {
         if(wav.Format!=AudioStreamWav.FormatEnum.Format16Bits ||
             wav.LoopMode is not (AudioStreamWav.LoopModeEnum.Disabled or AudioStreamWav.LoopModeEnum.Forward))
             throw new InvalidDataException($"{here}: only PCM16 and forward WAV loops are supported");
         return new(AudioFile(wav.Data,"pcm16"),"pcm16",wav.MixRate,wav.Stereo?2:1,
-                   wav.LoopMode==AudioStreamWav.LoopModeEnum.Forward,wav.LoopBegin,wav.LoopEnd,0,volume);
+                   wav.LoopMode==AudioStreamWav.LoopModeEnum.Forward,wav.LoopBegin,wav.LoopEnd,0,volume,bus);
     }
     private string AudioFile(byte[] bytes,string ext)
     {
@@ -629,16 +861,18 @@ public partial class Export : Node
         string dir=Path.Combine(_out,"audio");Directory.CreateDirectory(dir);
         File.WriteAllBytes(Path.Combine(dir,name),bytes);return name;
     }
-    private MaterialRecord? ReadMaterial(Sprite2D s,string here)
+    private MaterialRecord? ReadMaterial(CanvasItem s,string here)
     {
         if(s.Material is null)return null;
-        if(s.Centered || s.Material is not ShaderMaterial {Shader:{} shader} mat)
-            throw new InvalidDataException($"{here}: only ShaderMaterial on uncentered Sprite2D is supported");
+        if(s.Material is not ShaderMaterial {Shader:{} shader} mat)
+            throw new InvalidDataException($"{here}: only external ShaderMaterial on canvas items is supported");
         string path=shader.ResourcePath;
         string key=WriteShader(shader,path,here);
         var values=new Dictionary<string,float>(StringComparer.Ordinal);
         var vectors=new Dictionary<string,float[]>(StringComparer.Ordinal);
         var samplers=new Dictionary<string,string>(StringComparer.Ordinal);
+        var ints=new Dictionary<string,int>(StringComparer.Ordinal);
+        var bools=new Dictionary<string,bool>(StringComparer.Ordinal);
         foreach(var item in shader.GetShaderUniformList())
         {
             var u=item.AsGodotDictionary();
@@ -647,7 +881,9 @@ public partial class Export : Node
             switch(value.VariantType)
             {
                 case Variant.Type.Nil:break;
-                case Variant.Type.Float:case Variant.Type.Int:values[name]=(float)value.AsDouble();break;
+                case Variant.Type.Float:values[name]=(float)value.AsDouble();break;
+                case Variant.Type.Int:ints[name]=checked((int)value.AsInt64());break;
+                case Variant.Type.Bool:bools[name]=value.AsBool();break;
                 case Variant.Type.Vector2:var v2=value.AsVector2();vectors[name]=[v2.X,v2.Y];break;
                 case Variant.Type.Vector3:var v3=value.AsVector3();vectors[name]=[v3.X,v3.Y,v3.Z];break;
                 case Variant.Type.Vector4:var v4=value.AsVector4();vectors[name]=[v4.X,v4.Y,v4.Z,v4.W];break;
@@ -658,7 +894,7 @@ public partial class Export : Node
                 default:throw new InvalidDataException($"{here}:{path}: unsupported shader uniform {name}");
             }
         }
-        return new(key,values,path,vectors.Count==0?null:vectors,samplers.Count==0?null:samplers);
+        return new(key,values,path,vectors.Count==0?null:vectors,samplers.Count==0?null:samplers,ints.Count==0?null:ints,bools.Count==0?null:bools);
     }
     private string WriteShader(Shader shader,string path,string here)
     {
@@ -667,7 +903,7 @@ public partial class Export : Node
         foreach(var item in shader.GetShaderUniformList())
         {
             var uniform=item.AsGodotDictionary();
-            if((Variant.Type)uniform["type"].AsInt64() is not (Variant.Type.Float or Variant.Type.Vector2 or Variant.Type.Vector3 or Variant.Type.Vector4 or Variant.Type.Color or Variant.Type.Object))
+            if((Variant.Type)uniform["type"].AsInt64() is not (Variant.Type.Float or Variant.Type.Int or Variant.Type.Bool or Variant.Type.Vector2 or Variant.Type.Vector3 or Variant.Type.Vector4 or Variant.Type.Color or Variant.Type.Object))
                 throw new InvalidDataException($"{here}:{path}: unsupported uniform {uniform["name"].AsString()}");
         }
         byte[] src=Godot.FileAccess.GetFileAsBytes(path);
@@ -705,10 +941,27 @@ public partial class Export : Node
                 {
                     "Number"=>$" n.@{property}=r.Fields[\"{property}\"].Number;",
                     "String"=>$" n.@{property}=r.Fields[\"{property}\"].Text ?? string.Empty;",
+                    "NodePath"=>$" n.@{property}=new NodePath(r.Fields[\"{property}\"].Text ?? string.Empty);",
+                    "Scene"=>$" n.@{property}=r.Fields[\"{property}\"].Text is {{ }} path{property} ? GD.Load<PackedScene>(path{property})! : null!;",
                     _=>$" n.@{property}=a.Load(r.Fields[\"{property}\"].Asset);"
                 });
             writer.WriteLine(" return n; }");
         }
         writer.WriteLine("default: throw new InvalidDataException(r.Name+\": unknown script \"+r.Script);\n }\n }\n}");
+        writer.WriteLine("internal static partial class SceneConnections { static partial void ConnectPacked(BaseButton source, Node dest, string method, ref bool connected) { switch(dest,method) {");
+        int binding=0;
+        foreach(var (script,method) in _pressedBindings)
+        {
+            string qualified="global::"+string.Join('.',script.Split('.').Select(s=>"@"+s));
+            writer.WriteLine($"case ({qualified} target, \"{method}\"): source.Pressed += () => CallPressed{binding++}(target); connected=true; break;");
+        }
+        writer.WriteLine("}}");
+        binding=0;
+        foreach(var (script,method) in _pressedBindings)
+        {
+            string qualified="global::"+string.Join('.',script.Split('.').Select(s=>"@"+s));
+            writer.WriteLine($"[System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Method,Name=\"{method}\")] private static extern void CallPressed{binding++}({qualified} target);");
+        }
+        writer.WriteLine("}");
     }
 }

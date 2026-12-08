@@ -22,6 +22,7 @@ public class SpinBox:Range
     public LineEdit GetLineEdit()=>_entry;
     public bool Editable {get=>_entry.Editable;set{_entry.Editable=value;_entry.FocusMode=value?FocusModeEnum.All:FocusModeEnum.None;QueueRedraw();}}
     public bool SelectAllOnFocus {get=>_entry.SelectAllOnFocus;set=>_entry.SelectAllOnFocus=value;}
+    public HorizontalAlignment Alignment {get=>_entry.Alignment;set=>_entry.Alignment=value;}
     public bool UpdateOnTextChanged {get;set;}
     public double CustomArrowStep {get;set;}
     public string Prefix {get=>_prefix;set{_prefix=value;WriteValue();}}

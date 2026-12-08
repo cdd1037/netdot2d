@@ -2,7 +2,14 @@ namespace Godot;
 
 public sealed partial class Image:IDisposable
 {
-    public enum Format { L8=0,La8=1,Rgb8=4,Rgba8=5 }
+    public enum Format
+    {
+        L8,La8,R8,Rg8,Rgb8,Rgba8,Rgba4444,Rgb565,Rf,Rgf,Rgbf,Rgbaf,Rh,Rgh,Rgbh,Rgbah,Rgbe9995,
+        Dxt1,Dxt3,Dxt5,RgtcR,RgtcRg,BptcRgba,BptcRgbf,BptcRgbfu,Etc,Etc2R11,Etc2R11S,Etc2Rg11,Etc2Rg11S,Etc2Rgb8,
+        Etc2Rgba8,Etc2Rgb8A1,Etc2RaAsRg,Dxt5RaAsRg,Astc4X4,Astc4X4Hdr,Astc8X8,Astc8X8Hdr,
+        R16,Rg16,Rgb16,Rgba16,R16I,Rg16I,Rgb16I,Rgba16I,Astc6X6,Astc6X6Hdr,Max
+    }
+    public Format GetFormat()=>_channels switch{1=>Format.L8,2=>Format.La8,3=>Format.Rgb8,4=>Format.Rgba8,_=>Format.L8};
     private int _width,_height,_channels;
     private byte[] _data=[];
     public Image(){}
@@ -88,7 +95,6 @@ public sealed class ImageTexture:Texture2D
 {
     private byte[] _rgba;
     public long Revision {get;private set;}
-    public bool Disposed {get;private set;}
     public event Action<ImageTexture>? Released;
     public ImageTexture():base("",0,0)=>_rgba=[];
     private ImageTexture(Image image):base("",image.GetWidth(),image.GetHeight())=>_rgba=image.CopyRgba();
@@ -104,6 +110,6 @@ public sealed class ImageTexture:Texture2D
     public override void Dispose()
     {
         if(Disposed)return;
-        Disposed=true;_rgba=[];Released?.Invoke(this);
+        base.Dispose();_rgba=[];Released?.Invoke(this);
     }
 }

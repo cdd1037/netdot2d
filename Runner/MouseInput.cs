@@ -101,7 +101,7 @@ internal sealed unsafe partial class PlayerHost
         Control? best=null;int layer=int.MinValue;
         for(int i=_nodes.Length-1;i>=0;i--)
             if(_nodes[i] is Control c&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
-                c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer&&
+                c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer&&!IsTooltipBranch(c)&&
                 _tree.AllowsModalInput(c))
             {best=c;layer=Layer(c);}
         return best;

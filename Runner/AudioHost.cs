@@ -44,27 +44,36 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     }
     public void Bind(AudioStreamPlayer node,AudioRecord r)
     {
-        node.Host=this;node.VolumeDb=r.VolumeDb;
+        node.Host=this;node.VolumeDb=r.VolumeDb;node.Bus=r.Bus;
+        if(r.Polyphony!=0)
+        {
+            if(r.Asset is not null||r.Codec is not null||r.Polyphony is <1 or >64)throw new InvalidDataException("invalid polyphonic audio metadata");
+            node.Stream=new AudioStreamPolyphonic{Polyphony=r.Polyphony};return;
+        }
         if(r.Asset is null)return;
-        string ext=r.Codec switch {"pcm16"=>".pcm16","ogg"=>".ogg",_=>throw new InvalidDataException("unknown audio codec")};
+        string ext=r.Codec switch {"pcm16"=>".pcm16","ogg"=>".ogg","mp3"=>".mp3",_=>throw new InvalidDataException("unknown audio codec")};
         if(r.Asset.Length!=64+ext.Length||!r.Asset.EndsWith(ext,StringComparison.Ordinal)||
             r.Asset[..64].Any(c=>!char.IsAsciiHexDigitLower(c)))throw new InvalidDataException("invalid audio asset path");
         if(!_bytes.ContainsKey(r.Asset))_bytes.Add(r.Asset,File.ReadAllBytes(Path.Combine(_dir,"audio",r.Asset)));
         node.Stream=r.Codec switch
         {
             "pcm16"=>new AudioStreamWav(r.Asset,r.Rate,r.Channels,r.LoopBegin,r.LoopEnd){Loop=r.Loop},
+            "mp3"=>new AudioStreamMP3(r.Asset){Loop=r.Loop,LoopOffset=r.LoopOffset},
             _=>new AudioStreamOggVorbis(r.Asset){Loop=r.Loop,LoopOffset=r.LoopOffset}
         };
     }
     public void Play(AudioStreamPlayer node,AudioStream stream,float position,int generation)
     {
-        var bytes=stream.GetRuntimePayload();
-        if(bytes is null&&!_bytes.TryGetValue(stream.Asset,out bytes))throw new InvalidDataException("audio resource not exported");
+        lock(_gate)
+            if(_voices.Count>=64&&_voices.Count(v=>ReferenceEquals(v.Node,node))<node.MaxPolyphony)
+                throw new InvalidOperationException("voice budget exceeded");
+        // Decoder setup can seek/scan an entire MP3; never make the output worker wait for it.
+        var voice=new Voice(node,stream,AudioBytes(stream),position,generation);
         lock(_gate)
         {
             int existing=_voices.Count(v=>ReferenceEquals(v.Node,node));
-            if(_voices.Count>=64&&existing<node.MaxPolyphony)throw new InvalidOperationException("voice budget exceeded");
-            var voice=new Voice(node,stream,bytes,position,generation);
+            if(_voices.Count>=64&&existing<node.MaxPolyphony)
+            {voice.Dispose();throw new InvalidOperationException("voice budget exceeded");}
             while(existing>=node.MaxPolyphony)
             {
                 int oldest=_voices.FindIndex(v=>ReferenceEquals(v.Node,node));
@@ -74,6 +83,28 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             _voices.Add(voice);
         }
     }
+    private byte[] AudioBytes(AudioStream stream)=>stream.GetRuntimePayload()??
+        (_bytes.TryGetValue(stream.Asset,out var bytes)?bytes:throw new InvalidDataException("audio resource not exported"));
+    public bool PlaySubvoice(AudioStreamPlayer node,AudioStream stream,float position,int generation,int limit,string bus,float gain,float pitch)
+    {
+        bool HasSlot()=>_voices.Count<64&&_voices.Count(v=>ReferenceEquals(v.Node,node))<limit;
+        lock(_gate)if(!HasSlot())return false;
+        var voice=new Voice(node,stream,AudioBytes(stream),position,generation){Bus=bus,Gain=gain,Pitch=pitch};
+        lock(_gate)if(HasSlot()){_voices.Add(voice);return true;}
+        voice.Dispose();return false;
+    }
+    public void StopSubvoice(AudioStreamPlayer node,int generation)
+    {
+        lock(_gate)
+        {
+            int index=_voices.FindIndex(v=>ReferenceEquals(v.Node,node)&&v.Generation==generation);
+            if(index>=0)Remove(index);
+        }
+    }
+    public void SetSubvoiceVolume(AudioStreamPlayer node,int generation,float gain)
+    {lock(_gate)if(_voices.Find(v=>ReferenceEquals(v.Node,node)&&v.Generation==generation) is {} voice)voice.Gain=gain;}
+    public void SetSubvoicePitch(AudioStreamPlayer node,int generation,float pitch)
+    {lock(_gate)if(_voices.Find(v=>ReferenceEquals(v.Node,node)&&v.Generation==generation) is {} voice)voice.Pitch=pitch;}
     public void Stop(AudioStreamPlayer node)
     {
         lock(_gate)
@@ -114,7 +145,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             {
                 var v=_voices[j];
                 if(v.Node.StreamPaused&&!v.Done)continue;
-                float gain=v.Node.Gain;
+                float gain=v.Node.GainFor(v.Bus)*v.Gain;
                 for(int i=0;i<Frames;i++)
                 {
                     if(!v.Frame(out float l,out float r))break;
@@ -147,11 +178,14 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     {
         public AudioStreamPlayer Node {get;}
         public int Generation {get;}
+        public string? Bus {get;init;}
+        public float Gain=1,Pitch=1;
         public bool Done=>!_current;
         private readonly byte[] _raw;
         private readonly int _channels,_rate,_total,_loopStart,_loopEnd;
         private readonly bool _loop;
         private readonly nint _vorbis;
+        private readonly Mp3Decoder? _mp3;
         private readonly float[]? _decoded;
         private int _decodeCursor,_decodeCount,_cursor;
         private float _l,_r,_nextL,_nextR;
@@ -178,6 +212,11 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
                         if(_channels is <1 or >2)throw new InvalidDataException("only mono/stereo Vorbis");
                         _decoded=new float[512*_channels];
                         break;
+                    case AudioStreamMP3 mp3:
+                        _mp3=new Mp3Decoder(bytes,out _rate,out _channels,out _total);
+                        _loop=mp3.Loop;_loopStart=ToFrame(mp3.LoopOffset,_rate);_loopEnd=_total;
+                        _decoded=new float[512*_channels];
+                        break;
                     default:throw new InvalidDataException("unknown stream type");
                 }
                 if(_rate is <8000 or >192000 || _total<=0 ||
@@ -197,6 +236,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         private void Seek(int frame)
         {
             if(_vorbis!=0&&AudioNative.s2_vorbis_seek(_vorbis,(uint)frame)==0)throw AudioNative.Error("Vorbis seek");
+            _mp3?.Seek(frame);
             _cursor=frame;_decodeCount=_decodeCursor=0;
         }
         private bool Read(out float l,out float r)
@@ -204,14 +244,14 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             l=r=0;
             if(_loop&&_cursor>=_loopEnd)Seek(_loopStart);
             if(_cursor>=_total)return false;
-            if(_vorbis!=0)
+            if(_vorbis!=0||_mp3 is not null)
             {
                 var buffer=_decoded!;
                 if(_decodeCursor>=_decodeCount)
                 {
-                    fixed(float* p=buffer)_decodeCount=AudioNative.s2_vorbis_read(_vorbis,p,_channels,512);
+                    fixed(float* p=buffer)_decodeCount=_mp3 is {} mp3?mp3.Read(p,_channels,512):AudioNative.s2_vorbis_read(_vorbis,p,_channels,512);
                     _decodeCursor=0;
-                    if(_decodeCount<=0)throw new InvalidDataException("unexpected Vorbis end");
+                    if(_decodeCount<=0)throw new InvalidDataException("unexpected compressed audio end");
                 }
                 int i=_decodeCursor++*_channels;
                 l=buffer[i];r=_channels==1?l:buffer[i+1];
@@ -227,18 +267,21 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         public bool Frame(out float l,out float r)
         {
             if(!_current){l=r=0;return false;}
-            l=_l+(float)_phase*((_next?_nextL:_l)-_l);
-            r=_r+(float)_phase*((_next?_nextR:_r)-_r);
-            _phase+=(double)_rate/Rate;
-            while(_phase>=1&&_current)
+            float position=(float)(_phase/Rate);
+            l=_l+position*((_next?_nextL:_l)-_l);
+            r=_r+position*((_next?_nextR:_r)-_r);
+            // With pitch 1 the phase numerator is an integer; a 44.1 kHz stream ends on the
+            // exact output frame instead of accumulating fractional-step error.
+            _phase+=_rate*(double)Pitch;
+            while(_phase>=Rate&&_current)
             {
-                _phase-=1;
+                _phase-=Rate;
                 _current=_next;_l=_nextL;_r=_nextR;
                 _next=_current&&Read(out _nextL,out _nextR);
             }
             return true;
         }
-        public void Dispose(){if(_vorbis!=0)AudioNative.s2_vorbis_close(_vorbis);}
+        public void Dispose(){if(_vorbis!=0)AudioNative.s2_vorbis_close(_vorbis);_mp3?.Dispose();}
     }
 }
 #endif

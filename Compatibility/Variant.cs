@@ -7,6 +7,13 @@ public readonly record struct Variant
     public enum Type { Nil=0,Bool=1,Int=2,Float=3,String=4,Vector2=5,Vector3=9,Vector4=12,Color=20,Object=24,Dictionary=27 }
     private readonly object? _value;
     private Variant(object? value)=>_value=value;
+    public static Variant CreateFrom<T>(T value)=>value switch
+    {
+        null=>default,Variant v=>v,string s=>s,StringName n=>n.Value,bool b=>b,
+        byte v=>(int)v,sbyte v=>(int)v,short v=>(int)v,ushort v=>(int)v,int v=>v,uint v=>(long)v,long v=>v,
+        float v=>v,double v=>v,Vector2 v=>v,Vector3 v=>v,Vector4 v=>v,Color v=>v,GodotObject v=>v,
+        Collections.Dictionary v=>v,_=>throw new NotSupportedException($"Variant value type {typeof(T).Name}")
+    };
     public Type VariantType=>_value switch
     {
         bool=>Type.Bool,long=>Type.Int,double=>Type.Float,string=>Type.String,Vector2=>Type.Vector2,Vector3=>Type.Vector3,Vector4=>Type.Vector4,Color=>Type.Color,GodotObject=>Type.Object,Collections.Dictionary=>Type.Dictionary,_=>Type.Nil
@@ -37,6 +44,12 @@ public readonly record struct Variant
     public double AsDouble()=>_value is double number?number:
         _value is string s&&double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out double parsed)?parsed:AsInt64();
     public bool AsBool()=>_value switch{bool b=>b,long i=>i!=0,double d=>d!=0,string s=>s.Length!=0,GodotObject=>true,_=>false};
+    public T As<T>()=>_value is T value?value:default!;
+    internal bool TryGetExact<T>([System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)]out T value)
+    {
+        if(_value is T result){value=result;return true;}
+        value=default;return false;
+    }
     public GodotObject? AsGodotObject()=>_value as GodotObject;
     public Collections.Dictionary AsGodotDictionary()=>_value as Collections.Dictionary??new();
 }

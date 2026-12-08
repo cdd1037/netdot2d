@@ -5,6 +5,14 @@ public static class ProjectSettings
     private const string DefaultUserPath="godot/app_userdata/Slim2D";
     private static string _userPath=DefaultUserPath;
     private static string? _projectRoot;
+    private static string? _version;
+    internal static void ConfigureApplicationVersion(string? version)=>_version=version;
+    public static Variant GetSetting(string name,Variant defaultValue=default)=>
+        name=="application/config/version"&&_version is {} version?(Variant)version:defaultValue;
+
+
+    public static bool LoadResourcePack(string pack,bool replaceFiles=true,int offset=0)=>
+        offset==0&&SceneTree.Active?.MountAssetPack?.Invoke(pack,replaceFiles)==true;
 
     public static void ConfigurePaths(string packDirectory,string? userData)
     {

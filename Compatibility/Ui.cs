@@ -4,6 +4,17 @@ public partial class Control:CanvasItem
     public Font? CaptionFont {get;set;}
     public string AccessibilityName {get;set;}="";
     public string TooltipText {get;set;}="";
+    public virtual string _GetTooltip(Vector2 atPosition)=>TooltipText;
+    public virtual Control? _MakeCustomTooltip(string forText)=>null;
+    public string GetTooltip(Vector2 atPosition=default)=>_GetTooltip(atPosition);
+    public static class MethodName {public const string GrabFocus="grab_focus";}
+    public void CallDeferred(StringName method)
+    {
+        if(method.Value!=MethodName.GrabFocus)throw new NotSupportedException($"Control deferred method {method}");
+        var tree=Tree??SceneTree.Active??throw new InvalidOperationException("no active tree");
+        tree.Defer(()=>{if(Tree==tree&&!IsFreed&&!IsQueuedForDeletion())GrabFocus();});
+    }
+
     [Flags] public enum SizeFlags { ShrinkBegin=0,Fill=1,Expand=2,ExpandFill=3,ShrinkCenter=4,ShrinkEnd=8 }
     public SizeFlags SizeFlagsHorizontal {get=>(SizeFlags)HorizontalFlags;set{HorizontalFlags=(int)value;InvalidateLayout();}}
     public SizeFlags SizeFlagsVertical {get=>(SizeFlags)VerticalFlags;set{VerticalFlags=(int)value;InvalidateLayout();}}
@@ -111,6 +122,7 @@ public partial class Control:CanvasItem
     private MouseFilterEnum _mouseFilter=MouseFilterEnum.Stop;
     public MouseFilterEnum MouseFilter {get=>_mouseFilter;set{if(_mouseFilter!=value){_mouseFilter=value;InvalidateLayout();}}}
     private bool _hovered;
+    public const int NotificationMouseEnter=41,NotificationMouseExit=42,NotificationScrollBegin=47,NotificationScrollEnd=48;
     public event Action? MouseEntered,MouseExited;
     public bool IsHovered()=>_hovered;
     public void NotifyMouseOver(bool hovered)
@@ -118,6 +130,7 @@ public partial class Control:CanvasItem
         if(_hovered==hovered)return;
         _hovered=hovered;
         if(IsFreed)return;
+        _Notification(hovered?NotificationMouseEnter:NotificationMouseExit);
         if(hovered)MouseEntered?.Invoke();else MouseExited?.Invoke();
     }
     public int HorizontalFlags {get;set;}=1;
@@ -151,7 +164,8 @@ public partial class Control:CanvasItem
         }
     }
     internal void SetLayoutPosition(Vector2 value)=>_position=value;
-    internal void SetLayoutSize(Vector2 value){if(_size==value)return;_size=value;QueueRedraw();Resized?.Invoke();}
+    public const int NotificationResized=40;
+    internal void SetLayoutSize(Vector2 value){if(_size==value)return;_size=value;QueueRedraw();_Notification(NotificationResized);Resized?.Invoke();}
     public event Action? Resized;
     public enum GrowDirection { Begin,End,Both }
     public GrowDirection GrowHorizontal {get;set;}=GrowDirection.End;
@@ -331,6 +345,14 @@ public static partial class Layout2D
     }
     private static void Walk(Node node,Vector2 space,bool boxManaged)
     {
+        if(node is PopupPanel popup)
+        {
+            popup.ArrangeEmbedded(popup.GetTree()?.ViewportSize??space,Measure,(control,at,size)=>
+            {
+                control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true);
+            });
+            return;
+        }
         if(node is AcceptDialog dialog)
         {
             dialog.ArrangeEmbedded(dialog.GetTree()?.ViewportSize??space,Measure,(control,at,size)=>

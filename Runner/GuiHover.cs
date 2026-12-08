@@ -25,6 +25,7 @@ internal sealed unsafe partial class PlayerHost
     {
         _hoverPixels=null;
         UpdateHover(null);
+        ResetTooltip();
     }
     private void RefreshHover(bool force=false)
     {

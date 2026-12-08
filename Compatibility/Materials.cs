@@ -1,9 +1,8 @@
 namespace Godot;
 
 // Material state is CPU-side. GPU pipelines are shared and owned by the player.
-public abstract class Material:GodotObject,IDisposable
+public abstract class Material:Resource
 {
-    public void Dispose()=>GC.SuppressFinalize(this);
 }
 
 public sealed class CanvasItemMaterial:Material
@@ -12,9 +11,8 @@ public sealed class CanvasItemMaterial:Material
     public BlendModeEnum BlendMode {get;set;}
 }
 
-public sealed class Shader:GodotObject,IDisposable
+public sealed class Shader:Resource
 {
-    public string ResourcePath {get;}
     public string ProgramId {get;}
     internal readonly Dictionary<string,int> Indexes;
     internal readonly float[] Defaults;
@@ -24,16 +22,19 @@ public sealed class Shader:GodotObject,IDisposable
     internal readonly Dictionary<string,int> SamplerIndexes;
     private readonly bool[] _samplerLinear;
     public ReadOnlySpan<bool> SamplerLinear=>_samplerLinear;
-    public Shader(string path,string id,string[] names,float[] defaults,string[]? vectorNames=null,string[]? vectorKinds=null,float[]? vectorDefaults=null,string[]? samplerNames=null,bool[]? samplerLinear=null)
+    public bool CanvasBuiltins {get;}
+    public int ScreenSampler {get;}
+    public Shader(string path,string id,string[] names,float[] defaults,string[]? vectorNames=null,string[]? vectorKinds=null,float[]? vectorDefaults=null,string[]? samplerNames=null,bool[]? samplerLinear=null,bool canvasBuiltins=false,int screenSampler=-1)
     {
         vectorNames??=[];vectorKinds??=[];vectorDefaults??=[];samplerNames??=[];samplerLinear??=[];
         if(names.Length>4||defaults.Length!=names.Length||defaults.Any(v=>!float.IsFinite(v))||
             vectorNames.Length>6||vectorKinds.Length!=vectorNames.Length||vectorDefaults.Length!=4*vectorNames.Length||
-            vectorDefaults.Any(v=>!float.IsFinite(v))||vectorKinds.Any(k=>k is not ("vec2" or "vec3" or "vec4" or "color"))||
+            vectorDefaults.Any(v=>!float.IsFinite(v))||vectorKinds.Any(k=>k is not ("vec2" or "vec3" or "vec4" or "color" or "float" or "int" or "bool"))||
             samplerNames.Length>4||samplerNames.Length!=samplerLinear.Length||
+            screenSampler < -1||screenSampler>=samplerNames.Length||screenSampler>=0&&!canvasBuiltins||
             names.Concat(vectorNames).Concat(samplerNames).Distinct(StringComparer.Ordinal).Count()!=names.Length+vectorNames.Length+samplerNames.Length)
             throw new InvalidDataException("Invalid shader ABI");
-        ResourcePath=path;ProgramId=id;
+        ResourcePath=path;ProgramId=id;CanvasBuiltins=canvasBuiltins;ScreenSampler=screenSampler;
         Indexes=names.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
         VectorIndexes=vectorNames.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
         Defaults=(float[])defaults.Clone();VectorDefaults=(float[])vectorDefaults.Clone();
@@ -41,7 +42,6 @@ public sealed class Shader:GodotObject,IDisposable
         SamplerIndexes=samplerNames.Select((n,i)=>(n,i)).ToDictionary(x=>x.n,x=>x.i,StringComparer.Ordinal);
         _samplerLinear=(bool[])samplerLinear.Clone();
     }
-    public void Dispose()=>GC.SuppressFinalize(this);
 }
 
 public sealed class ShaderMaterial:Material
@@ -70,7 +70,7 @@ public sealed class ShaderMaterial:Material
     {
         if(_shader is not null)
         {
-            if(_shader.SamplerIndexes.TryGetValue(parameter,out int textureSlot))
+            if(_shader.SamplerIndexes.TryGetValue(parameter,out int textureSlot)&&textureSlot!=_shader.ScreenSampler)
             {
                 if(value.VariantType==Variant.Type.Nil){_textures[textureSlot]=null;return;}
                 if(value.AsGodotObject() is Texture2D texture and not AtlasTexture)
@@ -87,6 +87,9 @@ public sealed class ShaderMaterial:Material
             {
                 var v=(_shader.VectorKinds[slot],value.VariantType) switch
                 {
+                    ("float",Variant.Type.Float or Variant.Type.Int)=>new Vector4((float)value.AsDouble(),0,0,0),
+                    ("int",Variant.Type.Int) when value.AsInt64() is >=int.MinValue and <=int.MaxValue=>IntParts(value.AsInt32()),
+                    ("bool",Variant.Type.Bool)=>new Vector4(value.AsBool()?1:0,0,0,0),
                     ("vec2",Variant.Type.Vector2)=>Expand(value.AsVector2()),
                     ("vec3",Variant.Type.Vector3)=>Expand(value.AsVector3()),
                     ("vec4" or "color",Variant.Type.Vector4)=>value.AsVector4(),
@@ -112,12 +115,16 @@ public sealed class ShaderMaterial:Material
         var a=_vectorValues.AsSpan(slot*4,4);
         return _shader.VectorKinds[slot] switch
         {
+            "float"=>(Variant)a[0],
+            "int"=>(Variant)(((int)a[0]<<16)|(int)a[1]),
+            "bool"=>(Variant)(a[0]!=0),
             "vec2"=>(Variant)new Vector2(a[0],a[1]),
             "vec3"=>(Variant)new Vector3(a[0],a[1],a[2]),
             "color"=>(Variant)new Color(a[0],a[1],a[2],a[3]),
             _=>(Variant)new Vector4(a[0],a[1],a[2],a[3])
         };
     }
+    private static Vector4 IntParts(int v)=>new((uint)v>>16,v&65535,0,0);
     private static Vector4 Expand(Vector2 v)=>new(v.X,v.Y,0,0);
     private static Vector4 Expand(Vector3 v)=>new(v.X,v.Y,v.Z,0);
     private static Vector4 Expand(Color v)=>new(v.R,v.G,v.B,v.A);

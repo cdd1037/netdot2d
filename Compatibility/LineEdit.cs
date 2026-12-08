@@ -33,8 +33,10 @@ public class LineEdit:Control,ITextInputControl
         FocusExited+=()=>{_preserveFocusSelection=false;_preedit=default;Deselect();QueueRedraw();};
     }
     public string Text {get=>_text;set{_preedit=default;_text=Limit(SingleLine(value),MaxLength);_caret=_anchor=_scroll=0;QueueRedraw();}}
+    public void Clear()=>Text="";
     public string PlaceholderText {get=>_placeholder;set{_placeholder=SingleLine(value);QueueRedraw();}}
     public bool Editable {get=>_editable;set{_editable=value;QueueRedraw();}}
+    public bool KeepEditingOnTextSubmit {get;set;}=true;
     public bool SelectAllOnFocus {get;set;}
     public int MaxLength {get;set;}
     public bool ContextMenuEnabled {get;set;}=true;
@@ -130,7 +132,7 @@ public class LineEdit:Control,ITextInputControl
             }
         }
         if(key.Keycode is Key.Enter or Key.KpEnter)
-        {TextSubmitted?.Invoke(_text);return true;}
+        {TextSubmitted?.Invoke(_text);if(!KeepEditingOnTextSubmit)ReleaseFocus();return true;}
         if(key.Keycode is Key.Left or Key.Right or Key.Home or Key.End)
         {
             bool left=key.Keycode==Key.Left;

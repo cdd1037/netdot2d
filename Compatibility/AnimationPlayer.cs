@@ -1,26 +1,93 @@
 namespace Godot;
 
-public class Animation
+public class Animation : Resource
 {
     public enum LoopModeEnum { None,Linear,Pingpong }
+    public enum ValueKind { Scalar,Vector,Color,Boolean,Integer,Texture }
     public double Length {get;set;}=1;
     public LoopModeEnum LoopMode {get;set;}
-    internal readonly List<TransformTrack> Tracks=[];
-    public readonly record struct Key(double Time,float X,float Y);
-    internal sealed record TransformTrack(string Target,string Property,bool Nearest,bool Vector,Key[] Keys);
+    internal readonly List<ValueTrack> Tracks=[];
+    public readonly record struct Key(double Time,float X,float Y,float Z=0,float W=0,float Ease=1,Texture2D? Texture=null);
+    internal sealed record ValueTrack(string Target,string Property,bool Step,ValueKind Kind,Key[] Keys,bool Wrap);
     public void BindTrack(string target,string property,bool nearest,bool vector,Key[] keys)=>
-        Tracks.Add(new(target,property,nearest,vector,keys));
+        BindTrack(target,property,nearest,vector?ValueKind.Vector:ValueKind.Scalar,keys,false);
+    public void BindTrack(string target,string property,bool step,ValueKind kind,Key[] keys,bool wrap)
+    {
+        if(!Enum.IsDefined(kind)||keys.Any(k=>!double.IsFinite(k.Time)||!float.IsFinite(k.X)||!float.IsFinite(k.Y)||
+            !float.IsFinite(k.Z)||!float.IsFinite(k.W)||!float.IsFinite(k.Ease)))
+            throw new ArgumentException("invalid animation track keys");
+        for(int i=1;i<keys.Length;i++)if(keys[i].Time<keys[i-1].Time)
+            throw new ArgumentException("animation track keys are out of order");
+        Tracks.Add(new(target,property,step||kind is ValueKind.Boolean or ValueKind.Texture,kind,keys,wrap));
+    }
+}
+
+public class AnimationLibrary : Resource
+{
+    private readonly Dictionary<string,Animation> _clips=new(StringComparer.Ordinal);
+    internal int Revision {get;private set;}
+    public Error AddAnimation(string name,Animation animation)
+    {
+        if(string.IsNullOrEmpty(name)||name.Contains('/')||!_clips.TryAdd(name,animation))return Error.Failed;
+        Revision++;return Error.Ok;
+    }
+    public void RemoveAnimation(string name){if(_clips.Remove(name))Revision++;}
+    public bool HasAnimation(string name)=>_clips.ContainsKey(name);
+    public Animation? GetAnimation(string name)=>_clips.GetValueOrDefault(name);
+    public string[] GetAnimationList()=>_clips.Keys.Order(StringComparer.Ordinal).ToArray();
 }
 
 public class AnimationMixer : Node
 {
+    public static class SignalName {public const string AnimationFinished="animation_finished";}
     public enum AnimationCallbackModeProcess { Physics,Idle,Manual }
     public AnimationCallbackModeProcess CallbackModeProcess {get;set;}=AnimationCallbackModeProcess.Idle;
     public string RootNode {get;set;}="..";
-    protected Dictionary<string,Animation> Clips {get;}=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,Animation> _clips=new(StringComparer.Ordinal);
+    protected Dictionary<string,Animation> Clips {get{RefreshLibraries();return _clips;}}
+    private readonly Dictionary<string,AnimationLibrary> _libraries=new(StringComparer.Ordinal);
+    private readonly Dictionary<string,int> _versions=new(StringComparer.Ordinal);
+    private int _libraryRevision;
+    internal int LibraryRevision {get{RefreshLibraries();return _libraryRevision;}}
+    internal event Action? AnimationListChanged;
+    public event Action<string>? AnimationFinished;
+    protected void NotifyFinished(string name)=>AnimationFinished?.Invoke(name);
+    public bool HasAnimation(StringName name)=>HasAnimation(name.Value);
+    public Animation GetAnimation(StringName name)=>GetAnimation(name.Value);
+    public bool HasAnimationLibrary(StringName name)=>HasAnimationLibrary(name.Value);
+    public Error AddAnimationLibrary(StringName name,AnimationLibrary library)=>AddAnimationLibrary(name.Value,library);
+    public void RemoveAnimationLibrary(StringName name)=>RemoveAnimationLibrary(name.Value);
     public bool HasAnimation(string name)=>Clips.ContainsKey(name);
     public Animation GetAnimation(string name)=>Clips[name];
     public string[] GetAnimationList()=>Clips.Keys.Order(StringComparer.Ordinal).ToArray();
+    public bool HasAnimationLibrary(string name)=>_libraries.ContainsKey(name);
+    public AnimationLibrary? GetAnimationLibrary(string name)=>_libraries.GetValueOrDefault(name);
+    public string[] GetAnimationLibraryList()=>_libraries.Keys.Order(StringComparer.Ordinal).ToArray();
+    public Error AddAnimationLibrary(string name,AnimationLibrary library)
+    {
+        if(name.Contains('/')||!_libraries.TryAdd(name,library))return Error.Failed;
+        SyncLibraries();return Error.Ok;
+    }
+    public void RemoveAnimationLibrary(string name)
+    {
+        if(_libraries.Remove(name))SyncLibraries();
+    }
+    private void RefreshLibraries()
+    {
+        foreach(var (name,library) in _libraries)
+            if(_versions.GetValueOrDefault(name)!=library.Revision){SyncLibraries();return;}
+    }
+    private void SyncLibraries()
+    {
+        _clips.Clear();_versions.Clear();
+        foreach(var (name,library) in _libraries)
+        {
+            _versions.Add(name,library.Revision);
+            foreach(string local in library.GetAnimationList())
+                _clips.Add(name.Length==0?local:name+"/"+local,library.GetAnimation(local)!);
+        }
+        _libraryRevision++;AnimationListChanged?.Invoke();
+    }
 }
 
 public class AnimationPlayer : AnimationMixer
@@ -29,10 +96,7 @@ public class AnimationPlayer : AnimationMixer
     private float _customSpeed=1;
     private bool _playing,_active;
     private string _assigned="";
-    private string? _applied;
-    private Node? _resolvedRoot;
-    private long _resolvedRevision=-1;
-    private readonly List<(Action<object> Set,Animation.TransformTrack Track)> _bindings=[];
+    private readonly AnimationPose _pose=new();
     public string Autoplay {get;set;}="";
     public float SpeedScale {get;set;}=1;
     public string AssignedAnimation
@@ -47,21 +111,29 @@ public class AnimationPlayer : AnimationMixer
     }
     public string CurrentAnimation
     {
-        get=>_playing?_assigned:"";
+        get=>IsPlaying()?_assigned:"";
         set {if(value=="")Stop();else Play(value);}
     }
     public double CurrentAnimationLength=>Clips.TryGetValue(_assigned,out var clip)?clip.Length:0;
     public double CurrentAnimationPosition=>_position;
-    public event Action<string>? AnimationStarted,AnimationFinished,CurrentAnimationChanged;
-    public void BindClip(string name,Animation animation)=>Clips.Add(name,animation);
-    public bool IsPlaying()=>_playing;
-    public float GetPlayingSpeed()=>_playing?SpeedScale*_customSpeed:0;
+    public event Action<string>? AnimationStarted,CurrentAnimationChanged;
+    public void BindClip(string name,Animation animation)
+    {
+        int split=name.LastIndexOf('/');
+        string libraryName=split<0?"":name[..split],local=name[(split+1)..];
+        var library=GetAnimationLibrary(libraryName);
+        if(library is null){library=new();AddAnimationLibrary(libraryName,library);}
+        if(library.AddAnimation(local,animation)!=Error.Ok)throw new ArgumentException($"Duplicate or invalid animation {name}");
+    }
+    public bool IsPlaying()=>_playing&&HasAnimation(_assigned);
+    public float GetPlayingSpeed()=>IsPlaying()?SpeedScale*_customSpeed:0;
+    public void Play(StringName name,double customBlend=-1,float customSpeed=1,bool fromEnd=false)=>Play(name.Value,customBlend,customSpeed,fromEnd);
     public void Play(string name="",double customBlend=-1,float customSpeed=1,bool fromEnd=false)
     {
         if(customBlend>0)throw new NotSupportedException("AnimationPlayer blending");
         if(name=="")name=_assigned;
         if(!Clips.TryGetValue(name,out var clip))throw new ArgumentException($"Unknown AnimationPlayer clip: {name}");
-        bool changed=_assigned!=name,wasPlaying=_playing;
+        bool changed=_assigned!=name,wasPlaying=IsPlaying();
         _assigned=name;_customSpeed=customSpeed;_playing=true;_active=true;
         if(changed||(!fromEnd&&_position>=clip.Length)||(fromEnd&&_position<=0))_position=fromEnd?clip.Length:0;
         if(changed)CurrentAnimationChanged?.Invoke(name);
@@ -91,46 +163,18 @@ public class AnimationPlayer : AnimationMixer
         if((speed>0&&next>=clip.Length)||(speed<0&&next<=0))
         {
             if(clip.LoopMode==Animation.LoopModeEnum.Linear&&clip.Length>0)
-                next=(next%clip.Length+clip.Length)%clip.Length;
+                next=AnimationPose.PositiveModulo(next,clip.Length);
             else if(clip.LoopMode==Animation.LoopModeEnum.Pingpong&&clip.Length>0)
             {
                 double period=2d*clip.Length;
-                double phase=(next%period+period)%period;
+                double phase=AnimationPose.PositiveModulo(next,period);
                 if(phase>=clip.Length)_customSpeed=-_customSpeed;
                 next=phase>=clip.Length?period-phase:phase;
             }
             else {next=Math.Clamp(next,0,clip.Length);finished=true;}
         }
         _position=next;Apply(clip);
-        if(finished){_playing=false;AnimationFinished?.Invoke(_assigned);}
+        if(finished){_playing=false;NotifyFinished(_assigned);}
     }
-    private void Apply(Animation clip)
-    {
-        var root=GetNode<Node>(RootNode==""?".":RootNode);
-        if(_applied!=_assigned||_resolvedRoot!=root||_resolvedRevision!=Tree?.Revision)
-        {
-            _applied=_assigned;_resolvedRoot=root;_resolvedRevision=Tree?.Revision??-1;
-            _bindings.Clear();
-            foreach(var track in clip.Tracks)
-            {
-                var target=root.GetNode<Node>(track.Target==""?".":track.Target);
-                _bindings.Add((PropertyTweener.Access(target,track.Property).Item2,track));
-            }
-        }
-        foreach(var (set,track) in _bindings)
-        {
-            var keys=track.Keys;
-            if(keys.Length==0)continue;
-            int start=0,end=keys.Length-1;
-            while(start<end)
-            {
-                int mid=(start+end+1)/2;
-                if(keys[mid].Time<=_position)start=mid;else end=mid-1;
-            }
-            var a=keys[start];var b=keys[Math.Min(start+1,keys.Length-1)];
-            float t=track.Nearest||a.Time==b.Time?0:(float)Math.Clamp((_position-a.Time)/(b.Time-a.Time),0,1);
-            float x=a.X+(b.X-a.X)*t,y=a.Y+(b.Y-a.Y)*t;
-            set(track.Vector?new Vector2(x,y):x);
-        }
-    }
+    private void Apply(Animation clip)=>_pose.Apply(GetNode<Node>(RootNode.Length==0?".":RootNode),clip,_position);
 }
