@@ -32,6 +32,10 @@ public partial class UiTabThemeProbe:TabContainer
             case 20: Report("deselected");break;
             case 21: SetTabHidden(0,false);SetTabHidden(1,false);CurrentTab=1;TabsPosition=TabPosition.Bottom;break;
             case 23: Report("bottom");break;
+            case 24: OffsetRight=OffsetLeft+92;CurrentTab=0;break;
+            case 26: Report("overflow-left");break;
+            case 27: CurrentTab=1;break;
+            case 29: Report("overflow-right");break;
         }
         if(_frame==_exitOn)GetTree()?.Quit();
     }
@@ -46,6 +50,10 @@ public partial class UiTabThemeProbe:TabContainer
         t.SetStylebox("tab_unselected","TabContainer",Box(new(.25f,.25f,.25f),16,5,16,5));
         t.SetStylebox("tab_hovered","TabContainer",Box(new(.5f,.5f,.125f),19,5,19,5));
         t.SetStylebox("tab_disabled","TabContainer",Box(new(.125f,.125f,.25f),16,3,16,4));
+        using var arrow=Image.CreateEmpty(7,5,false,Image.Format.Rgba8);
+        arrow.Fill(new Color(.75f,.75f,.125f));
+        t.SetIcon("increment","TabContainer",ImageTexture.CreateFromImage(arrow));
+        t.SetIcon("decrement","TabContainer",ImageTexture.CreateFromImage(arrow));
         t.SetConstant("side_margin","TabContainer",margin);
         t.SetConstant("tab_separation","TabContainer",4);
         return t;

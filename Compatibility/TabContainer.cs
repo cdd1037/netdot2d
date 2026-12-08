@@ -5,14 +5,16 @@ public class TabContainer:Container
     private readonly Dictionary<Control,string> _titles=[];
     private readonly HashSet<Control> _disabled=[],_hidden=[];
     private Control? _current;
-    private int _hover=-1;
+    private int _hover=-1,_offset,_arrowHover;
+    private bool _revealSelection=true;
+    private float _lastHeaderWidth=-1;
     private bool _tabsVisible=true;
     private TabPosition _tabsPosition;
     public enum TabPosition { Top,Bottom,Max }
     public TabContainer()
     {
         FocusMode=FocusModeEnum.All;
-        MouseExited+=()=>{_hover=-1;QueueRedraw();};
+        MouseExited+=()=>{_hover=-1;_arrowHover=0;QueueRedraw();};
         FocusEntered+=QueueRedraw;FocusExited+=QueueRedraw;
     }
     internal Control[] Pages=>Children.OfType<Control>().ToArray();
@@ -81,6 +83,7 @@ public class TabContainer:Container
     {
         bool changed=_current!=page;
         _current=page;
+        _revealSelection=true;
         foreach(var p in Pages)p.Visible=p==page;
         InvalidateLayout();QueueRedraw();
         TabSelected?.Invoke(index);
@@ -97,7 +100,7 @@ public class TabContainer:Container
         for(int i=0;i<pages.Length;i++)pages[i].Visible=i==index;
         ClearHover();
     }
-    private void ClearHover(){_hover=-1;InvalidateLayout();QueueRedraw();}
+    private void ClearHover(){_hover=-1;_arrowHover=0;_revealSelection=true;InvalidateLayout();QueueRedraw();}
     private string State(Control page,int index)=>_disabled.Contains(page)?"tab_disabled":page==_current?
         "tab_selected":_hover==index?"tab_hovered":"tab_unselected";
     internal StyleBox? Body=>FindStyleBox("panel");
@@ -118,17 +121,22 @@ public class TabContainer:Container
         }
     }
     private static readonly string[] HeaderStates=["tab_selected","tab_unselected","tab_hovered","tab_disabled"];
-    private Rect2[] HeaderRectangles(Control[] pages)
+    private record struct HeaderLayout(Rect2[] Tabs,Rect2 Previous,Rect2 Next,bool HasPrevious,bool HasNext);
+    private HeaderLayout LayoutHeader(Control[] pages)
     {
-        var rectangles=new Rect2[pages.Length];float height=HeaderHeight;if(height<=0)return rectangles;
+        var rectangles=new Rect2[pages.Length];
+        float height=HeaderHeight;
+        if(height<=0)return new(rectangles,default,default,false,false);
         var font=FindThemeFont();int px=GetThemeFontSize("font_size");
         var background=HeaderBackground;
         float top=background?.GetMargin(Side.Top)??0;
         float y=HeaderTop(height)+top;
         height=MathF.Max(0,height-top-(background?.GetMargin(Side.Bottom)??0));
-        float x=(background?.GetMargin(Side.Left)??0)+GetThemeConstant("side_margin");
+        float left=(background?.GetMargin(Side.Left)??0)+GetThemeConstant("side_margin");
         float right=Size.X-(background?.GetMargin(Side.Right)??0);
+        float available=MathF.Max(0,right-left);
         int separation=GetThemeConstant("tab_separation");
+        var visible=new List<(int Index,float Width)>();
         for(int i=0;i<pages.Length;i++)
         {
             if(_hidden.Contains(pages[i]))continue;
@@ -138,10 +146,54 @@ public class TabContainer:Container
                 MathF.Max(FindStyleBox("tab_unselected")?.GetMinimumSize().X??20,
                     FindStyleBox("tab_hovered")?.GetMinimumSize().X??0);
             float width=MathF.Ceiling((font?.GetStringSize(title,fontSize:px).X??title.Length*8)+margin);
-            rectangles[i]=new(x,y,MathF.Max(0,MathF.Min(width,right-x)),height);
+            visible.Add((i,width));
+        }
+        if(visible.Count==0){_offset=0;return new(rectangles,default,default,false,false);}
+        bool overflow=visible.Count>1&&visible.Sum(tab=>tab.Width)+separation*(visible.Count-1)>available;
+        float previousWidth=FindThemeIcon("decrement")?.GetWidth()??14;
+        float nextWidth=FindThemeIcon("increment")?.GetWidth()??14;
+        float limit=overflow?MathF.Max(left,right-previousWidth-nextWidth):right;
+        if(_lastHeaderWidth!=available){_lastHeaderWidth=available;_revealSelection=true;}
+        _offset=overflow?Math.Clamp(_offset,0,visible.Count-1):0;
+        if(_revealSelection&&overflow)
+        {
+            int selected=visible.FindIndex(tab=>pages[tab.Index]==_current);
+            if(selected>=0)
+            {
+                if(selected<_offset)_offset=selected;
+                float width=(selected-_offset)*separation;
+                for(int i=_offset;i<=selected;i++)width+=visible[i].Width;
+                while(_offset<selected&&width>limit-left)width-=visible[_offset++].Width+separation;
+            }
+        }
+        _revealSelection=false;
+        float x=left;int drawn=_offset;
+        for(;drawn<visible.Count;drawn++)
+        {
+            var (index,width)=visible[drawn];
+            if(drawn>_offset&&x+width>limit)break;
+            rectangles[index]=new(x,y,MathF.Max(0,MathF.Min(width,limit-x)),height);
             x+=width+separation;
         }
-        return rectangles;
+        return overflow?new(rectangles,new(right-previousWidth-nextWidth,y,previousWidth,height),
+            new(right-nextWidth,y,nextWidth,height),_offset>0,drawn<visible.Count):
+            new(rectangles,default,default,false,false);
+    }
+
+    private void DrawArrow(Rect2 box,bool previous,bool enabled)
+    {
+        if(!box.HasArea())return;
+        string name=previous?"decrement":"increment";
+        var texture=(enabled&&_arrowHover==(previous?-1:1)?FindThemeIcon(name+"_highlight"):null)??FindThemeIcon(name);
+        var color=new Color(1,1,1,enabled?1:.5f);
+        if(texture is not null)
+        {
+            DrawTexture(texture,new(box.Position.X,box.Position.Y+MathF.Floor((box.Size.Y-texture.GetHeight())/2)),color);
+            return;
+        }
+        float x=box.Position.X+box.Size.X/2,y=box.Position.Y+box.Size.Y/2,d=previous?-1:1;
+        DrawLine(new(x-2*d,y-3),new(x+2*d,y),color,1);
+        DrawLine(new(x+2*d,y),new(x-2*d,y+3),color,1);
     }
     public override void _GuiInput(InputEvent input)
     {
@@ -149,10 +201,19 @@ public class TabContainer:Container
         var pages=Pages;if(pages.Length==0)return;
         if(input is InputEventMouse mouse)
         {
-            int index=Array.FindIndex(HeaderRectangles(pages),r=>r.HasPoint(mouse.Position));
-            if(_hover!=index){_hover=index;QueueRedraw();}
-            if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true}&&index>=0&&IsSelectable(pages[index]))
-            {AcceptEvent();SelectPage(pages[index],index);}
+            var header=LayoutHeader(pages);
+            int arrow=header.Previous.HasPoint(mouse.Position)?-1:header.Next.HasPoint(mouse.Position)?1:0;
+            int index=arrow==0?Array.FindIndex(header.Tabs,r=>r.HasPoint(mouse.Position)):-1;
+            if(_hover!=index||_arrowHover!=arrow){_hover=index;_arrowHover=arrow;QueueRedraw();}
+            if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true})
+            {
+                if(arrow!=0)
+                {
+                    if(arrow<0?header.HasPrevious:header.HasNext)_offset+=arrow;
+                    QueueRedraw();AcceptEvent();
+                }
+                else if(index>=0&&IsSelectable(pages[index])){AcceptEvent();SelectPage(pages[index],index);}
+            }
         }
         else if(input is InputEventKey{Pressed:true,Keycode:Key.Left or Key.Right} key)
         {
@@ -184,10 +245,10 @@ public class TabContainer:Container
         if(!TabsVisible)return;
         if(height>0&&HeaderBackground is {} bar)DrawStyleBox(bar,new(0,HeaderTop(height),Size.X,height));
         var font=FindThemeFont();int px=GetThemeFontSize("font_size");
-        var rectangles=HeaderRectangles(pages);
+        var header=LayoutHeader(pages);
         for(int i=0;i<pages.Length;i++)
         {
-            var r=rectangles[i];
+            var r=header.Tabs[i];
             if(!r.HasArea())continue;
             var state=State(pages[i],i);
             var style=FindStyleBox(state);
@@ -204,5 +265,7 @@ public class TabContainer:Container
             DrawString(font,new(r.Position.X+offset.X,r.Position.Y+offset.Y+Math.Max(0,(space.Y-font.GetHeight(px))/2)+font.GetAscent(px)),
                 title,width:space.X,fontSize:px,modulate:FindThemeColor(color)??GetThemeColor("font_color"));
         }
+        DrawArrow(header.Previous,true,header.HasPrevious);
+        DrawArrow(header.Next,false,header.HasNext);
     }
 }

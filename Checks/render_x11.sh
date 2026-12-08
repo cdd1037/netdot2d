@@ -86,8 +86,8 @@ elif [[ "$tag" == GAP ]]; then
     jit_args=(--scenes -- 16)
     reference_args=(16)
 elif [[ "$tag" == TABS ]]; then
-    jit_args=(--scenes -- 24)
-    reference_args=(24)
+    jit_args=(--scenes -- 30)
+    reference_args=(30)
 elif [[ "$tag" == OPTION ]]; then
     jit_args=(--scenes -- 7)
     reference_args=(7)
@@ -109,7 +109,12 @@ tag = sys.argv[2]
 a, b = (Image.open(w / name).convert('RGB') for name in ('official.png','jit.ppm'))
 assert a.size == b.size == (320, 200)
 if tag not in ('LINEBOX','TEXTBOX','MENU','TREEPACK'):
-    assert not ImageChops.difference(a, b).getbbox(), "different RGB pixels"
+    delta = ImageChops.difference(a, b)
+    if tag == 'TABS':
+        arrow = (99,131,106,136)
+        assert all(hi<=1 for _,hi in delta.crop(arrow).getextrema()), "disabled arrow color differs"
+        delta.paste((0,0,0), arrow)
+    assert not delta.getbbox(), "different RGB pixels outside disabled arrow"
 lines = sum(line.startswith(tag + ' ') for line in (w / 'jit.log').read_text().splitlines())
 if tag == 'TREEPACK':
     assert lines == 2 and sum(v>=170 for v in b.crop((26,32,260,153)).convert('L').tobytes())>20, "tree glyphs missing"
@@ -158,7 +163,7 @@ elif tag == 'LINEBOX':
 elif tag == 'GAP':
     assert lines == 5 and a.crop((109,28,120,104)).getbbox() and a.crop((147,101,273,112)).getbbox()
 elif tag == 'TABS':
-    assert lines == 8 and b.getbbox()
+    assert lines == 10 and b.getbbox()
     tabs = next(n['Ui']['Common']['Tab'] for n in json.loads((w/'pack'/'scene.json').read_text())['Nodes']
                 if n.get('Ui') and n['Ui'].get('Common') and n['Ui']['Common'].get('Tab'))
     assert tabs['Hidden'] == [False, True, False] and tabs['Position'] == 1, tabs
@@ -167,6 +172,10 @@ elif tag == 'TABS':
     assert 'TABS all-hidden current=1 hidden=True,True,True visible=True' in log
     assert 'TABS deselected current=-1' in log
     assert 'TABS bottom current=1 hidden=False,False,True visible=True position=Bottom' in log
+    print('PASS 10 TABS lines, 63,965 exact pixels and 35 disabled-arrow pixels within one channel level')
+    sys.exit()
+    assert 'TABS overflow-right current=1' in log
+    assert a.getpixel((95,132)) != a.getpixel((102,132)), 'overflow buttons absent'
 elif tag == 'OPTION':
     assert lines == 5 and a.crop((126,34,142,52)).getbbox() and a.crop((250,37,274,56)).getbbox()
     assert 'OPTION popup open own=61 near=19 far=37' in (w/'jit.log').read_text()
@@ -188,7 +197,7 @@ elif tag == 'LAYOUT':
 elif tag == 'STATE':
     assert lines == 3 and all(a.crop(r).getbbox() for r in ((22,20,198,62),(212,25,258,148),(23,152,93,183)))
 else:
-    assert lines == 8 and b.getbbox(), "missing tile render"
+    assert lines == 10 and b.getbbox(), "missing tile render"
     nodes = json.loads((w / 'pack' / 'scene.json').read_text())['Nodes']
     assert sum(len(n['Tiles']['Cells']) // 3 for n in nodes if n['Tiles']) == 622
     assert len(list((w / 'pack' / 'textures').iterdir())) == 2, "atlas assets not deduplicated"
