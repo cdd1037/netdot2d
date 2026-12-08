@@ -18,10 +18,20 @@ public partial class UiTabThemeProbe:TabContainer
         switch(++_frame)
         {
             case 2: Report("initial");break;
-            case 3: CurrentTab=1;break;
+            case 3: CurrentTab=1;TabsPosition=TabPosition.Top;break;
             case 5: Report("switch");break;
             case 6: Theme=Skin(7,4);break;
             case 8: Report("retheme");break;
+            case 9: SetTabHidden(0,true);SetTabHidden(2,true);break;
+            case 11: Report("all-hidden");break;
+            case 12: SetTabHidden(0,false);SetTabHidden(1,false);break;
+            case 14: Report("shown");break;
+            case 15: SetTabHidden(0,true);break;
+            case 17: Report("replacement");break;
+            case 18: SetTabHidden(1,true);break;
+            case 20: Report("deselected");break;
+            case 21: SetTabHidden(0,false);SetTabHidden(1,false);CurrentTab=1;TabsPosition=TabPosition.Bottom;break;
+            case 23: Report("bottom");break;
         }
         if(_frame==_exitOn)GetTree()?.Quit();
     }
@@ -30,7 +40,9 @@ public partial class UiTabThemeProbe:TabContainer
         var t=new Theme();
         t.SetStylebox("tabbar_background","TabContainer",Box(new(.125f,.125f,.125f),5,top,4,3));
         t.SetStylebox("panel","TabContainer",Box(new(.5f,.25f,.125f),4,2,4,3));
-        t.SetStylebox("tab_selected","TabContainer",Box(new(.25f,.5f,.75f),21,6,21,7));
+        var selected=Box(new(.25f,.5f,.75f),21,6,21,7);
+        selected.BorderWidthTop=3;selected.BorderColor=new(.75f,.125f,.125f);
+        t.SetStylebox("tab_selected","TabContainer",selected);
         t.SetStylebox("tab_unselected","TabContainer",Box(new(.25f,.25f,.25f),16,5,16,5));
         t.SetStylebox("tab_hovered","TabContainer",Box(new(.5f,.5f,.125f),19,5,19,5));
         t.SetStylebox("tab_disabled","TabContainer",Box(new(.125f,.125f,.25f),16,3,16,4));
@@ -45,7 +57,8 @@ public partial class UiTabThemeProbe:TabContainer
     };
     private void Report(string stage)
     {
+        if(CurrentTab<0){GD.Print($"TABS {stage} current=-1");return;}
         var page=GetCurrentTabControl()!;
-        GD.Print(FormattableString.Invariant($"TABS {stage} current={CurrentTab} rect={page.Position.X:0},{page.Position.Y:0}:{page.Size.X:0},{page.Size.Y:0}"));
+        GD.Print(FormattableString.Invariant($"TABS {stage} current={CurrentTab} hidden={IsTabHidden(0)},{IsTabHidden(1)},{IsTabHidden(2)} visible={page.Visible} position={TabsPosition} rect={page.Position.X:0},{page.Position.Y:0}:{page.Size.X:0},{page.Size.Y:0}"));
     }
 }

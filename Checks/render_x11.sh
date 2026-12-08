@@ -86,8 +86,8 @@ elif [[ "$tag" == GAP ]]; then
     jit_args=(--scenes -- 16)
     reference_args=(16)
 elif [[ "$tag" == TABS ]]; then
-    jit_args=(--scenes -- 9)
-    reference_args=(9)
+    jit_args=(--scenes -- 24)
+    reference_args=(24)
 elif [[ "$tag" == OPTION ]]; then
     jit_args=(--scenes -- 7)
     reference_args=(7)
@@ -158,7 +158,15 @@ elif tag == 'LINEBOX':
 elif tag == 'GAP':
     assert lines == 5 and a.crop((109,28,120,104)).getbbox() and a.crop((147,101,273,112)).getbbox()
 elif tag == 'TABS':
-    assert lines == 3 and b.getbbox()
+    assert lines == 8 and b.getbbox()
+    tabs = next(n['Ui']['Common']['Tab'] for n in json.loads((w/'pack'/'scene.json').read_text())['Nodes']
+                if n.get('Ui') and n['Ui'].get('Common') and n['Ui']['Common'].get('Tab'))
+    assert tabs['Hidden'] == [False, True, False] and tabs['Position'] == 1, tabs
+    log = (w/'jit.log').read_text()
+    assert 'TABS switch current=1 hidden=False,True,False visible=True' in log
+    assert 'TABS all-hidden current=1 hidden=True,True,True visible=True' in log
+    assert 'TABS deselected current=-1' in log
+    assert 'TABS bottom current=1 hidden=False,False,True visible=True position=Bottom' in log
 elif tag == 'OPTION':
     assert lines == 5 and a.crop((126,34,142,52)).getbbox() and a.crop((250,37,274,56)).getbbox()
     assert 'OPTION popup open own=61 near=19 far=37' in (w/'jit.log').read_text()
@@ -180,7 +188,7 @@ elif tag == 'LAYOUT':
 elif tag == 'STATE':
     assert lines == 3 and all(a.crop(r).getbbox() for r in ((22,20,198,62),(212,25,258,148),(23,152,93,183)))
 else:
-    assert lines == 7 and b.getbbox(), "missing tile render"
+    assert lines == 8 and b.getbbox(), "missing tile render"
     nodes = json.loads((w / 'pack' / 'scene.json').read_text())['Nodes']
     assert sum(len(n['Tiles']['Cells']) // 3 for n in nodes if n['Tiles']) == 622
     assert len(list((w / 'pack' / 'textures').iterdir())) == 2, "atlas assets not deduplicated"

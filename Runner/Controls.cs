@@ -125,7 +125,11 @@ internal sealed unsafe partial class PlayerHost
             tree.ColumnTitlesVisible=treeSpec.ColumnTitles;tree.SelectMode=(Tree.SelectModeEnum)treeSpec.SelectMode;
         }
         if(record.Tab is {} tab&&control is TabContainer tabs)
-        {tabs.TabsVisible=tab.Visible;tabs.UseHiddenTabsForMinSize=tab.HiddenForMinimum;}
+        {
+            if(tab.Position is <0 or >1)throw new InvalidDataException("invalid scene tab position");
+            tabs.TabsVisible=tab.Visible;tabs.UseHiddenTabsForMinSize=tab.HiddenForMinimum;
+            tabs.TabsPosition=(TabContainer.TabPosition)tab.Position;
+        }
         if(record.Range is {} range&&control is Godot.Range value)
         {
             value.MinValue=range.Min;value.MaxValue=range.Max;value.Step=range.Step;value.Page=range.Page;

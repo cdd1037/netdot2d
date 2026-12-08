@@ -77,7 +77,7 @@ public sealed record PressedConnection(int Target,string Method);
 public sealed record LineEditRecord(string Text,string Placeholder,bool Editable,bool SelectAll,int MaxLength,bool ContextMenu,bool Clear,int Alignment,bool KeepEditing);
 public sealed record SpinRecord(string Prefix,string Suffix,bool Editable,bool SelectAll,bool Update,double Arrow,int Alignment);
 public sealed record TreeRecord(int Columns,bool HideRoot,bool ColumnTitles,int SelectMode);
-public sealed record TabRecord(int Current,bool Visible,bool HiddenForMinimum,string[] Titles,bool[] Disabled);
+public sealed record TabRecord(int Current,bool Visible,bool HiddenForMinimum,string[] Titles,bool[] Disabled,bool[]? Hidden=null,int Position=0);
 public sealed record OptionRecord(int Selected,bool AllowReselect,bool Fit,OptionItem[] Items);
 public sealed record OptionItem(string Text,int Id,bool Disabled,bool Separator,string? Icon=null);
 

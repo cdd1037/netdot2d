@@ -424,7 +424,7 @@ public static partial class Layout2D
                     var margins=tabs.Body?.GetMinimumSize()??default;
                     var offset=tabs.Body?.GetOffset()??default;
                     var header=new Vector2(0,tabs.HeaderHeight);
-                    page.SetLayoutPosition(offset+header);
+                    page.SetLayoutPosition(offset+new Vector2(0,tabs.ContentTop));
                     page.SetLayoutSize(Max(Measure(page),tabs.Size-margins-header));
                     Walk(page,page.Size,true);
                 }

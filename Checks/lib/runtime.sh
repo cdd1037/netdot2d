@@ -49,8 +49,7 @@ check_compile_pack() {
 }
 
 check_build_gpu() {
-    "${CC:-cc}" -shared -fPIC -O2 -Wall -Wextra -Werror -I"$SDL_SRC/include" -L"$SDL_BUILD_AUDIO" \
-        "$check_root/Native/gpu.c" -lSDL3 -o "$1"
+    "$check_root/Tools/build-native-gpu.sh" "$1" "$SDL_BUILD_AUDIO"
 }
 
 check_build_audio() {

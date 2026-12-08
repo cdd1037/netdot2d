@@ -98,10 +98,15 @@ internal sealed unsafe partial class PlayerHost
         for(int i=0;i<records.Length;i++)
             if(records[i].Ui?.Common?.Tab is {} tab&&nodes[i] is TabContainer tabs)
             {
-                if(tab.Titles.Length!=tabs.GetTabCount()||tab.Disabled.Length!=tab.Titles.Length||tab.Current>=tab.Titles.Length)
+                if(tab.Titles.Length!=tabs.GetTabCount()||tab.Disabled.Length!=tab.Titles.Length||(tab.Hidden is {} hidden&&hidden.Length!=tab.Titles.Length)||tab.Current < -1||tab.Current>=tab.Titles.Length)
                     throw new InvalidDataException("invalid scene tabs");
-                for(int t=0;t<tab.Titles.Length;t++){tabs.SetTabTitle(t,tab.Titles[t]);tabs.SetTabDisabled(t,tab.Disabled[t]);}
-                if(tab.Current>=0)tabs.CurrentTab=tab.Current;
+                for(int t=0;t<tab.Titles.Length;t++)
+                {
+                    tabs.SetTabTitle(t,tab.Titles[t]);
+                    tabs.SetTabDisabled(t,tab.Disabled[t]);
+                    tabs.SetTabHidden(t,tab.Hidden?[t]??false);
+                }
+                if(tab.Titles.Length>0)tabs.CurrentTab=tab.Current;
             }
         for(int i=0;i<records.Length;i++)
             if(records[i].Pressed is {} connections)

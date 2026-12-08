@@ -3,10 +3,12 @@ namespace Godot;
 public class TabContainer:Container
 {
     private readonly Dictionary<Control,string> _titles=[];
-    private readonly HashSet<Control> _disabled=[];
+    private readonly HashSet<Control> _disabled=[],_hidden=[];
     private Control? _current;
     private int _hover=-1;
     private bool _tabsVisible=true;
+    private TabPosition _tabsPosition;
+    public enum TabPosition { Top,Bottom,Max }
     public TabContainer()
     {
         FocusMode=FocusModeEnum.All;
@@ -21,12 +23,24 @@ public class TabContainer:Container
         set
         {
             var pages=Pages;
+            if(value==-1&&!pages.Any(IsSelectable)){SelectPage(null,-1);return;}
             if(value<0||value>=pages.Length)return;
             SelectPage(pages[value],value);
         }
     }
     public bool TabsVisible
     {get=>_tabsVisible;set{if(_tabsVisible!=value){_tabsVisible=value;InvalidateLayout();QueueRedraw();}}}
+    public TabPosition TabsPosition
+    {
+        get=>_tabsPosition;
+        set
+        {
+            if(value is not (TabPosition.Top or TabPosition.Bottom)||value==_tabsPosition)return;
+            _tabsPosition=value;ClearHover();
+        }
+    }
+    private float HeaderTop(float height)=>TabsPosition==TabPosition.Bottom?Size.Y-height:0;
+    internal float ContentTop=>TabsPosition==TabPosition.Top?HeaderHeight:0;
     public bool UseHiddenTabsForMinSize {get;set;}
     public int GetTabCount()=>Pages.Length;
     public Control GetTabControl(int tab)=>Pages[tab];
@@ -39,8 +53,31 @@ public class TabContainer:Container
         QueueRedraw();
     }
     public bool IsTabDisabled(int tab)=>_disabled.Contains(Pages[tab]);
+    public bool IsTabHidden(int tab)=>_hidden.Contains(Pages[tab]);
+    public void SetTabHidden(int tab,bool hidden)
+    {
+        var pages=Pages;
+        var page=pages[tab];
+        if(!(hidden?_hidden.Add(page):_hidden.Remove(page)))return;
+        ClearHover();
+        if(page!=_current||!page.Visible||!IsInsideTree()||pages.Length<=1)return;
+        // Godot hides the changed page first, then prefers the next available page.
+        if(!SelectAvailable(pages,tab,1)&&!SelectAvailable(pages,tab,-1)&&!IsSelectable(page))
+            SelectPage(null,-1);
+    }
+    private bool SelectAvailable(Control[] pages,int from,int step)
+    {
+        for(int i=from+step;i>=0&&i<pages.Length;i+=step)
+        {
+            if(!IsSelectable(pages[i]))continue;
+            SelectPage(pages[i],i);
+            return true;
+        }
+        return false;
+    }
+    private bool IsSelectable(Control page)=>!_disabled.Contains(page)&&!_hidden.Contains(page);
     private string Title(Control page)=>_titles.GetValueOrDefault(page,page.Name);
-    private void SelectPage(Control page,int index)
+    private void SelectPage(Control? page,int index)
     {
         bool changed=_current!=page;
         _current=page;
@@ -54,6 +91,7 @@ public class TabContainer:Container
         var pages=Pages;
         foreach(var page in _titles.Keys.Where(page=>page.Parent!=this).ToArray())_titles.Remove(page);
         _disabled.RemoveWhere(page=>page.Parent!=this);
+        _hidden.RemoveWhere(page=>page.Parent!=this);
         int index=Array.IndexOf(pages,_current);
         if(index<0){_current=pages.Length>0?pages[0]:null;index=pages.Length>0?0:-1;}
         for(int i=0;i<pages.Length;i++)pages[i].Visible=i==index;
@@ -68,14 +106,15 @@ public class TabContainer:Container
     {
         get
         {
-            if(!TabsVisible||GetTabCount()==0)return 0;
-            int px=GetThemeFontSize("font_size");
             var pages=Pages;
-            float text=pages.Any(page=>Title(page).Length>0)?FindThemeFont()?.GetHeight(px)??px:0;
+            if(!TabsVisible||pages.Length==0)return 0;
+            float bar=HeaderBackground?.GetMinimumSize().Y??0;
+            if(pages.All(_hidden.Contains))return MathF.Ceiling(bar);
+            int px=GetThemeFontSize("font_size");
+            float text=pages.Any(page=>!_hidden.Contains(page)&&Title(page).Length>0)?FindThemeFont()?.GetHeight(px)??px:0;
             float margins=0;
             foreach(string state in HeaderStates)margins=Math.Max(margins,FindStyleBox(state)?.GetMinimumSize().Y??8);
-            var bar=HeaderBackground?.GetMinimumSize()??default;
-            return MathF.Ceiling(text+margins+bar.Y);
+            return MathF.Ceiling(text+margins+bar);
         }
     }
     private static readonly string[] HeaderStates=["tab_selected","tab_unselected","tab_hovered","tab_disabled"];
@@ -84,13 +123,15 @@ public class TabContainer:Container
         var rectangles=new Rect2[pages.Length];float height=HeaderHeight;if(height<=0)return rectangles;
         var font=FindThemeFont();int px=GetThemeFontSize("font_size");
         var background=HeaderBackground;
-        float y=background?.GetMargin(Side.Top)??0;
-        height=MathF.Max(0,height-y-(background?.GetMargin(Side.Bottom)??0));
+        float top=background?.GetMargin(Side.Top)??0;
+        float y=HeaderTop(height)+top;
+        height=MathF.Max(0,height-top-(background?.GetMargin(Side.Bottom)??0));
         float x=(background?.GetMargin(Side.Left)??0)+GetThemeConstant("side_margin");
         float right=Size.X-(background?.GetMargin(Side.Right)??0);
         int separation=GetThemeConstant("tab_separation");
         for(int i=0;i<pages.Length;i++)
         {
+            if(_hidden.Contains(pages[i]))continue;
             string title=Title(pages[i]);
             float margin=pages[i]==_current||_disabled.Contains(pages[i])?
                 FindStyleBox(State(pages[i],i))?.GetMinimumSize().X??20:
@@ -110,25 +151,38 @@ public class TabContainer:Container
         {
             int index=Array.FindIndex(HeaderRectangles(pages),r=>r.HasPoint(mouse.Position));
             if(_hover!=index){_hover=index;QueueRedraw();}
-            if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true}&&index>=0&&!_disabled.Contains(pages[index]))
+            if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true}&&index>=0&&IsSelectable(pages[index]))
             {AcceptEvent();SelectPage(pages[index],index);}
         }
         else if(input is InputEventKey{Pressed:true,Keycode:Key.Left or Key.Right} key)
         {
             int step=key.Keycode==Key.Left?-1:1;
-            for(int i=CurrentTab+step;i>=0&&i<pages.Length;i+=step)
-                if(!_disabled.Contains(pages[i])){AcceptEvent();SelectPage(pages[i],i);break;}
+            if(SelectAvailable(pages,CurrentTab,step))AcceptEvent();
         }
     }
+    private void DrawTabStyle(StyleBox style,Rect2 bounds)
+    {
+        if(TabsPosition==TabPosition.Top){DrawStyleBox(style,bounds);return;}
+        float expansion=style switch
+        {
+            StyleBoxFlat flat=>flat.ExpandMarginTop+flat.ExpandMarginBottom,
+            StyleBoxTexture texture=>texture.ExpandMarginTop+texture.ExpandMarginBottom,
+            _=>0
+        };
+        DrawSetTransform(new(0,2*bounds.Position.Y+bounds.Size.Y+expansion),scale:new Vector2(1,-1));
+        try{DrawStyleBox(style,bounds);}
+        finally{DrawSetTransform(Vector2.Zero);}
+    }
+
     internal override void DrawBuiltIn()
     {
         var pages=Pages;
         float height=HeaderHeight;
-        var body=new Rect2(0,height,Size.X,Math.Max(0,Size.Y-height));
+        var body=new Rect2(0,TabsPosition==TabPosition.Top?height:0,Size.X,Math.Max(0,Size.Y-height));
         if(Body is {} styleBody)DrawStyleBox(styleBody,body);
         else DrawRect(body,new Color(.14f,.14f,.17f));
         if(!TabsVisible)return;
-        if(height>0&&HeaderBackground is {} bar)DrawStyleBox(bar,new(0,0,Size.X,height));
+        if(height>0&&HeaderBackground is {} bar)DrawStyleBox(bar,new(0,HeaderTop(height),Size.X,height));
         var font=FindThemeFont();int px=GetThemeFontSize("font_size");
         var rectangles=HeaderRectangles(pages);
         for(int i=0;i<pages.Length;i++)
@@ -137,7 +191,7 @@ public class TabContainer:Container
             if(!r.HasArea())continue;
             var state=State(pages[i],i);
             var style=FindStyleBox(state);
-            if(style is not null)DrawStyleBox(style,r);
+            if(style is not null)DrawTabStyle(style,r);
             else DrawRect(r,pages[i]==_current?new Color(.28f,.35f,.44f):new Color(.2f,.22f,.26f));
             if(pages[i]==_current&&HasFocus()&&FindStyleBox("tab_focus") is {} focus)DrawStyleBox(focus,r);
             string title=Title(pages[i]);

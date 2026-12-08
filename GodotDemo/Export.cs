@@ -611,7 +611,9 @@ public partial class Export : Node
         (c is TextureRect&&key is "texture" or "expand_mode" or "stretch_mode" or "flip_h" or "flip_v") ||
         key is "theme" or "theme_type_variation" or "tooltip_text" or "mouse_default_cursor_shape" || IsThemeOverride(key) ||
         (c is LineEdit&&key is "text" or "placeholder_text" or "editable" or "select_all_on_focus" or "max_length" or "context_menu_enabled" or "clear_button_enabled" or "alignment" or "keep_editing_on_text_submit") ||
-        (c is TabContainer&&key is "current_tab" or "tabs_visible" or "use_hidden_tabs_for_min_size") ||
+        (c is TabContainer&&(key is "current_tab" or "tabs_visible" or "tabs_position" or "use_hidden_tabs_for_min_size"||
+            key.Split('/',2) is [var tabKey,"title" or "hidden" or "disabled"]&&
+            tabKey.StartsWith("tab_",StringComparison.Ordinal)&&int.TryParse(tabKey.AsSpan(4),out int tabIndex)&&tabIndex>=0)) ||
         (c is Tree&&key is "columns" or "hide_root" or "column_titles_visible" or "select_mode") ||
         (c is HFlowContainer&&key=="alignment") ||
         (c is SpinBox&&key is "prefix" or "suffix" or "editable" or "select_all_on_focus" or "update_on_text_changed" or "custom_arrow_step" or "alignment") ||
@@ -819,7 +821,8 @@ public partial class Export : Node
             case TabContainer tabs:
                 common=new(Tab:new(tabs.CurrentTab,tabs.TabsVisible,tabs.UseHiddenTabsForMinSize,
                     Enumerable.Range(0,tabs.GetTabCount()).Select(tabs.GetTabTitle).ToArray(),
-                    Enumerable.Range(0,tabs.GetTabCount()).Select(tabs.IsTabDisabled).ToArray()));break;
+                    Enumerable.Range(0,tabs.GetTabCount()).Select(tabs.IsTabDisabled).ToArray(),
+                    Enumerable.Range(0,tabs.GetTabCount()).Select(tabs.IsTabHidden).ToArray(),(int)tabs.TabsPosition));break;
             case HFlowContainer flow:
                 common=new(FlowAlignment:(int)flow.Alignment);break;
             case SpinBox spin:

@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Verify managed decoder without SDL/GPU against the official headless Godot decoder.
+# Compare libpng PNG loading and saving against official Godot.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
 work=$(mktemp -d)
 echo "PNG formats evidence: $work"
 mkdir -p "$work"/{official,slim,png}
+source "$here/Checks/lib/runtime.sh"
+check_build_gpu "$work/libnetdot2d_gpu.so"
+check_runtime_path "$work"
+export XDG_DATA_HOME="$work/user-data"
 python3 - "$work/png" <<'PY'
 from pathlib import Path
 import struct
@@ -110,14 +114,54 @@ using System.Security.Cryptography;
 
 public static class Probe
 {
+    private static void CheckEncoding(string dir,bool compat)
+    {
+        foreach(var (format,channels) in new[]{
+            (Image.Format.L8,1),(Image.Format.La8,2),(Image.Format.Rgb8,3),(Image.Format.Rgba8,4)})
+        {
+            byte[] samples=Enumerable.Range(0,6*channels).Select(i=>(byte)(i*53)).ToArray();
+            using var source=Image.CreateFromData(3,2,false,format,samples);
+            byte[] bytes=source.SavePngToBuffer();
+            using var result=new Image();
+            using var fromFile=new Image();
+            string path="user://截图-"+format+".png";
+            Directory.CreateDirectory(Path.GetDirectoryName(ProjectSettings.GlobalizePath(path))!);
+            if(source.SavePng(path)!=Error.Ok||result.LoadPngFromBuffer(bytes)!=Error.Ok||
+               fromFile.Load(path)!=Error.Ok||!result.GetData().SequenceEqual(fromFile.GetData()))
+                throw new Exception("PNG file/buffer save failed: "+format);
+            if(result.GetFormat()!=format||fromFile.GetFormat()!=format||result.GetWidth()!=3||result.GetHeight()!=2||
+               !samples.SequenceEqual(result.GetData())||!source.GetData().SequenceEqual(samples))
+                throw new Exception("PNG save changed source, pixels, or dimensions: "+format);
+            string peer=Path.Combine(dir,"encoded-"+format+".png");
+            if(compat) File.WriteAllBytes(peer,bytes);
+            else
+            {
+                using var runtimeOutput=new Image();
+                if(runtimeOutput.Load(peer)!=Error.Ok)
+                    throw new Exception("Godot could not read the runtime PNG: "+format);
+                if(runtimeOutput.GetFormat()!=format||!runtimeOutput.GetData().SequenceEqual(samples))
+                    throw new Exception("Runtime PNG differs when decoded by Godot: "+format);
+            }
+            Console.WriteLine("PNG_ENCODE "+format+" round-tripped file and buffer");
+        }
+        using var empty=new Image();
+        if(empty.SavePngToBuffer().Length!=0||empty.SavePng(Path.Combine(dir,"empty.png"))==Error.Ok)
+            throw new Exception("Empty PNG should not be saved");
+        using var sample=Image.CreateEmpty(1,1,false,Image.Format.Rgba8);
+        if(sample.SavePng(Path.Combine(dir,"missing-directory","bad.png"))==Error.Ok||
+           compat&&sample.SavePng("res://not-writable.png")!=Error.FileNoPermission)
+            throw new Exception("Invalid save destination accepted");
+        Console.WriteLine("PNG_ENCODE invalid writes rejected");
+    }
     public static void Run(string dir,bool negative)
     {
+        CheckEncoding(dir,negative);
         static string Digest(byte[] b)=>Convert.ToHexString(SHA256.HashData(b));
         using var img=new Image();
         foreach(string path in Directory.GetFiles(dir,"*.png").Order(StringComparer.Ordinal))
         {
             string name=Path.GetFileNameWithoutExtension(path);
-            if(name.StartsWith("bad-",StringComparison.Ordinal))continue;
+            if(name.StartsWith("bad-",StringComparison.Ordinal)||name.StartsWith("encoded-",StringComparison.Ordinal))continue;
             if(img.Load(path)!=Error.Ok)throw new InvalidDataException("Cannot load "+name);
             byte[] raw=img.GetData();
             string expected=Path.ChangeExtension(path,".expected");
@@ -190,6 +234,7 @@ cat > "$work/slim/Check.csproj" <<XML
 XML
 cat > "$work/slim/Program.cs" <<'CS'
 using Godot;
+ProjectSettings.ConfigurePaths(args[0],null);
 Probe.Run(args[0],true);
 using var image=Image.CreateFromData(1,1,false,Image.Format.La8,[42,17]);
 using var texture=ImageTexture.CreateFromImage(image);
@@ -200,6 +245,11 @@ dotnet build "$work/official/Check.csproj" -p:UseSharedCompilation=false >"$work
 dotnet run --project "$work/slim/Check.csproj" --artifacts-path "$work/slim-out" -p:UseSharedCompilation=false -- "$work/png" >"$work/slim.log"
 timeout 30 "$GODOT" --headless --path "$work/official" --editor --import >"$work/import.log" 2>&1
 timeout 30 "$GODOT" --headless --path "$work/official" res://Check.tscn -- "$work/png" >"$work/official.log" 2>&1
+grep '^PNG_ENCODE ' "$work/official.log" >"$work/official.encode"
+grep '^PNG_ENCODE ' "$work/slim.log" >"$work/slim.encode"
+test "$(wc -l < "$work/slim.encode")" -eq 5
+diff -u "$work/official.encode" "$work/slim.encode"
+cat "$work/slim.encode"
 grep '^PNG_FORMAT ' "$work/official.log" >"$work/official.trace"
 grep '^PNG_FORMAT ' "$work/slim.log" >"$work/slim.trace"
 test "$(wc -l < "$work/slim.trace")" -eq 13

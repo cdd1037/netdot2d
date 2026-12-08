@@ -30,6 +30,7 @@ fi
 mkdir -p "$w"
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
 : "${SDL_SRC:?SDL3 3.4.16 headers}"
+: "${LIBPNG_SRC:?Path to extracted libpng source (see README.md)}"
 GODOT="$(realpath "$GODOT")"
 if [[ "$mode" == aot || "$out" != "$w/run" ]]; then
     if [[ -e "$out" ]] && [[ -n "$(ls -A "$out")" ]]; then echo "Output must be empty: $out" >&2; exit 2; fi
@@ -38,11 +39,11 @@ echo "Build workspace: $w"
 mkdir -p "$out/pack"
 for dir in GodotDemo Contract; do python3 "$here/Tools/sync.py" "$here/$dir" "$w/$dir"; done
 project="$w/GodotDemo"
-flags=(); libs=(gpu); text=0
+flags=(); audio=0; text=0
 case "$profile" in
   full)
     scene=Mainline; : "${SDL_BUILD_AUDIO:?Build SDL with NETDOT2D_AUDIO=ON}"
-    sdl="$SDL_BUILD_AUDIO"; flags=(-p:NetDot2DAudio=true -p:NetDot2DText=true); libs+=(audio); text=1 ;;
+    sdl="$SDL_BUILD_AUDIO"; flags=(-p:NetDot2DAudio=true -p:NetDot2DText=true); audio=1; text=1 ;;
   silent)
     scene=TextMain; : "${SDL_BUILD_SILENT:?Build SDL with NETDOT2D_AUDIO=OFF}"
     sdl="$SDL_BUILD_SILENT"; flags=(-p:NetDot2DText=true); text=1 ;;
@@ -56,16 +57,18 @@ pack="$(mktemp -d "$w/scan.XXXXXX")"
 "$GODOT" --headless --path "$project" res://Export.tscn -- "res://$scene.tscn" "$pack"
 python3 "$here/Tools/compile.py" "$pack"
 python3 "$here/Tools/sync.py" "$pack" "$w/pack"
-for n in "${libs[@]}"; do
+"$here/Tools/build-native-gpu.sh" "$out/libnetdot2d_gpu.so" "$sdl"
+if ((audio)); then
     "${CC:-cc}" -shared -fPIC -O2 -Wl,-rpath,'$ORIGIN' -I"$SDL_SRC/include" -L"$sdl" \
-        "$here/Native/$n.c" -lSDL3 -o "$out/libnetdot2d_$n.so"
-done
+        "$here/Native/audio.c" -lSDL3 -o "$out/libnetdot2d_audio.so"
+fi
 if ((text)); then
     read -ra cf <<< "${NETDOT2D_TEXT_CFLAGS:-$(pkg-config --cflags freetype2 harfbuzz)}"
     read -ra ll <<< "${NETDOT2D_TEXT_LIBS:-$(pkg-config --libs freetype2 harfbuzz)}"
     "${CC:-cc}" -shared -fPIC -O2 "${cf[@]}" "$here/Native/text.c" "${ll[@]}" -o "$out/libnetdot2d_text.so"
 fi
 cp -L "$sdl/libSDL3.so.0" "$out/"; strip --strip-unneeded "$out/"*.so*
+cp "$LIBPNG_SRC/LICENSE" "$out/libpng-LICENSE.txt"
 if [[ "$mode" == jit ]]; then
     dotnet build "$here/Runner" -c Release --artifacts-path "$w/build" \
      -p:NetDot2DPack="$w/pack" "${flags[@]}" -m:1 -p:UseSharedCompilation=false
