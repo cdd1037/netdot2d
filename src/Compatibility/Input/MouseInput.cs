@@ -122,7 +122,7 @@ public class Viewport:Node
     internal void EmitSizeChanged()=>SizeChanged?.Invoke();
     public Rect2 GetVisibleRect()=>new(Vector2.Zero,this switch
     {
-        Window {UsesNativeSurface:true} native=>new Vector2(native.Size.X,native.Size.Y),
+        Window {UsesNativeSurface:true} native=>native.NativeCanvasSize??(Vector2)native.Size,
         SubViewport offscreen=>new Vector2(offscreen.Size.X,offscreen.Size.Y),
         _=>Tree?.ViewportSize??default
     });

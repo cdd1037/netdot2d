@@ -57,7 +57,7 @@ NetDot2D 分别登记普通更新与固定步更新。节点进出树、回调�
 
 嵌入窗口支持 `Theme` 和 `ThemeTypeVariation`，可回退到父级及项目主题。使用 Godot 的 `embedded_border`／`embedded_unfocused_border`、标题高度／字体／颜色／描边，以及 `close`、`close_pressed` 图标和偏移。主题和变体可在运行时修改；没有明确配置时保留简洁外观。标题字体使用文本构建。无边框时隐藏装饰，不影响客户区。
 
-项目设置 `display/window/subwindows/embed_subwindows=false` 时，普通 `Window` 在桌面以独立 SDL 子窗打开；默认仍使用嵌入窗口。可同时打开多个 UI 子窗，也可在原生 UI 子窗下打开另一个原生 UI 子窗，每窗有独立交换链、尺寸和焦点，SDL 事件按窗口 ID 分发；所有窗口共享 Vulkan 设备和资源。客户区继续使用 `Theme`，原生边框由系统绘制。关闭子窗发出自己的 `CloseRequested`，游戏可以隐藏或释放该窗，不会退出主循环。首版仅支持 Control 子树，不支持独立地图／相机或跨窗拖放。嵌套窗口以最近的原生父窗为 SDL owner，父窗隐藏时暂时隐藏其子窗。原生子窗内嵌套 SubViewport 暂未支持。离屏截图仍只包含主窗口。
+项目设置 `display/window/subwindows/embed_subwindows=false` 时，普通 `Window` 在桌面以独立 SDL 子窗打开；默认仍使用嵌入窗口。可同时打开多个 UI 子窗，也可在原生 UI 子窗下打开另一个原生 UI 子窗，每窗有独立交换链、尺寸和焦点，SDL 事件按窗口 ID 分发；所有窗口共享 Vulkan 设备和资源。原生 `Window.Size` 仍是系统窗口单位；启用 `CanvasItems` 缩放后，控件锚点、弹窗边界和命中检测统一使用子窗的逻辑画布尺寸。客户区继续使用 `Theme`，原生边框由系统绘制。关闭子窗发出自己的 `CloseRequested`，游戏可以隐藏或释放该窗，不会退出主循环。首版仅支持 Control 子树，不支持独立地图／相机或跨窗拖放。嵌套窗口以最近的原生父窗为 SDL owner，父窗隐藏时暂时隐藏其子窗。原生子窗内嵌套 SubViewport 暂未支持。离屏截图仍只包含主窗口。
 
 ### 绘制与上屏
 

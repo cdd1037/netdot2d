@@ -118,6 +118,7 @@ internal sealed unsafe partial class PlayerHost
         if((child.Width!=w||child.Height!=h)&&Gpu.s2_resize(child.Handle,w,h)==0)throw Gpu.Fail("resize child");
         child.Width=w;child.Height=h;child.PointsX=pointsX;child.PointsY=pointsY;
         child.Pixels=WindowPixels.Measure(w,h,pointsX,pointsY);child.Surface=next;
+        node.NativeCanvasSize=next.LogicalSize;
         SetStretch(node,next,child.Pixels);
         Control.InvalidateLayout();
         node.EmitSizeChanged();
@@ -131,7 +132,7 @@ internal sealed unsafe partial class PlayerHost
         _tree?.SetNativeModal(window,false);
         if(_keyboardChild==child)_keyboardChild=null;
         if(_pointerChild==child){_pointerChild=null;ClearHover();}
-        window.FocusOwner=null;window.HoveredControl=null;
+        window.FocusOwner=null;window.HoveredControl=null;window.NativeCanvasSize=null;
         if(child.ResizeForContentScale is {} resize)window.ContentScaleChanged-=resize;
         window.NativeRaiseRequested=null;window.NativeVisibilityChanged=null;window.NativeBorderChanged=null;
         if(child.Handle!=0)

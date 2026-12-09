@@ -154,7 +154,12 @@ public partial class Control:CanvasItem
     public float Stretch {get;set;}=1;
     public float SizeFlagsStretchRatio {get=>Stretch;set{if(float.IsFinite(value)&&value>0){Stretch=value;InvalidateLayout();}}}
     private Vector2 _position,_size;
-    private Vector2 AnchorSpace=>Parent is Control c?c.Size:Tree?.ViewportSize??default;
+    private Vector2 AnchorSpace=>Parent switch
+    {
+        Control control=>control.Size,
+        Window {ManagedEmbedded:true} window=>window.Size,
+        _=>GetViewportRect().Size
+    };
     public Vector2 Position
     {
         get=>_position;

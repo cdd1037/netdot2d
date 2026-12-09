@@ -46,6 +46,39 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS window points, fractional DPI, stationary cursor and odd letterbox edges");
     }
 
+    private static void NativeChildCanvasLayout()
+    {
+        using var scene=new SceneTree(_=>null);
+        scene.ViewportSize=new(1000,760);
+        var native=new Window{ForceNative=true,Size=new(825,855),
+            ContentScaleMode=Window.ContentScaleModeEnum.CanvasItems,ContentScaleSize=new(550,570)};
+        var full=new Control();var close=new Button{CustomMinimumSize=new(38,24)};
+        var popup=new PopupPanel();var dialog=new AcceptDialog();
+        native.AddChild(full);native.AddChild(close);native.AddChild(popup);native.AddChild(dialog);
+        scene.Start(native);
+        native.NativeCanvasSize=CanvasSurface.Fit(new(false),550,570,825,855).LogicalSize;
+        full.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        close.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight);
+        Near(full.Size,new(550,570),"immediate native canvas anchor");
+        Near(close.Position,new(512,0),"immediate top-right position");
+        Layout2D.Arrange(scene.Root,scene.ViewportSize);
+        Near(full.Size,new(550,570),"scaled native canvas layout");
+        Near(close.Position,new(512,0),"top-right remains inside scaled window");
+        Check(native.Size==new Vector2I(825,855)&&!native.GetVisibleRect().HasPoint(new(550,0)),
+            "physical window size remains distinct from viewport hit bounds");
+        popup.Popup(new(543,563,80,40));
+        Check(popup.Position==new Vector2I(470,530),"native popup clamps in its host canvas");
+        popup.Hide();
+        dialog.PopupCentered(new(220,100));
+        Check(dialog.Position==new Vector2I(165,221),"native dialog centers in its host canvas");
+        dialog.Hide();
+        native.NativeCanvasSize=new(600,450);
+        Layout2D.Arrange(scene.Root,scene.ViewportSize);
+        Near(full.Size,new(600,450),"native canvas uses recomputed logical extent, not preferred scale size");
+        Near(close.Position,new(562,0),"top-right follows recomputed logical extent");
+        Console.WriteLine("PASS native child anchors, hit bounds and popup layout use logical canvas dimensions");
+    }
+
     private static void InputEdges(ActionState state)
     {
         Input.UseState(state);

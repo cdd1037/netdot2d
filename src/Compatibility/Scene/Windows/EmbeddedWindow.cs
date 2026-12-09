@@ -58,8 +58,16 @@ public partial class Window
     public virtual void PopupCentered(Vector2I minSize=default)
     {
         if(minSize!=default)Size=minSize;
-        var host=Tree?.ViewportSize??default;
-        Position=new(((int)host.X-Size.X)/2,((int)host.Y-Size.Y)/2);
+        if(UsesNativeSurface&&Parent?.GetWindow()?.Backend is {} owner)
+        {
+            var screen=owner.UsableRect(owner.Screen);
+            Position=screen.Position+(screen.Size-Size)/2;
+        }
+        else
+        {
+            var host=Parent?.GetViewport()?.GetVisibleRect().Size??default;
+            Position=((Vector2I)host-Size)/2;
+        }
         Show();Raise();
     }
     public void Raise()

@@ -205,6 +205,8 @@ public partial class Window:Viewport
     }
 
     internal bool UsesNativeSurface {get;set;}
+    // Set by the surface host; Size continues to describe native window points.
+    internal Vector2? NativeCanvasSize {get;set;}
     internal Action<bool>? NativeVisibilityChanged {get;set;}
     internal Action<bool>? NativeBorderChanged {get;set;}
     internal Action? NativeRaiseRequested {get;set;}

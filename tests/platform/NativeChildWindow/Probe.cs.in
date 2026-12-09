@@ -27,6 +27,19 @@ public partial class NativeWindowProbe:Control
         GetNode<Button>("MainButton").Pressed+=()=>{GD.Print("MULTI main click");child.Show();};
         var button=child.GetNode<Button>("ToolButton");
         button.Pressed+=()=>GD.Print("MULTI tool click");
+        var titleButton=new Button {Name="RightAnchor",Visible=false,CustomMinimumSize=new(26,22)};
+        titleButton.AddThemeStyleboxOverride("normal",new StyleBoxFlat {BgColor=new(0,0,1)});
+        titleButton.Pressed+=()=>GD.Print("MULTI right-anchored click");
+        child.AddChild(titleButton);
+        titleButton.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight);
+        child.WindowInput+=input=>
+        {
+            if(input is not InputEventKey {Pressed:true,Keycode:Key.F8})return;
+            child.ContentScaleSize=new(180,120);
+            child.ContentScaleMode=Window.ContentScaleModeEnum.CanvasItems;
+            titleButton.Visible=true;
+            GD.Print($"MULTI scaled view={child.GetVisibleRect().Size.X}x{child.GetVisibleRect().Size.Y}");
+        };
         second.GetNode<Button>("OtherButton").Pressed+=()=>GD.Print("MULTI other click");
         child.CloseRequested+=()=>{child.Hide();GD.Print("MULTI tool close");};
         second.CloseRequested+=()=>{second.Free();GD.Print("MULTI other close");};

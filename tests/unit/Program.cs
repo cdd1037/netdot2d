@@ -34,6 +34,7 @@ internal static partial class UnitChecks
         ScriptGeometry();
         AtlasRegions();
         WindowNotifications();
+        NativeChildCanvasLayout();
         WidgetsAndLayout();
         ShaderParameters();
         RichTextAndAdvancedWidgets(state);

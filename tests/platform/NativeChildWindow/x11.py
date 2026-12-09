@@ -114,6 +114,11 @@ with log.open("w") as out:
         wait(lambda: trace("popup show=True"))
         key(0xFF1B)
         wait(lambda: trace("popup show=False"))
+        key(0xFFC5)  # F8: keep the native client at 220x140 but use a logical 180x120 canvas.
+        wait(lambda: trace("scaled view=180x120"))
+        wait(lambda: pixel(tool, 204, 10) == 0x0000FF)
+        click(tool,204,10)
+        wait(lambda: trace("right-anchored click"))
         click(other)
         wait(lambda: trace("other click"))
         assert not trace("main click"), log.read_text()
@@ -126,7 +131,7 @@ with log.open("w") as out:
         close(parent)
         assert process.wait(timeout=8) == 0, log.read_text()
         assert trace("main close"), log.read_text()
-        print("PASS native sibling colors, nested ownership, scoped popup and input, resize, hide/resume and parent close")
+        print("PASS native sibling colors, nested ownership, scoped popup and input, scaled layout and hit-test, resize, hide/resume and parent close")
     finally:
         if process.poll() is None:
             process.kill()

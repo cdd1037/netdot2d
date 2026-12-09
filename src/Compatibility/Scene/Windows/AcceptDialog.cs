@@ -71,7 +71,7 @@ public class AcceptDialog:Window
         if(GetTree() is not {} tree)throw new InvalidOperationException("dialog must enter the scene tree before showing");
         if(!_visible)
         {
-            _restoreFocus=tree.Root.GuiGetFocusOwner();
+            _restoreFocus=GetViewport()?.GuiGetFocusOwner();
             _visible=true;RefreshContentVisibility();tree.PushDialog(this);
             Layout2D.Arrange(tree.Root,tree.ViewportSize);
             if(_ok.Visible)_ok.GrabFocus();else _buttons.Children.OfType<Button>().FirstOrDefault(b=>b.Visible)?.GrabFocus();
@@ -83,7 +83,7 @@ public class AcceptDialog:Window
     private void HideCore(bool restore)
     {
         if(!_visible)return;
-        var tree=GetTree();var focus=tree?.Root.GuiGetFocusOwner();
+        var tree=GetTree();var focus=GetViewport()?.GuiGetFocusOwner();
         tree?.ActivePopup?.ClosePopup(false);
         _visible=false;RefreshContentVisibility();tree?.RemoveDialog(this);
         RestoreModalFocus(focus,ref _restoreFocus,restore);

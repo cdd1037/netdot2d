@@ -16,7 +16,7 @@ public static partial class Layout2D
     {
         if(node is PopupPanel popup)
         {
-            popup.ArrangeEmbedded(popup.GetTree()?.ViewportSize??space,Measure,(control,at,size)=>
+            popup.ArrangeEmbedded(popup.GetViewport()?.GetVisibleRect().Size??space,Measure,(control,at,size)=>
             {
                 control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true);
             });
@@ -24,7 +24,7 @@ public static partial class Layout2D
         }
         if(node is AcceptDialog dialog)
         {
-            dialog.ArrangeEmbedded(dialog.GetTree()?.ViewportSize??space,Measure,(control,at,size)=>
+            dialog.ArrangeEmbedded(dialog.GetViewport()?.GetVisibleRect().Size??space,Measure,(control,at,size)=>
             {
                 control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true);
             });
@@ -38,7 +38,7 @@ public static partial class Layout2D
         }
         if(node is Window {UsesNativeSurface:true} native)
         {
-            Vector2 dimensions=new(native.Size.X,native.Size.Y);
+            Vector2 dimensions=native.GetVisibleRect().Size;
             if(native.Visible)foreach(var child in native.GetChildren())Walk(child,dimensions,false);
             return;
         }
