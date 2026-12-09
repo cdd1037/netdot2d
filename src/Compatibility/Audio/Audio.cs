@@ -111,6 +111,10 @@ public interface IAudioHost
 {
     void Play(AudioStreamPlayer node,AudioStream stream,float position,int generation);
     void Stop(AudioStreamPlayer node);
+    void PlayGenerator(AudioStreamPlayer node,AudioStreamGeneratorPlayback playback,int generation)
+        =>throw new NotSupportedException("generated audio unavailable");
+    double GetTimeSinceLastMix()=>0;
+    double GetOutputLatency()=>0;
     bool PlaySubvoice(AudioStreamPlayer node,AudioStream stream,float position,int generation,int limit,string bus,float gain,float pitch)
         =>throw new NotSupportedException("polyphonic mixer unavailable");
     void StopSubvoice(AudioStreamPlayer node,int generation){}
@@ -143,7 +147,7 @@ public class AudioStreamPlayer:Node
     internal float GainFor(string? bus)=>Gain*AudioServer.GetGain(bus??Volatile.Read(ref _bus));
     public float Gain=>Volatile.Read(ref LinearVolume)*Volatile.Read(ref DistanceGain);
     private readonly HashSet<int> _voices=[];
-    private AudioStreamPlaybackPolyphonic? _playback;
+    private GodotObject? _playback;
     private volatile bool _streamPaused;
     private int _generation,_maxPolyphony=1;
     public bool Playing=>_playback is not null||_voices.Count!=0;
@@ -163,10 +167,22 @@ public class AudioStreamPlayer:Node
         if(!float.IsFinite(fromPosition))throw new ArgumentOutOfRangeException(nameof(fromPosition));
         if(Stream is AudioStreamPolyphonic polyphonic)
         {
-            Stop();EngineHost();_playback=new(this,polyphonic.Polyphony);return;
+            Stop();EngineHost();_playback=new AudioStreamPlaybackPolyphonic(this,polyphonic.Polyphony);return;
         }
         int generation=NextGeneration();
-        EngineHost().Play(this,Stream,fromPosition,generation);
+        if(Stream is AudioStreamGenerator generator)
+        {
+            if(fromPosition!=0)throw new NotSupportedException("generated audio cannot seek");
+            var playback=generator.CreatePlayback();
+            try
+            {
+                Stop();
+                EngineHost().PlayGenerator(this,playback,generation);
+                _playback=playback;
+            }
+            catch { playback.Dispose();throw; }
+        }
+        else EngineHost().Play(this,Stream,fromPosition,generation);
         _voices.Add(generation);
     }
     private int NextGeneration()=>checked(++_generation);
@@ -189,9 +205,19 @@ public class AudioStreamPlayer:Node
     {if(HasSubvoice(owner,id))Host?.SetSubvoiceVolume(this,(int)id,DecibelsToGain(db));}
     internal void SetSubvoicePitch(AudioStreamPlaybackPolyphonic owner,long id,float pitch)
     {if(HasSubvoice(owner,id))Host?.SetSubvoicePitch(this,(int)id,ValidatePitch(pitch));}
-    public void Stop(){_playback=null;_voices.Clear();Host?.Stop(this);}
+    public void Stop()
+    {
+        var playback=_playback as AudioStreamGeneratorPlayback;
+        _playback=null;_voices.Clear();Host?.Stop(this);
+        playback?.Dispose();
+    }
     public void ForgetVoice(int generation)=>_voices.Remove(generation);
-    public void Complete(int generation){if(_voices.Remove(generation)&&_playback is null)Finished?.Invoke();}
+    public void Complete(int generation)
+    {
+        if(!_voices.Remove(generation)||_playback is AudioStreamPlaybackPolyphonic)return;
+        _playback=null;
+        Finished?.Invoke();
+    }
     public override void _ExitTree()=>Stop();
 }
 

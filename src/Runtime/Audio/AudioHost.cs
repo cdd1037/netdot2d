@@ -3,6 +3,7 @@ using Godot;
 using NetDot2D.Pack;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace NetDot2D.Runtime;
@@ -13,6 +14,7 @@ internal static unsafe partial class AudioNative
     [LibraryImport(Lib)] internal static partial nint s2_audio_error();
     [LibraryImport(Lib)] internal static partial nint s2_audio_driver();
     [LibraryImport(Lib)] internal static partial int s2_audio_queued(nint stream);
+    [LibraryImport(Lib)] internal static partial double s2_audio_device_buffer_time(nint stream);
     [LibraryImport(Lib)] internal static partial int s2_audio_put(nint stream,float* data,int frames);
     [LibraryImport(Lib)] internal static partial void s2_audio_close(nint stream);
     [LibraryImport(Lib)] internal static partial nint s2_vorbis_open(byte* src,int size,out int rate,out int channels,out int frames);
@@ -32,6 +34,9 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     private readonly ConcurrentQueue<(AudioStreamPlayer Node,int Generation)> _finished=new();
     private readonly object _gate=new();
     private readonly float[] _mix=new float[Frames*2];
+    private readonly double _deviceBufferTime;
+    private long _lastMix;
+    private int _queuedAtMix;
     private volatile bool _running;
     private Thread? _thread;
     private Exception? _workerError;
@@ -40,9 +45,16 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         _dir=dir;
         _stream=AudioNative.s2_audio_open();
         if(_stream==0)throw AudioNative.Error("open");
+        _deviceBufferTime=AudioNative.s2_audio_device_buffer_time(_stream);
         Console.WriteLine($"AUDIO {DriverName.ToLowerInvariant()} 48000 stereo");
     }
     public string DriverName=>Gpu.String(AudioNative.s2_audio_driver()) switch {"dummy"=>"Dummy",var driver=>driver};
+    public double GetTimeSinceLastMix()
+    {
+        long timestamp=Volatile.Read(ref _lastMix);
+        return timestamp==0?0:Stopwatch.GetElapsedTime(timestamp).TotalSeconds;
+    }
+    public double GetOutputLatency()=>_deviceBufferTime+Volatile.Read(ref _queuedAtMix)/(Rate*2.0*sizeof(float));
     public void Bind(AudioStreamPlayer node,AudioRecord r)
     {
         node.Host=this;node.VolumeDb=r.VolumeDb;node.Bus=r.Bus;
@@ -69,7 +81,13 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             if(_voices.Count>=64&&_voices.Count(v=>ReferenceEquals(v.Node,node))<node.MaxPolyphony)
                 throw new InvalidOperationException("voice budget exceeded");
         // Decoder setup can seek/scan an entire MP3; never make the output worker wait for it.
-        var voice=new Voice(node,stream,AudioBytes(stream),position,generation);
+        AddVoice(new Voice(node,stream,AudioBytes(stream),position,generation));
+    }
+    public void PlayGenerator(AudioStreamPlayer node,AudioStreamGeneratorPlayback playback,int generation)
+        =>AddVoice(new Voice(node,playback,generation));
+    private void AddVoice(Voice voice)
+    {
+        var node=voice.Node;
         lock(_gate)
         {
             int existing=_voices.Count(v=>ReferenceEquals(v.Node,node));
@@ -157,6 +175,10 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         }
         for(int i=0;i<_mix.Length;i++)_mix[i]=Math.Clamp(_mix[i],-1f,1f);
         fixed(float* p=_mix)if(AudioNative.s2_audio_put(_stream,p,Frames)==0)throw AudioNative.Error("put");
+        int queued=AudioNative.s2_audio_queued(_stream);
+        if(queued<0)throw AudioNative.Error("queued");
+        Volatile.Write(ref _queuedAtMix,queued);
+        Volatile.Write(ref _lastMix,Stopwatch.GetTimestamp());
     }
     public void Capture(string path)
     {
@@ -182,16 +204,22 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         public string? Bus {get;init;}
         public float Gain=1,Pitch=1;
         public bool Done=>!_current;
-        private readonly byte[] _raw;
+        private readonly byte[] _raw=[];
         private readonly int _channels,_rate,_total,_loopStart,_loopEnd;
         private readonly bool _loop;
         private readonly nint _vorbis;
         private readonly Mp3Decoder? _mp3;
+        private readonly AudioStreamGeneratorPlayback? _generator;
         private readonly float[]? _decoded;
         private int _decodeCursor,_decodeCount,_cursor;
         private float _l,_r,_nextL,_nextR;
         private bool _current,_next;
         private double _phase;
+        public Voice(AudioStreamPlayer node,AudioStreamGeneratorPlayback playback,int generation)
+        {
+            Node=node;Generation=generation;_generator=playback;_rate=playback.MixRate;
+            _current=Read(out _l,out _r);_next=_current&&Read(out _nextL,out _nextR);
+        }
         public Voice(AudioStreamPlayer node,AudioStream source,byte[] bytes,float position,int generation)
         {
             Node=node;_raw=bytes;Generation=generation;
@@ -242,6 +270,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         }
         private bool Read(out float l,out float r)
         {
+            if(_generator is {} generated)return generated.ReadFrame(out l,out r);
             l=r=0;
             if(_loop&&_cursor>=_loopEnd)Seek(_loopStart);
             if(_cursor>=_total)return false;
@@ -282,7 +311,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             }
             return true;
         }
-        public void Dispose(){if(_vorbis!=0)AudioNative.s2_vorbis_close(_vorbis);_mp3?.Dispose();}
+        public void Dispose(){if(_vorbis!=0)AudioNative.s2_vorbis_close(_vorbis);_mp3?.Dispose();_generator?.Dispose();}
     }
 }
 #endif

@@ -19,6 +19,12 @@ NETDOT2D_API SDL_AudioStream *s2_audio_open(void){
     return s;
 }
 NETDOT2D_API int s2_audio_queued(SDL_AudioStream *s){return SDL_GetAudioStreamQueued(s);}
+NETDOT2D_API double s2_audio_device_buffer_time(SDL_AudioStream *s){
+    SDL_AudioSpec spec;
+    int frames;
+    if(!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(s),&spec,&frames)||spec.freq<=0)return 0;
+    return frames/(double)spec.freq;
+}
 NETDOT2D_API int s2_audio_put(SDL_AudioStream *s,const float *buffer,int frames){
     return SDL_PutAudioStreamData(s,buffer,frames*2*(int)sizeof(float));
 }
