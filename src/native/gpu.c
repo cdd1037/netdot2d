@@ -82,6 +82,7 @@ Host *s2_open_offscreen(Host *root,int w,int h){
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }
 SDL_GPUTexture *s2_target(Host *a){return a->target;}
+void s2_clear_rgb(Host *a,float r,float g,float b){a->clear_r=r;a->clear_g=g;a->clear_b=b;}
 void s2_target_transparent(Host *a,int transparent){a->transparent_target=transparent!=0;}
 Host *s2_open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
     if(!root||!root->window){SDL_SetError("Child window requires a live parent");return NULL;}
@@ -184,7 +185,7 @@ SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const u
 }
 void s2_free_pipeline(Host *a,SDL_GPUGraphicsPipeline *p){SDL_ReleaseGPUGraphicsPipeline(a->gpu,p);}
 static bool begin_canvas_pass(Host *a){
-    SDL_GPUColorTargetInfo target={.texture=a->direct?a->swap:a->target,.clear_color={0,0,0,a->transparent_target?0.0f:1.0f},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
+    SDL_GPUColorTargetInfo target={.texture=a->direct?a->swap:a->target,.clear_color={a->clear_r,a->clear_g,a->clear_b,a->transparent_target?0.0f:1.0f},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
     a->screen_captured=false;a->screen_mips_ready=false;a->scissor_set=false;
     a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);
     return a->pass!=NULL;

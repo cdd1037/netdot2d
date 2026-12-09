@@ -272,6 +272,20 @@ internal sealed unsafe partial class PlayerHost
                     break;
             }
         }
+        void PaintScrollBar(ScrollBar bar,Vector2 origin,bool pressed,bool hot)
+        {
+            Rect2 Move(Rect2 r)=>new(r.Position+origin,r.Size);
+            var track=bar.TrackRect;
+            PaintBox(bar.TrackStyle,Move(track));
+            PaintBox(bar.GrabStyle(pressed,hot),Move(bar.GrabberRect));
+            if(bar.FindThemeIcon("decrement") is {} dec&&bar.ArrowLength(false)>0)
+                Rect(origin.X,origin.Y,dec.GetWidth(),dec.GetHeight(),Colors.White,viewTexture:dec);
+            if(bar.FindThemeIcon("increment") is {} inc&&bar.ArrowLength(true)>0)
+            {
+                var end=bar.Vertical?new Vector2(0,track.End.Y):new Vector2(track.End.X,0);
+                Rect(origin.X+end.X,origin.Y+end.Y,inc.GetWidth(),inc.GetHeight(),Colors.White,viewTexture:inc);
+            }
+        }
         static string ButtonState(BaseButton b)=>b.GetDrawMode() switch
         {
             BaseButton.DrawMode.Disabled=>"disabled",
@@ -289,39 +303,16 @@ internal sealed unsafe partial class PlayerHost
                     var bar=vertical?(ScrollBar)sc.GetVScrollBar():sc.GetHScrollBar();
                     if(!bar.Visible)continue;
                     var track=sc.BarRect(vertical);
-                    var thumb=Thumb(sc,vertical,track);
-                    var trackBox=bar.StyleOverride("scroll");
-                    if(trackBox is null)Rect(track.X-global.X,track.Y-global.Y,track.Width,track.Height,Grey(.18f));
-                    else PaintBox(trackBox,new(track.X-global.X,track.Y-global.Y,track.Width,track.Height));
+                    var origin=new Vector2(track.X-global.X,track.Y-global.Y);
                     bool pressed=_barDrag is {} drag&&drag.Owner==sc&&drag.Vertical==vertical;
-                    bool hot=false;
-                    if(_hoverWindowPoint is {} cursor)
-                    {
-                        var at=sc.CanvasToLocal(WindowToCanvas(cursor))+global;
-                        hot=thumb.Contains(at.X,at.Y);
-                    }
-                    var grabBox=(pressed?bar.StyleOverride("grabber_pressed"):hot?bar.StyleOverride("grabber_highlight"):null)
-                        ??bar.StyleOverride("grabber");
-                    if(grabBox is null)Rect(thumb.X-global.X,thumb.Y-global.Y,thumb.Width,thumb.Height,Grey(.65f));
-                    else PaintBox(grabBox,new(thumb.X-global.X,thumb.Y-global.Y,thumb.Width,thumb.Height));
+                    bool hot=_hoverWindowPoint is {} cursor&&bar.TrackRect.HasPoint(sc.CanvasToLocal(WindowToCanvas(cursor))-origin);
+                    PaintScrollBar(bar,origin,pressed,hot);
                 }
                 break;
             case ScrollBar standalone:
-                bool v=standalone.Vertical;
-                float firstArrow=standalone.ArrowLength(false),lastArrow=standalone.ArrowLength(true);
-                float spanLength=MathF.Max(0,standalone.Axis(size)-firstArrow-lastArrow);
-                Rect2 barBody=v?new(0,firstArrow,size.X,spanLength):new(firstArrow,0,spanLength,size.Y);
-                var bgStyle=(standalone.HasFocus()?standalone.StyleOverride("scroll_focus"):null)??standalone.StyleOverride("scroll");
-                if(bgStyle is null)Rect(barBody.Position.X,barBody.Position.Y,barBody.Size.X,barBody.Size.Y,Grey(.18f));else PaintBox(bgStyle,barBody);
-                var grabStyle=(standalone==_standaloneDrag?.Bar?standalone.StyleOverride("grabber_pressed"):
-                    standalone.IsHovered()?standalone.StyleOverride("grabber_highlight"):null)??standalone.StyleOverride("grabber");
-                float grabStart=standalone.GrabberStart,grabLength=standalone.GrabberLength;
-                Rect2 grab=v?new(0,grabStart,size.X,grabLength):new(grabStart,0,grabLength,size.Y);
-                if(grabStyle is null)Rect(grab.Position.X,grab.Position.Y,grab.Size.X,grab.Size.Y,Grey(.65f));else PaintBox(grabStyle,grab);
-                if(standalone.FindThemeIcon("decrement") is {} dec&&firstArrow>0)
-                    Rect(0,0,dec.GetWidth(),dec.GetHeight(),Colors.White,viewTexture:dec);
-                if(standalone.FindThemeIcon("increment") is {} inc&&lastArrow>0)
-                    Rect(v?0:size.X-lastArrow,v?size.Y-lastArrow:0,inc.GetWidth(),inc.GetHeight(),Colors.White,viewTexture:inc);
+                PaintScrollBar(standalone,Vector2.Zero,standalone==_standaloneDrag?.Bar,
+                    standalone.IsHovered()&&_hoverWindowPoint is {} pointer&&
+                    standalone.TrackRect.HasPoint(standalone.CanvasToLocal(WindowToCanvas(pointer))));
                 break;
             case WindowFrame frame:
                 if(frame.Window.FrameStyle is {} windowStyle)PaintBox(windowStyle,new(Vector2.Zero,size));
@@ -412,7 +403,7 @@ internal sealed unsafe partial class PlayerHost
             case Button b:
             {
                 string state=ButtonState(b);
-                var style=b.StyleOverride(state)??(state=="hover_pressed"?b.StyleOverride("pressed"):null)??b.StyleOverride("normal");
+                var style=b.CurrentButtonStyle;
                 var focus=b.HasVisibleFocus()?b.StyleOverride("focus"):null;
                 if(!b.Flat&&style is not null)PaintBox(style,new(Vector2.Zero,size));
                 else if(style is null&&(!b.Flat||b.HasVisibleFocus()||b.ButtonPressed))
@@ -420,9 +411,9 @@ internal sealed unsafe partial class PlayerHost
                 if(focus is not null)PaintBox(focus,new(Vector2.Zero,size));
                 if(b.Icon is {} icon)
                 {
-                    var margins=style?.GetMinimumSize()??Vector2.Zero;
-                    var offset=style?.GetOffset()??Vector2.Zero;
-                    var available=size-margins;
+                    var content=b.ButtonContentArea(Vector2.Zero);
+                    var offset=content.Position;
+                    var available=content.Size;
                     var fit=b.FitIcon(available);
                     if(fit.X>0&&fit.Y>0)
                     {
@@ -563,10 +554,10 @@ internal sealed unsafe partial class PlayerHost
             else if(control is Button {HasThemeCaption:true} button&&button.Text.Length>0&&button.FindThemeFont() is {} font)
             {
                 string state=ButtonState(button);
-                var box=button.StyleOverride(state)??button.StyleOverride("normal");
-                var offset=box?.GetOffset()??new Vector2(3,3);
-                var available=size-(box?.GetMinimumSize()??new Vector2(6,6));
-                var reserve=button.CaptionIndicatorReserve;
+                var content=button.ButtonContentArea(new(6,6));
+                var offset=content.Position;
+                var available=content.Size;
+                var reserve=button.CaptionIndicatorReserve+button.CaptionIconInsets(available);
                 offset.X+=reserve.X;available.X-=reserve.X+reserve.Y;
                 int px=button.GetThemeFontSize("font_size");
                 var flags=button.AutowrapMode switch

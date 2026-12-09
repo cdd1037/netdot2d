@@ -7,7 +7,7 @@ public static partial class PackBinary
 {
     private static ScenePack ReadScenePack(Reader r)
     {
-        uint mask = r.Mask(15);
+        uint mask = r.Mask(16);
         return new(
             ScenePack.CurrentVersion,
             r.Int(),
@@ -27,7 +27,8 @@ public static partial class PackBinary
             (mask & (1u << 11)) != 0 ? r.Map(ReadAnimationLibraryRecord) : null,
             (mask & (1u << 12)) != 0 ? r.Array(ReadAudioBusRecord) : null,
             (mask & (1u << 13)) != 0 ? r.Double() : .5,
-            (mask & (1u << 14)) == 0);
+            (mask & (1u << 14)) == 0,
+            (mask & (1u << 15)) != 0 ? r.Array(static x => x.Float()) : null);
     }
 
     private static void WriteScenePack(Writer w, ScenePack v)
@@ -48,6 +49,7 @@ public static partial class PackBinary
         if (v.AudioBuses is not null) mask |= 1u << 12;
         if (BitConverter.DoubleToInt64Bits(v.TooltipDelay) != BitConverter.DoubleToInt64Bits(.5)) mask |= 1u << 13;
         if (v.EmbedSubwindows != true) mask |= 1u << 14;
+        if (v.ClearColor is not null) mask |= 1u << 15;
         w.UInt(mask);
         w.Int(v.Width);
         w.Int(v.Height);
@@ -66,6 +68,7 @@ public static partial class PackBinary
         if ((mask & (1u << 11)) != 0) w.Map(v.AnimationLibraries!, WriteAnimationLibraryRecord);
         if ((mask & (1u << 12)) != 0) w.Array(v.AudioBuses!, WriteAudioBusRecord);
         if ((mask & (1u << 13)) != 0) w.Double(v.TooltipDelay);
+        if ((mask & (1u << 15)) != 0) w.Array(v.ClearColor!, static (x, item) => x.Float(item));
     }
 
     private static ProjectFontRecord ReadProjectFontRecord(Reader r)

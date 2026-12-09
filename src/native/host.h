@@ -8,6 +8,7 @@
 typedef struct {
     SDL_GPUDevice *gpu;
     bool shared_device,transparent_target;
+    float clear_r,clear_g,clear_b;
     SDL_Window *window;
     SDL_GPUTexture *target,*screen_snapshot;
     SDL_GPUSampler *sampler,*linear_sampler,*screen_mip_samplers[2];

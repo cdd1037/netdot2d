@@ -21,13 +21,19 @@ public class MenuButton:Button
         if(!Disabled&&IsVisibleInTree())_popup.Open(this,-1,PressedByPointer);
     }
     public override void _ExitTree()=>_popup.ClosePopup(false);
-    internal override Vector2 Intrinsic=>new(44,28);
+    protected override Vector2 UnstyledButtonPadding=>new(12,0);
     internal override void DrawBuiltIn()
     {
         if(Text.Length==0||FindThemeFont() is not {} font)return;
         int px=GetThemeFontSize("font_size");
-        float y=(Size.Y-font.GetHeight(px))/2+font.GetAscent(px);
-        DrawString(font,new(6,y),Text.Replace("\n"," ").Replace("\r"," "),width:Math.Max(1,Size.X-12),
-            fontSize:px,modulate:Disabled?FindThemeColor("font_disabled_color")??new Color(.6f,.6f,.6f):GetThemeColor("font_color"));
+        var content=ButtonContentArea(UnstyledButtonPadding);
+        var offset=content.Position;
+        var room=content.Size;
+        var inset=CaptionIconInsets(room);offset.X+=inset.X;room.X-=inset.X+inset.Y;
+        if(room.X<=0)return;
+        float y=offset.Y+(room.Y-font.GetHeight(px))/2+font.GetAscent(px);
+        var caption=CaptionFit.Trim(font,Text.Replace('\n',' ').Replace('\r',' '),px,room.X,TextOverrunBehavior);
+        DrawString(font,new(offset.X,y),caption,Alignment,room.X,px,
+            Disabled?FindThemeColor("font_disabled_color")??new Color(.6f,.6f,.6f):GetThemeColor("font_color"));
     }
 }

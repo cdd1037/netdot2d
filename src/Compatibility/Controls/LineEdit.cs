@@ -31,6 +31,7 @@ public class LineEdit:Control,ITextInputControl
     public bool CaretForceDisplayed
     {get=>_caretForce;set{if(_caretForce!=value){_caretForce=value;QueueRedraw();}}}
     private StyleBox? TextStyle=>FindStyleBox(Editable?"normal":"read_only");
+    private Vector2 ClearIconSize=>FindThemeIcon("clear")?.GetSize()??new Vector2(12,12);
     private bool HasClear=>ClearButtonEnabled&&Editable&&_text.Length>0;
     private readonly record struct EditBox(float Left,float Right,float Top,float Height,bool Themed)
     {
@@ -39,9 +40,9 @@ public class LineEdit:Control,ITextInputControl
     private EditBox TextBox()
     {
         var style=TextStyle;
-        float left=style?.GetMargin(Side.Left)??6,top=style?.GetMargin(Side.Top)??0;
-        float right=Size.X-(style?.GetMargin(Side.Right)??6)-(HasClear?16:0);
-        return new(left,MathF.Max(left,right),top,Size.Y-top-(style?.GetMargin(Side.Bottom)??0),style is not null);
+        float left=style?.GetMargin(Side.Left)??4,top=style?.GetMargin(Side.Top)??4;
+        float right=Size.X-(style?.GetMargin(Side.Right)??4)-(HasClear?ClearIconSize.X:0);
+        return new(left,MathF.Max(left,right),top,Size.Y-top-(style?.GetMargin(Side.Bottom)??4),style is not null);
     }
     private static float TextTop(EditBox box,float height)=>box.Themed?
         (int)(box.Top+(box.Height-height)/2):MathF.Max(0,(box.Height-height)/2);
@@ -60,7 +61,7 @@ public class LineEdit:Control,ITextInputControl
     public bool SelectAllOnFocus {get;set;}
     public int MaxLength {get;set;}
     public bool ContextMenuEnabled {get;set;}=true;
-    public bool ClearButtonEnabled {get=>_clearButton;set{_clearButton=value;QueueRedraw();}}
+    public bool ClearButtonEnabled {get=>_clearButton;set{if(_clearButton!=value){_clearButton=value;InvalidateLayout();QueueRedraw();}}}
     private HorizontalAlignment _alignment;
     public HorizontalAlignment Alignment {get=>_alignment;set{_alignment=value;QueueRedraw();}}
     public int CaretColumn {get=>_caret;set{bool selected=HasSelection();_caret=Math.Clamp(value,0,Length(_text));if(!selected)_anchor=_caret;QueueRedraw();}}
@@ -182,7 +183,7 @@ public class LineEdit:Control,ITextInputControl
     public bool PointerDown(float x)
     {
         var box=TextBox();
-        if(HasClear&&(box.Themed?x>=box.Right&&x<box.Right+16:x>=Size.X-20))
+        if(HasClear&&x>=box.Right&&x<box.Right+ClearIconSize.X)
         {string prev=_text;Text="";EmitTextChange(prev);return true;}
         if(_preserveFocusSelection){_preserveFocusSelection=false;if(HasSelection())return true;}
         var font=FindThemeFont();
@@ -226,7 +227,19 @@ public class LineEdit:Control,ITextInputControl
         }
         return (_scroll,end,box.Left);
     }
-    internal override Vector2 Intrinsic=>new(32,FontSize+12);
+    internal override Vector2 Intrinsic
+    {
+        get
+        {
+            var font=FindThemeFont();int px=FontSize;
+            float width=(font?.GetStringSize("W",fontSize:px).X??px*.75f)*Math.Max(0,FindThemeConstant("minimum_character_width")??4);
+            float height=font?.GetHeight(px)??px;
+            if(ClearButtonEnabled){var icon=ClearIconSize;width+=icon.X;height=MathF.Max(height,icon.Y);}
+            var normal=FindStyleBox("normal")?.GetMinimumSize()??new Vector2(8,8);
+            var readOnly=FindStyleBox("read_only")?.GetMinimumSize()??new Vector2(8,8);
+            return new(width+MathF.Max(normal.X,readOnly.X),height+MathF.Max(normal.Y,readOnly.Y));
+        }
+    }
     public override void _Draw()
     {
         var box=new Rect2(Vector2.Zero,Size);
@@ -264,7 +277,13 @@ public class LineEdit:Control,ITextInputControl
                 fontSize:FontSize,modulate:_text.Length==0?FindThemeColor("font_placeholder_color")??new Color(.6f,.6f,.6f):paint);
             if(CaretForceDisplayed||HasFocus()&&Editable)DrawRect(new(X(_caret),top,CaretWidth,height),GetThemeColor("caret_color"));
         }
-        if(HasClear)DrawString(font,new(MathF.Max(0,textBox.Themed?textBox.Right+3:Size.X-17),top+ascent),"×",fontSize:FontSize);
+        if(HasClear)
+        {
+            var iconSize=ClearIconSize;
+            if(FindThemeIcon("clear") is {} clear)
+                DrawTexture(clear,new(textBox.Right,textBox.Top+(textBox.Height-iconSize.Y)/2));
+            else DrawString(font,new(textBox.Right,top+ascent),"×",HorizontalAlignment.Center,iconSize.X,FontSize);
+        }
     }
     private static string SingleLine(string? text)=>(text??"").Replace("\r","").Replace("\n","").Replace("\t","");
     private static int Length(string text){int len=0;foreach(var rune in text.EnumerateRunes())len++;return len;}

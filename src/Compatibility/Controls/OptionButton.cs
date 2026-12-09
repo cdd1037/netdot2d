@@ -79,45 +79,42 @@ public class OptionButton:Button
         };
         return FindThemeColor(key)??(Disabled?new Color(.6f,.6f,.6f):GetThemeColor("font_color"));
     }
+    protected override Vector2 UnstyledButtonPadding=>new(12,0);
+    private Vector2 ArrowSize=>FindThemeIcon("arrow")?.GetSize()??new Vector2(7,4);
+    private int ArrowGap=>Math.Max(0,FindThemeConstant("h_separation")??4);
     internal override Vector2 Intrinsic
     {
         get
         {
-            if(FindThemeIcon("arrow") is {} arrow)
+            var content=Vector2.Zero;
+            if(FitToLongestItem)
             {
-                var baseSize=base.Intrinsic;
-                var arrowSize=arrow.GetSize();
-                float width=0,height=0;
-                if(FindThemeFont() is {} currentFont)
+                for(int i=0;i<ItemCount;i++)
                 {
-                    int px=GetThemeFontSize("font_size");
-                    if(FitToLongestItem)
-                    {
-                        for(int i=0;i<ItemCount;i++)
-                        {
-                            var label=GetItemText(i).Replace('\n',' ').Replace('\r',' ');
-                            var measured=currentFont.GetStringSize(label,fontSize:px);
-                            width=MathF.Max(width,measured.X);height=MathF.Max(height,measured.Y);
-                        }
-                    }
-                    else
-                    {
-                        var measured=currentFont.GetStringSize(Text.Replace('\n',' ').Replace('\r',' '),fontSize:px);
-                        width=measured.X;height=measured.Y;
-                    }
+                    var item=MeasureButtonContent(GetItemText(i),GetItemIcon(i));
+                    content=new(MathF.Max(content.X,item.X),MathF.Max(content.Y,item.Y));
                 }
-                return new(baseSize.X+width+arrowSize.X+Math.Max(0,GetThemeConstant("h_separation")),
-                    baseSize.Y+MathF.Max(height,arrowSize.Y));
             }
-            if(!FitToLongestItem||FindThemeFont() is not {} font||ItemCount==0)return new(52,28);
-            int size=GetThemeFontSize("font_size");
-            return new(MathF.Max(52,24+Enumerable.Range(0,ItemCount).Max(i=>font.GetStringSize(GetItemText(i).Replace('\n',' ').Replace('\r',' '),fontSize:size).X)),28);
+            else content=MeasureButtonContent(Text,Icon);
+            var arrow=ArrowSize;
+            var size=ButtonPadding+new Vector2(content.X+arrow.X+ArrowGap,MathF.Max(content.Y,arrow.Y));
+            if(FitToLongestItem)size.X=MathF.Max(size.X,_menu.ContentMinimumWidth);
+            return size;
         }
+    }
+    public void SetItemText(int index,string label)
+    {
+        _menu.SetItemText(index,label);
+        if(index==_selected)Text=label;
+        InvalidateLayout();
     }
     internal override void DrawBuiltIn()
     {
         float center=Size.Y/2;
-        float space=24;
+        var content=ButtonContentArea(UnstyledButtonPadding);
+        var offset=content.Position;
+        var room=content.Size;
+        float space=ArrowSize.X+ArrowGap;
         var color=StateColor();
         if(FindThemeIcon("arrow") is {} arrow)
         {
@@ -125,15 +122,17 @@ public class OptionButton:Button
             var size=arrow.GetSize();
             DrawTexture(arrow,new(Size.X-size.X-margin,(int)MathF.Abs((Size.Y-size.Y)/2)),
                 GetThemeConstant("modulate_arrow")!=0?color:Colors.White);
-            space=size.X+Math.Max(0,margin)+Math.Max(0,GetThemeConstant("h_separation"))+6;
         }
-        else for(int row=0;row<4;row++)DrawRect(new(Size.X-15+row,center-2+row,7-2*row,1),Colors.White);
+        else for(int row=0;row<4;row++)DrawRect(new(offset.X+room.X-7+row,center-2+row,7-2*row,1),color);
         if(Text.Length==0||FindThemeFont() is not {} font)return;
         int px=GetThemeFontSize("font_size");
-        float y=(Size.Y-font.GetHeight(px))/2+font.GetAscent(px);
-        float width=Math.Max(1,Size.X-space);
+        float y=offset.Y+(room.Y-font.GetHeight(px))/2+font.GetAscent(px);
+        var inset=CaptionIconInsets(new(room.X-space,room.Y));
+        offset.X+=inset.X;
+        float width=room.X-space-inset.X-inset.Y;
+        if(width<=0)return;
         string caption=CaptionFit.Trim(font,Text.Replace('\n',' ').Replace('\r',' '),px,width,TextOverrunBehavior);
-        DrawString(font,new(6,y),caption,width:width,fontSize:px,
+        DrawString(font,new(offset.X,y),caption,Alignment,width,px,
             modulate:color);
     }
 }

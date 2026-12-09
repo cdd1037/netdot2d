@@ -102,8 +102,8 @@ public class TextEdit:Control,ITextInputControl
     private Rect2 ContentBox()
     {
         var style=ContentStyle;
-        var start=style?.GetOffset()??new Vector2(6,6);
-        var margins=style?.GetMinimumSize()??new Vector2(12,12);
+        var start=style?.GetOffset()??new Vector2(4,4);
+        var margins=style?.GetMinimumSize()??new Vector2(8,8);
         return new(start,new Vector2(MathF.Max(0,Size.X-margins.X),MathF.Max(0,Size.Y-margins.Y)));
     }
     private float ContentWidth=>MathF.Max(1,ContentBox().Size.X);
@@ -354,7 +354,7 @@ public class TextEdit:Control,ITextInputControl
         return Editable&&key.Unicode>=32;
     }
 
-    internal override Vector2 Intrinsic=>new(52,FontSize+12);
+    internal override Vector2 Intrinsic=>ContentStyle?.GetMinimumSize()??new Vector2(8,8);
     internal override void DrawBuiltIn()
     {
         var area=new Rect2(Vector2.Zero,Size);

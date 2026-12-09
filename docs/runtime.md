@@ -75,6 +75,8 @@ Camera2D 的位置平滑只在选定的回调中推进一次，查询画布坐�
 
 `disabled` 和 `canvas_items` 的 `keep`、`ignore`、`expand` 分数缩放受支持（项目 scale 为 1）。布局、相机和输入用逻辑坐标。鼠标保留窗口坐标，DPI 或像素尺寸变化后会按新比例重新计算命中与悬停。文字按实际输出密度重新栅格化，换行仍按逻辑字号计算。可通过 `OversamplingWithScale` 控制是否随节点变换缩放。不提供 viewport stretch 或整数缩放策略。
 
+独立导出保留项目的 `rendering/environment/defaults/default_clear_color`，作为主画布的清屏色；未指定时沿用运行时默认黑色。默认滚动条使用半透明轨道和滑块，随画布背景混色。ScrollContainer、Tree、ItemList、RichTextLabel 和滚动菜单都使用滚动条主题；和 Godot 的圆角抗锯齿仍可能有少量像素差异。
+
 打包字体可以是项目 TTF／OTF、仅包装基础字体的 FontVariation，或配套 OFL 的固定版本 Godot 默认字体。示例字体只含示例字形，游戏应带自己的字体。Linux 可通过 Fontconfig 选择 TTF、OTF 或字体集合并指定字重，支持关闭字体内嵌位图；FontVariation 可对画布上的轮廓做合成加粗，不改变字距。缺字时可按区段退回包内字体，可用 `--bundled-font-only` 关闭系统字体查找。
 
 桌面文件对话框使用 SDL 原生打开／保存对话框，保存可建议文件名。根目录限制校验返回路径，不作为安全沙箱。普通控件的 `ClipChildren` 使用矩形裁剪，不按纹理透明度遮罩。独立 SDL GPU 子窗口不支持桌面逐像素透明。

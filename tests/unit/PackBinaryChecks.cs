@@ -23,6 +23,7 @@ internal static partial class UnitChecks
         {
             Nodes = [node],
             EmbedSubwindows = false,
+            ClearColor = [.13f,.15f,.13f,1],
             Actions = [],
             Scenes = new() { ["z"] = [node], ["a"] = [] },
             ProjectTheme = new(null, null, 18, [new("Control", "panel", "style", Style: new("Flat", [1, 2, 3, 4], Center: false))]),
@@ -32,6 +33,7 @@ internal static partial class UnitChecks
         var copy = PackBinary.ReadScene(new MemoryStream(scene));
         var c = copy.Nodes.Single();
         Check(copy is { Version: ScenePack.CurrentVersion, UserData: "", EntryScene: null, Actions.Length: 0, EmbedSubwindows: false }
+            && copy.ClearColor!.SequenceEqual(pack.ClearColor!)
             && copy.Scenes!["a"].Length == 0 && copy.Scenes["z"].Single().Name == "根"
             && copy.ProjectTheme!.Items.Single().Style is { Center: false, Margins.Length: 4 }, "binary scene shape");
         Check(c is { Name: "根", Script: null, Owner: int.MinValue, Z: int.MaxValue, ViewportTexture: 0, BackBuffer.Height: 5 }

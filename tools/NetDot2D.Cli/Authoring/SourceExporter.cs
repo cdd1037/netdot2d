@@ -75,7 +75,8 @@ internal sealed partial class SourceExporter(string project, string output)
             Shaders: _shaders.Count == 0 ? null : _shaders.ToDictionary(),
             ApplicationVersion: Setting("application", "config/version")?.Text() ?? "",
             TooltipDelay: Setting("gui", "timers/tooltip_delay_sec")?.Number() ?? .5,
-            EmbedSubwindows: Setting("display", "window/subwindows/embed_subwindows")?.Bool() ?? true);
+            EmbedSubwindows: Setting("display", "window/subwindows/embed_subwindows")?.Bool() ?? true,
+            ClearColor: Setting("rendering", "environment/defaults/default_clear_color") is { } clear ? Color(clear) : null);
         WriteBindings();
         using (var stream = File.Create(Path.Combine(output, PackBinary.SceneFileName)))
             PackBinary.WriteScene(stream, pack);

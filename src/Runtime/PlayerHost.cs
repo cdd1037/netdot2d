@@ -41,6 +41,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             throw new InvalidDataException("invalid named shader index");
         if(pack.Textures?.Any(entry=>!PackResourcePath.IsTexture(entry.Key))==true)
             throw new InvalidDataException("invalid res:// texture index");
+        if(pack.ClearColor is {} color&&(color.Length!=4||Array.Exists(color,c=>!float.IsFinite(c))))
+            throw new InvalidDataException("invalid project clear color");
         _baseWidth=_width=pack.Width;_baseHeight=_height=pack.Height;_canvas=pack.Canvas;
         _surface=CanvasSurface.Fit(_canvas,_baseWidth,_baseHeight,_width,_height);
         _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
@@ -55,6 +57,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         };
         try
         {
+            if(pack.ClearColor is [var r,var g,var b,_])Gpu.s2_clear_rgb(_gpu,r,g,b);
             Gpu.s2_window_extent(_gpu,out int pixelsX,out int pixelsY,out int pointsX,out int pointsY);
             ResizeOutput(pixelsX,pixelsY,pointsX,pointsY);
             Console.WriteLine($"GPU {Gpu.String(Gpu.s2_driver(_gpu))}");

@@ -331,25 +331,94 @@ public class Button:BaseButton
         if(FindThemeColor("icon_"+state+"_color") is {} color)return color;
         return state=="disabled"?new Color(1,1,1,.4f):Colors.White;
     }
-    internal override Vector2 Intrinsic
+    public Vector2 CaptionIconInsets(Vector2 available)
+    {
+        if(Text.Length==0||IconAlignment==HorizontalAlignment.Center)return default;
+        var icon=FitIcon(available);
+        if(icon.X<=0||icon.Y<=0)return default;
+        float inset=icon.X+Math.Max(0,FindThemeConstant("h_separation")??4);
+        return IconAlignment==HorizontalAlignment.Right?new(0,inset):new(inset,0);
+    }
+    protected virtual Vector2 UnstyledButtonPadding=>default;
+    private Vector2? _measuredButtonPadding;
+    private bool AlignToLargestStylebox=>GetThemeConstant("align_to_largest_stylebox")!=0;
+    public Button()
+    {
+        MouseEntered+=DrawStateChanged;
+        MouseExited+=DrawStateChanged;
+    }
+    protected override void DrawStateChanged()
+    {
+        base.DrawStateChanged();
+        if(Tree is not null&&!AlignToLargestStylebox&&_measuredButtonPadding is {} measured
+           && (CurrentButtonStyle?.GetMinimumSize()??UnstyledButtonPadding)!=measured)InvalidateLayout();
+    }
+    public StyleBox? CurrentButtonStyle
     {
         get
         {
-            var margins=Vector2.Zero;
-            foreach(var state in ButtonStates)
-                if(FindStyleBox(state) is {} style)
-                {
-                    var m=style.GetMinimumSize();margins=new(MathF.Max(margins.X,m.X),MathF.Max(margins.Y,m.Y));
-                }
-            var text=HasThemeCaption&&FindThemeFont() is {} font&&Text.Length>0?
-                font.GetStringSize(Text.Replace('\n',' ').Replace('\r',' '),fontSize:GetThemeFontSize("font_size")):default;
-            if(ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)text.X=0;
-            var reserve=CaptionIndicatorReserve;
-            var content=(!_expandIcon?FitIcon(default):default)+text;
-            return margins+new Vector2(content.X+reserve.X+reserve.Y,
-                this is CheckBox or CheckButton?MathF.Max(content.Y,IndicatorSize.Y):content.Y);
+            string state=GetDrawMode() switch
+            {
+                DrawMode.Disabled=>"disabled",DrawMode.Pressed=>"pressed",DrawMode.Hover=>"hover",
+                DrawMode.HoverPressed=>"hover_pressed",_=>"normal"
+            };
+            return FindStyleBox(state)??(state=="hover_pressed"?FindStyleBox("pressed"):null)??FindStyleBox("normal");
         }
     }
+    private (Vector2 Offset,Vector2 Padding)? StyledButtonInsets()
+    {
+        if(!AlignToLargestStylebox)
+        {
+            var style=CurrentButtonStyle;
+            return style is null?null:(style.GetOffset(),style.GetMinimumSize());
+        }
+        float left=0,top=0,right=0,bottom=0;bool styled=false;
+        foreach(string state in ButtonStates)
+            if(FindStyleBox(state) is {} style)
+            {
+                left=MathF.Max(left,style.GetMargin(Side.Left));
+                top=MathF.Max(top,style.GetMargin(Side.Top));
+                right=MathF.Max(right,style.GetMargin(Side.Right));
+                bottom=MathF.Max(bottom,style.GetMargin(Side.Bottom));
+                styled=true;
+            }
+        return styled?(new(left,top),new(left+right,top+bottom)):null;
+    }
+    protected Vector2 ButtonPadding
+    {
+        get
+        {
+            var value=StyledButtonInsets()?.Padding??UnstyledButtonPadding;
+            _measuredButtonPadding=value;
+            return value;
+        }
+    }
+    public Rect2 ButtonContentArea(Vector2 unstyledPadding)
+    {
+        var (offset,padding)=StyledButtonInsets()??(unstyledPadding/2,unstyledPadding);
+        return new(offset,Size-padding);
+    }
+    // Caption layout is independent of whether the runtime or the control draws it.
+    protected Vector2 MeasureButtonContent(string caption,Texture2D? texture)
+    {
+        var text=Vector2.Zero;
+        if(caption.Length>0&&FindThemeFont() is {} font)
+        {
+            int px=GetThemeFontSize("font_size");
+            text=font.GetStringSize(caption.Replace('\n',' ').Replace('\r',' '),fontSize:px);
+        }
+        if(ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming||AutowrapMode!=TextServer.AutowrapMode.Off)text.X=0;
+        if(!ExpandIcon&&texture is not null)
+        {
+            var icon=FitIndicator(texture.GetSize());
+            text=new(IconAlignment==HorizontalAlignment.Center?MathF.Max(text.X,icon.X):
+                text.X+icon.X+(caption.Length>0?Math.Max(0,FindThemeConstant("h_separation")??4):0),MathF.Max(text.Y,icon.Y));
+        }
+        var reserve=CaptionIndicatorReserve;
+        return new(text.X+reserve.X+reserve.Y,MathF.Max(text.Y,IndicatorSize.Y));
+    }
+    internal override Vector2 Intrinsic=>ButtonPadding+MeasureButtonContent(Text,Icon);
+
 }
 public abstract class BoxContainer(bool vertical):Container
 {
@@ -462,7 +531,7 @@ public static partial class Layout2D
         }
         if(node is Control c)
         {
-            if(!boxManaged)ArrangeAnchored(c,space);
+            if(!boxManaged&&c is not ScrollBar {ManagedByOwner:true})ArrangeAnchored(c,space);
             space=c.Size;
             if(c is SubViewportContainer container&&container.ChildViewport is {} rendered)
                 container.UpdateChildSize(rendered);

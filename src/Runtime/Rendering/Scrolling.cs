@@ -4,7 +4,7 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
-    private sealed record ScrollDrag(ScrollContainer Owner,bool Vertical,float Offset,float Pointer,double Value);
+    private sealed record ScrollDrag(ScrollContainer Owner,bool Vertical,float Pointer,double Value);
     private ScrollDrag? _barDrag;
     private sealed record StandaloneDrag(ScrollBar Bar,float Pointer,double Value);
     private StandaloneDrag? _standaloneDrag;
@@ -22,12 +22,17 @@ internal sealed unsafe partial class PlayerHost
         float pos=bar.Axis(bar.CanvasToLocal(point));
         double step=bar.CustomStep>=0?bar.CustomStep:bar.Step;
         double page=bar.Page>0?bar.Page:(bar.MaxValue-bar.MinValue)/16;
-        if(pos<bar.ArrowLength(false))bar.Value-=step;
-        else if(pos>bar.Axis(bar.Size)-bar.ArrowLength(true))bar.Value+=step;
-        else if(pos<bar.GrabberStart)bar.Value-=page;
-        else if(pos>=bar.GrabberStart+bar.GrabberLength)bar.Value+=page;
+        if(ScrollStep(bar,pos,step,page) is {} change)bar.Value+=change;
         else _standaloneDrag=new(bar,pos,bar.Value);
         return true;
+    }
+    private static double? ScrollStep(ScrollBar bar,float pos,double step,double page)
+    {
+        if(pos<bar.ArrowLength(false))return -step;
+        if(pos>=bar.Axis(bar.Size)-bar.ArrowLength(true))return step;
+        if(pos<bar.GrabberStart)return -page;
+        if(pos>=bar.GrabberStart+bar.GrabberLength)return page;
+        return null;
     }
     private bool Wheel(Control target,InputEventMouseButton @event)
     {
@@ -46,24 +51,6 @@ internal sealed unsafe partial class PlayerHost
         }
         return target is ScrollContainer scroll&&scroll.ScrollWheel(horizontal,vertical,@event.ShiftPressed);
     }
-    private static UiRect Thumb(ScrollContainer owner,bool vertical,UiRect track)
-    {
-        var b=vertical?(ScrollBar)owner.GetVScrollBar():owner.GetHScrollBar();
-        float length=vertical?track.Height:track.Width;
-        if(b.StyleOverride("scroll") is not null)
-        {
-            float travel=b.ThemedTravel(length);
-            float offset=b.ScrollMargin+travel*(float)b.Ratio;
-            float size=b.MaxValue>b.MinValue?b.GrabberMinimum+travel*(float)Math.Clamp(b.Page/(b.MaxValue-b.MinValue),0,1):0;
-            int inset=b.CrossPadding(false),padding=inset+b.CrossPadding(true);
-            return vertical?new(track.X+inset,track.Y+offset,Math.Max(0,track.Width-padding),size):
-                new(track.X+offset,track.Y+inset,size,Math.Max(0,track.Height-padding));
-        }
-        float extent=Math.Min(length,Math.Max(8,length*(b.MaxValue>0?(float)Math.Clamp(b.Page/b.MaxValue,0,1):1)));
-        float at=b.ScrollLimit>0?(length-extent)*(float)(b.Value/b.ScrollLimit):0;
-        return vertical?new(track.X+1,track.Y+at,Math.Max(0,track.Width-2),extent):
-            new(track.X+at,track.Y+1,extent,Math.Max(0,track.Height-2));
-    }
     private bool BeginScrollBar(ScrollContainer owner,float x,float y)
     {
         var position=owner.CanvasToLocal(new(x,y))+owner.GlobalPosition;
@@ -74,15 +61,15 @@ internal sealed unsafe partial class PlayerHost
             var b=vertical?(ScrollBar)owner.GetVScrollBar():owner.GetHScrollBar();
             var track=owner.BarRect(vertical);
             if(!b.Visible||!track.Contains(x,y))continue;
-            var thumb=Thumb(owner,vertical,track);
-            float at=vertical?y:x,top=vertical?thumb.Y:thumb.X;
-            if(at>=top&&at<top+(vertical?thumb.Height:thumb.Width))
-            {_barDrag=new(owner,vertical,at-top,at,b.Value);owner.BeginScrollGesture();}
-            else
+            float at=vertical?y-track.Y:x-track.X;
+            double step=b.CustomStep>=0?b.CustomStep:b.Step;
+            double page=b.Page>0?b.Page:(b.MaxValue-b.MinValue)/16;
+            if(ScrollStep(b,at,step,page) is {} change)
             {
-                var before=b.Value;b.Value+=at<top?-b.Page:b.Page;
+                var before=b.Value;b.Value+=change;
                 if(b.Value!=before){owner.BeginScrollGesture();owner.EndScrollGesture();}
             }
+            else{_barDrag=new(owner,vertical,at,b.Value);owner.BeginScrollGesture();}
             return true;
         }
         return false;
@@ -96,18 +83,11 @@ internal sealed unsafe partial class PlayerHost
                 bar.Value=standalone.Value+(bar.Axis(bar.CanvasToLocal(new(x,y)))-standalone.Pointer)*(bar.MaxValue-bar.MinValue)/bar.TrackArea;
         }
         if(_barDrag is not {} drag||!drag.Owner.CanProcess()||!drag.Owner.IsVisibleInTree())return;
-        var track=drag.Owner.BarRect(drag.Vertical);var thumb=Thumb(drag.Owner,drag.Vertical,track);
+        var track=drag.Owner.BarRect(drag.Vertical);
         var b=drag.Vertical?(ScrollBar)drag.Owner.GetVScrollBar():drag.Owner.GetHScrollBar();
-        float span=drag.Vertical?track.Height-thumb.Height:track.Width-thumb.Width;
         var pos=drag.Owner.CanvasToLocal(new(x,y))+drag.Owner.GlobalPosition;
-        if(b.StyleOverride("scroll") is not null)
-        {
-            float travel=b.ThemedTravel(drag.Vertical?track.Height:track.Width);
-            if(travel>0)b.Value=drag.Value+((drag.Vertical?pos.Y:pos.X)-drag.Pointer)*(b.MaxValue-b.MinValue)/travel;
-            return;
-        }
-        float at=(drag.Vertical?pos.Y-track.Y:pos.X)-drag.Offset;
-        if(span>0)b.Value=Math.Clamp(at/span,0,1)*b.ScrollLimit;
+        if(b.TrackArea>0)
+            b.Value=drag.Value+((drag.Vertical?pos.Y-track.Y:pos.X-track.X)-drag.Pointer)*(b.MaxValue-b.MinValue)/b.TrackArea;
     }
     private bool SetClip(UiRect? logical,ref UiRect? active)
     {

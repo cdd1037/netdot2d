@@ -11,6 +11,7 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial void s2_close(nint h);
     [LibraryImport(Lib)] internal static partial nint s2_open_offscreen(nint root,int width,int height);
     [LibraryImport(Lib)] internal static partial nint s2_target(nint h);
+    [LibraryImport(Lib)] internal static partial void s2_clear_rgb(nint h,float r,float g,float b);
     [LibraryImport(Lib)] internal static partial void s2_target_transparent(nint h,int transparent);
     [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial nint s2_open_child(nint root,string title,int x,int y,int w,int h,int borderless);
     [LibraryImport(Lib)] internal static partial int s2_child_visible(nint h,int visible);

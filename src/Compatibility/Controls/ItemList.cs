@@ -13,7 +13,7 @@ public class ItemList:Control
         public Variant Metadata;
     }
     private readonly List<Item> _items=[];
-    private readonly VScrollBar _scroll=new() { Anchors=[1,0,1,1], Offsets=[-12,0,0,0], Visible=false };
+    private readonly VScrollBar _scroll=new() { ManagedByOwner=true, Visible=false };
     private int _current=-1,_anchor=-1;
     private int FontSize=>GetThemeFontSize("font_size");
     private long _themeLayout=-1;
@@ -44,9 +44,11 @@ public class ItemList:Control
         }
     }
     public float ContentHeight=>ItemCount*RowHeight+2*Padding;
-    private float RowWidth=>MathF.Max(0,Size.X-2*Padding-(_scroll.Visible?12:0));
+    private float RowWidth=>MathF.Max(0,Size.X-2*Padding-(_scroll.Visible?_scroll.Thickness:0));
     private void LayoutItems()
     {
+        float width=Math.Min(Size.X,_scroll.Thickness);
+        _scroll.Place(new(Size.X-width,0,width,Size.Y));
         _scroll.Page=Math.Max(0,Size.Y-2*Padding);
         _scroll.MaxValue=_items.Count*RowHeight;
         bool show=_scroll.Page>0&&_scroll.ScrollLimit>0;

@@ -26,34 +26,65 @@ public class ScrollBar : Range
     public double CustomStep {get;set;}=-1;
     public double ScrollLimit=>Math.Max(MinValue,MaxValue-Page);
     public StyleBox? StyleOverride(string name)=>FindStyleBox(name);
+    private static readonly StyleBoxFlat TrackH=Flat(new(.1f,.1f,.1f,.6f),0,4);
+    private static readonly StyleBoxFlat TrackV=Flat(new(.1f,.1f,.1f,.6f),4,0);
+    private static readonly StyleBoxFlat NormalGrab=Flat(new(1,1,1,.4f),4,4);
+    private static readonly StyleBoxFlat HighlightGrab=Flat(new(1,1,1,.75f),4,4);
+    private static readonly StyleBoxFlat PressedGrab=Flat(new(.75f,.75f,.75f,.75f),4,4);
+
+    private static StyleBoxFlat Flat(Color tint,int horizontal,int vertical)=>new()
+    {
+        BgColor=tint,ContentMarginLeft=horizontal,ContentMarginRight=horizontal,
+        ContentMarginTop=vertical,ContentMarginBottom=vertical,
+        CornerRadiusTopLeft=10,CornerRadiusTopRight=10,CornerRadiusBottomLeft=10,CornerRadiusBottomRight=10,
+        AntiAliasingSize=1
+    };
+    private StyleBox Track=>StyleOverride("scroll")??(Vertical?TrackV:TrackH);
+    internal StyleBox TrackStyle=> (HasVisibleFocus()?StyleOverride("scroll_focus"):null)??Track;
+    internal StyleBox GrabStyle(bool pressed,bool hot)=>
+        (pressed?StyleOverride("grabber_pressed"):hot?StyleOverride("grabber_highlight"):null)
+        ??StyleOverride("grabber")??(pressed?PressedGrab:hot?HighlightGrab:NormalGrab);
     public float Axis(Vector2 v)=>Vertical?v.Y:v.X;
     public float ArrowLength(bool increment)=>Axis(FindThemeIcon(increment?"increment":"decrement")?.GetSize()??default);
     internal int CrossPadding(bool end)=>Math.Max(0,GetThemeConstant(Vertical?
         end?"padding_right":"padding_left":end?"padding_bottom":"padding_top"));
+    internal bool ManagedByOwner {get;init;}
+    internal float Thickness=>CrossSize;
+    internal void Place(Rect2 bounds)
+    {
+        SetLayoutPosition(bounds.Position);SetLayoutSize(bounds.Size);
+    }
     internal float? ThemedCrossSize
     {
         get
         {
-            if(StyleOverride("scroll") is not {} style)return null;
-            var track=style.GetMinimumSize();
-            return (Vertical?track.X:track.Y)+CrossPadding(false)+CrossPadding(true);
+            if(StyleOverride("scroll") is null&&ArrowLength(false)==0&&ArrowLength(true)==0&&
+                CrossPadding(false)==0&&CrossPadding(true)==0)return null;
+            return CrossSize;
         }
     }
-    internal float ThemedTravel(float span)=>MathF.Max(0,span-GrabberMinimum-
-        Axis(StyleOverride("scroll")?.GetMinimumSize()??default));
-    public float ScrollMargin=>StyleOverride("scroll")?.GetMargin(Vertical?Side.Top:Side.Left)??0;
-    public float GrabberMinimum=>Axis(StyleOverride("grabber")?.GetMinimumSize()??new Vector2(8,8));
+    private float Cross(Vector2 v)=>Vertical?v.X:v.Y;
+    private float CrossSize=>Math.Max(Cross(Track.GetMinimumSize()),
+        Cross(FindThemeIcon("increment")?.GetSize()??default))+CrossPadding(false)+CrossPadding(true);
+    public float ScrollMargin=>Track.GetMargin(Vertical?Side.Top:Side.Left);
+    public float GrabberMinimum=>Axis((StyleOverride("grabber")??NormalGrab).GetMinimumSize());
     public float TrackArea=>MathF.Max(0,Axis(Size)-ArrowLength(false)-ArrowLength(true)-
-        Axis(StyleOverride("scroll")?.GetMinimumSize()??default)-GrabberMinimum);
+        Axis(Track.GetMinimumSize())-GrabberMinimum);
     public float GrabberStart=>ArrowLength(false)+ScrollMargin+TrackArea*(float)Ratio;
     public float GrabberLength=>MaxValue>MinValue?GrabberMinimum+TrackArea*(float)Math.Clamp(Page/(MaxValue-MinValue),0,1):0;
+    internal Rect2 TrackRect=>AxisRect(ArrowLength(false),MathF.Max(0,Axis(Size)-ArrowLength(false)-ArrowLength(true)));
+    internal Rect2 GrabberRect=>AxisRect(GrabberStart,GrabberLength,CrossPadding(false),CrossPadding(true));
+    private Rect2 AxisRect(float start,float length,int before=0,int after=0)
+    {
+        float cross=Math.Max(0,Cross(Size)-before-after);
+        return Vertical?new(before,start,cross,length):new(start,before,length,cross);
+    }
     internal override Vector2 Intrinsic
     {
         get
         {
-            var min=StyleOverride("scroll")?.GetMinimumSize()??default;
-            float along=ArrowLength(false)+ArrowLength(true)+Axis(min)+GrabberMinimum;
-            return Vertical?new(MathF.Max(8,min.X),along):new(along,MathF.Max(8,min.Y));
+            float along=ArrowLength(false)+ArrowLength(true)+Axis(Track.GetMinimumSize())+GrabberMinimum;
+            return Vertical?new(CrossSize,along):new(along,CrossSize);
         }
     }
 }
@@ -124,7 +155,7 @@ public class ScrollContainer:Container
     public HScrollBar GetHScrollBar()=>_h;
     public VScrollBar GetVScrollBar()=>_v;
     public Vector2 ViewSize {get;private set;}
-    public const float DefaultScrollbarThickness=12;
+    public const float DefaultScrollbarThickness=8;
     private float _hThickness=DefaultScrollbarThickness,_vThickness=DefaultScrollbarThickness;
     public float HThickness {get=>_h.ThemedCrossSize??_hThickness;set{_hThickness=value;InvalidateLayout();}}
     public float VThickness {get=>_v.ThemedCrossSize??_vThickness;set{_vThickness=value;InvalidateLayout();}}
@@ -155,6 +186,8 @@ public class ScrollContainer:Container
         _arranging=true;
         _h.Visible=Shows(_horizontal,content.X,Size.X);
         _v.Visible=Shows(_vertical,content.Y,Size.Y);
+        var hBar=BarRect(false);var vBar=BarRect(true);
+        _h.SetLayoutSize(new(hBar.Width,hBar.Height));_v.SetLayoutSize(new(vBar.Width,vBar.Height));
         ViewSize=new(Math.Max(0,Size.X-(_v.Visible||_vertical==ScrollMode.Reserve?VThickness+HSeparation:0)),
             Math.Max(0,Size.Y-(_h.Visible||_horizontal==ScrollMode.Reserve?HThickness+VSeparation:0)));
         _h.MaxValue=content.X;_h.Page=Math.Max(0,Size.X-(_v.Visible?VThickness:0));

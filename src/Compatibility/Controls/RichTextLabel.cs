@@ -18,7 +18,7 @@ public partial class RichTextLabel:Control
     private float _scrollY;
     private readonly VScrollBar _scrollbar=new()
     {
-        Name="RichTextScroll",Visible=false,Step=0,Anchors=[1,0,1,1],Offsets=[-12,0,0,0],
+        Name="RichTextScroll",Visible=false,Step=0,ManagedByOwner=true,
         FocusMode=FocusModeEnum.None
     };
     private bool _syncingScroll;
@@ -48,6 +48,7 @@ public partial class RichTextLabel:Control
     }
     public RichTextLabel()
     {
+        Resized+=()=>GetDocument();
         FocusExited+=()=>{_selecting=false;Deselect();};
         AddChild(_scrollbar,@internal:InternalMode.Back);
         _scrollbar.ValueChanged+=value=>
@@ -407,6 +408,8 @@ public partial class RichTextLabel:Control
         _syncingScroll=true;
         try
         {
+            float width=Math.Min(Size.X,_scrollbar.Thickness);
+            _scrollbar.Place(new(Size.X-width,0,width,Size.Y));
             _scrollbar.Page=Size.Y;
             _scrollbar.MaxValue=_scroll?doc.Height:Size.Y;
             _scrollbar.SetValueNoSignal(ScrollFor(doc));

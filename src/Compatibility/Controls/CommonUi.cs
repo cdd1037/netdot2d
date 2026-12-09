@@ -113,8 +113,10 @@ public class BaseButton:Control
         bool inside=!PressedByPointer||hovered||KeepPressedOutside;
         return inside!=latched?DrawMode.Pressed:DrawMode.Normal;
     }
-    public bool Disabled {get;set;}
-    public bool ToggleMode {get;set;}
+    private bool _disabled,_toggle;
+    public bool Disabled {get=>_disabled;set{if(_disabled!=value){_disabled=value;DrawStateChanged();}}}
+    public bool ToggleMode {get=>_toggle;set{if(_toggle!=value){_toggle=value;DrawStateChanged();}}}
+    protected virtual void DrawStateChanged()=>QueueRedraw();
     public ActionModeEnum ActionMode {get;set;}=ActionModeEnum.Release;
     private bool _pressed,_momentary;
     private ButtonGroup? _group;
@@ -133,14 +135,14 @@ public class BaseButton:Control
         set
         {
             if(!ToggleMode||_pressed==value)return;
-            _pressed=value;
+            _pressed=value;DrawStateChanged();
             if(value)_group?.Select(this);
             EmitToggled();
         }
     }
     private void EmitToggled(){if(!Disabled){_Toggled(_pressed);Toggled?.Invoke(_pressed);}}
     public bool IsPressed()=>ButtonPressed;
-    public void SetPressedNoSignal(bool pressed){if(ToggleMode)_pressed=pressed;}
+    public void SetPressedNoSignal(bool pressed){if(ToggleMode&&_pressed!=pressed){_pressed=pressed;DrawStateChanged();}}
     public event Action? ButtonDown,ButtonUp,Pressed;
     public event Action<bool>? Toggled;
     public virtual void _Pressed(){}
@@ -149,14 +151,14 @@ public class BaseButton:Control
     public void EmitDown(bool pointer=false)
     {
         if(Disabled)return;
-        PressedByPointer=pointer;_momentary=true;
+        PressedByPointer=pointer;_momentary=true;DrawStateChanged();
         ButtonDown?.Invoke();if(ActionMode==ActionModeEnum.Press)EmitPressed();
     }
     public void EmitUp(bool activate)
     {
         if(!_momentary)return;
         if(!Disabled&&activate&&ActionMode==ActionModeEnum.Release)EmitPressed();
-        _momentary=false;
+        _momentary=false;DrawStateChanged();
         if(!Disabled)ButtonUp?.Invoke();
     }
     public void Press(){PressedByPointer=false;EmitPressed();}
@@ -165,7 +167,7 @@ public class BaseButton:Control
         if(Disabled)return;
         if(ToggleMode)
         {
-            _pressed=_group is {AllowUnpress:false}||!_pressed;
+            _pressed=_group is {AllowUnpress:false}||!_pressed;DrawStateChanged();
             _group?.Select(this);
             EmitToggled();
         }

@@ -55,6 +55,100 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS scaled slider click and drag remain in the local axis");
     }
 
+    private static void ThemedControlMinimums()
+    {
+        static StyleBoxFlat Box(float x,float y)=>new() {
+            ContentMarginLeft=x/2,ContentMarginRight=x/2,ContentMarginTop=y/2,ContentMarginBottom=y/2 };
+        var font=new FontFile("metrics",size=>(size*.75f,size*.25f),(text,size,_)=>text.Length*size*.5f);
+        var theme=new Theme{DefaultFont=font,DefaultFontSize=20};
+        using var scene=new SceneTree(_=>null){ViewportSize=new(640,460)};
+        var root=new VBoxContainer{Theme=theme};
+        var bar=new HBoxContainer{Separation=0};
+        var menu=new MenuButton{Text="File",Alignment=HorizontalAlignment.Left};
+        var menuStyle=Box(12,0);menu.AddThemeStyleboxOverride("normal",menuStyle);
+        var normal=new Button{Text="B",Icon=new Texture2D("button-icon",11,27)};
+        var option=new OptionButton();
+        option.AddThemeStyleboxOverride("normal",Box(10,6));
+        option.AddThemeIconOverride("arrow",new Texture2D("arrow",15,8));
+        option.AddThemeConstantOverride("h_separation",5);
+        option.AddItem("AA");option.AddIconItem(new Texture2D("item-icon",12,28),"LONG");
+        var field=new LineEdit();
+        field.AddThemeStyleboxOverride("normal",Box(10,6));
+        field.AddThemeStyleboxOverride("read_only",Box(12,8));
+        field.AddThemeConstantOverride("minimum_character_width",3);
+        field.AddThemeIconOverride("clear",new Texture2D("clear",18,28));
+        var edit=new TextEdit();
+        edit.AddThemeStyleboxOverride("normal",Box(10,6));
+        edit.AddThemeStyleboxOverride("read_only",Box(12,8));
+        var spin=new SpinBox();
+        spin.AddThemeConstantOverride("buttons_width",12);
+        spin.AddThemeConstantOverride("field_and_buttons_separation",3);
+        spin.AddThemeIconOverride("up",new Texture2D("up",26,10));
+        var outline=new Tree{ColumnTitlesVisible=true};
+        outline.AddThemeStyleboxOverride("title_button_normal",Box(4,8));
+        outline.AddThemeFontSizeOverride("title_button_font_size",30);
+        outline.AddThemeStyleboxOverride("panel",Box(4,6));
+        bar.AddChild(menu);
+        foreach(var child in new Control[]{bar,normal,option,field,edit,spin,outline})root.AddChild(child);
+        scene.Start(root);
+        Near(menu.GetCombinedMinimumSize(),new(52,20),"menu measures caption and explicit zero vertical margins");
+        Near(bar.GetCombinedMinimumSize(),new(52,20),"menu minimum propagates to container");
+        menu.AddThemeFontSizeOverride("font_size",24);
+        menuStyle.ContentMarginTop=3;
+        Near(bar.GetCombinedMinimumSize(),new(60,27),"menu relayout on font and live style changes");
+        Near(normal.GetCombinedMinimumSize(),new(25,27),"icon and inline caption use maximum height and include their horizontal gap");
+        Near(option.GetCombinedMinimumSize(),new(87,34),"option uses longest item with its icon and arrow");
+        option.FitToLongestItem=false;
+        Near(option.GetCombinedMinimumSize(),new(50,26),"option can size just its selected item");
+        option.SetItemText(0,"AAA");
+        Near(option.GetCombinedMinimumSize(),new(60,26),"changing selected caption updates a non-fitting option");
+        Near(field.GetCombinedMinimumSize(),new(42,28),"single-line min uses W, character width and bigger style");
+        field.ClearButtonEnabled=true;
+        Near(field.GetCombinedMinimumSize(),new(60,36),"clear button contributes its actual theme icon size");
+        Near(edit.GetCombinedMinimumSize(),new(10,6),"multiline edit uses editable style minimum");
+        edit.Editable=false;
+        Near(edit.GetCombinedMinimumSize(),new(12,8),"read-only multiline edit uses read-only style minimum");
+        Near(spin.GetCombinedMinimumSize()-spin.GetLineEdit().GetCombinedMinimumSize(),new(29,0),"spin reserves actual icon width and theme gap");
+        Near(outline.GetCombinedMinimumSize(),new(12,52),"tree minimum includes title font, title style, panel and rails");
+        outline.ColumnTitlesVisible=false;
+        Near(outline.GetCombinedMinimumSize(),new(12,14),"hidden title doesn't consume header height");
+        Console.WriteLine("PASS themed toolbar, options, text editors, spin arrows and Tree minimum sizes");
+    }
+
+    private static void ButtonStateMargins()
+    {
+        using var scene=new SceneTree(_=>null){ViewportSize=new(160,70)};
+        var bar=new HBoxContainer{Separation=0};
+        var button=new MenuButton{ToggleMode=true};
+        var sibling=new Control{CustomMinimumSize=new(1,1)};
+        static StyleBoxFlat Margins(float left,float right)=>new()
+            {ContentMarginLeft=left,ContentMarginRight=right,ContentMarginTop=0,ContentMarginBottom=0};
+        button.AddThemeStyleboxOverride("normal",Margins(10,2));
+        button.AddThemeStyleboxOverride("hover",Margins(2,10));
+        foreach(string key in new[]{"disabled","pressed","hover_pressed"})
+            button.AddThemeStyleboxOverride(key,Margins(3,3));
+        bar.AddChild(button);bar.AddChild(sibling);scene.Start(bar);
+        void Layout(float width,float left,string state)
+        {
+            Layout2D.Arrange(scene.Root,scene.ViewportSize);
+            Near(button.GetMinimumSize(),new(width,0),state+" minimum");
+            Check(sibling.Position.X==width,state+" sibling position");
+            Check(button.ButtonContentArea(default).Position.X==left,state+" caption alignment");
+        }
+        Layout(12,10,"current normal");
+        button.NotifyMouseOver(true);Layout(12,2,"current hover");
+        long revision=Control.LayoutRevision;
+        button.SetPressedNoSignal(true);Check(Control.LayoutRevision!=revision,"state change requests layout");
+        Layout(6,3,"current hover pressed");
+        button.Disabled=true;Layout(6,3,"current disabled");
+        button.AddThemeConstantOverride("align_to_largest_stylebox",1);
+        Layout(20,10,"largest disabled");
+        button.Disabled=false;button.SetPressedNoSignal(false);
+        Layout(20,10,"largest hover");
+        button.NotifyMouseOver(false);Layout(20,10,"largest normal");
+        Console.WriteLine("PASS button state and largest per-side margins for matching layout and paint");
+    }
+
     private static void SourceDialogControls()
     {
         using var tree=new SceneTree(_=>null);
@@ -86,6 +180,43 @@ internal static partial class UnitChecks
         choice.AddItem("one",4);choice.AddItem("two",9);
         Check(choice.GetItemIndex(9)==1&&choice.GetItemIndex(8)==-1,"option indexes use id");
         Console.WriteLine("PASS source dialog focus, theme copying, layout and option IDs");
+    }
+
+    private static void ThemedScrollbars()
+    {
+        using var tree=new SceneTree(_=>null){ViewportSize=new(240,200)};
+        var theme=new Theme();
+        var style=new StyleBoxFlat{ContentMarginLeft=7,ContentMarginRight=7,BgColor=new(.2f,.4f,.6f,.5f)};
+        theme.SetStylebox("scroll","VScrollBar",style);
+        theme.SetConstant("padding_left","VScrollBar",2);
+        theme.SetConstant("padding_right","VScrollBar",1);
+        var root=new Control{Theme=theme,Size=new(240,200)};
+        var container=new ScrollContainer{Size=new(100,70)};
+        container.AddChild(new Control{CustomMinimumSize=new(50,120)});
+        var list=new ItemList{Size=new(100,70)};
+        var rich=new RichTextLabel{Size=new(100,70),Text=string.Join('\n',Enumerable.Repeat("abc",10))};
+        var grid=new Tree{Size=new(100,70)};
+        var menu=new MenuButton{Size=new(100,20)};
+        root.AddChild(container);root.AddChild(list);root.AddChild(rich);root.AddChild(grid);root.AddChild(menu);tree.Start(root);
+        var branch=grid.CreateItem();
+        for(int i=0;i<10;i++){list.AddItem("item");grid.CreateItem(branch);menu.GetPopup().AddItem("item");}
+        Layout2D.Arrange(tree.Root,tree.ViewportSize);
+        grid.GetScroll();
+        var treeBar=grid.GetChildren(includeInternal:true).OfType<VScrollBar>().Single();
+        menu.ShowPopup();
+        foreach(var bar in new[]{container.GetVScrollBar(),list.GetVScrollBar(),rich.GetVScrollBar(),treeBar,menu.GetPopup().GetVScrollBar()})
+        {
+            Check(bar.Visible&&bar.Size.X==17&&ReferenceEquals(bar.StyleOverride("scroll"),style),"nested scrollbar shares themed width and track");
+            Check(bar.GetCombinedMinimumSize().X==17,"scrollbar minimum honors asymmetric padding");
+        }
+        treeBar.Value=32;
+        Check(grid.GetScroll().Y==32,"Tree uses the themed scrollbar value");
+        var defaultBar=new VScrollBar{Size=new(8,680),MaxValue=960,Page=680,Value=280};
+        Check(defaultBar.TrackArea==672&&defaultBar.GrabberStart==196&&
+            defaultBar.GrabberLength==484&&
+            defaultBar.GetCombinedMinimumSize()==new Vector2(8,8),
+            "default scrollbar shape, range and translucent track");
+        Console.WriteLine("PASS themed scrollbar defaults and nested controls");
     }
 
     private static void ScrollClips()
@@ -599,7 +730,7 @@ internal static partial class UnitChecks
         first.Visible=false;Check(tree.GetItemAtPosition(point)==second,"cache invalidates on visibility");
         first.Visible=true;
         second.MoveBefore(first);Check(tree.GetItemAtPosition(point)==second,"cache invalidates on reordering");
-        tree.AddThemeFontSizeOverride("font_size",28);
+        tree.AddThemeFontSizeOverride("title_button_font_size",28);
         Check(tree.GetItemAreaRect(second).Position.Y>area.Position.Y,"cache invalidates on theme");
         int wide=tree.GetColumnWidth(0);
         tree.Size=new(140,90);Check(tree.GetColumnWidth(0)<wide,"cache invalidates on resize");

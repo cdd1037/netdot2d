@@ -12,11 +12,14 @@ internal static partial class UnitChecks
         WindowCoordinates();
         ThemeScopesAndSlider();
         SourceDialogControls();
+        ThemedControlMinimums();
+        ButtonStateMargins();
         InputEdges(state);
         ProcessOrder(state);
         CameraTransforms(state);
         TweensAndTime(state);
         ScrollClips();
+        ThemedScrollbars();
         ImagesAndRetainedDraw();
         ScriptGeometry();
         AtlasRegions();
