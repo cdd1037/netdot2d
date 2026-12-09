@@ -1,4 +1,4 @@
-"""Build a small asset-free v7 pack with a programmatic control and a nested scene."""
+"""Build a small asset-free pack fixture with a programmatic control and a nested scene."""
 import json
 import sys
 from pathlib import Path
@@ -16,7 +16,7 @@ def bounds(box, common=None):
     return dict(Anchors=[0, 0, 0, 0], Offsets=box, Common=common)
 
 
-scene = dict(Version=7, Width=320, Height=180, EntryScene="res://main.tscn")
+scene = dict(Version=8, Width=320, Height=180, EntryScene="res://main.tscn")
 scene["Nodes"] = [
     node("Control", "Root") | {"Script": "Fixture"},
     node("ColorRect", "Background", 0, Ui=bounds([0, 0, 320, 180], {"Color": [.3, .6, .8, 1]})),
@@ -25,7 +25,7 @@ scene["Scenes"] = {"res://extra.tscn": [node("OptionButton", "Options",
     Ui=bounds([10, 40, 180, 64], {"Option": {"Selected": 0, "Items": [
         {"Text": "Authored option", "Id": 23, "Separator": False, "Disabled": False}
     ]}}))]}
-(pack / "scene.json").write_text(json.dumps(scene), encoding="utf-8")
+Path(sys.argv[2]).write_text(json.dumps(scene), encoding="utf-8")
 (pack / "Bindings.g.cs").write_text(
     "using Godot;\nusing NetDot2D.Pack;\nnamespace NetDot2D.Runtime;\n"
     "internal static class Bindings { public static Node Create(NodeRecord r, Assets a) => new global::Fixture(); }\n",

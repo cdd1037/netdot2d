@@ -7,6 +7,7 @@ internal static partial class UnitChecks
     public static void Run()
     {
         CleanupCheck.Run();
+        PackBinaryCodec();
         var state=new ActionState([new("go",.2f,[new(1,68),new(0,4194321)]),new("fire",.2f,[new(2,1)])]);
         WindowCoordinates();
         ThemeScopesAndSlider();

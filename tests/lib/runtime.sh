@@ -24,7 +24,7 @@ check_prepare_author() {
     # The reference exporter is injected only into disposable Godot comparison projects.
     local fixture="$check_root/tests/lib/reference-export"
     mkdir -p "$project/../src/Contract"
-    cp "$check_root/src/Contract/Pack.cs" "$project/../src/Contract/"
+    cp "$check_root/src/Contract"/Pack*.cs "$project/../src/Contract/"
     cp -r "$fixture/export" "$fixture/Directory.Build.targets" "$project/"
     cp "$check_root/tools/NetDot2D.Cli/Authoring/Fonts/OpenSans-OFL.txt" "$project/assets/"
     dotnet build "$project/NetDot2D.Demo.csproj" -m:1 -p:UseSharedCompilation=false
@@ -39,6 +39,15 @@ check_export() {
     local project="$1" seconds="$2"
     shift 2
     timeout "$seconds" "$GODOT" --headless --path "$project" res://export/Export.tscn -- "$@"
+}
+
+# JSON is a test-only representation: keep diagnostic views outside the pack.
+check_pack_inspect() {
+    dotnet run --project "$check_root/tools/NetDot2D.Cli" -- pack inspect "$@"
+}
+
+check_pack_encode() {
+    dotnet run --project "$check_root/tools/NetDot2D.Cli" -- pack encode "$@"
 }
 
 check_compile_pack() {

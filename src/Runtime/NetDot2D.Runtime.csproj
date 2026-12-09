@@ -12,11 +12,11 @@
    <CompilerVisibleProperty Include="NetDot2DNodeProfile" />
    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="NetDot2DInput" />
    <ProjectReference Include="../SourceGenerators/NetDot2D.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
-   <AdditionalFiles Include="$(NetDot2DPack)/scene.json" NetDot2DInput="pack" Condition="'$(NetDot2DNodeProfile)' == 'scene'" />
+   <AdditionalFiles Include="$(NetDot2DPack)/scene.ndb" NetDot2DInput="pack" Condition="'$(NetDot2DNodeProfile)' == 'scene'" />
    <AdditionalFiles Include="$(NetDot2DKeepNodes)" NetDot2DInput="keep" Condition="'$(NetDot2DNodeProfile)' == 'scene' and '$(NetDot2DKeepNodes)' != ''" />
    <ProjectReference Include="../Compatibility/NetDot2D.Compatibility.csproj" />
    <ProjectReference Include="$(NetDot2DGameProject)" Condition="'$(NetDot2DGameProject)' != ''" />
-   <Compile Include="../Contract/Pack.cs" Link="Pack.cs" />
+   <Compile Include="../Contract/Pack*.cs" Link="%(Filename)%(Extension)" />
    <Compile Include="../../samples/**/*.cs" Condition="'$(NetDot2DIncludeSamples)' == 'true'" Exclude="../../samples/scripts/verification/**;../../samples/.godot/**;../../samples/obj/**;../../samples/bin/**" />
    <Compile Include="$(NetDot2DPack)/Bindings.g.cs" Condition="'$(NetDot2DPack)' != ''" />
    <Compile Include="$(NetDot2DProbeSources)/*.cs" Condition="'$(NetDot2DProbeSources)' != ''" />
@@ -24,7 +24,7 @@
  <Target Name="CheckPack" BeforeTargets="PrepareForBuild">
    <Error Condition="'$(NetDot2DPack)' != '' And !Exists('$(NetDot2DPack)/Bindings.g.cs')" Text="A bound game build needs Bindings.g.cs in NetDot2DPack."/>
    <Error Condition="'$(NetDot2DPack)' == '' and ('$(NetDot2DGameProject)' != '' or '$(NetDot2DProbeSources)' != '' or '$(NetDot2DIncludeSamples)' == 'true')" Text="Game projects, probe scripts and sample code require a NetDot2DPack."/>
-   <Error Condition="'$(NetDot2DNodeProfile)' == 'scene' and ('$(NetDot2DPack)' == '' or !Exists('$(NetDot2DPack)/scene.json'))" Text="Scene node profile requires scene.json in NetDot2DPack."/>
+   <Error Condition="'$(NetDot2DNodeProfile)' == 'scene' and ('$(NetDot2DPack)' == '' or !Exists('$(NetDot2DPack)/scene.ndb'))" Text="Scene node profile requires scene.ndb in NetDot2DPack."/>
    <Error Condition="'$(NetDot2DKeepNodes)' != '' and ('$(NetDot2DNodeProfile)' != 'scene' or !Exists('$(NetDot2DKeepNodes)'))" Text="NetDot2DKeepNodes requires scene mode and a readable keep-list file."/>
  </Target>
 </Project>

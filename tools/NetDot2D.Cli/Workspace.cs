@@ -59,8 +59,7 @@ internal sealed partial class Workspace(string root, CancellationToken cancellat
 
     public int Shaders(string pack, string? programs = null)
     {
-        try { NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation, programs); }
-        catch (System.Text.Json.JsonException e) { throw new ToolException($"Invalid scene.json: {e.Message}"); }
+        NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation, programs);
         return 0;
     }
 }

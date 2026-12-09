@@ -25,15 +25,17 @@ diff -u <(grep '^BASE ' "$w/official.log") <(grep '^BASE ' "$w/jit.log")
 test "$(grep -c '^BASE ' "$w/jit.log")" = 13
 echo "PASS 13 traces: atlas animation with variable frame times, loop and backward one-shot, physics timer, idle tween and transform track"
 if [[ -n "${DISPLAY:-}" ]]; then
+  check_pack_inspect "$w/pack/scene.ndb" "$w/scene-view.json"
   python3 - "$w" <<'PY'
 import json,sys
 from pathlib import Path
 w=Path(sys.argv[1])
-p=w/'pack'/'scene.json'
+p=w/'scene-view.json'
 pack=json.loads(p.read_text())
 pack['Nodes']=pack['Scenes']['res://scenes/FoundationVisual.tscn']
 p.write_text(json.dumps(pack))
 PY
+  check_pack_encode "$w/scene-view.json" "$w/pack/scene.ndb"
   dotnet "$dll" "$w/pack" "$w/visual.ppm" --size=320x200 >"$w/visual.log"
   timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy res://scenes/CameraVerify.tscn \
       -- "$w/official.png" res://scenes/FoundationVisual.tscn >"$w/visual-official.log" 2>&1

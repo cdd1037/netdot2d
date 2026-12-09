@@ -10,7 +10,7 @@
     <Compile Include="*.cs"/>
     <Compile Include="../../src/Runtime/ResourceCleanup.cs" Link="ResourceCleanup.cs"/>
     <Compile Include="../../src/Runtime/Rendering/CanvasSurface.cs" Link="CanvasSurface.cs"/>
-    <Compile Include="../../src/Contract/Pack.cs" Link="Pack.cs"/>
+    <Compile Include="../../src/Contract/*.cs" Link="%(Filename)%(Extension)"/>
     <ProjectReference Include="../../src/Compatibility/NetDot2D.Compatibility.csproj"/>
   </ItemGroup>
 </Project>

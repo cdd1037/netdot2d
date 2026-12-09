@@ -13,7 +13,8 @@ cp "$here/Probe.cs.in" "$p/SubViewportInput/SubInputProbe.cs"
 cp "$here/Scene.tscn" "$p/SubViewportInput.tscn"
 check_prepare_author "$p" "$w/import.log"
 check_export "$p" 30 res://SubViewportInput.tscn "$w/pack"
-python3 -c 'import json,sys; assert any(n.get("OffscreenViewport",{}).get("DisableInput") for n in json.load(open(sys.argv[1]))["Nodes"] if n.get("OffscreenViewport"))' "$w/pack/scene.json"
+check_pack_inspect "$w/pack/scene.ndb" "$w/scene-view.json"
+python3 -c 'import json,sys; assert any(n.get("OffscreenViewport",{}).get("DisableInput") for n in json.load(open(sys.argv[1]))["Nodes"] if n.get("OffscreenViewport"))' "$w/scene-view.json"
 check_compile_pack "$w/pack"
 check_build_bridge "$w" text
 check_jit "$w" -p:NetDot2DProbeSources="$p/SubViewportInput" -p:NetDot2DNodeProfile=scene -p:NetDot2DText=true

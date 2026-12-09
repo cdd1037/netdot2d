@@ -30,6 +30,9 @@ project="$w/GodotDemo"
 check_prepare_author "$project" "$w/import.log"
 check_export "$project" 25 "res://scenes/$scene.tscn" "$w/pack"
 check_compile_pack "$w/pack"
+case "$tag" in
+    ANIM|TABS|TILE) check_pack_inspect "$w/pack/scene.ndb" "$w/scene-view.json" ;;
+esac
 if [[ "$tag" == TILE ]]; then
     sed 's/^tile_size = /tile_shape = 1\ntile_size = /' "$project/scenes/TileMain.tscn" >"$project/Unsupported.tscn"
     if check_export "$project" 25 res://Unsupported.tscn "$w/unsupported" >"$w/unsupported.log" 2>&1; then
@@ -72,7 +75,7 @@ diff = ImageChops.difference(images[0],images[1])
 assert diff.crop((64,64,72,72)).getbbox(), 'authored tile did not animate'
 assert diff.crop((136,64,144,72)).getbbox(), 'runtime tile did not animate'
 assert not diff.crop((72,64,80,72)).getbbox(), 'static tile changed'
-defs = next(n['Tiles']['Definitions'] for n in json.loads((w/'pack'/'scene.json').read_text())['Nodes'] if n['Tiles'])
+defs = next(n['Tiles']['Definitions'] for n in json.loads((w/'scene-view.json').read_text())['Nodes'] if n['Tiles'])
 frames = next(d['Frames'] for d in defs if d['Frames'])
 assert [round(f['End'],2) for f in frames] == [.1,.3], frames
 print('PASS 3 tile-animation frames: 192,000 RGB pixels match, including loop, static neighbour and runtime H-flipped tile')
@@ -165,7 +168,7 @@ elif tag == 'GAP':
     assert lines == 5 and a.crop((109,28,120,104)).getbbox() and a.crop((147,101,273,112)).getbbox()
 elif tag == 'TABS':
     assert lines == 10 and b.getbbox()
-    tabs = next(n['Ui']['Common']['Tab'] for n in json.loads((w/'pack'/'scene.json').read_text())['Nodes']
+    tabs = next(n['Ui']['Common']['Tab'] for n in json.loads((w/'scene-view.json').read_text())['Nodes']
                 if n.get('Ui') and n['Ui'].get('Common') and n['Ui']['Common'].get('Tab'))
     assert tabs['Hidden'] == [False, True, False] and tabs['Position'] == 1, tabs
     log = (w/'jit.log').read_text()
@@ -199,7 +202,7 @@ elif tag == 'STATE':
     assert lines == 3 and all(a.crop(r).getbbox() for r in ((22,20,198,62),(212,25,258,148),(23,152,93,183)))
 else:
     assert lines == 10 and b.getbbox(), "missing tile render"
-    nodes = json.loads((w / 'pack' / 'scene.json').read_text())['Nodes']
+    nodes = json.loads((w / 'scene-view.json').read_text())['Nodes']
     assert sum(len(n['Tiles']['Cells']) // 3 for n in nodes if n['Tiles']) == 622
     assert len(list((w / 'pack' / 'textures').iterdir())) == 2, "atlas assets not deduplicated"
 print(f'PASS {lines} {tag} trace lines, 64,000 RGB pixels match')

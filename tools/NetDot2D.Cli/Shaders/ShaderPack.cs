@@ -1,5 +1,5 @@
 using System.IO.Compression;
-using System.Text.Json;
+using NetDot2D.Pack;
 
 namespace NetDot2D.Cli.Shaders;
 
@@ -7,22 +7,14 @@ internal static class ShaderPack
 {
     private const string BuiltinResource = "NetDot2D.Shaders.Builtins.zip";
     private static readonly string[] BuiltinKeys = ["default", "solid", "radial", "tiles", "nine_patch", "quad_batch"];
-    private static readonly string[] ProgramSuffixes = [".vert.spv", ".frag.spv", ".json"];
+    private static readonly string[] ProgramSuffixes = [".vert.spv", ".frag.spv", PackBinary.ShaderSuffix];
     private sealed record Shader(string Key, string Path, CanvasProfile Profile, bool External = false);
-    private sealed record Descriptor(int Blend, List<string> Names, List<double> Defaults,
-        List<string> VectorNames, List<string> VectorKinds, List<double> VectorDefaults,
-        string[] SamplerNames, bool[] SamplerLinear, bool CanvasBuiltins, int ScreenSampler, bool ScreenMipmaps);
-
     public static void Compile(string root, CancellationToken token, string? output = null)
     {
-        using var scene = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "scene.json")));
-        bool HasTiles(JsonElement nodes) => nodes.EnumerateArray().Any(
-            n => n.TryGetProperty("Tiles", out var tile) && tile.ValueKind == JsonValueKind.Object &&
-                tile.GetProperty("Definitions").GetArrayLength() > 0);
-        var top = scene.RootElement;
-        bool tiles = HasTiles(top.GetProperty("Nodes")) ||
-            (top.TryGetProperty("Scenes", out var scenes) && scenes.ValueKind == JsonValueKind.Object &&
-             scenes.EnumerateObject().Any(p => HasTiles(p.Value)));
+        using var stream = File.OpenRead(Path.Combine(root, PackBinary.SceneFileName));
+        var scene = PackBinary.ReadScene(stream);
+        static bool HasTiles(NodeRecord[] nodes) => nodes.Any(node=>node.Tiles is { Definitions.Length:>0 });
+        bool tiles=HasTiles(scene.Nodes)||(scene.Scenes?.Values.Any(HasTiles)??false);
 
         var source = Path.Combine(root, "shader-source");
         var shaders = new List<Shader>();
@@ -112,12 +104,15 @@ internal static class ShaderPack
             "quad_batch" => CanvasGlsl.Template("quad_batch_fragment"),
             _ => CanvasGlsl.Emit(p, false, external)
         };
-        var descriptor = new Descriptor(p.Blend, p.Names, p.Defaults, p.VectorNames, p.VectorKinds, p.VectorDefaults,
+        var descriptor = new ShaderDescriptor(p.Blend, p.Names.ToArray(), p.Defaults.Select(v=>(float)v).ToArray(),
+            p.VectorNames.ToArray(), p.VectorKinds.ToArray(), p.VectorDefaults.Select(v=>(float)v).ToArray(),
             p.Samplers.Select(s => s.Name).ToArray(), p.Samplers.Select(s => s.Linear).ToArray(), external, p.ScreenSampler,
             p.ScreenSampler >= 0 && p.Samplers[p.ScreenSampler].Mipmaps);
         var compiled = compiler.CompileCanvas(vertex, fragment, path);
+        using var metadata=new MemoryStream();
+        PackBinary.WriteShader(metadata,descriptor);
         return [(key + ".vert.spv", compiled.Vertex),
             (key + ".frag.spv", compiled.Fragment),
-            (key + ".json", JsonSerializer.SerializeToUtf8Bytes(descriptor))];
+            (key + PackBinary.ShaderSuffix, metadata.ToArray())];
     }
 }

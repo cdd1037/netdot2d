@@ -26,10 +26,13 @@ for name,width in (("first",1),("second",2),("bad",3)):
  rgba=struct.pack("<II",width,1)+bytes((15,55,115,255))*width
  key=hashlib.sha256(rgba).hexdigest()+".rgba"
  (d/"textures"/key).write_bytes(rgba if name!="bad" else b"invalid blob")
- (d/"scene.json").write_text(json.dumps({"Version":7,"Width":1,"Height":1,"Nodes":[],
+ (w/(name+"-fixture.json")).write_text(json.dumps({"Version":8,"Width":1,"Height":1,"Nodes":[],
      "Textures":{"res://mod/probe.png":key},
      "AnimationLibraries":{"res://mod/unit.tres":{"Clips":[{"Name":"idle","Length":width/2,"Loop":0,"Tracks":[]}]}}}))
 PY
+for name in first second bad; do
+    check_pack_encode "$w/$name-fixture.json" "$w/$name.pck.netdot2d/scene.ndb"
+done
 check_prepare_author "$p" "$w/import.log"
 check_export "$p" 25 res://OverlayProbe.tscn "$w/pack"
 check_compile_pack "$w/pack"

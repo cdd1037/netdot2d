@@ -39,7 +39,10 @@ cat >"$project/instances.tscn" <<'SCENE'
 position=Vector2(9,8)
 SCENE
 "${cli[@]}" export-source "$project" res://instances.tscn "$w/instances"
-python3 - "$w/instances/scene.json" <<'PY'
+test -s "$w/instances/scene.ndb"
+test ! -e "$w/instances/scene.json"
+"${cli[@]}" pack inspect "$w/instances/scene.ndb" "$w/instances-view.json"
+python3 - "$w/instances-view.json" <<'PY'
 import json, sys
 nodes = json.load(open(sys.argv[1]))["Nodes"]
 assert [(n["Name"],n["Parent"],n["Owner"],n["X"],n["Y"]) for n in nodes] == [
@@ -50,5 +53,5 @@ if "${cli[@]}" export-source "$project" res://instances.tscn "$w/invalid" >"$w/i
     echo "Unexpected success for unsupported property" >&2; exit 1
 fi
 grep -Eq 'res://instances.tscn:[0-9]+: .*unsupported property unsupported_property' "$w/invalid.log"
-test ! -e "$w/invalid/scene.json"
+test ! -e "$w/invalid/scene.ndb"
 echo "PASS standalone export and playback, inheritance, instances, source assets, generated C# bindings and rejection diagnostics"

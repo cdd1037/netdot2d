@@ -1,4 +1,3 @@
-using System.Text.Json;
 using NetDot2D.Pack;
 
 namespace NetDot2D.Cli.Authoring;
@@ -78,7 +77,8 @@ internal sealed partial class SourceExporter(string project, string output)
             TooltipDelay: Setting("gui", "timers/tooltip_delay_sec")?.Number() ?? .5,
             EmbedSubwindows: Setting("display", "window/subwindows/embed_subwindows")?.Bool() ?? true);
         WriteBindings();
-        File.WriteAllBytes(Path.Combine(output, "scene.json"), JsonSerializer.SerializeToUtf8Bytes(pack, PackJson.Default.ScenePack));
+        using (var stream = File.Create(Path.Combine(output, PackBinary.SceneFileName)))
+            PackBinary.WriteScene(stream, pack);
         Console.WriteLine($"SOURCE PACK nodes={nodes.Length} extra_scenes={_scenes.Count} scripts={_scripts.Count}");
     }
 

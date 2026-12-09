@@ -6,7 +6,7 @@ temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 pack="$temp/pack"
 mkdir -p "$pack/shader-source"
-printf '%s' '{"Nodes":[],"Scenes":{"res://Map.tscn":[{"Tiles":{"Definitions":[{}]}}]}}' >"$pack/scene.json"
+printf '%s' '{"Version":8,"Width":1,"Height":1,"Nodes":[],"Scenes":{"res://Map.tscn":[{"Parent":-1,"Name":"Tiles","Kind":"TileMapLayer","Fields":{},"Tiles":{"Width":16,"Height":16,"Enabled":true,"Visible":true,"Definitions":[{"Texture":"fixture"}],"Cells":[]}}]}}' >"$temp/scene-fixture.json"
 cp "$here/canvas.gdshader" "$pack/shader-source/canvas.gdshader"
 printf '%s' 'res://fixtures/canvas.gdshader' >"$pack/shader-source/canvas.path"
 cp "$here/binding_gap.gdshader" "$pack/shader-source/binding_gap.gdshader"
@@ -14,9 +14,11 @@ printf '%s' 'res://fixtures/binding_gap.gdshader' >"$pack/shader-source/binding_
 dotnet build "$root/tools/NetDot2D.Cli" -m:1 -p:UseSharedCompilation=false --artifacts-path "$temp/build"
 cli="$temp/build/bin/NetDot2D.Cli/debug/NetDot2D.Cli.dll"
 dotnet_bin=$(command -v dotnet)
+"$dotnet_bin" "$cli" pack encode "$temp/scene-fixture.json" "$pack/scene.ndb"
 # No Python executable is discoverable by the compiler.
 PATH=/nonexistent "$dotnet_bin" "$cli" shaders "$pack"
-python3 - "$pack" <<'PY'
+"$dotnet_bin" "$cli" pack inspect "$pack/programs/canvas.ndb" "$temp/canvas-view.json"
+python3 - "$pack" "$temp/canvas-view.json" <<'PY'
 import json, struct, sys
 from pathlib import Path
 programs = Path(sys.argv[1])/"programs"
@@ -24,7 +26,7 @@ for name in ("default","solid","radial","tiles","nine_patch","quad_batch","canva
     for stage in ("vert","frag"):
         spirv = (programs/f"{name}.{stage}.spv").read_bytes()
         assert len(spirv) >= 20 and len(spirv) % 4 == 0 and struct.unpack_from("<I", spirv)[0] == 0x07230203
-data = json.loads((programs/"canvas.json").read_text())
+data = json.loads(Path(sys.argv[2]).read_text())
 assert data["Blend"] == 1 and data["CanvasBuiltins"]
 assert data["Names"] == ["gain","amount","left_edge","right_edge"]
 assert data["Defaults"] == [0.25,0.025,-0.5,0.5]

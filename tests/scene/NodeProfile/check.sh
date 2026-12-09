@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+source "$here/../../lib/runtime.sh"
 w="$(mktemp -d)"
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/probe" "$w/inspect"
@@ -11,7 +12,10 @@ cat >"$w/inspect/Inspect.csproj" <<'XML'
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
 </Project>
 XML
-python3 "$here/Fixture.py" "$w/pack"
+python3 "$here/Fixture.py" "$w/pack" "$w/scene-fixture.json"
+check_pack_encode "$w/scene-fixture.json" "$w/pack/scene.ndb"
+check_pack_encode "$w/scene-fixture.json" "$w/scene-repeat.ndb"
+cmp "$w/pack/scene.ndb" "$w/scene-repeat.ndb"
 for mode in full scene; do
     dotnet publish "$here/../../../src/Runtime" -c Release -r linux-x64 --self-contained --artifacts-path "$w/build-$mode" \
         --output "$w/$mode" -m:1 --disable-build-servers -p:PublishTrimmed=true -p:TrimMode=full \

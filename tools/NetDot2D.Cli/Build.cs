@@ -1,3 +1,4 @@
+using NetDot2D.Pack;
 using System.Runtime.InteropServices;
 
 namespace NetDot2D.Cli;
@@ -49,8 +50,8 @@ internal sealed partial class Workspace
             throw new UsageException("--pack consumes an existing export; no source export options are needed.");
         if (project is not null && entry is null) throw new UsageException("Specify --scene for an external project.");
         if (game is not null && !File.Exists(game)) throw new UsageException($"Game project not found: {game}");
-        if (exported is not null && (!File.Exists(Path.Combine(exported,"Bindings.g.cs")) || !File.Exists(Path.Combine(exported,"scene.json"))))
-            throw new UsageException("--pack needs the export directory with scene.json and Bindings.g.cs.");
+        if (exported is not null && (!File.Exists(Path.Combine(exported,"Bindings.g.cs")) || !File.Exists(Path.Combine(exported,PackBinary.SceneFileName))))
+            throw new UsageException("--pack needs the export directory with scene.ndb and Bindings.g.cs.");
         await Build(leading.ElementAtOrDefault(0) ?? "full",leading.ElementAtOrDefault(1),leading.ElementAtOrDefault(2) ?? "aot",
             project,entry,game,extra,exported,engineOnly);
         return 0;
@@ -139,7 +140,7 @@ internal sealed partial class Workspace
     private static void CopyRuntimePack(string pack, string target, bool copyPrograms)
     {
         Directory.CreateDirectory(target);
-        File.Copy(Path.Combine(pack,"scene.json"),Path.Combine(target,"scene.json"));
+        File.Copy(Path.Combine(pack,PackBinary.SceneFileName),Path.Combine(target,PackBinary.SceneFileName));
         foreach (var group in copyPrograms ? new[]{"programs","textures","audio","fonts"} : ["textures","audio","fonts"])
         {
             var source = Path.Combine(pack,group);

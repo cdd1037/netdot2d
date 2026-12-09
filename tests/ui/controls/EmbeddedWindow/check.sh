@@ -10,7 +10,8 @@ check_stage "$w"
 cp "$root/tests/ui/controls/EmbeddedWindow/Window.tscn" "$w/GodotDemo/WindowProbe.tscn"
 check_prepare_author "$w/GodotDemo" "$w/import.log"
 check_export "$w/GodotDemo" 30 res://WindowProbe.tscn "$w/pack"
-python3 - "$w/pack/scene.json" <<'PY'
+check_pack_inspect "$w/pack/scene.ndb" "$w/scene-view.json"
+python3 - "$w/scene-view.json" <<'PY'
 import json,sys
 with open(sys.argv[1]) as f:
     nodes=json.load(f)["Nodes"]

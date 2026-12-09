@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Json;
+using NetDot2D.Pack;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 
@@ -38,7 +38,25 @@ public sealed class PackedNodeGenerator : IIncrementalGenerator
             .Select(static (input, token) =>
             {
                 input.Right.GetOptions(input.Left).TryGetValue("build_metadata.AdditionalFiles.NetDot2DInput", out var role);
-                return (Role: role, input.Left.Path, Text: role is "pack" or "keep" ? input.Left.GetText(token)?.ToString() : null);
+                string path = input.Left.Path;
+                if (role == "pack")
+                {
+                    try
+                    {
+                        token.ThrowIfCancellationRequested();
+                        // Do not ask Roslyn to decode the opaque binary AdditionalFile as text.
+                        using var stream=File.OpenRead(path);
+                        var scene=PackBinary.ReadScene(stream);
+                        var kinds=scene.Nodes.Select(node=>node.Kind);
+                        if(scene.Scenes is {} scenes)kinds=kinds.Concat(scenes.Values.SelectMany(nodes=>nodes.Select(node=>node.Kind)));
+                        return (Role:role, Path:path, Text:string.Join("\n",kinds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)), Error:(string?)null);
+                    }
+                    catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+                    {
+                        return (Role:role, Path:path, Text:(string?)null, Error:error.Message);
+                    }
+                }
+                return (Role:role, Path:path, Text:role=="keep"?input.Left.GetText(token)?.ToString():null, Error:(string?)null);
             })
             .Where(static input => input.Role is "pack" or "keep").Collect();
         context.RegisterSourceOutput(profile.Combine(inputs), static (context, value) =>
@@ -53,15 +71,11 @@ public sealed class PackedNodeGenerator : IIncrementalGenerator
                 {
                     kinds = new(StringComparer.Ordinal);
                     var packs = files.Where(f => f.Role == "pack").ToArray();
-                    if (packs.Length != 1 || packs[0].Text is not { } json)
-                        throw new InvalidDataException("Scene node profile requires a readable NetDot2DPack/scene.json.");
-                    using var document = JsonDocument.Parse(json);
-                    var pack = document.RootElement;
-                    if (pack.GetProperty("Version").GetInt32() != 7)
-                        throw new InvalidDataException("Scene node profile expects a v7 NetDot2D pack.");
-                    AddNodes(pack.GetProperty("Nodes"));
-                    if (pack.TryGetProperty("Scenes", out var scenes) && scenes.ValueKind != JsonValueKind.Null)
-                        foreach (var scene in scenes.EnumerateObject()) AddNodes(scene.Value);
+                    if (packs.Length!=1)
+                        throw new InvalidDataException("Scene node profile requires a readable NetDot2DPack/scene.ndb.");
+                    if (packs[0].Text is not {} sceneKinds)
+                        throw new InvalidDataException($"Cannot read scene.ndb: {packs[0].Error}");
+                    kinds.UnionWith(sceneKinds.Split('\n',StringSplitOptions.RemoveEmptyEntries));
                     foreach (var keep in files.Where(f => f.Role == "keep"))
                     {
                         if (keep.Text is null) throw new InvalidDataException($"Cannot read node keep-list {keep.Path}.");
@@ -71,11 +85,6 @@ public sealed class PackedNodeGenerator : IIncrementalGenerator
                             if (kind.Length != 0) kinds.Add(kind);
                         }
                     }
-                    void AddNodes(JsonElement nodes)
-                    {
-                        foreach (var node in nodes.EnumerateArray())
-                            kinds.Add(node.GetProperty("Kind").GetString() ?? throw new InvalidDataException("Null node kind."));
-                    }
                 }
                 else throw new InvalidDataException($"Unknown NetDot2DNodeProfile '{mode}'. Use 'full' or 'scene'.");
 
@@ -84,7 +93,7 @@ public sealed class PackedNodeGenerator : IIncrementalGenerator
                     throw new InvalidDataException("Unknown packed node kinds: " + string.Join(", ", unknown));
                 context.AddSource("PackedNodeFactory.g.cs", SourceText.From(Generate(kinds, mode == "scene"), Encoding.UTF8));
             }
-            catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException or FormatException or KeyNotFoundException)
+            catch (Exception error) when (error is InvalidDataException or InvalidOperationException or FormatException or KeyNotFoundException)
             {
                 context.ReportDiagnostic(Diagnostic.Create(InvalidProfile, Location.None, error.Message));
             }

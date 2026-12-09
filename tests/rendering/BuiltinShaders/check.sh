@@ -6,12 +6,15 @@ trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/plain" "$w/tiles" "$w/custom/shader-source"
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
 export NETDOT2D_SHADERC="$w/compiler-does-not-exist"
-printf '{"Nodes":[]}\n' >"$w/plain/scene.json"
-printf '{"Nodes":[],"Scenes":{"res://tiles.tscn":[{"Tiles":{"Definitions":[{}]}}]}}\n' >"$w/tiles/scene.json"
+printf '{"Version":8,"Width":1,"Height":1,"Nodes":[]}\n' >"$w/plain-fixture.json"
+printf '{"Version":8,"Width":1,"Height":1,"Nodes":[],"Scenes":{"res://tiles.tscn":[{"Parent":-1,"Name":"Tiles","Kind":"TileMapLayer","Fields":{},"Tiles":{"Width":16,"Height":16,"Enabled":true,"Visible":true,"Definitions":[{"Texture":"fixture"}],"Cells":[]}}]}}\n' >"$w/tiles-fixture.json"
+for name in plain tiles; do
+    "${cli[@]}" pack encode "$w/$name-fixture.json" "$w/$name/scene.ndb"
+done
 "${cli[@]}" shaders "$w/plain"
 "${cli[@]}" shaders "$w/tiles"
 for k in default solid radial tiles nine_patch quad_batch; do
-    for extension in vert.spv frag.spv json; do
+    for extension in vert.spv frag.spv ndb; do
         test -s "$w/tiles/programs/$k.$extension"
         if [[ "$k" == tiles ]]; then
             test ! -e "$w/plain/programs/$k.$extension"
@@ -20,7 +23,7 @@ for k in default solid radial tiles nine_patch quad_batch; do
         fi
     done
 done
-cp "$w/plain/scene.json" "$w/custom/"
+cp "$w/plain/scene.ndb" "$w/custom/"
 cp "$root/samples/assets/tint.gdshader" "$w/custom/shader-source/example.gdshader"
 printf 'res://tint.gdshader\n' >"$w/custom/shader-source/example.path"
 if "${cli[@]}" shaders "$w/custom" >"$w/custom.log" 2>&1; then

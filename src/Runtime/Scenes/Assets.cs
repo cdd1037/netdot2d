@@ -2,7 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using Godot;
 using NetDot2D.Pack;
 using System.Buffers.Binary;
-using System.Text.Json;
 
 namespace NetDot2D.Runtime;
 
@@ -19,10 +18,10 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         _namedTextures.Add(path,named);
         return named;
     }
-    public bool HasQuadBatch {get;}=File.Exists(Path.Combine(directory,"programs","quad_batch.json"));
+    public bool HasQuadBatch {get;}=File.Exists(Path.Combine(directory,"programs","quad_batch"+PackBinary.ShaderSuffix));
     private readonly Dictionary<nint,(int? Blend,int Format)> _defaultQuadPrograms=[];
     public bool TryGetQuadVariant(nint value,out (int? Blend,int Format) variant)=>_defaultQuadPrograms.TryGetValue(value,out variant);
-    public bool HasNinePatch {get;}=File.Exists(Path.Combine(directory,"programs","nine_patch.json"));
+    public bool HasNinePatch {get;}=File.Exists(Path.Combine(directory,"programs","nine_patch"+PackBinary.ShaderSuffix));
     private readonly Dictionary<(string Key,int? Blend,int Format),(nint Handle,ShaderDescriptor Desc)> _programs=[];
     public Texture2D? Load(string? key)
     {
@@ -86,8 +85,8 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         if(key is not ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
         if(_programs.TryGetValue((key,blend,format),out var p))return p;
         string file=Path.Combine(directory,"programs",key);
-        var desc=JsonSerializer.Deserialize(File.ReadAllBytes(file+".json"),PackJson.Default.ShaderDescriptor)
-            ??throw new InvalidDataException("missing shader metadata");
+        using var descriptor=File.OpenRead(file+PackBinary.ShaderSuffix);
+        var desc=PackBinary.ReadShader(descriptor);
         int samplers=desc.SamplerNames?.Length??0;
         if(desc.Blend is <0 or >2||desc.Names.Length>4||desc.Defaults.Length!=desc.Names.Length||
             samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch")))

@@ -1,7 +1,6 @@
 using Godot;
 using NetDot2D.Pack;
 using System.Security.Cryptography;
-using System.Text.Json;
 
 namespace NetDot2D.Runtime;
 
@@ -26,10 +25,10 @@ internal sealed unsafe partial class Assets
             var root=Directory.Exists(supplied)?supplied:
                 File.Exists(supplied)&&supplied.EndsWith(".pck",StringComparison.OrdinalIgnoreCase)?supplied+".netdot2d":null;
             if(root is null)return false;
-            var manifest=new FileInfo(Path.Combine(root,"scene.json"));
+            var manifest=new FileInfo(Path.Combine(root,PackBinary.SceneFileName));
             if(!manifest.Exists||manifest.Length>32*1024*1024)return false;
             using var input=manifest.OpenRead();
-            var pack=JsonSerializer.Deserialize(input,PackJson.Default.ScenePack);
+            var pack=PackBinary.ReadScene(input);
             if(pack is null||pack.Version!=ScenePack.CurrentVersion||((pack.Textures?.Count??0)+(pack.AnimationLibraries?.Count??0)) is <1 or >65536)
                 return false;
             var files=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -74,7 +73,7 @@ internal sealed unsafe partial class Assets
             PublishOverlays(pack.AnimationLibraries,animations,_overlayAnimationNames,_namedAnimations,replace);
             return true;
         }
-        catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or JsonException or InvalidDataException)
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
             GD.PushWarning("Could not mount converted MOD assets: "+error.Message);
             return false;

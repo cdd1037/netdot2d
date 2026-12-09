@@ -10,9 +10,9 @@ dotnet run --project tools/NetDot2D.Cli -- export-source samples res://scenes/Ma
 dotnet run --project tools/NetDot2D.Cli -- build full ./out/game jit --pack ./out/export
 ```
 
-输出仍是 v7 包和 `Bindings.g.cs`，不用 Godot 编辑器、GodotSharp 或 `.godot/imported`。有图像时用 `native bridge` 生成的原生桥解码（`--bridge` 或 `NETDOT2D_EXPORT_BRIDGE` 指定路径）（SVG／JPEG／WebP 需要打开对应模块）。用普通纹理的默认导入行为；支持已记录的 SVG 缩放和透明边修正，遇到不兼容的压缩、通道转换或 DPITexture 会报错。
+输出为 v8 二进制包和 `Bindings.g.cs`，不用 Godot 编辑器、GodotSharp 或 `.godot/imported`。有图像时用 `native bridge` 生成的原生桥解码（`--bridge` 或 `NETDOT2D_EXPORT_BRIDGE` 指定路径）（SVG／JPEG／WebP 需要打开对应模块）。用普通纹理的默认导入行为；支持已记录的 SVG 缩放和透明边修正，遇到不兼容的压缩、通道转换或 DPITexture 会报错。
 
-支持 Godot 4 文本场景的继承、实例、序列化覆盖、常用 2D 节点及布局（含 ScrollContainer 和原生文件／目录选择 FileDialog）、源贴图、显式 TTF/OTF、PCM16 WAV／Ogg Vorbis／MP3，以及外部 `.gdshader` 的 ShaderMaterial（内嵌或 `.tres`）。识别同名 C# 脚本类和几个常见的公开 `[Export]` 字段；不用运行 C# 来取默认值，未覆盖的字段保留原初始化。暂不支持二进制场景／资源、TileMap、编辑器导入插件、场景内序列化信号连接和任意 C# 导出类型。只在 `.tscn`／`.tres` 上实现支持的子集。定向回归：`check probe SourceExport`、`check probe SourceEntry`。
+支持 Godot 4 文本场景的继承、实例、序列化覆盖、常用 2D 节点及布局（含 ScrollContainer 和原生文件／目录选择 FileDialog）、源贴图、显式 TTF/OTF、PCM8／PCM16 WAV／Ogg Vorbis／MP3，以及外部 `.gdshader` 的 ShaderMaterial（内嵌或 `.tres`）。识别同名 C# 脚本类和几个常见的公开 `[Export]` 字段；不用运行 C# 来取默认值，未覆盖的字段保留原初始化。暂不支持二进制场景／资源、TileMap、编辑器导入插件、场景内序列化信号连接和任意 C# 导出类型。只在 `.tscn`／`.tres` 上实现支持的子集。定向回归：`check probe SourceExport`、`check probe SourceEntry`。
 
 ### Theme
 
@@ -83,7 +83,7 @@ SDL 按系统可用性动态加载驱动。要检查发布包里原生库直接�
 -p:NetDot2DNodeProfile=scene
 ```
 
-构建读取 `NetDot2DPack/scene.json` 的入口及所有附加场景，生成仅含这些节点的工厂和专属属性绑定。C# 直接创建的控件照常保留；全局渲染、布局、安全检查及其他仍被引用的方法按 .NET 可达性保留。原生 SDL 库不变。
+构建读取 `NetDot2DPack/scene.ndb` 的入口及所有附加场景，生成仅含这些节点的工厂和专属属性绑定。C# 直接创建的控件照常保留；全局渲染、布局、安全检查及其他仍被引用的方法按 .NET 可达性保留。原生 SDL 库不变。
 
 运行时会替换场景包时，可用 `-p:NetDot2DKeepNodes=/absolute/path/kinds.txt` 补充节点类型（一行一个 Godot 类名，允许 `#` 注释）。清单只保留 NetDot2D 支持的节点工厂，不替代脚本绑定。发布后无法确定替换包所需类型时用 `full`。缺失类型会报出具体节点和类型，不会降级为另一种控件。现有的纯资源 MOD 覆盖不新增节点，无需清单。
 

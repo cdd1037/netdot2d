@@ -19,14 +19,19 @@ check_build_bridge "$w"
 check_jit "$w" -p:NetDot2DProbeSources="$p/ScreenEffects" -p:NetDot2DNodeProfile=scene
 check_runtime_path "$w"
 SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/frame" --size=320x200,448x264,320x200
+check_pack_inspect "$w/pack/scene.ndb" "$w/scene-view.json"
+mkdir "$w/program-views"
+for file in "$w/pack/programs/"*.ndb; do
+    check_pack_inspect "$file" "$w/program-views/$(basename "$file" .ndb).json"
+done
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/tests/lib" python3 - "$w" <<'PY'
 from pathlib import Path
 import json,sys
 from pixels import ppm_pixels
 root=Path(sys.argv[1])
-metas=[json.loads(p.read_text()) for p in (root/"pack/programs").glob("*.json")]
+metas=[json.loads(p.read_text()) for p in (root/"program-views").glob("*.json")]
 assert sum(m["ScreenMipmaps"] for m in metas)==2
-nodes=json.loads((root/"pack/scene.json").read_text())["Nodes"]
+nodes=json.loads((root/"scene-view.json").read_text())["Nodes"]
 assert [n["BackBuffer"]["Mode"] for n in nodes if n["Kind"]=="BackBufferCopy"]==[0,1,2,1,1,2]
 red=(255,0,0);green=(0,255,0);magenta=(255,0,255)
 for i,(w,h) in enumerate(((320,200),(448,264),(320,200)),1):

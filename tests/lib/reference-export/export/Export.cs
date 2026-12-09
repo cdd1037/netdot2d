@@ -1,6 +1,5 @@
 using Godot;
 using NetDot2D.Pack;
-using System.Text.Json;
 
 public partial class Export : Node
 {
@@ -78,7 +77,7 @@ public partial class Export : Node
                 AudioBuses:ReadAudioBuses(),
                 TooltipDelay:ProjectSettings.GetSetting("gui/timers/tooltip_delay_sec").AsDouble(),
                 EmbedSubwindows:ProjectSettings.GetSetting("display/window/subwindows/embed_subwindows",true).AsBool());
-            File.WriteAllBytes(Path.Combine(_out,"scene.json"),JsonSerializer.SerializeToUtf8Bytes(pack,PackJson.Default.ScenePack));
+            using(var file=File.Create(Path.Combine(_out,"scene.ndb"))) PackBinary.WriteScene(file,pack);
             WriteBindings();
             GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count} named_textures={textures.Count} named_shaders={_shaders.Count}");
             GetTree().Quit();

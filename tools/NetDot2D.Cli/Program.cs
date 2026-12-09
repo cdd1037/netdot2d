@@ -7,6 +7,8 @@ internal static class Program
           build [full|silent|core] [OUTPUT|-] [aot|jit] [--without-game | --pack DIR | --project DIR --scene SCENE]
               [--game-project FILE] [-- EXTRA ...]
           export-source PROJECT_DIR res://Scene.tscn OUTPUT [--bridge FILE] [EXTRA ...]
+          pack inspect INPUT OUTPUT
+          pack encode INPUT OUTPUT
           shaders PACK_DIR
           shaders --rebuild-builtins OUTPUT_ZIP
           native bridge SDL_BUILD OUTPUT [audio] [text] [mp3] [jpeg] [webp] [svg]
@@ -33,6 +35,7 @@ internal static class Program
                 "export-source" when rest.Length >= 3 => tool.ExportSource(rest[0], rest[1], rest[2], rest[3..]),
                 "shaders" when rest is ["--rebuild-builtins", var output] => tool.RebuildBuiltinShaders(Path.GetFullPath(output)),
                 "shaders" when rest.Length == 1 => tool.Shaders(Path.GetFullPath(rest[0])),
+                "pack" when rest is [var operation, var input, var destination] => PackInspection.Run(operation, input, destination),
                 "native" => await tool.NativeCommand(rest),
                 "check" => await tool.Check(rest),
                 _ => throw new UsageException(Help)
@@ -41,7 +44,7 @@ internal static class Program
         catch (UsageException e) { Console.Error.WriteLine(e.Message); return 2; }
         catch (OperationCanceledException) { Console.Error.WriteLine("Cancelled."); return 130; }
         catch (ToolException e) { Console.Error.WriteLine(e.Message); return e.ExitCode; }
-        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ArgumentException)
+        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ArgumentException or System.Text.Json.JsonException)
         { Console.Error.WriteLine(e.Message); return 1; }
     }
 }

@@ -8,7 +8,7 @@ NetDot2D 可用官方 Godot 编辑和预览。发布工具把场景、资源及�
 | --- | --- |
 | [samples](../samples) | 可在官方 Godot 打开和运行的示例工程。 |
 | [tools/NetDot2D.Cli/Authoring](../tools/NetDot2D.Cli/Authoring) | 独立解析 Godot 文本场景，转换源素材并生成包和 C# 绑定。 |
-| [src/Contract](../src/Contract) | 场景、纹理、文字、音频、动画和着色器的数据契约；运行器读取 v7 包。 |
+| [src/Contract](../src/Contract) | 场景、纹理、文字、音频、动画和着色器的数据契约；运行器读取 v8 二进制包。 |
 | [src/Compatibility](../src/Compatibility) | 不依赖 SDL 的 Godot C# API 子集。按场景、画布、控件、输入、资源、动画和音频组织；公开命名空间仍是 `Godot`。 |
 | [src/Runtime](../src/Runtime) | 场景绑定、渲染、输入、平台和音频各自分组；现场帧循环在 `PlayerHost`，离屏截图与探针在 `Diagnostics/`。 |
 | [src/native](../src/native) | SDL3 GPU/Vulkan、窗口／输入、音频、字体与图片接口。GPU 和窗口各有实现文件，共用私有宿主状态并编入一个桥。 |
@@ -97,7 +97,9 @@ Godot 4.8 RC2 的 Vulkan 路径在运行时把 GLSL 交给 glslang（构建时�
 
 导出时加入 `--texture res://assets/icon.svg`、`--shader res://shaders/effect.gdshader` 或 `--animation-library res://assets/animations.tres`，即可在运行时用 `GD.Load<T>()` 按原路径读取。SVG 按官方导入结果保存基础层 RGBA，不分发源 SVG 或 mipmap。资源清单与运行时代码配套发布，不把 Godot 的编辑器导入缓存当作运行时资源。
 
-`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v7 目录。若传入现有 `base.pck`，运行器读取旁边的 `base.pck.netdot2d/`；它识别该目录里的命名贴图和动画库，不解析 PCK 本身，也不运行目录中的脚本或场景。调用方可选择是否覆盖同名资源，损坏文件必须整包拒绝。
+NetDot2D 将场景记录写入 `scene.ndb`，将着色器的绑定和参数描述写入 `programs/*.ndb`；GPU 程序本身仍是独立的 SPIR-V。运行器直接读取带版本的二进制字段，资源包加载不再走 JSON。它不是 Godot 的 PCK/.scn 格式。已有旧包需要重新导出；排查时可用 `netdot2d pack inspect INPUT OUTPUT` 将元数据读成 JSON。
+
+`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v8 目录。若传入现有 `base.pck`，运行器读取旁边的 `base.pck.netdot2d/`；它识别该目录里的命名贴图和动画库，不解析 PCK 本身，也不运行目录中的脚本或场景。调用方可选择是否覆盖同名资源，损坏文件必须整包拒绝。
 
 ### 原生 I/O
 

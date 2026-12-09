@@ -1,8 +1,7 @@
-using System.Text.Json.Serialization;
 namespace NetDot2D.Pack;
 public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null,Dictionary<string,string>? Shaders=null,ThemeRecord? ProjectTheme=null,string? ApplicationVersion=null,Dictionary<string,AnimationLibraryRecord>? AnimationLibraries=null,AudioBusRecord[]? AudioBuses=null,double TooltipDelay=.5,bool EmbedSubwindows=true)
 {
-    public const int CurrentVersion=7;
+    public const int CurrentVersion=8;
 }
 public static class PackResourcePath
 {
@@ -40,9 +39,6 @@ public sealed record CameraRecord(bool Enabled,float ZoomX,float ZoomY,float Off
     bool LimitEnabled=true,int LimitLeft=-10_000_000,int LimitTop=-10_000_000,int LimitRight=10_000_000,int LimitBottom=10_000_000,
     bool LimitSmoothed=false,bool PositionSmoothingEnabled=false,float PositionSmoothingSpeed=5,int ProcessCallback=1);
 public sealed record ExportField(string Kind,int Number,string? Asset,string? Text=null);
-[JsonSerializable(typeof(ScenePack))]
-[JsonSerializable(typeof(ShaderDescriptor))]
-public partial class PackJson : JsonSerializerContext;
 
 public sealed record MaterialRecord(string Shader,Dictionary<string,float> Params,string? SourcePath=null,Dictionary<string,float[]>? VectorParams=null,Dictionary<string,string>? SamplerParams=null,Dictionary<string,int>? IntParams=null,Dictionary<string,bool>? BoolParams=null);
 public sealed record ShaderDescriptor(int Blend,string[] Names,float[] Defaults,string[]? VectorNames=null,string[]? VectorKinds=null,float[]? VectorDefaults=null,string[]? SamplerNames=null,bool[]? SamplerLinear=null,bool CanvasBuiltins=false,int ScreenSampler=-1,bool ScreenMipmaps=false);

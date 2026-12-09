@@ -15,7 +15,8 @@ cp "$here/Window.tscn" "$p/NativeChildWindow.tscn"
 sed -i '/^\[display\]/a window/subwindows/embed_subwindows=false' "$p/project.godot"
 check_prepare_author "$p" "$w/import.log"
 check_export "$p" 30 res://NativeChildWindow.tscn "$w/pack"
-python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["EmbedSubwindows"] is False' "$w/pack/scene.json"
+check_pack_inspect "$w/pack/scene.ndb" "$w/scene-view.json"
+python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["EmbedSubwindows"] is False' "$w/scene-view.json"
 check_compile_pack "$w/pack"
 check_build_bridge "$w" text
 check_jit "$w" -p:NetDot2DProbeSources="$p/NativeChildWindow" -p:NetDot2DNodeProfile=scene -p:NetDot2DText=true

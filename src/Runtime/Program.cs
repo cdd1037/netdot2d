@@ -1,7 +1,6 @@
 using Godot;
 using NetDot2D.Pack;
 using NetDot2D.Runtime;
-using System.Text.Json;
 
 int split=Array.IndexOf(args,"--");
 OS.ConfigureArgs([],split>=0?args[(split+1)..]:[]);
@@ -10,8 +9,8 @@ if(args.Length is <1 or >4){Console.Error.WriteLine("Usage: netdot2d PACK_DIR [O
 try
 {
     string dir=Path.GetFullPath(args[0]);
-    var pack=JsonSerializer.Deserialize(File.ReadAllBytes(Path.Combine(dir,"scene.json")),PackJson.Default.ScenePack)
-        ??throw new InvalidDataException("empty pack");
+    using var packedScene=File.OpenRead(Path.Combine(dir,PackBinary.SceneFileName));
+    var pack=PackBinary.ReadScene(packedScene);
     if(pack.Version!=ScenePack.CurrentVersion || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
         throw new InvalidDataException("unsupported pack or viewport");
     string? capture=args.Length>=2?Path.GetFullPath(args[1]):null;
@@ -48,7 +47,7 @@ try
     }
     return run.ExitCode;
 }
-catch(Exception e) when (e is IOException or ArgumentException or InvalidDataException or JsonException or KeyNotFoundException)
+catch(Exception e) when (e is IOException or ArgumentException or InvalidDataException or KeyNotFoundException)
 {
     Console.Error.WriteLine(e.Message);
     if(e.Data[ResourceCleanup.FailuresKey] is List<Exception> failures)
