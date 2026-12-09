@@ -9,6 +9,8 @@ mkdir -p "$pack/shader-source"
 printf '%s' '{"Nodes":[],"Scenes":{"res://Map.tscn":[{"Tiles":{"Definitions":[{}]}}]}}' >"$pack/scene.json"
 cp "$here/canvas.gdshader" "$pack/shader-source/canvas.gdshader"
 printf '%s' 'res://fixtures/canvas.gdshader' >"$pack/shader-source/canvas.path"
+cp "$here/binding_gap.gdshader" "$pack/shader-source/binding_gap.gdshader"
+printf '%s' 'res://fixtures/binding_gap.gdshader' >"$pack/shader-source/binding_gap.path"
 dotnet build "$root/tools/NetDot2D.Cli" -m:1 -p:UseSharedCompilation=false --artifacts-path "$temp/build"
 cli="$temp/build/bin/NetDot2D.Cli/debug/NetDot2D.Cli.dll"
 dotnet_bin=$(command -v dotnet)
@@ -18,7 +20,7 @@ python3 - "$pack" <<'PY'
 import json, struct, sys
 from pathlib import Path
 programs = Path(sys.argv[1])/"programs"
-for name in ("default","solid","radial","tiles","nine_patch","quad_batch","canvas"):
+for name in ("default","solid","radial","tiles","nine_patch","quad_batch","canvas","binding_gap"):
     for stage in ("vert","frag"):
         spirv = (programs/f"{name}.{stage}.spv").read_bytes()
         assert len(spirv) >= 20 and len(spirv) % 4 == 0 and struct.unpack_from("<I", spirv)[0] == 0x07230203
@@ -31,6 +33,30 @@ assert data["VectorKinds"] == ["float","int","bool","vec2","vec3","color"]
 assert data["VectorDefaults"] == [2,0,0,0,32768,0,0,0,1,0,0,0,0.125,0.125,0,0,0.1,0.2,0.3,0,0.5,0.6,0.7,0.8]
 assert data["SamplerNames"] == ["source","screen"] and data["SamplerLinear"] == [False,True]
 assert data["ScreenSampler"] == 1 and data["ScreenMipmaps"]
+
+# SDL binds the base texture plus the three author-declared samplers in order.
+# The unused middle sampler must survive, and the typed tint stays in slot zero
+# of the fragment uniform block's vec4 array (byte offset 48).
+fragment = (programs/"binding_gap.frag.spv").read_bytes()
+words = struct.unpack(f"<{len(fragment)//4}I", fragment)
+sets, bindings, pointers, variables, offsets, pos = {}, {}, {}, {}, {}, 5
+while pos < len(words):
+    header = words[pos]
+    count, op = header >> 16, header & 65535
+    assert count > 0
+    args = words[pos+1:pos+count]
+    if op == 71 and len(args) == 3 and args[1] in (33, 34):
+        (bindings if args[1] == 33 else sets)[args[0]] = args[2]
+    if op == 72 and len(args) == 4 and args[2] == 35:
+        offsets[args[0], args[1]] = args[3]
+    if op == 32:
+        pointers[args[0]] = args[2]
+    if op == 59:
+        variables[args[1]] = args[0]
+    pos += count
+assert sorted(bindings[key] for key,value in sets.items() if value == 2) == [0, 1, 2, 3]
+block, = (pointers[variables[key]] for key,value in sets.items() if value == 3 and bindings[key] == 0)
+assert offsets[block, 3] == 48
 PY
 printf 'shader_type canvas_item;\nvoid fragment() { COLOR = vec4(FRAGCOORD.xy, 0., 1.); }\n' >"$pack/shader-source/canvas.gdshader"
 if PATH=/nonexistent "$dotnet_bin" "$cli" shaders "$pack" >"$temp/error" 2>&1; then

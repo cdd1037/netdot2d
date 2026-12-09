@@ -5,7 +5,9 @@ namespace NetDot2D.Cli.Shaders;
 
 internal sealed unsafe class Shaderc : IDisposable
 {
-    private nint _library, _compiler;
+    private const int Performance = 2; // shaderc_optimization_level_performance
+    private nint _library, _compiler, _performance;
+    private readonly delegate* unmanaged[Cdecl]<nint, void> _optionsRelease;
     private readonly delegate* unmanaged[Cdecl]<nint, void> _compilerRelease;
     private readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, int, byte*, byte*, nint, nint> _compile;
     private readonly delegate* unmanaged[Cdecl]<nint, int> _status;
@@ -44,6 +46,17 @@ internal sealed unsafe class Shaderc : IDisposable
             _resultRelease = (delegate* unmanaged[Cdecl]<nint, void>)Find("result_release");
             _compiler = init();
             if (_compiler == 0) throw new ToolException("shaderc initialization failed.");
+            // Older shaderc versions can still compile shaders in their original mode.
+            if (NativeLibrary.TryGetExport(_library, "shaderc_compile_options_set_preserve_bindings", out nint preserve))
+            {
+                var makeOptions = (delegate* unmanaged[Cdecl]<nint>)Find("compile_options_initialize");
+                _optionsRelease = (delegate* unmanaged[Cdecl]<nint, void>)Find("compile_options_release");
+                var setLevel = (delegate* unmanaged[Cdecl]<nint, int, void>)Find("compile_options_set_optimization_level");
+                _performance = makeOptions();
+                if (_performance == 0) throw new ToolException("shaderc initialization of compiler options failed.");
+                setLevel(_performance, Performance);
+                ((delegate* unmanaged[Cdecl]<nint, byte, void>)preserve)(_performance, 1);
+            }
         }
         catch (EntryPointNotFoundException e)
         {
@@ -57,13 +70,30 @@ internal sealed unsafe class Shaderc : IDisposable
         }
     }
 
-    public byte[] Compile(bool vertex, string glsl, string path)
+    public (byte[] Vertex, byte[] Fragment) CompileCanvas(string vertex, string fragment, string path)
+    {
+        var fallback = (Vertex: Compile(true, vertex, path, 0), Fragment: Compile(false, fragment, path, 0));
+        if (_performance == 0) return fallback;
+        try
+        {
+            var candidate = (Vertex: Compile(true, vertex, path, _performance), Fragment: Compile(false, fragment, path, _performance));
+            if (SpirvLayout.Compatible(fallback, candidate)) return candidate;
+            Console.Error.WriteLine($"{path}: optimized shader changed the canvas interface; using original bytecode.");
+        }
+        catch (InvalidDataException error)
+        {
+            Console.Error.WriteLine($"{path}: shader optimization failed; using original bytecode. {error.Message}");
+        }
+        return fallback;
+    }
+
+    private byte[] Compile(bool vertex, string glsl, string path, nint options)
     {
         byte[] source = Encoding.UTF8.GetBytes(glsl);
         byte[] label = Encoding.UTF8.GetBytes(path + "\0");
         fixed (byte* raw = source, inputName = label, entry = "main\0"u8)
         {
-            var result = _compile(_compiler, raw, (nuint)source.Length, vertex ? 0 : 1, inputName, entry, 0);
+            var result = _compile(_compiler, raw, (nuint)source.Length, vertex ? 0 : 1, inputName, entry, options);
             if (result == 0) throw new ToolException($"{path}: shaderc could not start compilation.");
             try
             {
@@ -77,6 +107,7 @@ internal sealed unsafe class Shaderc : IDisposable
 
     public void Dispose()
     {
+        if (_performance != 0) { _optionsRelease(_performance); _performance = 0; }
         if (_compiler != 0) { _compilerRelease(_compiler); _compiler = 0; }
         if (_library != 0) { NativeLibrary.Free(_library); _library = 0; }
     }

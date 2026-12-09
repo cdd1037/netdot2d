@@ -85,6 +85,10 @@ Camera2D 的位置平滑只在选定的回调中推进一次，查询画布坐�
 
 外置 `canvas_item` 着色器由 .NET CLI 转成 GLSL，再调用 shaderc 离线编译为 Vulkan SPIR-V。运行时加载已编译的着色器、创建管线并绑定参数；默认发布包不携带编译工具。支持顶点变换、片元、UV／COLOR／TIME、向量与标量 uniform、额外片元采样器，以及同一帧中共享的第一次屏幕拷贝。支持节点上序列化的外置 ShaderMaterial 和 C# 中参数更新。着色器语言仍为子集，不支持灯光或顶点纹理采样。
 
+离线编译优先使用 shaderc 的性能优化，并保留描述符绑定。工具会与未优化版本核对两个阶段的采样器、uniform 布局和跨阶段接口；接口不一致或优化失败时整组回退。旧版 shaderc 若无法保留绑定，也沿用未优化版本。
+
+Godot 4.8 RC2 的 Vulkan 路径在运行时把 GLSL 交给 glslang（构建时不开内嵌 SPIRV-Tools 优化），缓存还可以用 SMOL-V 编码。Godot 的模板、变体和缓存格式与本引擎不同，不能直接拿双方文件体积比较。历史瓦岗样本的 5 组 Vulkan shader 由 32.41 KiB 降到 20.68 KiB（−36.2%），标题和首战截图一致。这是当时样本的裸 SPIR-V 体积，不计缓存或资源包压缩。维持离线优化；暂不增加跨程序去重或运行时编译器。
+
 同一视口内，默认所有读屏效果共享首个 `hint_screen_texture` 的快照。`BackBufferCopy` 可在节点绘制顺序中刷新整幅画面或指定矩形，后续效果读取更新后的画面。矩形按画布变换后的像素外接矩形裁到视口；读取复制范围外的像素不保证结果。读屏 sampler 支持 `filter_nearest_mipmap`、`filter_linear_mipmap` 和片元阶段的 `textureLod`；GPU 在需要时才生成屏幕 mip 链，每次显式刷新后重新生成。模糊使用 SDL GPU 标准降采样，不复刻 Godot 的模糊权重；普通素材贴图仍不生成 mipmap。
 
 暂不支持运行时从源码编译着色器，包括动态加载原始 `.gdshader` 或在 C# 中设置内联 `Shader.Code`。如果后续需要，可评估随可选组件分发精简版 glslang 做 GLSL → SPIR-V；`.gdshader` 仍需先由 NetDot2D 转成 GLSL。Metal／D3D12 若纳入支持，再按目标后端选择转换工具。

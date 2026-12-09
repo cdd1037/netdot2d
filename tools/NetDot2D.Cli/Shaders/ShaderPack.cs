@@ -115,8 +115,9 @@ internal static class ShaderPack
         var descriptor = new Descriptor(p.Blend, p.Names, p.Defaults, p.VectorNames, p.VectorKinds, p.VectorDefaults,
             p.Samplers.Select(s => s.Name).ToArray(), p.Samplers.Select(s => s.Linear).ToArray(), external, p.ScreenSampler,
             p.ScreenSampler >= 0 && p.Samplers[p.ScreenSampler].Mipmaps);
-        return [(key + ".vert.spv", compiler.Compile(true, vertex, path)),
-            (key + ".frag.spv", compiler.Compile(false, fragment, path)),
+        var compiled = compiler.CompileCanvas(vertex, fragment, path);
+        return [(key + ".vert.spv", compiled.Vertex),
+            (key + ".frag.spv", compiled.Fragment),
             (key + ".json", JsonSerializer.SerializeToUtf8Bytes(descriptor))];
     }
 }
