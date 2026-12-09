@@ -4,17 +4,17 @@
 
 NetDot2D 用于发布一部分 Godot 2D C# 工程。开发和调试仍在官方 Godot .NET 编辑器中完成；发布时导出场景资源，再把同一份游戏 C# 源码编入独立运行器。运行器不加载 Godot C++、官方 GodotSharp、MonoGame 或 OpenAL，也不在启动时自解包。
 
-当前运行与验证目标是 **Linux x64、X11、Vulkan、.NET 10**。NetDot2D 提供按项目验证的 API 子集，不支持 GDScript、3D、2D 物理或直接替换官方 GodotSharp 二进制。
+独立发布面向 **Linux、Windows 和 macOS**，使用 Vulkan 和 .NET 10。NetDot2D 提供按项目验证的 API 子集，不支持 GDScript、3D、2D 物理或直接替换官方 GodotSharp 二进制。
 
 ## 编译引擎
 
-`dotnet build src/Runtime` 只编托管引擎，不需要 Godot 或游戏绑定。Linux 上用 `build core OUTPUT jit --without-game` 生成不附带游戏的运行器和原生桥。
+`dotnet build src/Runtime` 只编托管引擎，不需要 Godot 或游戏绑定。用 `build core OUTPUT jit --without-game` 生成不附带游戏的运行器和原生桥。
 
 ## 快速开始
 
 用 **Godot 4.8 RC 2 .NET** 打开 [samples/project.godot](samples/project.godot)，按 F5 运行集成样例。也可打开 `res://Expedition/Title.tscn`，体验 Signal Trail 的探索、暂停、设置和存读档。
 
-开发使用 .NET SDK 10；Linux 原生构建还需要 CMake、C/C++ 工具链和 SDL 开发依赖，运行需要 Vulkan 驱动。依赖、版本和环境变量见[构建环境](docs/development.md#构建环境)。
+开发使用 .NET SDK 10，原生构建还需要 CMake、C/C++ 工具链和 SDL 源码。Windows 使用 Visual Studio 和 Windows SDK，macOS 使用 AppleClang，Linux 构建 SDL 需要 X11 开发库。运行需 Vulkan 驱动，macOS 可使用 MoltenVK。[构建环境](docs/development.md#构建环境)
 
 ```sh
 export SDL_SRC=/path/to/SDL3-3.4.16
@@ -33,14 +33,18 @@ dotnet run --project tools/NetDot2D.Cli -- build full ./dist/full aot
 
 默认 `full` 带文字、WAV 和 Ogg 音频。精简档和可选编解码器见[原生桥与构建配置](docs/development.md#原生桥与构建配置)。
 
-Windows、macOS 上可以直接运行不依赖原生桥的开发命令：
+Windows 上用 PowerShell 设置相同的 SDL 路径，然后构建和运行：
 
-```sh
-dotnet run --project tools/NetDot2D.Cli -- check list ui
-dotnet run --project tools/NetDot2D.Cli -- check unit
+```powershell
+$env:SDL_SRC = 'C:/src/SDL3-3.4.16'
+$env:SDL_BUILD_AUDIO = "$PWD/.netdot2d-cache/sdl-audio"
+dotnet run --project tools/NetDot2D.Cli -- native sdl "$env:SDL_SRC" "$env:SDL_BUILD_AUDIO" audio
+dotnet run --project tools/NetDot2D.Cli -- check smoke
+dotnet run --project tools/NetDot2D.Cli -- build full ./dist/full aot
+./dist/full/netdot2d.exe ./dist/full/pack
 ```
 
-原生桥、发行和依赖真实渲染／窗口的测试仍以 Linux 为目标。
+macOS 使用上面的 Shell 命令。若 SDL 未自动找到 Vulkan 库，设置 `SDL_VULKAN_LIBRARY` 为同架构的 MoltenVK 动态库路径。需要 X11 的窗口和官方对照测试继续在 Linux 上运行。
 
 ## 独立导出
 

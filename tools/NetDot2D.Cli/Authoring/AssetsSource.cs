@@ -64,7 +64,7 @@ internal sealed partial class SourceExporter
             _ => image.LoadPngFromBuffer(bytes)
         };
         if (status == Error.Unavailable)
-            throw new InvalidDataException($"{path}: image codec unavailable. Pass --bridge /path/to/libnetdot2d.so with {ext} support.");
+            throw new InvalidDataException($"{path}: image codec unavailable. Use --bridge with a NetDot2D native library that supports {ext}.");
         if (status != Error.Ok) throw new InvalidDataException($"{path}: source image decode failed ({status})");
         image.Convert(Image.Format.Rgba8);
         if (fixAlpha) image.FixAlphaEdges();

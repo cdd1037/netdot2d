@@ -5,7 +5,8 @@
 ## 构建环境
 
 - 托管构建、测试列表和单测只用 .NET SDK 10。正常构建和独立导出不启动 Godot，也不依赖 Python。
-- Linux 原生构建使用 CMake、C/C++ 编译器、pkg-config 和 SDL 所需的 X11 开发库；音频版 SDL 还需 ALSA 开发库。运行需 Vulkan 驱动。
+- 原生构建需要 CMake 和 C/C++ 工具链。Linux 还需 pkg-config 和 SDL 所需的 X11 开发库，音频版 SDL 还需 ALSA 开发库。Windows 使用 Visual Studio 的 C++ 桌面开发工具和 Windows SDK。macOS 使用 Xcode 或 Command Line Tools。
+- `build` 构建当前主机平台，目标架构与运行 CLI 的 .NET SDK 一致，支持 x64 或 arm64。运行需 Vulkan 驱动。macOS 可用同架构的 MoltenVK，并通过 `SDL_VULKAN_LIBRARY` 指定其动态库路径。
 - SDL 使用 `release-3.4.16`（源码包 SHA-256：`7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68`）。官方 Godot .NET 只用于编辑、预览和对照测试。
 
 ## 独立文本导出
@@ -40,7 +41,7 @@ dotnet run --project tools/NetDot2D.Cli -- build full ./dist/game jit --project 
 
 1. 可在官方 Godot .NET 中编辑项目。发布用 `build` 直接从源工程导出和编译；用 `--` 传入附加场景或命名资源。也可先单独运行 `export-source`，之后用 `build --pack` 发布。游戏工程不需要安装导出脚本。
 2. `build` 自动准备着色器。手动构建时也可用 `shaders PACK`，再将 `PACK` 传给运行器的 `NetDot2DPack` 构建属性。外部游戏可用 `--game-project FILE`，或直接设置 `NetDot2DGameProject`。游戏项目可导入 `src/SourceGenerators/NetDot2D.Signals.props` 生成静态信号绑定。
-3. `dotnet build` 用于 JIT 开发；发布 Native AOT 时使用 `dotnet publish src/Runtime -r linux-x64 -p:PublishAot=true -p:OptimizationPreference=Speed`。将运行器、匹配的 SDL／原生桥和导出包一起分发，不包含生成源码、编辑器导入缓存或调试符号。
+3. `build … jit` 生成依赖 .NET 10 的运行器，`build … aot` 生成 Native AOT 运行器。发布目录包含运行器、匹配的 SDL／原生桥和导出包。Windows 启动文件是 `netdot2d.exe`，Linux 和 macOS 是 `netdot2d`。
 
 | 目的 | 入口 |
 | --- | --- |
@@ -64,7 +65,7 @@ dotnet run --project tools/NetDot2D.Cli -- build full ./dist/game jit --project 
 
 三个配置使用同一套运行时代码。MP3、SVG、JPEG、静态 WebP 默认关闭，按需设 `NETDOT2D_MP3=ON`、`NETDOT2D_SVG=ON`、`NETDOT2D_JPEG=ON`、`NETDOT2D_WEBP=ON`。独立导出读取对应源图时也需开启解码器。
 
-`native sdl SDL_SOURCE BUILD_DIR [audio]` 配置和编译 SDL。Linux 上使用 `native bridge SDL_BUILD OUTPUT [audio] [text] [mp3] [jpeg] [webp] [svg]` 构建并安装桥和 SDL，默认使用 `tools/native/CMakePresets.json` 中的 `linux-release`。
+`native sdl SDL_SOURCE BUILD_DIR [audio]` 配置和编译 SDL。把 SDL 源码目录设为 `SDL_SRC`，再将该构建目录设为对应的 `SDL_BUILD_AUDIO` 或 `SDL_BUILD_SILENT`，即可运行 `build` 或 `check smoke`。单独运行 `native bridge SDL_BUILD OUTPUT [audio] [text] [mp3] [jpeg] [webp] [svg]` 可以构建并安装桥和 SDL。CLI 按主机选择 `linux-release`、`windows-msvc-release` 或 `macos-appleclang-release`。
 
 | CMake 预设（在 `tools/native` 执行） | GCC 链接选项 |
 | --- | --- |
@@ -85,14 +86,14 @@ cmake --install ../../.netdot2d-cache/native/linux-release-embedded-sdl --prefix
 
 用单独的安装目录，避免旧 `libSDL3.so.0` 残留。合并版无需 `NETDOT2D_SDL_BUILD`，不会修改原 SDL 源码目录；更新 SDL 后重新配置，跨版本切换时清理该预设的独立构建目录。产物只含原生桥 `libnetdot2d.so` 和许可证，系统 Vulkan 驱动、窗口及音频库仍按原方式加载。关闭 DynAPI 后不能用外部 SDL 库覆盖其实现。
 
-Windows 和 macOS 可先在 `tools/native` 验证计划用于 Release 的系统工具链和 LTO：
+Windows 和 macOS 可先在 `tools/native` 验证 Release 使用的系统工具链和 LTO：
 
 - Windows：装有 Visual Studio 的 C++ 桌面开发工具和 Windows SDK，执行 `cmake --preset windows-msvc-toolchain`。CMake 自动选择生成器；也可用 `-G` 指定已安装的 Visual Studio 版本。MSVC 使用 `/GL` 和 `/LTCG`。
 - macOS：装有 Xcode 或 Command Line Tools，执行 `cmake --preset macos-appleclang-toolchain`。AppleClang 使用 CMake 的 IPO 配置，现代工具链使用 ThinLTO。
 
 这两个 `*-toolchain` 预设在配置时验证 C/C++ 编译、链接和 IPO/LTO，不依赖 SDL。
 
-要编译原生桥，先安装同架构的 SDL 3.4 或更新版本的共享开发包。在 `tools/native` 执行：
+手动编译桥也可以使用已安装的同架构 SDL 3.4 或更新版本共享开发包。在 `tools/native` 执行：
 
 ```text
 cmake --preset windows-msvc-release -DCMAKE_PREFIX_PATH=<SDL3 安装目录>
@@ -102,7 +103,9 @@ cmake --preset macos-appleclang-release -DCMAKE_PREFIX_PATH=<SDL3 安装目录>
 cmake --build --preset macos-appleclang-release
 ```
 
-Windows 产物为 `netdot2d.dll`，macOS 为 `libnetdot2d.dylib`；SDL 保持独立。要复制两者到同一目录，可对预设的构建目录执行 `cmake --install <build-dir> --config Release --prefix <output>`，分发时带上 SDL 的许可证。Release 通过 CMake IPO 给原生桥和静态依赖开启对应工具链的 LTO，Debug 不开。两端配置尚未原生实测，CLI 的原生桥打包流程仍只面向 Linux。macOS 的 Vulkan 运行仍需要 SDL 可用的 Vulkan 驱动环境（如 MoltenVK），本构建不提供。
+Windows 产物为 `netdot2d.dll`，macOS 为 `libnetdot2d.dylib`，SDL 是同目录中的独立动态库。手动构建后，可运行 `cmake --install <build-dir> --config Release --prefix <output>` 将两者装到一起。CLI 发布会同时带上 SDL 许可证。Release 通过 CMake IPO 给原生桥和静态依赖启用 LTO。macOS 发布产物通过终端启动。
+
+Windows 目标机器需要同架构的 Visual C++ 运行库。三个平台的 JIT 产物均依赖系统 .NET 10。
 
 原生依赖使用 `NativePins.cmake` 中的独立上游提交和 SHA-256，CMake 只下载启用的库，并缓存源码和编译结果。离线时 `NETDOT2D_NATIVE_SOURCE_ROOT` 指向含各库展开目录（如 `libpng/`、`zlib/`）的路径。升级原生依赖时可手动运行 `cmake -DSOURCE_ROOT=/path/to/sources -DARCHIVE_DIR=/path/to/archives -P tools/native/CheckNativeSources.cmake`。省略 `ARCHIVE_DIR` 时只检查源文件；正常构建已校验下载包，不调用此检查。
 
@@ -123,7 +126,7 @@ SDL 按系统可用性动态加载驱动。要检查发布包里原生库直接�
 
 `dotnet build src/Runtime` 可以直接编引擎，不需要任何游戏包。正常 `build` 先准备原生桥，再直接从原工程独立导出，不启动 Godot 或复制工程；`--pack` 重新发布已有导出目录时不启动 Godot，也不改该目录。`--without-game` 只发布引擎运行器和原生桥，不附带游戏。官方对照用例只在临时项目中注入参考导出夹具。
 
-`build` 的发布目录包含 `netdot2d`（JIT 应用宿主或 AOT 可执行文件）。直接使用 `dotnet publish src/Runtime` 时，.NET 的产物名称是 `NetDot2D.Runtime`。JIT 的托管入口是 `NetDot2D.Runtime.dll`，C# 兼容库是 `NetDot2D.Compatibility.dll`。Linux 原生桥是 `libnetdot2d.so`，SDL 独立为 `libSDL3.so.0`。
+`build` 的发布目录包含 `netdot2d` 或 Windows 上的 `netdot2d.exe`。直接使用 `dotnet publish src/Runtime` 时，.NET 的产物名称是 `NetDot2D.Runtime`（Windows 带 `.exe`）。JIT 的托管入口是 `NetDot2D.Runtime.dll`，C# 兼容库是 `NetDot2D.Compatibility.dll`。Linux 原生桥是 `libnetdot2d.so`，SDL 独立为 `libSDL3.so.0`。
 
 发布属性统一使用 `NetDot2D` 前缀。PCK 资源旁挂目录使用 `.netdot2d`。游戏源代码仍用 `using Godot;`。
 

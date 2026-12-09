@@ -2,6 +2,12 @@ namespace NetDot2D.Cli;
 
 internal sealed partial class Workspace
 {
+    private static void RequireLinux(string operation)
+    {
+        if (!OperatingSystem.IsLinux())
+            throw new UsageException($"{operation} currently requires Linux. Use check smoke, check unit or check list on other platforms.");
+    }
+
     private static readonly string[] Modules = ["audio", "platform", "rendering", "resources", "scene", "ui", "workflow"];
     private IEnumerable<(string Name, string Path)> Probes(string? module = null)
     {
@@ -19,7 +25,7 @@ internal sealed partial class Workspace
                 return await Run(Dotnet, ["run", "--project", Repo("tests/unit/NetDot2D.Checks.csproj"), "-c", "Release"]);
             case ["smoke"]:
                 var path = await Build("full", null, "jit");
-                await Run(Path.Combine(path, "netdot2d"), [Path.Combine(path, "pack"), Path.Combine(path, "dev.ppm"), "--text"],
+                await Run(Path.Combine(path, "netdot2d"+GetNativeTarget().ExeSuffix), [Path.Combine(path, "pack"), Path.Combine(path, "dev.ppm"), "--text"],
                     work: path, timeoutSeconds: 30, env: new Dictionary<string, string>
                     { ["SDL_VIDEODRIVER"] = "offscreen", ["SDL_AUDIODRIVER"] = "dummy" });
                 Console.WriteLine("Development smoke passed (JIT, one profile)");
