@@ -1,3 +1,4 @@
+#include "bridge_api.h"
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_GLYPH_H
@@ -24,7 +25,7 @@ typedef struct TextFont {
     int count;
 } TextFont;
 
-void s2_font_close(TextFont *f){
+NETDOT2D_API void s2_font_close(TextFont *f){
     if(!f)return;
     if(f->buffer)hb_buffer_destroy(f->buffer);
     if(f->font)hb_font_destroy(f->font);
@@ -49,7 +50,7 @@ static unsigned long read_font(FT_Stream stream,unsigned long offset,
     f->file_position+=(Sint64)read;
     return (unsigned long)read;
 }
-TextFont *s2_font_open_file(const char *path,int point,int index,int limit,int *bytes){
+NETDOT2D_API TextFont *s2_font_open_file(const char *path,int point,int index,int limit,int *bytes){
     if(!path||point<=0||index<0||limit<=0||!bytes)return NULL;
     *bytes=0;
     TextFont *f=calloc(1,sizeof *f);
@@ -75,7 +76,7 @@ TextFont *s2_font_open_file(const char *path,int point,int index,int limit,int *
 fail:
     s2_font_close(f);return NULL;
 }
-void s2_font_system_profile(TextFont *f,int disable_bitmaps,int subpixel){
+NETDOT2D_API void s2_font_system_profile(TextFont *f,int disable_bitmaps,int subpixel){
     if(!f||!f->face)return;
     f->load_flags=disable_bitmaps?FT_LOAD_NO_BITMAP:FT_LOAD_DEFAULT;
     f->subpixel=subpixel;
@@ -83,14 +84,14 @@ void s2_font_system_profile(TextFont *f,int disable_bitmaps,int subpixel){
     // still use the face's normal raster hinting.
     hb_ft_font_set_load_flags(f->font,f->load_flags|(subpixel?FT_LOAD_NO_HINTING:0));
 }
-void s2_font_disable_bitmaps(TextFont *f){s2_font_system_profile(f,1,0);}
+NETDOT2D_API void s2_font_disable_bitmaps(TextFont *f){s2_font_system_profile(f,1,0);}
 static int subpixel_grid(const TextFont *f){
     if(f->subpixel==3||(f->subpixel==1&&f->point<=16))return 16;
     if(f->subpixel==2||(f->subpixel==1&&f->point<=20))return 32;
     return 0;
 }
 /* A chain borrows immutable face identities; the caller owns their lifetimes. */
-TextFont *s2_font_chain(TextFont *const *faces,int count){
+NETDOT2D_API TextFont *s2_font_chain(TextFont *const *faces,int count){
     if(!faces||count<2||count>32)return NULL;
     for(int i=0;i<count;i++)if(!faces[i]||!faces[i]->face)return NULL;
     TextFont *f=calloc(1,sizeof *f);
@@ -104,7 +105,7 @@ TextFont *s2_font_chain(TextFont *const *faces,int count){
     f->count=count;
     return f;
 }
-int s2_font_size(TextFont *f,int point){
+NETDOT2D_API int s2_font_size(TextFont *f,int point){
     if(f->count){
         for(int i=0;i<f->count;i++)if(!s2_font_size(f->faces[i],point))return 0;
         return 1;
@@ -114,7 +115,7 @@ int s2_font_size(TextFont *f,int point){
     hb_ft_font_changed(f->font);f->point=point;
     return 1;
 }
-void s2_font_metrics(TextFont *f,int *asc,int *desc){
+NETDOT2D_API void s2_font_metrics(TextFont *f,int *asc,int *desc){
     if(f->count){
         *asc=0;*desc=0;
         for(int i=0;i<f->count;i++){
@@ -271,26 +272,26 @@ static int layout(TextFont *f,const char *utf8,int n,int limit,int* advance,
     }
     return missing;
 }
-int s2_font_measure_fit_bold(TextFont *f,const char *utf8,int n,int limit,int strength){
+NETDOT2D_API int s2_font_measure_fit_bold(TextFont *f,const char *utf8,int n,int limit,int strength){
     int advance;
     return layout(f,utf8,n,limit,&advance,0,0,0,0,NULL,0,strength)<0?0:advance;
 }
-int s2_font_measure_fit(TextFont *f,const char *utf8,int n,int limit){
+NETDOT2D_API int s2_font_measure_fit(TextFont *f,const char *utf8,int n,int limit){
     return s2_font_measure_fit_bold(f,utf8,n,limit,0);
 }
-int s2_font_measure(TextFont *f,const char *utf8,int n){
+NETDOT2D_API int s2_font_measure(TextFont *f,const char *utf8,int n){
     if(f->count)return s2_font_measure_fit(f,utf8,n,-1);
     shape(f,utf8,n);
     unsigned len;const hb_glyph_position_t *p=hb_buffer_get_glyph_positions(f->buffer,&len);
     int width=0;for(unsigned i=0;i<len;i++)width+=p[i].x_advance;
     return width;
 }
-int s2_font_paint(TextFont *f,const char *utf8,int n,int start,int base,
+NETDOT2D_API int s2_font_paint(TextFont *f,const char *utf8,int n,int start,int base,
       int width,int height,uint8_t *rgba){
     int advance;
     return layout(f,utf8,n,-1,&advance,start,base,width,height,rgba,0,0);
 }
-int s2_font_canvas_paint(TextFont *f,const char *utf8,int n,int start,int base,
+NETDOT2D_API int s2_font_canvas_paint(TextFont *f,const char *utf8,int n,int start,int base,
       int width,int height,uint8_t *rgba,int limit,int radius,int embolden){
     int advance;
     return layout(f,utf8,n,limit,&advance,start,base,width,height,rgba,radius,embolden);

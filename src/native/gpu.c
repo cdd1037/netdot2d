@@ -9,7 +9,7 @@ static void restore_canvas_dimensions(Host *a){
     a->scissor=a->canvas_scissor;a->scissor_set=a->canvas_scissor_set;
     a->in_clip_group=false;
 }
-void s2_abort_frame(Host *a){
+NETDOT2D_API void s2_abort_frame(Host *a){
     restore_canvas_dimensions(a);
     if(!a->command)return;
     if(a->pass)SDL_EndGPURenderPass(a->pass);
@@ -18,9 +18,9 @@ void s2_abort_frame(Host *a){
     a->command=NULL;a->pass=NULL;a->swap=NULL;a->direct=false;
 }
 
-const char *s2_error(void){return SDL_GetError();}
-const char *s2_driver(Host *h){return SDL_GetGPUDeviceDriver(h->gpu);}
-void s2_close(Host *h){
+NETDOT2D_API const char *s2_error(void){return SDL_GetError();}
+NETDOT2D_API const char *s2_driver(Host *h){return SDL_GetGPUDeviceDriver(h->gpu);}
+NETDOT2D_API void s2_close(Host *h){
     if(!h)return;
     if(h->gpu){
         SDL_WaitForGPUIdle(h->gpu);
@@ -45,7 +45,7 @@ static SDL_GPUTexture *create_canvas_target(SDL_GPUDevice *gpu,int w,int h){
         .width=w,.height=h,.layer_count_or_depth=1,.num_levels=1};
     return SDL_CreateGPUTexture(gpu,&t);
 }
-Host *s2_open(int w,int h,int live){
+NETDOT2D_API Host *s2_open(int w,int h,int live){
     Host *a=calloc(1,sizeof *a);
     if(!a){SDL_OutOfMemory();return NULL;}
     a->width=w;a->height=h;
@@ -73,7 +73,7 @@ error: {
     char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }}
-int s2_resize(Host *a,int w,int h);
+NETDOT2D_API int s2_resize(Host *a,int w,int h);
 static Host *shared_host(Host *root){
     Host *a=calloc(1,sizeof *a);
     if(!a){SDL_OutOfMemory();return NULL;}
@@ -81,7 +81,7 @@ static Host *shared_host(Host *root){
     a->sampler=root->sampler;a->linear_sampler=root->linear_sampler;
     return a;
 }
-Host *s2_open_offscreen(Host *root,int w,int h){
+NETDOT2D_API Host *s2_open_offscreen(Host *root,int w,int h){
     if(!root||!root->gpu){SDL_SetError("Offscreen viewport requires a GPU device");return NULL;}
     Host *a=shared_host(root);
     if(!a)return NULL;
@@ -89,10 +89,10 @@ Host *s2_open_offscreen(Host *root,int w,int h){
     char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }
-SDL_GPUTexture *s2_target(Host *a){return a->target;}
-void s2_clear_rgb(Host *a,float r,float g,float b){a->clear_r=r;a->clear_g=g;a->clear_b=b;}
-void s2_target_transparent(Host *a,int transparent){a->transparent_target=transparent!=0;}
-Host *s2_open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
+NETDOT2D_API SDL_GPUTexture *s2_target(Host *a){return a->target;}
+NETDOT2D_API void s2_clear_rgb(Host *a,float r,float g,float b){a->clear_r=r;a->clear_g=g;a->clear_b=b;}
+NETDOT2D_API void s2_target_transparent(Host *a,int transparent){a->transparent_target=transparent!=0;}
+NETDOT2D_API Host *s2_open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
     if(!root||!root->window){SDL_SetError("Child window requires a live parent");return NULL;}
     Host *a=shared_host(root);
     if(!a)return NULL;
@@ -119,10 +119,10 @@ error:{
     char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }}
-int s2_child_visible(Host *a,int visible){return visible?SDL_ShowWindow(a->window):SDL_HideWindow(a->window);}
-int s2_child_bordered(Host *a,int bordered){return SDL_SetWindowBordered(a->window,bordered!=0);}
-int s2_child_raise(Host *a){return SDL_RaiseWindow(a->window);}
-SDL_GPUTexture *s2_texture(Host *a,int w,int h,const uint8_t *rgba){
+NETDOT2D_API int s2_child_visible(Host *a,int visible){return visible?SDL_ShowWindow(a->window):SDL_HideWindow(a->window);}
+NETDOT2D_API int s2_child_bordered(Host *a,int bordered){return SDL_SetWindowBordered(a->window,bordered!=0);}
+NETDOT2D_API int s2_child_raise(Host *a){return SDL_RaiseWindow(a->window);}
+NETDOT2D_API SDL_GPUTexture *s2_texture(Host *a,int w,int h,const uint8_t *rgba){
     SDL_GPUTextureCreateInfo t={.type=SDL_GPU_TEXTURETYPE_2D,.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
         .usage=SDL_GPU_TEXTUREUSAGE_SAMPLER,.width=w,.height=h,.layer_count_or_depth=1,.num_levels=1};
     SDL_GPUTexture *tex=SDL_CreateGPUTexture(a->gpu,&t);
@@ -145,9 +145,9 @@ fail:
     if(buf)SDL_ReleaseGPUTransferBuffer(a->gpu,buf);
     SDL_ReleaseGPUTexture(a->gpu,tex);return NULL;
 }
-void s2_free_texture(Host *a,SDL_GPUTexture *t){SDL_ReleaseGPUTexture(a->gpu,t);}
+NETDOT2D_API void s2_free_texture(Host *a,SDL_GPUTexture *t){SDL_ReleaseGPUTexture(a->gpu,t);}
 
-SDL_GPUGraphicsPipeline *s2_pipeline_v4(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced,int extra,int format){
+NETDOT2D_API SDL_GPUGraphicsPipeline *s2_pipeline_v4(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced,int extra,int format){
     if(format!=0&&format!=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM&&format!=SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM){
         SDL_SetError("unsupported canvas target format");return NULL;
     }
@@ -186,20 +186,20 @@ SDL_GPUGraphicsPipeline *s2_pipeline_v4(Host *a,const uint8_t *v,int vsz,const u
     SDL_ReleaseGPUShader(a->gpu,fs);SDL_ReleaseGPUShader(a->gpu,vs);
     return out;
 }
-SDL_GPUGraphicsPipeline *s2_pipeline_v3(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced,int extra){
+NETDOT2D_API SDL_GPUGraphicsPipeline *s2_pipeline_v3(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced,int extra){
     return s2_pipeline_v4(a,v,vsz,f,fsz,mode,instanced,extra,0);
 }
-SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced){
+NETDOT2D_API SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced){
     return s2_pipeline_v3(a,v,vsz,f,fsz,mode,instanced,0);
 }
-void s2_free_pipeline(Host *a,SDL_GPUGraphicsPipeline *p){SDL_ReleaseGPUGraphicsPipeline(a->gpu,p);}
+NETDOT2D_API void s2_free_pipeline(Host *a,SDL_GPUGraphicsPipeline *p){SDL_ReleaseGPUGraphicsPipeline(a->gpu,p);}
 static bool begin_canvas_pass(Host *a){
     SDL_GPUColorTargetInfo target={.texture=a->direct?a->swap:a->target,.clear_color={a->clear_r,a->clear_g,a->clear_b,a->transparent_target?0.0f:1.0f},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
     a->screen_captured=false;a->screen_mips_ready=false;a->scissor_set=false;
     a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);
     return a->pass!=NULL;
 }
-int s2_begin_v2(Host *a,int allow_direct){
+NETDOT2D_API int s2_begin_v2(Host *a,int allow_direct){
     if(!(a->command=SDL_AcquireGPUCommandBuffer(a->gpu)))return 0;
     a->swap=NULL;a->direct=false;a->canvas_format=SDL_GPU_TEXTUREFORMAT_INVALID;
     if(allow_direct&&a->window&&!a->shared_device&&!a->transparent_target){
@@ -217,14 +217,14 @@ int s2_begin_v2(Host *a,int allow_direct){
     if(begin_canvas_pass(a))return 1;
     s2_abort_frame(a);return 0;
 }
-int s2_begin(Host *a){return s2_begin_v2(a,0);}
-int s2_canvas_format(Host *a){return a->direct?(int)a->canvas_format:0;}
-int s2_resume_offscreen(Host *a){
+NETDOT2D_API int s2_begin(Host *a){return s2_begin_v2(a,0);}
+NETDOT2D_API int s2_canvas_format(Host *a){return a->direct?(int)a->canvas_format:0;}
+NETDOT2D_API int s2_resume_offscreen(Host *a){
     if(!a->direct||!a->pass)return SDL_SetError("no direct canvas to restart");
     SDL_EndGPURenderPass(a->pass);a->pass=NULL;a->direct=false;
     return begin_canvas_pass(a);
 }
-void s2_scissor(Host *a,int x,int y,int w,int h){
+NETDOT2D_API void s2_scissor(Host *a,int x,int y,int w,int h){
     const SDL_Rect clip={x,y,w,h};
     a->scissor=clip;a->scissor_set=true;
     SDL_SetGPUScissor(a->pass,&clip);
@@ -237,7 +237,7 @@ static bool resume_canvas(Host *a){
     if(a->scissor_set)SDL_SetGPUScissor(a->pass,&a->scissor);
     return true;
 }
-int s2_clip_group_begin(Host *a,uint32_t w,uint32_t h){
+NETDOT2D_API int s2_clip_group_begin(Host *a,uint32_t w,uint32_t h){
     if(!a->pass||a->in_clip_group||!w||!h||w>a->width||h>a->height)
         return SDL_SetError("invalid canvas clip group");
     if(!a->clip_group||w>a->clip_width||h>a->clip_height){
@@ -261,7 +261,7 @@ int s2_clip_group_begin(Host *a,uint32_t w,uint32_t h){
     SDL_SetGPUViewport(a->pass,&viewport);
     return 1;
 }
-int s2_clip_group_end(Host *a){
+NETDOT2D_API int s2_clip_group_end(Host *a){
     if(!a->in_clip_group||!a->pass)return SDL_SetError("no active canvas clip group");
     SDL_EndGPURenderPass(a->pass);
     restore_canvas_dimensions(a);
@@ -296,7 +296,7 @@ static bool screen_snapshot_texture(Host *a,bool mipmaps){
     if(old)SDL_ReleaseGPUTexture(a->gpu,old);
     return true;
 }
-int s2_copy_screen(Host *a,int x,int y,int w,int h,int full){
+NETDOT2D_API int s2_copy_screen(Host *a,int x,int y,int w,int h,int full){
     if(a->in_clip_group)return SDL_SetError("screen copy within a clip group");
     if(a->direct)return SDL_SetError("a swapchain image cannot be copied");
     if(full){x=0;y=0;w=a->width;h=a->height;}
@@ -310,7 +310,7 @@ int s2_copy_screen(Host *a,int x,int y,int w,int h,int full){
     return resume_canvas(a);
 }
 // Without an explicit copy, the first screen reader copies the current view.
-SDL_GPUTexture *s2_screen_texture(Host *a,int mip_filter){
+NETDOT2D_API SDL_GPUTexture *s2_screen_texture(Host *a,int mip_filter){
     if(a->in_clip_group||a->direct){SDL_SetError("current canvas cannot be sampled");return NULL;}
     if(!screen_snapshot_texture(a,mip_filter!=0))return NULL;
     if(!a->screen_captured&&!s2_copy_screen(a,0,0,0,0,1))return NULL;
@@ -374,29 +374,29 @@ static void draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,con
     SDL_PushGPUFragmentUniformData(a->command,0,fragment,(builtin?40:vectors?36:12)*sizeof(float));
     SDL_DrawGPUPrimitives(a->pass,6,1,0,0);
 }
-void s2_draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear){
+NETDOT2D_API void s2_draw_region(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear){
     draw_region(a,p,t,rect,paint,affine,uv,clip,linear,0,NULL,0,0,NULL,0);
 }
-void s2_draw_vectors(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear){
+NETDOT2D_API void s2_draw_vectors(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear){
     draw_region(a,p,t,rect,paint,affine,uv,clip,linear,1,NULL,0,0,NULL,0);
 }
-void s2_draw_samplers(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear,int vectors,SDL_GPUTexture *const *extra,int count,unsigned linear_bits){
+NETDOT2D_API void s2_draw_samplers(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear,int vectors,SDL_GPUTexture *const *extra,int count,unsigned linear_bits){
     if(count<1||count>4)return;
     draw_region(a,p,t,rect,paint,affine,uv,clip,linear,vectors,extra,count,linear_bits,NULL,0);
 }
-int s2_draw_canvas_v2(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear,int vectors,SDL_GPUTexture *const *extra,int count,unsigned linear_bits,int repeat){
+NETDOT2D_API int s2_draw_canvas_v2(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine,const float *uv,const float *clip,int linear,int vectors,SDL_GPUTexture *const *extra,int count,unsigned linear_bits,int repeat){
     if(count<0||count>4)return 0;
     SDL_GPUSampler *primary=canvas_sampler(a,repeat,linear);
     if(!primary)return 0;
     draw_region(a,p,t,rect,paint,affine,uv,clip,linear,vectors,extra,count,linear_bits,primary,1);
     return 1;
 }
-void s2_draw_affine(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine){
+NETDOT2D_API void s2_draw_affine(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const float *rect,const float *paint,const float *affine){
     const float uv[]={0,0,1,1};
     const float clip[]={1,1,-1,-1};
     s2_draw_region(a,p,t,rect,paint,affine,uv,clip,0);
 }
-int s2_draw_quad_batch(Host *a,SDL_GPUGraphicsPipeline *pipeline,SDL_GPUTexture *texture,
+NETDOT2D_API int s2_draw_quad_batch(Host *a,SDL_GPUGraphicsPipeline *pipeline,SDL_GPUTexture *texture,
     const float *quads,int count,int linear,int repeat){
     enum { banks=4, per_bank=42, quad_words=24 };
     if(count<=0||count>banks*per_bank)return SDL_SetError("invalid canvas batch size");
@@ -444,15 +444,15 @@ fail:
     if(staging)SDL_ReleaseGPUTransferBuffer(a->gpu,staging);
     SDL_ReleaseGPUBuffer(a->gpu,buffer);return NULL;
 }
-SDL_GPUBuffer *s2_tiles(Host *a,const float *instances,int count){
+NETDOT2D_API SDL_GPUBuffer *s2_tiles(Host *a,const float *instances,int count){
     return upload_geometry(a,instances,8u*sizeof(float)*count,NULL,0,SDL_GPU_BUFFERUSAGE_VERTEX);
 }
-SDL_GPUBuffer *s2_rounded_buffer(Host *a,const float *vertices,int count,const uint16_t *indices,int elements){
+NETDOT2D_API SDL_GPUBuffer *s2_rounded_buffer(Host *a,const float *vertices,int count,const uint16_t *indices,int elements){
     return upload_geometry(a,vertices,4u*sizeof(float)*count,indices,sizeof(uint16_t)*elements,
         SDL_GPU_BUFFERUSAGE_VERTEX|SDL_GPU_BUFFERUSAGE_INDEX);
 }
-void s2_free_tiles(Host *a,SDL_GPUBuffer *buffer){SDL_ReleaseGPUBuffer(a->gpu,buffer);}
-void s2_draw_tiles_v2(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *texture,SDL_GPUBuffer *buffer,int start,int count,const float *affine,const float *tint){
+NETDOT2D_API void s2_free_tiles(Host *a,SDL_GPUBuffer *buffer){SDL_ReleaseGPUBuffer(a->gpu,buffer);}
+NETDOT2D_API void s2_draw_tiles_v2(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *texture,SDL_GPUBuffer *buffer,int start,int count,const float *affine,const float *tint){
     const float geo[]={a->width,a->height,affine[4],affine[5],affine[0],affine[1],affine[2],affine[3]};
     const float paint[]={tint[0],tint[1],tint[2],tint[3],0,0,0,0,1,1,-1,-1};
     SDL_GPUTextureSamplerBinding sampler={.texture=texture,.sampler=a->sampler};
@@ -464,7 +464,7 @@ void s2_draw_tiles_v2(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *texture
     SDL_PushGPUFragmentUniformData(a->command,0,paint,sizeof paint);
     SDL_DrawGPUPrimitives(a->pass,6,count,0,0);
 }
-void s2_draw_solid(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *buffer,int start,int count,const float *affine,const float *tint){
+NETDOT2D_API void s2_draw_solid(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *buffer,int start,int count,const float *affine,const float *tint){
     const float geo[]={a->width,a->height,affine[4],affine[5],affine[0],affine[1],affine[2],affine[3]};
     SDL_GPUBufferBinding binding={.buffer=buffer,.offset=8u*sizeof(float)*start};
     SDL_BindGPUGraphicsPipeline(a->pass,p);SDL_BindGPUVertexBuffers(a->pass,0,&binding,1);
@@ -472,7 +472,7 @@ void s2_draw_solid(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *buffer,int 
     SDL_PushGPUFragmentUniformData(a->command,0,tint,4*sizeof(float));
     SDL_DrawGPUPrimitives(a->pass,count,1,0,0);
 }
-void s2_draw_rounded(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *mesh,int vertices,int elements,
+NETDOT2D_API void s2_draw_rounded(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *mesh,int vertices,int elements,
       int count,const float *basis,const float *origins,const float *colors){
     if(count<1||count>64)return;
     float geo[8+64*4]={a->width,a->height,0,0,basis[0],basis[1],basis[2],basis[3]};
@@ -485,7 +485,7 @@ void s2_draw_rounded(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *mesh,int 
     SDL_BindGPUIndexBuffer(a->pass,&indices,SDL_GPU_INDEXELEMENTSIZE_16BIT);
     SDL_DrawGPUIndexedPrimitives(a->pass,elements,count,0,0,0);
 }
-void s2_draw_rounded_mask(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *mesh,int vertices,int elements,
+NETDOT2D_API void s2_draw_rounded_mask(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *mesh,int vertices,int elements,
         const float *basis,const float *origins,const float *colors,int x,int y,int w,int h){
     const int bounds[4]={x,y,w,h};
     SDL_GPUTextureSamplerBinding source={.texture=a->clip_group,.sampler=a->sampler};
@@ -527,12 +527,12 @@ static int end_canvas(Host *a,uint8_t *rgba){
     }
     return SDL_SubmitGPUCommandBuffer(a->command);
 }
-int s2_end(Host *a,uint8_t *rgba){
+NETDOT2D_API int s2_end(Host *a,uint8_t *rgba){
     int ok=end_canvas(a,rgba);
     a->command=NULL;a->pass=NULL;a->swap=NULL;a->direct=false;
     return ok;
 }
-int s2_resize(Host *a,int w,int h){
+NETDOT2D_API int s2_resize(Host *a,int w,int h){
     if(w<1 || h<1 || w>4096 || h>4096)return 0;
     if(a->width==(uint32_t)w && a->height==(uint32_t)h)return 1;
     if(!SDL_WaitForGPUIdle(a->gpu))return 0;

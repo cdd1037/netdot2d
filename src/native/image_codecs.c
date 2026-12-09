@@ -1,4 +1,5 @@
 /* Optional still-image importer: no player or render dependencies. */
+#include "bridge_api.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -29,7 +30,7 @@ static void jpeg_warning(j_common_ptr decoder,int level){
     if(level<0)jpeg_fail(decoder);
 }
 
-uint8_t *s2_jpeg_decode(const uint8_t *data,int length,int *width,int *height,int *channels){
+NETDOT2D_API uint8_t *s2_jpeg_decode(const uint8_t *data,int length,int *width,int *height,int *channels){
     if(!data||length<=0||(unsigned)length>MAX_SOURCE)return NULL;
     JpegDecode *ctx=calloc(1,sizeof *ctx);
     if(!ctx)return NULL;
@@ -78,7 +79,7 @@ uint8_t *s2_jpeg_decode(const uint8_t *data,int length,int *width,int *height,in
 
 #ifdef NETDOT2D_WEBP
 #include <webp/decode.h>
-uint8_t *s2_webp_decode(const uint8_t *data,int length,int *width,int *height,int *channels){
+NETDOT2D_API uint8_t *s2_webp_decode(const uint8_t *data,int length,int *width,int *height,int *channels){
     if(!data||length<=0||(unsigned)length>MAX_SOURCE)return NULL;
     WebPBitstreamFeatures features;
     if(WebPGetFeatures(data,length,&features)!=VP8_STATUS_OK||features.has_animation||
@@ -101,5 +102,5 @@ uint8_t *s2_webp_decode(const uint8_t *data,int length,int *width,int *height,in
 #endif
 
 #if defined(NETDOT2D_JPEG) || defined(NETDOT2D_WEBP) || defined(NETDOT2D_SVG)
-void s2_image_release(uint8_t *pixels){free(pixels);}
+NETDOT2D_API void s2_image_release(uint8_t *pixels){free(pixels);}
 #endif

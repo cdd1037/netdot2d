@@ -1,3 +1,4 @@
+#include "bridge_api.h"
 #include <thorvg.h>
 
 #include <cmath>
@@ -14,7 +15,7 @@ struct SvgRuntime {
 };
 }
 
-extern "C" uint8_t *s2_svg_decode(const uint8_t *bytes, int length, float scale,
+extern "C" NETDOT2D_API uint8_t *s2_svg_decode(const uint8_t *bytes, int length, float scale,
                                   int *width, int *height, int *channels) {
     if (!bytes || length <= 0 || length > 72 * 1024 * 1024 ||
         !std::isfinite(scale) || scale <= 0) return nullptr;

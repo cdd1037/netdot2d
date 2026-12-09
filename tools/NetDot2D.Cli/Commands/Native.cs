@@ -32,11 +32,13 @@ internal sealed partial class Workspace
         var native = Repo("tools/native");
         var source = Setting("NETDOT2D_NATIVE_SOURCE_ROOT");
         var cache = Setting("NETDOT2D_NATIVE_DOWNLOAD_CACHE");
+        var ltoJobs = Setting("NETDOT2D_GCC_LTO_JOBS");
         var options = Features.Select(kind => $"-DNETDOT2D_{kind.ToUpperInvariant()}={(features.Contains(kind) ? "ON" : "OFF")}");
         await Run(CMake, ["--preset", "linux-release", "-B", build, $"-DNETDOT2D_SDL_SRC={Path.GetFullPath(Required("SDL_SRC"))}",
             $"-DNETDOT2D_SDL_BUILD={Path.GetFullPath(sdl)}", $"-DNETDOT2D_NATIVE_DEPS={deps}",
             $"-DNETDOT2D_NATIVE_SOURCE_ROOT={(source is null ? "" : Path.GetFullPath(source))}",
-            ..(cache is null ? Array.Empty<string>() : [$"-DNETDOT2D_NATIVE_DOWNLOAD_CACHE={Path.GetFullPath(cache)}"]), ..options], native);
+            ..(cache is null ? Array.Empty<string>() : [$"-DNETDOT2D_NATIVE_DOWNLOAD_CACHE={Path.GetFullPath(cache)}"]),
+            ..(ltoJobs is null ? Array.Empty<string>() : [$"-DNETDOT2D_GCC_LTO_JOBS={ltoJobs}"]), ..options], native);
         await Run(CMake, ["--build", build, "--parallel", Setting("JOBS") ?? "4"], native);
         await Run(CMake, ["--install", build, "--prefix", output, "--strip"], native);
     }

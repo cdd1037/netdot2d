@@ -1,6 +1,6 @@
 #include "host.h"
 
-int s2_open_file_dialog(Host *h,SDL_DialogFileCallback callback,void *userdata,const char *title,
+NETDOT2D_API int s2_open_file_dialog(Host *h,SDL_DialogFileCallback callback,void *userdata,const char *title,
         const char *directory,int mode,int multiple,const SDL_DialogFileFilter *filters,int count){
     if(!h||!h->window||!callback)return 0;
     SDL_PropertiesID props=SDL_CreateProperties();
@@ -31,13 +31,13 @@ static bool apply_cursor(Host *h,int shape){
     }
     return SDL_SetCursor(cursor?cursor:SDL_GetDefaultCursor());
 }
-int s2_cursor_shape(Host *h,int shape){
+NETDOT2D_API int s2_cursor_shape(Host *h,int shape){
     if(!h||!h->window||shape<0||shape>=17)return 0;
     if(!apply_cursor(h,shape))return 0;
     h->cursor_shape=shape;
     return 1;
 }
-int s2_cursor_texture(Host *h,int shape,const uint8_t *pixels,int w,int ht,int x,int y){
+NETDOT2D_API int s2_cursor_texture(Host *h,int shape,const uint8_t *pixels,int w,int ht,int x,int y){
     if(!h||!h->window||shape<0||shape>=17)return 0;
     SDL_Cursor *cursor=NULL;
     if(pixels){
@@ -130,7 +130,7 @@ static int physical_key(SDL_Scancode s){
         default:return game_key(SDL_SCANCODE_TO_KEYCODE(s));
     }
 }
-void s2_window_extent(Host *h,int *pw,int *ph,int *ww,int *wh){
+NETDOT2D_API void s2_window_extent(Host *h,int *pw,int *ph,int *ww,int *wh){
     *pw=*ww=(int)h->width;*ph=*wh=(int)h->height;
     if(h->window){
         SDL_GetWindowSizeInPixels(h->window,pw,ph);
@@ -142,11 +142,11 @@ static int mouse_mods(SDL_Keymod mods){
         ((mods&SDL_KMOD_ALT)?4:0)|((mods&SDL_KMOD_GUI)?8:0);
 }
 /* Root display bridge. Positions/sizes are SDL window points; framebuffer pixels are separate. */
-const char *s2_window_string(Host *h,int title){
+NETDOT2D_API const char *s2_window_string(Host *h,int title){
     if(!h->window)return title?"":"headless";
     return title?SDL_GetWindowTitle(h->window):SDL_GetCurrentVideoDriver();
 }
-int s2_window_title(Host *h,const char *title){return h->window&&SDL_SetWindowTitle(h->window,title);}
+NETDOT2D_API int s2_window_title(Host *h,const char *title){return h->window&&SDL_SetWindowTitle(h->window,title);}
 static SDL_DisplayID screen_id(Host *h,int screen){
     if(!h->window)return SDL_GetPrimaryDisplay();
     if(screen<0)return SDL_GetDisplayForWindow(h->window);
@@ -159,12 +159,12 @@ static int screen_index(SDL_DisplayID id){
     if(ids)for(int i=0;i<n;i++)if(ids[i]==id){screen=i;break;}
     SDL_free(ids);return screen;
 }
-int s2_window_screen(Host*h,int from_rect,int x,int y,int w,int ht){
+NETDOT2D_API int s2_window_screen(Host*h,int from_rect,int x,int y,int w,int ht){
     if(!h->window)return 0;
     SDL_Rect rect={x,y,w,ht};
     return screen_index(from_rect?SDL_GetDisplayForRect(&rect):SDL_GetDisplayForWindow(h->window));
 }
-float s2_window_screen_info(Host*h,int screen,int *rect){
+NETDOT2D_API float s2_window_screen_info(Host*h,int screen,int *rect){
     SDL_DisplayID id=screen_id(h,screen);
     SDL_Rect area={0};float scale=1;
     if(id){
@@ -174,7 +174,7 @@ float s2_window_screen_info(Host*h,int screen,int *rect){
     rect[0]=area.x;rect[1]=area.y;rect[2]=area.w;rect[3]=area.h;
     return scale;
 }
-void s2_window_read(Host*h,int *state){
+NETDOT2D_API void s2_window_read(Host*h,int *state){
     int x=0,y=0,w=(int)h->width,ht=(int)h->height,top=0,left=0,bottom=0,right=0;
     SDL_WindowFlags flags=0;
     if(h->window){
@@ -190,7 +190,7 @@ void s2_window_read(Host*h,int *state){
     state[9]=(flags&SDL_WINDOW_INPUT_FOCUS)!=0;
     state[10]=h->window?(int)SDL_GetWindowID(h->window):0;
 }
-int s2_window_write(Host*h,int operation,int a,int b){
+NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
     if(!h->window)return 0;
     bool ok;
     switch(operation){
@@ -243,9 +243,9 @@ int s2_window_write(Host*h,int operation,int a,int b){
     }
     return ok&&SDL_SyncWindow(h->window);
 }
-void s2_global_mouse(float *xy){SDL_GetGlobalMouseState(xy,xy+1);}
-void s2_warp_mouse(Host*h,float x,float y){if(h->window)SDL_WarpMouseInWindow(h->window,x,y);}
-int s2_window_icon(Host*h,int w,int height,const uint8_t *rgba){
+NETDOT2D_API void s2_global_mouse(float *xy){SDL_GetGlobalMouseState(xy,xy+1);}
+NETDOT2D_API void s2_warp_mouse(Host*h,float x,float y){if(h->window)SDL_WarpMouseInWindow(h->window,x,y);}
+NETDOT2D_API int s2_window_icon(Host*h,int w,int height,const uint8_t *rgba){
     if(!h->window||!rgba||w<=0||height<=0)return 0;
     SDL_Surface *pixels=SDL_CreateSurfaceFrom(w,height,SDL_PIXELFORMAT_RGBA32,(void*)rgba,w*4);
     if(!pixels)return 0;
@@ -253,7 +253,7 @@ int s2_window_icon(Host*h,int w,int height,const uint8_t *rgba){
     SDL_DestroySurface(pixels);
     return ok;
 }
-uintptr_t s2_window_handle(Host*h){
+NETDOT2D_API uintptr_t s2_window_handle(Host*h){
     if(!h->window)return 0;
     SDL_PropertiesID p=SDL_GetWindowProperties(h->window);
 #if defined(_WIN32)
@@ -264,21 +264,21 @@ uintptr_t s2_window_handle(Host*h){
     return (uintptr_t)SDL_GetNumberProperty(p,SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0);
 #endif
 }
-char *s2_clipboard_get(void){return SDL_GetClipboardText();}
-void s2_clipboard_free(char *text){SDL_free(text);}
-int s2_clipboard_set(const char *text){return SDL_SetClipboardText(text);}
-int s2_text_session(Host *h,int enabled){
+NETDOT2D_API char *s2_clipboard_get(void){return SDL_GetClipboardText();}
+NETDOT2D_API void s2_clipboard_free(char *text){SDL_free(text);}
+NETDOT2D_API int s2_clipboard_set(const char *text){return SDL_SetClipboardText(text);}
+NETDOT2D_API int s2_text_session(Host *h,int enabled){
     return h->window&&(enabled?SDL_StartTextInput(h->window):SDL_StopTextInput(h->window));
 }
-void s2_text_reset(Host *h){if(h->window)SDL_ClearComposition(h->window);}
-int s2_text_area(Host *h,int x,int y,int height){
+NETDOT2D_API void s2_text_reset(Host *h){if(h->window)SDL_ClearComposition(h->window);}
+NETDOT2D_API int s2_text_area(Host *h,int x,int y,int height){
     int w,ht,pw,ph;
     if(!h->window||!SDL_GetWindowSize(h->window,&w,&ht)||!SDL_GetWindowSizeInPixels(h->window,&pw,&ph)
        ||w<=0||ht<=0||pw<=0||ph<=0)return 0;
     SDL_Rect rect={(int)((int64_t)x*w/pw),(int)((int64_t)y*ht/ph),1,SDL_max(1,(int)((int64_t)height*ht/ph))};
     return SDL_SetTextInputArea(h->window,&rect,0);
 }
-int s2_poll_v9(Host *h,float *xy,int *codes,const char **text,uint32_t *window_id){
+NETDOT2D_API int s2_poll_v9(Host *h,float *xy,int *codes,const char **text,uint32_t *window_id){
     SDL_Event e;
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_EVENT_QUIT)return 1;

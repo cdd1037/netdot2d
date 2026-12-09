@@ -1,12 +1,13 @@
+#include "bridge_api.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
 #define STB_VORBIS_NO_STDIO
 #include "vendor/stb_vorbis.c"
 
-const char *s2_audio_error(void){return SDL_GetError();}
-const char *s2_audio_driver(void){return SDL_GetCurrentAudioDriver();}
-SDL_AudioStream *s2_audio_open(void){
+NETDOT2D_API const char *s2_audio_error(void){return SDL_GetError();}
+NETDOT2D_API const char *s2_audio_driver(void){return SDL_GetCurrentAudioDriver();}
+NETDOT2D_API SDL_AudioStream *s2_audio_open(void){
     if(!SDL_InitSubSystem(SDL_INIT_AUDIO))return NULL;
     SDL_AudioSpec spec={.format=SDL_AUDIO_F32,.channels=2,.freq=48000};
     SDL_AudioStream *s=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,NULL,NULL);
@@ -17,14 +18,14 @@ SDL_AudioStream *s2_audio_open(void){
     }
     return s;
 }
-int s2_audio_queued(SDL_AudioStream *s){return SDL_GetAudioStreamQueued(s);}
-int s2_audio_put(SDL_AudioStream *s,const float *buffer,int frames){
+NETDOT2D_API int s2_audio_queued(SDL_AudioStream *s){return SDL_GetAudioStreamQueued(s);}
+NETDOT2D_API int s2_audio_put(SDL_AudioStream *s,const float *buffer,int frames){
     return SDL_PutAudioStreamData(s,buffer,frames*2*(int)sizeof(float));
 }
-void s2_audio_close(SDL_AudioStream *s){SDL_DestroyAudioStream(s);SDL_QuitSubSystem(SDL_INIT_AUDIO);}
+NETDOT2D_API void s2_audio_close(SDL_AudioStream *s){SDL_DestroyAudioStream(s);SDL_QuitSubSystem(SDL_INIT_AUDIO);}
 
 typedef struct {stb_vorbis *v; unsigned char *data;} Vorbis;
-Vorbis *s2_vorbis_open(const unsigned char *src,int len,int* rate,int* channels,int* frames){
+NETDOT2D_API Vorbis *s2_vorbis_open(const unsigned char *src,int len,int* rate,int* channels,int* frames){
     Vorbis *x=calloc(1,sizeof *x); if(!x)return NULL;
     x->data=malloc(len);if(!x->data){free(x);return NULL;}
     memcpy(x->data,src,len);
@@ -35,11 +36,11 @@ Vorbis *s2_vorbis_open(const unsigned char *src,int len,int* rate,int* channels,
     *frames=(int)stb_vorbis_stream_length_in_samples(x->v);
     return x;
 }
-int s2_vorbis_read(Vorbis*x,float*out,int channels,int frames){
+NETDOT2D_API int s2_vorbis_read(Vorbis*x,float*out,int channels,int frames){
     return stb_vorbis_get_samples_float_interleaved(x->v,channels,out,channels*frames);
 }
-int s2_vorbis_seek(Vorbis*x,unsigned frame){return stb_vorbis_seek(x->v,frame);}
-void s2_vorbis_close(Vorbis*x){stb_vorbis_close(x->v);free(x->data);free(x);}
+NETDOT2D_API int s2_vorbis_seek(Vorbis*x,unsigned frame){return stb_vorbis_seek(x->v,frame);}
+NETDOT2D_API void s2_vorbis_close(Vorbis*x){stb_vorbis_close(x->v);free(x->data);free(x);}
 
 #ifdef NETDOT2D_MP3
 #define DR_MP3_IMPLEMENTATION
@@ -54,7 +55,7 @@ typedef struct {
     drmp3_seek_point *index;
 } Mp3;
 
-void s2_mp3_close(Mp3 *mp3)
+NETDOT2D_API void s2_mp3_close(Mp3 *mp3)
 {
     drmp3_uninit(&mp3->decoder);
     free(mp3->index);
@@ -62,7 +63,7 @@ void s2_mp3_close(Mp3 *mp3)
 }
 
 // The caller pins immutable compressed bytes for this voice's lifetime.
-Mp3 *s2_mp3_open(const void *source,int size,int *rate,int *channels,int *frames)
+NETDOT2D_API Mp3 *s2_mp3_open(const void *source,int size,int *rate,int *channels,int *frames)
 {
     if(size<=0)return NULL;
     Mp3 *mp3=calloc(1,sizeof *mp3);
@@ -87,11 +88,11 @@ Mp3 *s2_mp3_open(const void *source,int size,int *rate,int *channels,int *frames
     *rate=(int)d->sampleRate;*channels=(int)d->channels;*frames=(int)total;
     return mp3;
 }
-int s2_mp3_read(Mp3 *mp3,float *out,int frames)
+NETDOT2D_API int s2_mp3_read(Mp3 *mp3,float *out,int frames)
 {
     return (int)drmp3_read_pcm_frames_f32(&mp3->decoder,(drmp3_uint64)frames,out);
 }
-int s2_mp3_seek(Mp3 *mp3,int frame)
+NETDOT2D_API int s2_mp3_seek(Mp3 *mp3,int frame)
 {
     return frame>=0&&drmp3_seek_to_pcm_frame(&mp3->decoder,(drmp3_uint64)frame);
 }

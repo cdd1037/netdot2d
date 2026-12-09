@@ -1,6 +1,7 @@
 #ifndef NETDOT2D_HOST_H
 #define NETDOT2D_HOST_H
 
+#include "bridge_api.h"
 #include <SDL3/SDL.h>
 #include <stdint.h>
 
@@ -33,7 +34,7 @@ typedef struct {
 } Host;
 
 void destroy_window(Host *h);
-int s2_window_write(Host *h,int operation,int a,int b);
-void s2_window_read(Host *h,int *state);
+NETDOT2D_API int s2_window_write(Host *h,int operation,int a,int b);
+NETDOT2D_API void s2_window_read(Host *h,int *state);
 
 #endif

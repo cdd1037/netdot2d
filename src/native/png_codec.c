@@ -1,4 +1,5 @@
 /* Memory-only libpng adapter. The caller owns both source and pixel buffers. */
+#include "bridge_api.h"
 #include <png.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -28,13 +29,13 @@ static void read_bytes(png_structp png,png_bytep out,png_size_t count)
 static void fail(png_structp png,png_const_charp message){(void)message;png_longjmp(png,1);}
 static void quiet(png_structp png,png_const_charp message){(void)png;(void)message;}
 
-void s2_png_close(PngRead *r)
+NETDOT2D_API void s2_png_close(PngRead *r)
 {
     if(!r)return;
     png_destroy_read_struct(&r->png,&r->info,NULL);
     free(r);
 }
-PngRead *s2_png_open(const uint8_t *data,int size,int *width,int *height,int *channels)
+NETDOT2D_API PngRead *s2_png_open(const uint8_t *data,int size,int *width,int *height,int *channels)
 {
     PngRead *r=calloc(1,sizeof *r);
     if(!r)return NULL;
@@ -79,7 +80,7 @@ PngRead *s2_png_open(const uint8_t *data,int size,int *width,int *height,int *ch
     *width=(int)w;*height=(int)r->height;*channels=(int)r->channels;
     return r;
 }
-int s2_png_read(PngRead *r,uint8_t *pixels,int capacity)
+NETDOT2D_API int s2_png_read(PngRead *r,uint8_t *pixels,int capacity)
 {
     if(setjmp(png_jmpbuf(r->png)))return 0;
     size_t count=r->stride*r->height;
@@ -104,7 +105,7 @@ int s2_png_read(PngRead *r,uint8_t *pixels,int capacity)
     return 1;
 }
 
-void *s2_png_encode(const uint8_t *pixels,int width,int height,int channels,int *length)
+NETDOT2D_API void *s2_png_encode(const uint8_t *pixels,int width,int height,int channels,int *length)
 {
     static const unsigned formats[]={0,PNG_FORMAT_GRAY,PNG_FORMAT_GA,PNG_FORMAT_RGB,PNG_FORMAT_RGBA};
     png_image image={0};
@@ -120,4 +121,4 @@ void *s2_png_encode(const uint8_t *pixels,int width,int height,int channels,int 
     *length=(int)size;
     return data;
 }
-void s2_png_release(void *data){free(data);}
+NETDOT2D_API void s2_png_release(void *data){free(data);}

@@ -64,7 +64,45 @@ dotnet run --project tools/NetDot2D.Cli -- build full ./dist/game jit --project 
 
 三个配置使用同一套运行时代码。MP3、SVG、JPEG、静态 WebP 默认关闭，按需设 `NETDOT2D_MP3=ON`、`NETDOT2D_SVG=ON`、`NETDOT2D_JPEG=ON`、`NETDOT2D_WEBP=ON`。独立导出读取对应源图时也需开启解码器。
 
-`native sdl SDL_SOURCE BUILD_DIR [audio]` 配置和编译 SDL。Linux 上使用 `native bridge SDL_BUILD OUTPUT [audio] [text] [mp3] [jpeg] [webp] [svg]` 构建并安装桥和 SDL，使用 `tools/native/CMakePresets.json` 的 `linux-release` 配置。Windows／macOS 的原生桥适配仍未开放；CMake 不会把 Linux 的驱动、库或链接参数套到其他平台。
+`native sdl SDL_SOURCE BUILD_DIR [audio]` 配置和编译 SDL。Linux 上使用 `native bridge SDL_BUILD OUTPUT [audio] [text] [mp3] [jpeg] [webp] [svg]` 构建并安装桥和 SDL，默认使用 `tools/native/CMakePresets.json` 中的 `linux-release`。
+
+| CMake 预设（在 `tools/native` 执行） | GCC 链接选项 |
+| --- | --- |
+| `linux-release` | `-flto=auto`，默认 |
+| `linux-release-lto4` | `-flto=4`，限制 GCC 并行链接任务 |
+| `linux-release-lto1` | `-flto=1`，受限构建环境的串行兜底 |
+
+也可用 `-DNETDOT2D_GCC_LTO_JOBS=<auto 或正整数>` 覆盖预设；经 CLI 构建时设置同名环境变量。它只控制 GCC 最终链接的并行度，原生桥和一起链接的静态库仍参与 LTO。CMake 的 `--parallel`（CLI 的 `JOBS`）控制构建任务数，与 GCC 的链接任务数是两个设置。
+
+另有 Linux 预设 `linux-release-embedded-sdl`，从源码把 SDL 静态链接进原生桥，关闭 DynAPI。默认发布仍保留独立 SDL。以开启音频、文字和 MP3 为例，在 `tools/native` 执行：
+
+```sh
+cmake --preset linux-release-embedded-sdl -DNETDOT2D_SDL_SRC=/path/to/SDL \
+  -DNETDOT2D_AUDIO=ON -DNETDOT2D_TEXT=ON -DNETDOT2D_MP3=ON
+cmake --build --preset linux-release-embedded-sdl
+cmake --install ../../.netdot2d-cache/native/linux-release-embedded-sdl --prefix /path/to/output --strip
+```
+
+用单独的安装目录，避免旧 `libSDL3.so.0` 残留。合并版无需 `NETDOT2D_SDL_BUILD`，不会修改原 SDL 源码目录；更新 SDL 后重新配置，跨版本切换时清理该预设的独立构建目录。产物只含原生桥 `libnetdot2d.so` 和许可证，系统 Vulkan 驱动、窗口及音频库仍按原方式加载。关闭 DynAPI 后不能用外部 SDL 库覆盖其实现。
+
+Windows 和 macOS 可先在 `tools/native` 验证计划用于 Release 的系统工具链和 LTO：
+
+- Windows：装有 Visual Studio 的 C++ 桌面开发工具和 Windows SDK，执行 `cmake --preset windows-msvc-toolchain`。CMake 自动选择生成器；也可用 `-G` 指定已安装的 Visual Studio 版本。MSVC 使用 `/GL` 和 `/LTCG`。
+- macOS：装有 Xcode 或 Command Line Tools，执行 `cmake --preset macos-appleclang-toolchain`。AppleClang 使用 CMake 的 IPO 配置，现代工具链使用 ThinLTO。
+
+这两个 `*-toolchain` 预设在配置时验证 C/C++ 编译、链接和 IPO/LTO，不依赖 SDL。
+
+要编译原生桥，先安装同架构的 SDL 3.4 或更新版本的共享开发包。在 `tools/native` 执行：
+
+```text
+cmake --preset windows-msvc-release -DCMAKE_PREFIX_PATH=<SDL3 安装目录>
+cmake --build --preset windows-msvc-release
+
+cmake --preset macos-appleclang-release -DCMAKE_PREFIX_PATH=<SDL3 安装目录>
+cmake --build --preset macos-appleclang-release
+```
+
+Windows 产物为 `netdot2d.dll`，macOS 为 `libnetdot2d.dylib`；SDL 保持独立。要复制两者到同一目录，可对预设的构建目录执行 `cmake --install <build-dir> --config Release --prefix <output>`，分发时带上 SDL 的许可证。Release 通过 CMake IPO 给原生桥和静态依赖开启对应工具链的 LTO，Debug 不开。两端配置尚未原生实测，CLI 的原生桥打包流程仍只面向 Linux。macOS 的 Vulkan 运行仍需要 SDL 可用的 Vulkan 驱动环境（如 MoltenVK），本构建不提供。
 
 原生依赖使用 `NativePins.cmake` 中的独立上游提交和 SHA-256，CMake 只下载启用的库，并缓存源码和编译结果。离线时 `NETDOT2D_NATIVE_SOURCE_ROOT` 指向含各库展开目录（如 `libpng/`、`zlib/`）的路径。升级原生依赖时可手动运行 `cmake -DSOURCE_ROOT=/path/to/sources -DARCHIVE_DIR=/path/to/archives -P tools/native/CheckNativeSources.cmake`。省略 `ARCHIVE_DIR` 时只检查源文件；正常构建已校验下载包，不调用此检查。
 
