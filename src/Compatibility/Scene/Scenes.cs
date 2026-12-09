@@ -8,7 +8,8 @@ public sealed class PackedScene(Func<Node> instantiate):Resource
 }
 public static class ResourceLoader
 {
-    public static T? Load<T>(string path) where T:class=>TryName(path,out var name)?SceneTree.Active?.GetResource(name) as T:null;
+    public static T? Load<T>(string path) where T:class=>Load<T>(SceneTree.Active,path);
+    internal static T? Load<T>(SceneTree? tree,string path) where T:class=>TryName(path,out var name)?tree?.GetResource(name) as T:null;
     public static bool Exists(string path)=>TryName(path,out var name)&&SceneTree.Active?.HasResource(name)==true;
     public static bool HasCached(string path)=>GetCachedRef(path) is not null;
     public static Resource? GetCachedRef(string path)=>TryName(path,out var name)?SceneTree.Active?.CachedResource(name):null;
@@ -367,7 +368,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     }
     public Error ChangeSceneToFile(string path)
     {
-        var scene=_loader(path);
+        var scene=ResourceLoader.Load<PackedScene>(this,path);
         return scene is null?Error.CantOpen:ChangeSceneToPacked(scene);
     }
     public Error ChangeSceneToPacked(PackedScene? scene)

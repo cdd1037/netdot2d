@@ -2,6 +2,48 @@ using Godot;
 
 internal static partial class UnitChecks
 {
+    private static void ScenePathUsesResourceCache()
+    {
+        const string path="res://regular.tscn",alias="res://alias.tscn",missing="res://missing.tscn";
+        using var original=new PackedScene(()=>new Node{Name="Original"});
+        using var replacement=new PackedScene(()=>new Node{Name="Replacement"});
+        using var wrongType=new Resource();
+        using var tree=new SceneTree(name=>name==path?original:null);
+        tree.Start(new Node{Name="Start"});
+        int changes=0;
+        tree.SceneChanged+=()=>changes++;
+
+        void Switch(string name,string expected)
+        {
+            int before=changes;
+            Check(tree.ChangeSceneToFile(name)==Error.Ok&&tree.CurrentScene is null&&changes==before,
+                "scene path resolves without changing deferred switching");
+            tree.Flush();
+            Check(tree.CurrentScene?.Name==expected&&changes==before+1,"scene switch instantiates the resolved resource");
+        }
+
+        Switch(path,"Original");
+        replacement.TakeOverPath(path);
+        Check(GD.Load<PackedScene>(path)==replacement,"replacement owns the packed path");
+        Switch(path,"Replacement");
+        replacement.TakeOverPath(alias);
+        Switch(alias,"Replacement");
+        wrongType.TakeOverPath(path);
+        var current=tree.CurrentScene!;
+        foreach(string rejected in new[]{path,missing,"not-a-resource-path"})
+        {
+            Check(tree.ChangeSceneToFile(rejected)==Error.CantOpen,"wrong-type or missing path must not switch");
+            tree.Flush();
+            Check(tree.CurrentScene==current&&current.Parent==tree.Root&&changes==3,
+                "failed scene load leaves the current scene attached");
+        }
+
+        using var other=new SceneTree(name=>name==path?original:null);
+        Check(GD.Load<PackedScene>(path)==original&&tree.ChangeSceneToFile(path)==Error.CantOpen,
+            "scene switching uses the receiver's cache, not the active tree's");
+        Console.WriteLine("PASS scene switching honors resource paths and cache aliases");
+    }
+
     private static void NodePathLookup()
     {
         using var tree=new SceneTree(_=>null);

@@ -19,6 +19,7 @@ internal static partial class UnitChecks
         SpinBoxThemeStates();
         ButtonStateMargins();
         InputEdges(state);
+        ScenePathUsesResourceCache();
         NodePathLookup();
         ProcessOrder(state);
         FrameUpdateLists(state);
