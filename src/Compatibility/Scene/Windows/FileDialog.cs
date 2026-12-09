@@ -32,13 +32,17 @@ public class FileDialog:Window
     {
         if(_pending)return;
         var tree=GetTree()??throw new InvalidOperationException("FileDialog must be in the scene tree");
-        if(Access!=AccessEnum.Filesystem||FileMode is not (FileModeEnum.OpenFile or FileModeEnum.OpenFiles or FileModeEnum.OpenDir or FileModeEnum.SaveFile))
-            throw new NotSupportedException("only filesystem open/save file and open folder dialogs are supported");
+        if(Access is not (AccessEnum.Filesystem or AccessEnum.Userdata)||
+            FileMode is not (FileModeEnum.OpenFile or FileModeEnum.OpenFiles or FileModeEnum.OpenDir or FileModeEnum.SaveFile))
+            throw new NotSupportedException("only filesystem and user data open/save file and open folder dialogs are supported");
         var mode=FileMode;
-        string? root=string.IsNullOrEmpty(RootSubfolder)?null:Path.GetFullPath(RootSubfolder);
-        string location=CurrentDir;
-        if(root is not null&&(location.Length==0||!Within(location,root)))location=root;
-        if(mode==FileModeEnum.SaveFile&&CurrentFile.Length!=0&&Path.GetFileName(CurrentFile)==CurrentFile)
+        string? userRoot=Access==AccessEnum.Userdata?ProjectSettings.GlobalizePath("user://"):null;
+        string? root=userRoot is null
+            ? string.IsNullOrEmpty(RootSubfolder)?null:Path.GetFullPath(RootSubfolder)
+            : UserDirectory(RootSubfolder,userRoot);
+        string location=userRoot is null?CurrentDir:UserDirectory(CurrentDir,userRoot);
+        if(root is not null&&RelativeTo(location,root) is null)location=root;
+        if(mode==FileModeEnum.SaveFile&&CurrentFile is not ("" or "." or "..")&&Path.GetFileName(CurrentFile)==CurrentFile)
             location=Path.Combine(location,CurrentFile);
         var filters=mode==FileModeEnum.OpenDir?[]:Filters.Select(ParseFilter).ToArray();
         int request=++_request;
@@ -49,28 +53,59 @@ public class FileDialog:Window
             _pending=false;
             if(result.Error is {} error)GD.PushWarning(error);
             if(result.Paths.Length==0){Canceled?.Invoke();return;}
-            if(root is not null&&result.Paths.Any(path=>!Within(path,root)))
+            var paths=result.Paths;
+            if(root is not null&&paths.Any(path=>RelativeTo(path,root) is null))
             {
                 GD.PushWarning("The selected path is outside the file dialog root");
                 Canceled?.Invoke();return;
             }
+            if(userRoot is not null)
+            {
+                var localized=new string[paths.Length];
+                for(int i=0;i<paths.Length;i++)
+                {
+                    string relative=RelativeTo(paths[i],userRoot)!.Replace(Path.DirectorySeparatorChar,'/');
+                    // Virtual paths use forward slashes and cannot represent literal backslashes or colons.
+                    if(relative.Contains('\\')||relative.Contains(':'))
+                    {
+                        GD.PushWarning("The selected path cannot be represented as a user data path");
+                        Canceled?.Invoke();return;
+                    }
+                    localized[i]="user://"+(relative=="."?"":relative);
+                }
+                paths=localized;
+            }
             switch(mode)
             {
-                case FileModeEnum.OpenDir:DirSelected?.Invoke(result.Paths[0]);break;
-                case FileModeEnum.OpenFiles:FilesSelected?.Invoke(result.Paths);break;
-                default:FileSelected?.Invoke(result.Paths[0]);break;
+                case FileModeEnum.OpenDir:DirSelected?.Invoke(paths[0]);break;
+                case FileModeEnum.OpenFiles:FilesSelected?.Invoke(paths);break;
+                default:FileSelected?.Invoke(paths[0]);break;
             }
         }
         var options=new FileDialogRequest(Title,location,mode==FileModeEnum.OpenDir,mode==FileModeEnum.OpenFiles,filters,mode==FileModeEnum.SaveFile);
         if(tree.ShowNativeFileDialog?.Invoke(options,Finish)!=true)
             tree.Defer(()=>Finish(new([],"Native file dialog unavailable or already in use.")));
     }
-    private static bool Within(string path,string root)
+    private static string UserDirectory(string path,string userRoot)
     {
-        if(!Path.IsPathFullyQualified(path))return false;
-        var relative=Path.GetRelativePath(root,path);
-        return !Path.IsPathRooted(relative)&&relative!=".."&&
-            !relative.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal);
+        if(path.Length==0)return userRoot;
+        try
+        {
+            if(Path.IsPathFullyQualified(path))return RelativeTo(path,userRoot) is null?userRoot:Path.GetFullPath(path);
+            return ProjectSettings.GlobalizePath(path.StartsWith("user://",StringComparison.Ordinal)?path:"user://"+path);
+        }
+        catch(ArgumentException){return userRoot;}
+    }
+    private static string? RelativeTo(string path,string root)
+    {
+        if(!Path.IsPathFullyQualified(path))return null;
+        try
+        {
+            var relative=Path.GetRelativePath(root,path);
+            return Path.IsPathRooted(relative)||relative==".."||
+                relative.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal)?null:relative;
+        }
+        catch(ArgumentException){return null;}
     }
     private static (string Label,string Pattern) ParseFilter(string text)
     {
