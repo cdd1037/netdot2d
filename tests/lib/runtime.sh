@@ -48,6 +48,10 @@ check_compile_pack() {
 check_build_bridge() {
     local dir="$1"
     shift
+    if [[ -n "${NETDOT2D_TEST_BRIDGE_DIR:-}" ]]; then
+        ln -s "$NETDOT2D_TEST_BRIDGE_DIR/libnetdot2d.so" "$dir/libnetdot2d.so"
+        return
+    fi
     local features=("$@")
     local option
     for option in mp3 svg; do

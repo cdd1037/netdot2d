@@ -19,7 +19,11 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         _namedTextures.Add(path,named);
         return named;
     }
-    private readonly Dictionary<(string Key,int? Blend),(nint Handle,ShaderDescriptor Desc)> _programs=[];
+    public bool HasQuadBatch {get;}=File.Exists(Path.Combine(directory,"programs","quad_batch.json"));
+    private readonly Dictionary<nint,(int? Blend,int Format)> _defaultQuadPrograms=[];
+    public bool TryGetQuadVariant(nint value,out (int? Blend,int Format) variant)=>_defaultQuadPrograms.TryGetValue(value,out variant);
+    public bool HasNinePatch {get;}=File.Exists(Path.Combine(directory,"programs","nine_patch.json"));
+    private readonly Dictionary<(string Key,int? Blend,int Format),(nint Handle,ShaderDescriptor Desc)> _programs=[];
     public Texture2D? Load(string? key)
     {
         if(key is null)return null;
@@ -69,27 +73,34 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
             return t!=0?t:throw Gpu.Fail("create texture");
         }
     }
+    public Action<nint>? BeforeTextureRelease;
+    public void ReleaseTexture(nint handle)
+    {
+        BeforeTextureRelease?.Invoke(handle);
+        Gpu.s2_free_texture(host,handle);
+    }
     public nint Get(Texture2D t)=>t is ImageTexture image?GetGenerated(image):_textures[t.Asset].Handle;
 
-    public (nint Handle,ShaderDescriptor Desc) Program(string key,int? blend=null)
+    public (nint Handle,ShaderDescriptor Desc) Program(string key,int? blend=null,int format=0)
     {
-        if(key is not ("default" or "tiles" or "solid" or "radial") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
-        if(_programs.TryGetValue((key,blend),out var p))return p;
+        if(key is not ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
+        if(_programs.TryGetValue((key,blend,format),out var p))return p;
         string file=Path.Combine(directory,"programs",key);
         var desc=JsonSerializer.Deserialize(File.ReadAllBytes(file+".json"),PackJson.Default.ShaderDescriptor)
             ??throw new InvalidDataException("missing shader metadata");
         int samplers=desc.SamplerNames?.Length??0;
         if(desc.Blend is <0 or >2||desc.Names.Length>4||desc.Defaults.Length!=desc.Names.Length||
-            samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid" or "radial")))
+            samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch")))
             throw new InvalidDataException("invalid shader metadata");
         var vertex=ReadSpirv(file+".vert.spv");var fragment=ReadSpirv(file+".frag.spv");
         fixed(byte* v=vertex,f=fragment)
         {
-            nint h=samplers==0
-                ?Gpu.s2_pipeline_v2(host,v,vertex.Length,f,fragment.Length,blend??desc.Blend,key=="tiles"?1:key=="solid"?2:0)
-                :Gpu.s2_pipeline_v3(host,v,vertex.Length,f,fragment.Length,desc.Blend,0,samplers);
+            int instanced=key switch {"tiles"=>1,"solid"=>2,"quad_batch"=>3,_=>0};
+            nint h=Gpu.s2_pipeline_v4(host,v,vertex.Length,f,fragment.Length,
+                blend??desc.Blend,instanced,samplers,format);
             if(h==0)throw Gpu.Fail($"pipeline {key}");
-            _programs.Add((key,blend),p=(h,desc));
+            _programs.Add((key,blend,format),p=(h,desc));
+            if(key=="default")_defaultQuadPrograms.Add(h,(blend,format));
         }
         return p;
     }
@@ -159,6 +170,6 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         ClearGenerated();
         foreach(var map in _tileMaps.Values)if(map.Original.Buffer!=0)Gpu.s2_free_tiles(host,map.Original.Buffer);
         foreach(var v in _programs.Values)Gpu.s2_free_pipeline(host,v.Handle);
-        foreach(var v in _textures.Values)Gpu.s2_free_texture(host,v.Handle);
+        foreach(var v in _textures.Values)ReleaseTexture(v.Handle);
     }
 }

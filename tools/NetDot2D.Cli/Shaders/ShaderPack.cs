@@ -6,7 +6,7 @@ namespace NetDot2D.Cli.Shaders;
 internal static class ShaderPack
 {
     private const string BuiltinResource = "NetDot2D.Shaders.Builtins.zip";
-    private static readonly string[] BuiltinKeys = ["default", "solid", "radial", "tiles"];
+    private static readonly string[] BuiltinKeys = ["default", "solid", "radial", "tiles", "nine_patch", "quad_batch"];
     private static readonly string[] ProgramSuffixes = [".vert.spv", ".frag.spv", ".json"];
     private sealed record Shader(string Key, string Path, CanvasProfile Profile, bool External = false);
     private sealed record Descriptor(int Blend, List<string> Names, List<double> Defaults,
@@ -73,13 +73,20 @@ internal static class ShaderPack
         radial.Helpers.Add(("s2_point", CanvasGlsl.Template("radial_helpers")));
         radial.Varyings.Add(("s2_local", "vec2"));
 
+        var ninePatch=new CanvasProfile();
+        ninePatch.VectorNames.AddRange(["patch_source","patch_target","patch_insets","patch_modes"]);
+        ninePatch.VectorKinds.AddRange(Enumerable.Repeat("vec4",4));
+        ninePatch.VectorDefaults.AddRange(new double[16]);
+        ninePatch.Stages.Add("fragment",(CanvasGlsl.Template("nine_patch_fragment"),1));
+        ninePatch.Helpers.Add(("s2_patch_axis",CanvasGlsl.Template("nine_patch_helpers")));
+
         using var compiler = new Shaderc();
         using var bytes = new MemoryStream();
         using (var archive = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
             foreach (string key in BuiltinKeys)
             {
                 token.ThrowIfCancellationRequested();
-                foreach (var (name, payload) in CompileProgram(compiler, new(key, "builtin " + key, key == "radial" ? radial : new())))
+                foreach (var (name, payload) in CompileProgram(compiler, new(key, "builtin " + key, key switch { "radial"=>radial, "nine_patch"=>ninePatch, _=>new() })))
                 {
                     var entry = archive.CreateEntry(name, CompressionLevel.SmallestSize);
                     entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -96,9 +103,15 @@ internal static class ShaderPack
         string vertex = key switch
         {
             "solid" => CanvasGlsl.Template("solid_vertex"), "tiles" => CanvasGlsl.Template("tiles_vertex"),
+            "quad_batch" => CanvasGlsl.Template("quad_batch_vertex"),
             _ => CanvasGlsl.Emit(p, true, external)
         };
-        string fragment = key == "solid" ? CanvasGlsl.Template("solid_fragment") : CanvasGlsl.Emit(p, false, external);
+        string fragment = key switch
+        {
+            "solid" => CanvasGlsl.Template("solid_fragment"),
+            "quad_batch" => CanvasGlsl.Template("quad_batch_fragment"),
+            _ => CanvasGlsl.Emit(p, false, external)
+        };
         var descriptor = new Descriptor(p.Blend, p.Names, p.Defaults, p.VectorNames, p.VectorKinds, p.VectorDefaults,
             p.Samplers.Select(s => s.Name).ToArray(), p.Samplers.Select(s => s.Linear).ToArray(), external, p.ScreenSampler,
             p.ScreenSampler >= 0 && p.Samplers[p.ScreenSampler].Mipmaps);

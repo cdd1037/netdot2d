@@ -94,6 +94,11 @@ with log.open("w") as out:
 
         wait(lambda: trace("ready native=True distinct=True viewport=True"))
         parent, tool, other = [wait(lambda title=title: matching_window(title)) for title in ("Parent", "Tool", "Other")]
+        nested=wait(lambda: matching_window("Nested"))
+        owner = sp.check_output(["xprop", "-id", str(nested), "WM_TRANSIENT_FOR"], text=True)
+        assert f"{tool:#x}" in owner,owner
+        click(nested)
+        wait(lambda: trace("nested click"))
         wait(lambda: pixel(tool, 140, 90) == 0xFF0000 and pixel(other, 120, 80) == 0x00FF00)
         assert pixel(parent, 140, 90) not in (0xFF0000, 0x00FF00)
         click(tool)
@@ -105,19 +110,23 @@ with log.open("w") as out:
         wait(lambda: "Width: 220" in sp.check_output(["xwininfo", "-id", str(tool)], text=True))
         click(tool, 205, 20)  # Beyond its old client width.
         wait(lambda: log.read_text().count("MULTI tool click") == 3)
+        click(tool,30,80)
+        wait(lambda: trace("popup show=True"))
+        key(0xFF1B)
+        wait(lambda: trace("popup show=False"))
         click(other)
         wait(lambda: trace("other click"))
         assert not trace("main click"), log.read_text()
         close(tool)
-        wait(lambda: trace("tool close") and not matching_window("Tool"))
+        wait(lambda: trace("tool close") and not matching_window("Tool") and not matching_window("Nested"))
         close(other)
         wait(lambda: trace("other close") and not matching_window("Other", viewable=False))
         click(parent)
-        wait(lambda: trace("main click"))
+        wait(lambda: trace("main click") and matching_window("Nested"))
         close(parent)
         assert process.wait(timeout=8) == 0, log.read_text()
         assert trace("main close"), log.read_text()
-        print("PASS native sibling colors, scoped mouse and keyboard, resize, hide/free, and parent close")
+        print("PASS native sibling colors, nested ownership, scoped popup and input, resize, hide/resume and parent close")
     finally:
         if process.poll() is None:
             process.kill()

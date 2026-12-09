@@ -19,7 +19,10 @@ typedef struct {
     SDL_GPUCommandBuffer *command;
     SDL_GPURenderPass *pass;
     uint32_t width,height;
-    bool claimed;
+    bool claimed,direct;
+    SDL_GPUTexture *swap;
+    uint32_t swap_width,swap_height;
+    SDL_GPUTextureFormat canvas_format;
     SDL_Keymod mods;
     SDL_Cursor *standard_cursor[17],*custom_cursor[17];
     int cursor_shape;

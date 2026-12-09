@@ -185,35 +185,45 @@ internal sealed unsafe partial class PlayerHost
         if(max>0&&extent>max)size*=max/extent;
         return new(MathF.Round(size.X,MidpointRounding.AwayFromZero),MathF.Round(size.Y,MidpointRounding.AwayFromZero));
     }
+    private readonly bool _forceSplitTextureTiles=Environment.GetEnvironmentVariable("NETDOT2D_FORCE_SPLIT_TEXTURE_TILES")=="1";
     private static Color Grey(float v)=>new(v,v,v);
     private void PaintControl(Control control,Transform2D surface,float* rect,float* paint,float* affine)
     {
         var global=control.GlobalPosition;var size=control.Size;
         var p=CanvasPipeline(control,paint);
         var modulation=control.ResolveModulation();
-        void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null,bool clipUv=false)
+        void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null,bool clipUv=false,bool repeat=false)
         {
             if(w==0||h==0)return;
             rect[0]=x;rect[1]=y;rect[2]=w;rect[3]=h;
             SetTint(paint,tint*modulation);
             WriteAffine(surface,affine);
             if(viewTexture is null)DrawAffine(p,control,texture==0?_white:texture,rect,paint,affine);
-            else SubmitTexture(p,control,viewTexture,source,clipUv,rect,paint,affine);
+            else SubmitTexture(p,control,viewTexture,source,clipUv,rect,paint,affine,repeat);
         }
-        void PaintRepeated(Texture2D texture,Texture2D? overlay,Vector2 sourceSize,bool flipH,bool flipV)
+        void PaintRepeated(Texture2D texture,Vector2 sourceSize,bool flipH,bool flipV,bool flipWhole=false)
         {
-            if(sourceSize.X<=0||sourceSize.Y<=0)return;
+            if(sourceSize.X<=0||sourceSize.Y<=0||size.X<=0||size.Y<=0)return;
+            // A flipped TextureButton reflects the whole strip, including any partial tile.
+            // Keep TextureRect's existing per-tile flip phase.
+            if(!_forceSplitTextureTiles&&texture is not (AtlasTexture or ViewportTexture)&&
+                control.ResolveMaterial() is not ShaderMaterial)
+            {
+                Rect(flipH?size.X:0,flipV?size.Y:0,flipH?-size.X:size.X,flipV?-size.Y:size.Y,Colors.White,
+                    viewTexture:texture,source:new Rect2(new(flipH&&!flipWhole?-size.X:0,flipV&&!flipWhole?-size.Y:0),size),repeat:true);
+                return;
+            }
             int nx=(int)MathF.Ceiling(size.X/sourceSize.X),ny=(int)MathF.Ceiling(size.Y/sourceSize.Y);
             if(nx<=0||ny<=0||(long)nx*ny>65536)return;
             for(int iy=0;iy<ny;iy++)for(int ix=0;ix<nx;ix++)
             {
                 var pos=new Vector2(ix*sourceSize.X,iy*sourceSize.Y);
                 var tile=new Vector2(MathF.Min(sourceSize.X,size.X-pos.X),MathF.Min(sourceSize.Y,size.Y-pos.Y));
-                var source=new Rect2(new(flipH?sourceSize.X-tile.X:0,flipV?sourceSize.Y-tile.Y:0),tile);
-                float x=pos.X+(flipH?tile.X:0),y=pos.Y+(flipV?tile.Y:0);
+                var source=new Rect2(new(flipH&&!flipWhole?sourceSize.X-tile.X:0,flipV&&!flipWhole?sourceSize.Y-tile.Y:0),tile);
+                float x=flipH?(flipWhole?size.X-pos.X:pos.X+tile.X):pos.X;
+                float y=flipV?(flipWhole?size.Y-pos.Y:pos.Y+tile.Y):pos.Y;
                 float w=flipH?-tile.X:tile.X,h=flipV?-tile.Y:tile.Y;
                 Rect(x,y,w,h,Colors.White,viewTexture:texture,source:source);
-                if(overlay is not null)Rect(x,y,w,h,Colors.White,viewTexture:overlay,source:source);
             }
         }
         void PaintBox(StyleBox box,Rect2 destination)
@@ -247,6 +257,8 @@ internal sealed unsafe partial class PlayerHost
                     }
                     break;
                 case StyleBoxTexture textureBox:
+                    if(textureBox.GetNinePatch(destination) is {} patch&&
+                        PaintNinePatch(control,patch,textureBox.ModulateColor*modulation,surface))break;
                     var (image,regions)=textureBox.SliceRegions(destination);
                     if(image is not null)
                         foreach(var slice in regions)
@@ -332,7 +344,7 @@ internal sealed unsafe partial class PlayerHost
                 break;
             case TextureRect {Texture:{} tex} image:
                 if(image.StretchMode==TextureRect.StretchModeEnum.Tile)
-                {PaintRepeated(tex,null,tex.GetSize(),image.FlipH,image.FlipV);break;}
+                {PaintRepeated(tex,tex.GetSize(),image.FlipH,image.FlipV);break;}
                 float w=size.X,h=size.Y,x=0,y=0;
                 switch(image.StretchMode)
                 {
@@ -357,7 +369,7 @@ internal sealed unsafe partial class PlayerHost
                 Rect(x+(image.FlipH?w:0),y+(image.FlipV?h:0),image.FlipH?-w:w,image.FlipV?-h:h,Colors.White,viewTexture:tex);break;
             case TextureButton picture:
                 var draw=picture.TextureFor(ButtonState(picture));
-                var overlay=picture.HasFocus()?picture.TextureFocused:null;
+                var overlay=picture.HasVisibleFocus()?picture.TextureFocused:null;
                 var reference=draw??overlay;
                 if(reference is not null)
                 {
@@ -368,7 +380,11 @@ internal sealed unsafe partial class PlayerHost
                     switch(picture.StretchMode)
                     {
                         case TextureButton.StretchModeEnum.Tile:
-                            PaintRepeated(reference,draw is null?null:overlay,imageSize,picture.FlipH,picture.FlipV);
+                            // Godot tiles the button face, but draws the focus layer once over the whole box.
+                            // AtlasTexture.draw_rect ignores the tile flag for this control.
+                            if(draw is AtlasTexture)PaintTile(draw,default,size,null);
+                            else if(draw is not null)PaintRepeated(draw,imageSize,picture.FlipH,picture.FlipV,flipWhole:true);
+                            PaintTile(overlay,default,size,null);
                             break;
                         case TextureButton.StretchModeEnum.Scale:extent=size;break;
                         case TextureButton.StretchModeEnum.KeepCentered:start=(size-imageSize)/2;break;

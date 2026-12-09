@@ -18,7 +18,7 @@ python3 - "$pack" <<'PY'
 import json, struct, sys
 from pathlib import Path
 programs = Path(sys.argv[1])/"programs"
-for name in ("default","solid","radial","tiles","canvas"):
+for name in ("default","solid","radial","tiles","nine_patch","quad_batch","canvas"):
     for stage in ("vert","frag"):
         spirv = (programs/f"{name}.{stage}.spv").read_bytes()
         assert len(spirv) >= 20 and len(spirv) % 4 == 0 and struct.unpack_from("<I", spirv)[0] == 0x07230203

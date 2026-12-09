@@ -33,7 +33,7 @@ internal static partial class UnitChecks
             string[] files=[];
             picker.FilesSelected+=p=>files=p;
             dialogOwner.AddChild(picker);
-            picker.PopupCentered();picker.PopupCentered();
+            picker.Popup(new Rect2I(4,5,60,40));picker.Show();
             Check(opens==1&&captured is {Multiple:true,ChooseDirectory:false}&&captured.Filters.Single()==("图片","png;jpg"),"dialog request and deduplication");
             var late=complete!;
             dialogOwner.RemoveChild(picker);dialogOwner.AddChild(picker);picker.PopupCentered();
@@ -41,7 +41,7 @@ internal static partial class UnitChecks
             Check(files.Length==0&&opens==2,"ignore dialog completion after detach/reattach");
             complete!(new(["甲.png","乙.jpg"]));
             Check(files.SequenceEqual(new[]{"甲.png","乙.jpg"}),"ordered multiselect");
-            picker.PopupCentered();complete!(new([]));
+            picker.PopupCenteredRatio();picker.Hide();complete!(new([]));
             Check(cancels==1,"cancel signal");
             picker.FileMode=FileDialog.FileModeEnum.SaveFile;
             picker.RootSubfolder=launchPack;

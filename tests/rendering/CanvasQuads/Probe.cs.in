@@ -1,0 +1,44 @@
+using Godot;
+
+public partial class CanvasQuadProbe : Node2D
+{
+    public override void _Ready()
+    {
+        using var pixels=Image.CreateEmpty(5,5,false,Image.Format.Rgba8);
+        for(int y=0;y<5;y++)for(int x=0;x<5;x++)
+            pixels.SetPixel(x,y,Color.Color8((byte)(20+40*x),(byte)(30+37*y),(byte)(70+13*y+3*x),(byte)(110+12*x+17*y)));
+        var texture=ImageTexture.CreateFromImage(pixels);
+        for(int i=0;i<4;i++)
+        {
+            var box=new StyleBoxTexture{Texture=texture,DrawCenter=i%2==0,
+                TextureMarginLeft=i==0?2:1,TextureMarginTop=2,TextureMarginRight=2,TextureMarginBottom=i==0?2:1,
+                ExpandMarginLeft=1,ExpandMarginBottom=2};
+            var filter=i<2?TextureFilterEnum.Nearest:TextureFilterEnum.Linear;
+            var panel=new Panel{Position=new(10+i*48,15),Size=i%2==0?new(33,31):new(29,12),TextureFilter=filter};
+            panel.AddThemeStyleboxOverride("panel",box);AddChild(panel);
+            var canvas=new Node2D{Position=new(10+i*48,60),TextureFilter=filter};AddChild(canvas);
+            canvas.Draw+=()=>canvas.DrawStyleBox(box,new Rect2(0,0,panel.Size.X,panel.Size.Y));
+            AddChild(new TextureRect{Texture=texture,Position=new(10+i*48,120),Size=new(31,29),
+                ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.Tile,
+                TextureFilter=TextureFilterEnum.Nearest,FlipH=(i&1)!=0,FlipV=(i&2)!=0});
+        }
+
+        using var atlasPixels=Image.CreateEmpty(14,14,false,Image.Format.Rgba8);
+        for(int y=0;y<14;y++)for(int x=0;x<14;x++)
+            atlasPixels.SetPixel(x,y,Color.Color8((byte)(17+15*x),(byte)(23+13*y),(byte)(80+3*x+2*y),(byte)(150+2*x+3*y)));
+        var atlasTexture=ImageTexture.CreateFromImage(atlasPixels);
+        var slice=new AtlasTexture{Atlas=atlasTexture,Region=new Rect2(2,3,9,9)};
+        for(int i=0;i<4;i++)
+        {
+            var repeated=new StyleBoxTexture{Texture=slice,DrawCenter=i!=3,
+                AxisStretchHorizontal=i%2==0?StyleBoxTexture.AxisStretchMode.Tile:StyleBoxTexture.AxisStretchMode.TileFit,
+                AxisStretchVertical=i<2?StyleBoxTexture.AxisStretchMode.TileFit:StyleBoxTexture.AxisStretchMode.Stretch};
+            repeated.SetTextureMarginAll(2);
+            var filter=i<2?TextureFilterEnum.Nearest:TextureFilterEnum.Linear;
+            var panel=new Panel{Position=new(10+i*70,166),Size=new(20,18),TextureFilter=filter};
+            panel.AddThemeStyleboxOverride("panel",repeated);AddChild(panel);
+            var canvas=new Node2D{Position=panel.Position+new Vector2(23,0),TextureFilter=filter};AddChild(canvas);
+            canvas.Draw+=()=>canvas.DrawStyleBox(repeated,new Rect2(0,0,28,22));
+        }
+    }
+}

@@ -1,0 +1,57 @@
+using Godot;
+
+public partial class CanvasBatchProbe : Node2D
+{
+    private static ImageTexture Texture(Color color)
+    {
+        using var image=Image.CreateEmpty(8,8,false,Image.Format.Rgba8);
+        image.Fill(color);
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    public override void _Ready()
+    {
+        var first=Texture(new Color(.9f,.2f,.15f,.6f));
+        var second=Texture(new Color(.15f,.7f,.95f,.6f));
+        // Overlapping A/A/B/A/A must not become global texture order.
+        int x=8;
+        foreach(var texture in new[]{first,first,second,first,first})
+        {
+            AddChild(new Sprite2D{Texture=texture,Centered=false,Position=new(x,10),Scale=new(6,4)});
+            x+=6;
+        }
+
+        var clip=new Control{Position=new(95,5),Size=new(45,30),ClipContents=true,MouseFilter=Control.MouseFilterEnum.Ignore};
+        AddChild(clip);
+        for(int n=0;n<10;n++)
+            clip.AddChild(new Sprite2D{Texture=first,Centered=false,Position=new(n*4,0),Scale=new(5,5)});
+        AddChild(new Sprite2D{Texture=first,Centered=false,Position=new(150,5),Scale=new(4,4)});
+
+        // Enough same-atlas, differently tinted and flipped geometry to cross all UBO banks.
+        using var image=Image.CreateEmpty(8,8,false,Image.Format.Rgba8);
+        for(int y=0;y<8;y++)for(int i=0;i<8;i++)
+            image.SetPixel(i,y,Color.Color8((byte)(20+25*i),(byte)(15+25*y),150,210));
+        var sheet=ImageTexture.CreateFromImage(image);
+        Texture2D[] slices=[new AtlasTexture{Atlas=sheet,Region=new(0,0,4,4),FilterClip=true},
+            new AtlasTexture{Atlas=sheet,Region=new(4,4,4,4),FilterClip=true}];
+        for(int n=0;n<360;n++)
+            AddChild(new Sprite2D{Texture=slices[n%2],Position=new(10+n%30*10,55+n/30*9),
+                Scale=new(n%3==0?-1:1,1),Modulate=new Color(1,1,1,.4f+(n%10)*.05f)});
+
+        // A later Draw callback replacing the same GPU image cannot retire the queued old draw.
+        var updated=Texture(Colors.Red);
+        AddChild(new Sprite2D{Texture=updated,Centered=false,Position=new(40,172),Scale=new(2,2)});
+        var mutation=new Node2D();
+        mutation.Draw+=()=>
+        {
+            using var replacement=Image.CreateEmpty(8,8,false,Image.Format.Rgba8);
+            replacement.Fill(Colors.Blue);updated.Update(replacement);
+        };
+        AddChild(mutation);
+        AddChild(new Sprite2D{Texture=updated,Centered=false,Position=new(60,172),Scale=new(2,2)});
+        AddChild(new Sprite2D{Texture=first,Position=new(500,500)});
+        var offscreen=new Sprite2D{Texture=first,Position=new(700,700)};
+        offscreen.Draw+=()=>offscreen.DrawRect(new Rect2(-690,-515,10,10),Colors.White);
+        AddChild(offscreen);
+    }
+}

@@ -122,6 +122,7 @@ internal sealed unsafe partial class PlayerHost
         if(r<=l||bottom<=top)return false;
         var aligned=new UiRect(l,top,r-l,bottom-top);
         if(active==aligned)return true;
+        FlushCanvasQuads();
         Gpu.s2_scissor(_gpu,l,top,r-l,bottom-top);
         active=aligned;
         return true;

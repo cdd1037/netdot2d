@@ -40,7 +40,7 @@ public partial class CanvasItem:Node
 {
     public sealed record CanvasText(Font Font,Vector2 Baseline,string Line,HorizontalAlignment Alignment,float Width,int Size,int Outline);
     public readonly record struct Rectangle(Rect2 Rect,Color Color,bool Filled,float Width,Texture2D? Texture=null,Rect2? Source=null,
-        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null,bool Tile=false);
+        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null,bool Tile=false,StyleBoxTexture.NinePatch? Patch=null,Lazy<IReadOnlyList<StyleBoxTexture.Slice>>? PatchSlices=null);
     private Transform2D? _drawTransform;
     private bool _dirty=true,_drawing;
     private long _themeStamp=-1;
@@ -271,9 +271,17 @@ public partial class CanvasItem:Node
                 }
                 break;
             case StyleBoxTexture texture:
-                var (image,regions)=texture.SliceRegions(rect);
-                if(image is not null)
-                    foreach(var piece in regions)RecordTexture(image,piece.Target,piece.Source,texture.ModulateColor,false);
+                if(texture.GetNinePatch(rect) is {} patch)
+                {
+                    (_rectangles??=[]).Add(new(rect,texture.ModulateColor,true,0,LocalTransform:_drawTransform,
+                        Patch:patch,PatchSlices:new(patch.GetSlices)));
+                }
+                else
+                {
+                    var (image,regions)=texture.SliceRegions(rect);
+                    if(image is not null)
+                        foreach(var piece in regions)RecordTexture(image,piece.Target,piece.Source,texture.ModulateColor,false);
+                }
                 break;
             case StyleBoxEmpty:break;
             default:styleBox.DrawCustom(rect,(image,dest,source,color,clip)=>RecordTexture(image,dest,source,color,clip));break;

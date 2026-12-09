@@ -3,6 +3,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+void s2_abort_frame(Host *a){
+    if(!a->command)return;
+    if(a->pass)SDL_EndGPURenderPass(a->pass);
+    if(a->swap)SDL_SubmitGPUCommandBuffer(a->command);
+    else SDL_CancelGPUCommandBuffer(a->command);
+    a->command=NULL;a->pass=NULL;a->swap=NULL;a->direct=false;
+}
+
 const char *s2_error(void){return SDL_GetError();}
 const char *s2_driver(Host *h){return SDL_GetGPUDeviceDriver(h->gpu);}
 void s2_close(Host *h){
@@ -130,15 +138,19 @@ fail:
 }
 void s2_free_texture(Host *a,SDL_GPUTexture *t){SDL_ReleaseGPUTexture(a->gpu,t);}
 
-SDL_GPUGraphicsPipeline *s2_pipeline_v3(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced,int extra){
+SDL_GPUGraphicsPipeline *s2_pipeline_v4(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced,int extra,int format){
+    if(format!=0&&format!=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM&&format!=SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM){
+        SDL_SetError("unsupported canvas target format");return NULL;
+    }
     if(extra<0||extra>4||(instanced&&extra)){SDL_SetError("invalid canvas sampler count");return NULL;}
     SDL_GPUShaderCreateInfo s={.code=v,.code_size=vsz,.entrypoint="main",.format=SDL_GPU_SHADERFORMAT_SPIRV,
-        .stage=SDL_GPU_SHADERSTAGE_VERTEX,.num_uniform_buffers=1};
+        .stage=SDL_GPU_SHADERSTAGE_VERTEX,.num_uniform_buffers=instanced==3?4:1};
     SDL_GPUShader *vs=SDL_CreateGPUShader(a->gpu,&s);if(!vs)return NULL;
     s.code=f;s.code_size=fsz;s.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;s.num_samplers=instanced==2?0:1+extra;
+    s.num_uniform_buffers=instanced==3?0:1;
     SDL_GPUShader *fs=SDL_CreateGPUShader(a->gpu,&s);
     if(!fs){SDL_ReleaseGPUShader(a->gpu,vs);return NULL;}
-    SDL_GPUColorTargetDescription color={.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
+    SDL_GPUColorTargetDescription color={.format=format?(SDL_GPUTextureFormat)format:SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
     color.blend_state.enable_blend=mode!=2;
     color.blend_state.src_color_blendfactor=SDL_GPU_BLENDFACTOR_SRC_ALPHA;
     color.blend_state.dst_color_blendfactor=mode==1?SDL_GPU_BLENDFACTOR_ONE:SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
@@ -158,22 +170,49 @@ SDL_GPUGraphicsPipeline *s2_pipeline_v3(Host *a,const uint8_t *v,int vsz,const u
     const SDL_GPUVertexAttribute attributes[]={
         {.location=0,.buffer_slot=0,.format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,.offset=0},
         {.location=1,.buffer_slot=0,.format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,.offset=4*sizeof(float)}};
-    if(instanced)p.vertex_input_state=(SDL_GPUVertexInputState){
+    if(instanced==1||instanced==2)p.vertex_input_state=(SDL_GPUVertexInputState){
         .vertex_buffer_descriptions=&instances,.num_vertex_buffers=1,.vertex_attributes=attributes,.num_vertex_attributes=instanced==2?1:2};
     SDL_GPUGraphicsPipeline *out=SDL_CreateGPUGraphicsPipeline(a->gpu,&p);
     SDL_ReleaseGPUShader(a->gpu,fs);SDL_ReleaseGPUShader(a->gpu,vs);
     return out;
 }
+SDL_GPUGraphicsPipeline *s2_pipeline_v3(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced,int extra){
+    return s2_pipeline_v4(a,v,vsz,f,fsz,mode,instanced,extra,0);
+}
 SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,int vsz,const uint8_t *f,int fsz,int mode,int instanced){
     return s2_pipeline_v3(a,v,vsz,f,fsz,mode,instanced,0);
 }
 void s2_free_pipeline(Host *a,SDL_GPUGraphicsPipeline *p){SDL_ReleaseGPUGraphicsPipeline(a->gpu,p);}
-int s2_begin(Host *a){
-    if(!(a->command=SDL_AcquireGPUCommandBuffer(a->gpu)))return 0;
-    SDL_GPUColorTargetInfo target={.texture=a->target,.clear_color={0,0,0,a->transparent_target?0.0f:1.0f},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
-    a->canvas_time=(float)((SDL_GetTicks()-a->epoch)%3600000)*0.001f;
+static bool begin_canvas_pass(Host *a){
+    SDL_GPUColorTargetInfo target={.texture=a->direct?a->swap:a->target,.clear_color={0,0,0,a->transparent_target?0.0f:1.0f},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
     a->screen_captured=false;a->screen_mips_ready=false;a->scissor_set=false;
-    a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);return 1;
+    a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);
+    return a->pass!=NULL;
+}
+int s2_begin_v2(Host *a,int allow_direct){
+    if(!(a->command=SDL_AcquireGPUCommandBuffer(a->gpu)))return 0;
+    a->swap=NULL;a->direct=false;a->canvas_format=SDL_GPU_TEXTUREFORMAT_INVALID;
+    if(allow_direct&&a->window&&!a->shared_device&&!a->transparent_target){
+        SDL_GPUTextureFormat fmt=SDL_GetGPUSwapchainTextureFormat(a->gpu,a->window);
+        if(fmt==SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM||fmt==SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM){
+            if(!SDL_WaitAndAcquireGPUSwapchainTexture(a->command,a->window,&a->swap,&a->swap_width,&a->swap_height)){
+                s2_abort_frame(a);return 0;
+            }
+            if(a->swap&&a->swap_width==a->width&&a->swap_height==a->height){
+                a->direct=true;a->canvas_format=fmt;
+            }
+        }
+    }
+    a->canvas_time=(float)((SDL_GetTicks()-a->epoch)%3600000)*0.001f;
+    if(begin_canvas_pass(a))return 1;
+    s2_abort_frame(a);return 0;
+}
+int s2_begin(Host *a){return s2_begin_v2(a,0);}
+int s2_canvas_format(Host *a){return a->direct?(int)a->canvas_format:0;}
+int s2_resume_offscreen(Host *a){
+    if(!a->direct||!a->pass)return SDL_SetError("no direct canvas to restart");
+    SDL_EndGPURenderPass(a->pass);a->pass=NULL;a->direct=false;
+    return begin_canvas_pass(a);
 }
 void s2_scissor(Host *a,int x,int y,int w,int h){
     const SDL_Rect clip={x,y,w,h};
@@ -218,6 +257,7 @@ static bool screen_snapshot_texture(Host *a,bool mipmaps){
     return true;
 }
 int s2_copy_screen(Host *a,int x,int y,int w,int h,int full){
+    if(a->direct)return SDL_SetError("a swapchain image cannot be copied");
     if(full){x=0;y=0;w=a->width;h=a->height;}
     if(w<=0||h<=0)return 1;
     if(x<0||y<0||w>(int)a->width-x||h>(int)a->height-y)
@@ -230,6 +270,7 @@ int s2_copy_screen(Host *a,int x,int y,int w,int h,int full){
 }
 // Without an explicit copy, the first screen reader copies the current view.
 SDL_GPUTexture *s2_screen_texture(Host *a,int mip_filter){
+    if(a->direct){SDL_SetError("a swapchain image cannot be sampled");return NULL;}
     if(!screen_snapshot_texture(a,mip_filter!=0))return NULL;
     if(!a->screen_captured&&!s2_copy_screen(a,0,0,0,0,1))return NULL;
     if(mip_filter){
@@ -314,6 +355,28 @@ void s2_draw_affine(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *t,const f
     const float clip[]={1,1,-1,-1};
     s2_draw_region(a,p,t,rect,paint,affine,uv,clip,0);
 }
+int s2_draw_quad_batch(Host *a,SDL_GPUGraphicsPipeline *pipeline,SDL_GPUTexture *texture,
+    const float *quads,int count,int linear,int repeat){
+    enum { banks=4, per_bank=42, quad_words=24 };
+    if(count<=0||count>banks*per_bank)return SDL_SetError("invalid canvas batch size");
+    SDL_GPUSampler *sampler=canvas_sampler(a,repeat,linear);
+    if(!sampler)return 0;
+    SDL_GPUTextureSamplerBinding image={.texture=texture,.sampler=sampler};
+    SDL_BindGPUGraphicsPipeline(a->pass,pipeline);
+    SDL_BindGPUFragmentSamplers(a->pass,0,&image,1);
+    float data[4+per_bank*quad_words]={(float)a->width,(float)a->height,0,0};
+    int left=count;
+    for(unsigned i=0;i<banks;i++){
+        int items=SDL_min(left,per_bank);
+        if(items)memcpy(data+4,quads,items*quad_words*sizeof(float));
+        SDL_PushGPUVertexUniformData(a->command,i,data,(4+items*quad_words)*sizeof(float));
+        quads+=items*quad_words;
+        left-=items;
+    }
+    SDL_DrawGPUPrimitives(a->pass,6,count,0,0);
+    return 1;
+}
+
 SDL_GPUBuffer *s2_tiles(Host *a,const float *instances,int count){
     const uint32_t size=8u*sizeof(float)*count;
     SDL_GPUBufferCreateInfo info={.usage=SDL_GPU_BUFFERUSAGE_VERTEX,.size=size};
@@ -358,9 +421,13 @@ void s2_draw_solid(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *buffer,int 
     SDL_PushGPUFragmentUniformData(a->command,0,tint,4*sizeof(float));
     SDL_DrawGPUPrimitives(a->pass,count,1,0,0);
 }
-int s2_end(Host *a,uint8_t *rgba){
-    SDL_EndGPURenderPass(a->pass);
+static int end_canvas(Host *a,uint8_t *rgba){
+    SDL_EndGPURenderPass(a->pass);a->pass=NULL;
     if(rgba){
+        if(a->swap){
+            SDL_SubmitGPUCommandBuffer(a->command);
+            return SDL_SetError("a swapchain image cannot be read back");
+        }
         SDL_GPUTransferBufferCreateInfo info={.usage=SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,.size=4*a->width*a->height};
         SDL_GPUTransferBuffer *buf=SDL_CreateGPUTransferBuffer(a->gpu,&info);
         if(!buf){SDL_CancelGPUCommandBuffer(a->command);return 0;}
@@ -375,9 +442,9 @@ int s2_end(Host *a,uint8_t *rgba){
         SDL_ReleaseGPUTransferBuffer(a->gpu,buf);
         return ok;
     }
-    if(a->window){
-        SDL_GPUTexture *swap=NULL;uint32_t w,h;
-        if(!SDL_WaitAndAcquireGPUSwapchainTexture(a->command,a->window,&swap,&w,&h)){
+    if(a->window&&!a->direct){
+        SDL_GPUTexture *swap=a->swap;uint32_t w=a->swap_width,h=a->swap_height;
+        if(!swap&&!SDL_WaitAndAcquireGPUSwapchainTexture(a->command,a->window,&swap,&w,&h)){
             SDL_CancelGPUCommandBuffer(a->command);return 0;
         }
         if(swap){
@@ -387,6 +454,11 @@ int s2_end(Host *a,uint8_t *rgba){
         }
     }
     return SDL_SubmitGPUCommandBuffer(a->command);
+}
+int s2_end(Host *a,uint8_t *rgba){
+    int ok=end_canvas(a,rgba);
+    a->command=NULL;a->pass=NULL;a->swap=NULL;a->direct=false;
+    return ok;
 }
 int s2_resize(Host *a,int w,int h){
     if(w<1 || h<1 || w>4096 || h>4096)return 0;

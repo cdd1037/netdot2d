@@ -49,17 +49,39 @@ public class StyleBoxTexture:StyleBox
     public readonly record struct Slice(Rect2 Target,Rect2 Source);
     private Geometry? _cachedGeometry;
     private Slice[] _cached=[];
-    public (Texture2D? Image,IReadOnlyList<Slice> Regions) SliceRegions(Rect2 rect)
+    public readonly record struct NinePatch(Texture2D Texture,Rect2 Target,Rect2 Source,Vector4 Insets,bool DrawCenter,
+        AxisStretchMode Horizontal,AxisStretchMode Vertical)
+    {
+        public IReadOnlyList<Slice> GetSlices()=>BuildSlices(new(Texture,Target,Source,Insets.X,Insets.Y,Insets.Z,Insets.W,
+            Horizontal,Vertical,DrawCenter));
+    }
+    internal NinePatch? GetNinePatch(Rect2 rect)
+    {
+        if(ResolveGeometry(rect) is not {} g||g.Left+g.Right>=g.Source.Size.X||g.Top+g.Bottom>=g.Source.Size.Y||
+            g.H is <AxisStretchMode.Stretch or >AxisStretchMode.TileFit||g.V is <AxisStretchMode.Stretch or >AxisStretchMode.TileFit)
+            return null;
+        return new(g.Image,g.Target,g.Source,new(g.Left,g.Top,g.Right,g.Bottom),g.Fill,g.H,g.V);
+    }
+    private Geometry? ResolveGeometry(Rect2 rect)
     {
         if(Texture is not {} view ||
             !TextureRegions.Resolve(view,rect,RegionRect.HasArea()?RegionRect:null,false,out var image,out var target,out var crop,out _))
-            return (null,Array.Empty<Slice>());
+            return null;
         var source=crop??new Rect2(Vector2.Zero,image.GetSize());
         target=GetDrawRect(target);
-        var key=new Geometry(image,target,source,TextureMarginLeft,TextureMarginTop,TextureMarginRight,TextureMarginBottom,
-            AxisStretchHorizontal,AxisStretchVertical,DrawCenter);
-        if(_cachedGeometry==key)return (image,_cached);
-        if(!target.HasArea())return (null,Array.Empty<Slice>());
+        return target.HasArea()?new Geometry(image,target,source,TextureMarginLeft,TextureMarginTop,TextureMarginRight,TextureMarginBottom,
+            AxisStretchHorizontal,AxisStretchVertical,DrawCenter):null;
+    }
+    public (Texture2D? Image,IReadOnlyList<Slice> Regions) SliceRegions(Rect2 rect)
+    {
+        if(ResolveGeometry(rect) is not {} key)return (null,Array.Empty<Slice>());
+        if(_cachedGeometry==key)return (key.Image,_cached);
+        _cached=BuildSlices(key);_cachedGeometry=key;
+        return (key.Image,_cached);
+    }
+    private static Slice[] BuildSlices(Geometry key)
+    {
+        var (target,source)=(key.Target,key.Source);
         var horiz=Axis(target.Size.X,source.Size.X,key.Left,key.Right,key.H);
         var vert=Axis(target.Size.Y,source.Size.Y,key.Top,key.Bottom,key.V);
         if((long)horiz.Count*vert.Count>MaxSlices)throw new InvalidOperationException("Nine-slice style box exceeds the tile budget");
@@ -71,8 +93,7 @@ public class StyleBoxTexture:StyleBox
             slices.Add(new(new(target.Position+new Vector2(x.Offset,y.Offset),new(x.Length,y.Length)),
                 new(source.Position+new Vector2(x.SourceOffset,y.SourceOffset),new(x.SourceLength,y.SourceLength))));
         }
-        _cachedGeometry=key;_cached=slices.ToArray();
-        return (image,_cached);
+        return slices.ToArray();
     }
     private static List<Part> Axis(float size,float tex,float start,float end,AxisStretchMode stretch)
     {

@@ -1,0 +1,41 @@
+using Godot;
+
+public partial class TextureButtonFocusProbe : Node2D
+{
+    public override void _Ready()
+    {
+        string mode=System.Environment.GetEnvironmentVariable("NETDOT2D_TEST_FOCUS_CASE")??"plain";
+        using var facePixels=Image.CreateEmpty(4,2,false,Image.Format.Rgba8);
+        for(int y=0;y<2;y++)
+        {
+            facePixels.SetPixel(0,y,new Color(1,0,0));
+            facePixels.SetPixel(1,y,new Color(0,1,0));
+            facePixels.SetPixel(2,y,new Color(0,0,1));
+            facePixels.SetPixel(3,y,new Color(1,1,1));
+        }
+        var face=ImageTexture.CreateFromImage(facePixels);
+        using var focusPixels=Image.CreateEmpty(2,2,false,Image.Format.Rgba8);
+        focusPixels.Fill(new Color(0,0,0,0));
+        focusPixels.SetPixel(0,0,new Color(1,0,1));
+        var focus=ImageTexture.CreateFromImage(focusPixels);
+        Texture2D? draw=mode switch
+        {
+            "only"=>null,
+            "atlas"=>new AtlasTexture{Atlas=face,Region=new(1,0,2,2),FilterClip=true},
+            _=>face
+        };
+
+        var button=new TextureButton
+        {
+            Position=new(26,24),Size=new(9,7),IgnoreTextureSize=true,
+            StretchMode=TextureButton.StretchModeEnum.Tile,
+            TextureFilter=CanvasItem.TextureFilterEnum.Nearest,
+            FocusMode=Control.FocusModeEnum.All,
+            TextureNormal=draw,TextureFocused=focus,
+            FlipH=mode=="flipped",FlipV=mode=="flipped"
+        };
+        AddChild(button);
+        button.GrabFocus(mode=="hidden");
+        if(!button.HasFocus())throw new System.InvalidOperationException("TextureButton focus probe could not grab focus");
+    }
+}

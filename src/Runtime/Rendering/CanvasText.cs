@@ -100,7 +100,7 @@ internal sealed unsafe partial class TextHost
     {
         var last=_recent.Last!.Value;
         _recent.RemoveLast();_runs.Remove(last.Key);_runBytes-=last.Bytes;
-        Gpu.s2_free_texture(gpu,last.Handle);
+        assets.ReleaseTexture(last.Handle);
     }
     private void ClearRuns(){while(_recent.Count>0)EvictRun();}
 }

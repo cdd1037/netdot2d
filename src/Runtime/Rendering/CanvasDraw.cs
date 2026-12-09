@@ -8,6 +8,17 @@ internal sealed unsafe partial class PlayerHost
     private const int PaintFlags=32, PaintLength=PaintFlags+1;
     private const int VectorUniforms=1, ExtraSamplers=2, CanvasBuiltins=4;
 
+    private int _canvasFormat;
+    private readonly bool _forceOffscreenCanvas=Environment.GetEnvironmentVariable("NETDOT2D_FORCE_OFFSCREEN_CANVAS")=="1";
+    private sealed class OffscreenCanvasRequired:Exception;
+    private bool ReadsCanvas(Node node)=>InCurrentSurface(node)&&node is CanvasItem item&&item.IsVisibleInTree()&&
+        (item is BackBufferCopy {CopyMode:not BackBufferCopy.CopyModeEnum.Disabled}||
+         item.ResolveMaterial() is ShaderMaterial {Shader.ScreenSampler:>=0});
+    private void RequireOffscreen()
+    {
+        if(_canvasFormat!=0)throw new OffscreenCanvasRequired();
+    }
+
     private nint CanvasPipeline(CanvasItem item,float* paint,bool tiles=false)
     {
         var material=item.ResolveMaterial();
@@ -24,9 +35,9 @@ internal sealed unsafe partial class PlayerHost
             }
             if(!shader.SamplerTextures.IsEmpty)paint[PaintFlags]+=ExtraSamplers;
             if(shaderAsset.CanvasBuiltins)paint[PaintFlags]+=CanvasBuiltins;
-            return _assets.Program(shaderAsset.ProgramId).Handle;
+            return _assets.Program(shaderAsset.ProgramId,format:_canvasFormat).Handle;
         }
-        return _assets.Program(tiles?"tiles":"default",Blend(material)).Handle;
+        return _assets.Program(tiles?"tiles":"default",Blend(material),_canvasFormat).Handle;
     }
     private static int? Blend(Material? material)=>(material as CanvasItemMaterial)?.BlendMode switch
         {
@@ -62,11 +73,23 @@ internal sealed unsafe partial class PlayerHost
             var current=cmd.LocalTransform is {} local?transform*local:transform;
             if(current!=previous){WriteAffine(current,affine);previous=current;}
             SetTint(paint,cmd.Color*modulation);
+            if(cmd.Patch is {} patch)
+            {
+                if(!PaintNinePatch(item,patch,cmd.Color*modulation,current))
+                    foreach(var slice in cmd.PatchSlices!.Value)
+                    {
+                        rect[0]=slice.Target.Position.X;rect[1]=slice.Target.Position.Y;
+                        rect[2]=slice.Target.Size.X;rect[3]=slice.Target.Size.Y;
+                        SubmitTexture(program,item,patch.Texture,slice.Source,false,rect,paint,affine);
+                    }
+                continue;
+            }
             if(cmd.Geometry is {} geometry)
             {
                 var material=item.ResolveMaterial();
                 if(material is ShaderMaterial {Shader:not null})throw new NotSupportedException("external shader on solid mesh");
-                Gpu.s2_draw_solid(_gpu,_assets.Program("solid",Blend(material)).Handle,solids,solidOffset,geometry.Length,affine,paint);
+                FlushCanvasQuads();
+                Gpu.s2_draw_solid(_gpu,_assets.Program("solid",Blend(material),_canvasFormat).Handle,solids,solidOffset,geometry.Length,affine,paint);
                 solidOffset+=geometry.Length;
                 continue;
             }
@@ -104,6 +127,61 @@ internal sealed unsafe partial class PlayerHost
             DrawAffine(program,item,texture==0?_white:texture,rect,paint,affine);
         }
     }
+    private readonly bool _forceSplitNinePatch=Environment.GetEnvironmentVariable("NETDOT2D_FORCE_SPLIT_NINE_PATCH")=="1";
+    private bool PaintNinePatch(CanvasItem item,StyleBoxTexture.NinePatch patch,Color tint,Transform2D transform)
+    {
+        var material=item.ResolveMaterial();
+        bool linear=item.UsesLinearTextureFilter();
+        if(_forceSplitNinePatch||!_assets.HasNinePatch||material is ShaderMaterial||
+            patch.Texture is ViewportTexture||item.ResolveTextureRepeat()!=CanvasItem.TextureRepeatEnum.Disabled)
+            return false;
+        float patternX=patch.Source.Size.X-patch.Insets.X-patch.Insets.Z;
+        float patternY=patch.Source.Size.Y-patch.Insets.Y-patch.Insets.W;
+        if(!linear)
+        {
+            // Nearest filtering is discontinuous on texel boundaries; the one-quad rasterizer
+            // interpolates slightly differently there. Keep the old path when a tie is possible.
+            bool aligned=transform.X==new Vector2(1,0)&&transform.Y==new Vector2(0,1)&&
+                IsInteger(patch.Target.Position.X+transform.Origin.X)&&IsInteger(patch.Target.Position.Y+transform.Origin.Y);
+            if(!SafeNearest(patch.Horizontal,patch.Target.Size.X,patch.Source.Position.X,patternX,patch.Insets.X,patch.Insets.Z,aligned)||
+               !SafeNearest(patch.Vertical,patch.Target.Size.Y,patch.Source.Position.Y,patternY,patch.Insets.Y,patch.Insets.W,aligned))
+                return false;
+        }
+        var program=_assets.Program("nine_patch",Blend(material),_canvasFormat);
+        if((patch.Horizontal!=StyleBoxTexture.AxisStretchMode.Stretch||patch.Vertical!=StyleBoxTexture.AxisStretchMode.Stretch)&&
+            program.Desc.VectorNames?.Contains("patch_modes")!=true)return false;
+        var rect=stackalloc float[]{patch.Target.Position.X,patch.Target.Position.Y,patch.Target.Size.X,patch.Target.Size.Y};
+        var paint=stackalloc float[PaintLength];
+        new Span<float>(paint,PaintLength).Clear();
+        SetTint(paint,tint);
+        paint[8]=patch.Source.Position.X;paint[9]=patch.Source.Position.Y;
+        paint[10]=patch.Source.Size.X;paint[11]=patch.Source.Size.Y;
+        paint[12]=patch.Target.Size.X;paint[13]=patch.Target.Size.Y;paint[14]=patch.DrawCenter?1:0;
+        paint[16]=patch.Insets.X;paint[17]=patch.Insets.Y;paint[18]=patch.Insets.Z;paint[19]=patch.Insets.W;
+        var affine=stackalloc float[6];
+        WriteAffine(transform,affine);
+        paint[20]=(int)patch.Horizontal;paint[21]=(int)patch.Vertical;
+        FlushCanvasQuads();
+        Gpu.s2_draw_vectors(_gpu,program.Handle,_assets.Get(patch.Texture),rect,paint,affine,null,null,linear?1:0);
+        return true;
+    }
+
+    private static bool IsInteger(float x)=>float.IsFinite(x)&&x==MathF.Truncate(x);
+    private static bool SafeNearest(StyleBoxTexture.AxisStretchMode mode,float extent,float offset,float pattern,
+        float start,float end,bool aligned)
+    {
+        if(mode==StyleBoxTexture.AxisStretchMode.Stretch)return pattern==1;
+        if(!aligned||!IsInteger(extent)||!IsInteger(offset)||!IsInteger(pattern)||!IsInteger(start)||!IsInteger(end)||
+            extent>16384||pattern>16384)return false;
+        int center=(int)(extent-start-end);
+        if(center<=0||mode==StyleBoxTexture.AxisStretchMode.Tile)return true;
+        int cycles=Math.Max(1,(int)MathF.Floor(center/pattern+.5f));
+        // At a pixel center, (2*x+1) * cycles * pattern / (2*center) must not be integral.
+        int a=cycles*(int)pattern,b=2*center;
+        while(b!=0)(a,b)=(b,a%b);
+        return (2*center/a)%2==0;
+    }
+
     private void DrawMaskedQuad(CanvasItem item,Texture2D texture,Vector2[] fan,float* rect,Color color,float* affine)
     {
         var material=item.ResolveMaterial();
@@ -117,18 +195,18 @@ internal sealed unsafe partial class PlayerHost
         // margin causes SubmitTexture to clip and relocate the actual quad.
         new ReadOnlySpan<float>(rect,4).CopyTo(new Span<float>(paint+24,4));
         paint[PaintFlags]=VectorUniforms;
-        SubmitTexture(_assets.Program("radial",Blend(material)).Handle,item,texture,null,false,rect,paint,affine);
+        SubmitTexture(_assets.Program("radial",Blend(material),_canvasFormat).Handle,item,texture,null,false,rect,paint,affine);
     }
 
-    private void DrawAffine(nint program,CanvasItem item,nint texture,float* rect,float* paint,float* affine)
-    {
-        if(paint[PaintFlags]==0&&item.ResolveTextureRepeat()==CanvasItem.TextureRepeatEnum.Disabled)Gpu.s2_draw_affine(_gpu,program,texture,rect,paint,affine);
-        else DrawShaderQuad(program,item,texture,rect,paint,affine,null,null,false);
-    }
-    private void DrawShaderQuad(nint program,CanvasItem item,nint primary,float* rect,float* paint,float* affine,float* uv,float* clip,bool linear,bool tile=false)
+    private void DrawAffine(nint program,CanvasItem item,nint texture,float* rect,float* paint,float* affine)=>
+        DrawShaderQuad(program,item,texture,rect,paint,affine,null,null,false);
+
+    private void DrawShaderQuad(nint program,CanvasItem item,nint primary,float* rect,float* paint,float* affine,float* uv,float* clip,bool linear,bool tile=false,int textureWidth=0,int textureHeight=0)
     {
         int flags=(int)paint[PaintFlags];
         var repeat=tile?CanvasItem.TextureRepeatEnum.Enabled:item.ResolveTextureRepeat();
+        if(flags==0&&QueueCanvasQuad(program,primary,rect,paint,affine,uv,clip,linear,repeat,textureWidth,textureHeight))return;
+        FlushCanvasQuads(); // Custom programs and screen snapshots form an ordering barrier.
         if((flags&(ExtraSamplers|CanvasBuiltins))!=0)
         {
             var material=(ShaderMaterial)item.ResolveMaterial()!;
@@ -140,6 +218,7 @@ internal sealed unsafe partial class PlayerHost
             {
                 if(i==material.Shader.ScreenSampler)
                 {
+                    RequireOffscreen();
                     int mipFilter=material.Shader.ScreenMipmaps?(filters[i]?2:1):0;
                     handles[i]=Gpu.s2_screen_texture(_gpu,mipFilter);
                     if(mipFilter!=0)bits|=1u<<(8+i);
@@ -183,7 +262,7 @@ internal sealed unsafe partial class PlayerHost
             {
                 if(item.ResolveMaterial() is not null)
                     throw new NotSupportedException("A transparent ViewportTexture requires the default canvas material");
-                program=_assets.Program("default",5).Handle;
+                program=_assets.Program("default",5,_canvasFormat).Handle;
                 SetTint(paint,new(tint.R*tint.A,tint.G*tint.A,tint.B*tint.A,tint.A));
             }
             if(source is null&&!linear)DrawAffine(program,item,view.TargetHandle,rect,paint,affine);
@@ -200,7 +279,8 @@ internal sealed unsafe partial class PlayerHost
         }
         if(texture is not AtlasTexture&&source is null&&!linear)
         {
-            DrawAffine(program,item,_assets.Get(texture),rect,paint,affine);return;
+            DrawShaderQuad(program,item,_assets.Get(texture),rect,paint,affine,null,null,false,tile,
+                texture.GetWidth(),texture.GetHeight());return;
         }
         if(texture is AtlasTexture)
         {
@@ -222,12 +302,14 @@ internal sealed unsafe partial class PlayerHost
             clip[2]=(region.End.X-x)/w;clip[3]=(region.End.Y-y)/h;
         }
         var handle=_assets.Get(texture);
-        DrawShaderQuad(program,item,handle,rect,paint,affine,uv,clip,linear,tile);
+        DrawShaderQuad(program,item,handle,rect,paint,affine,uv,clip,linear,tile,w,h);
     }
 
     private void CopyBackBuffer(BackBufferCopy copy,Transform2D surface)
     {
         if(copy.CopyMode==BackBufferCopy.CopyModeEnum.Disabled)return;
+        RequireOffscreen();
+        FlushCanvasQuads();
         if(copy.CopyMode==BackBufferCopy.CopyModeEnum.Viewport)
         {
             if(Gpu.s2_copy_screen(_gpu,0,0,0,0,1)==0)throw Gpu.Fail("copy viewport");
@@ -256,7 +338,36 @@ internal sealed unsafe partial class PlayerHost
 #if NETDOT2D_TEXT
         _text?.Prepare();
 #endif
-        if(Gpu.s2_begin(_gpu)==0)throw Gpu.Fail("begin");
+        bool direct=capture==null&&_gpu==_rootGpu&&!_forceOffscreenCanvas&&
+            _tree?.Root.TransparentBg!=true&&!Array.Exists(_ordered,ReadsCanvas);
+        if(Gpu.s2_begin_v2(_gpu,direct?1:0)==0)throw Gpu.Fail("begin");
+        _canvasFormat=Gpu.s2_canvas_format(_gpu);
+        try
+        {
+            try{PaintCanvas();}
+            catch(OffscreenCanvasRequired) when(_canvasFormat!=0)
+            {
+                // A draw callback may introduce a screen reader after preflight.
+                // Reuse the already acquired swapchain image for the final blit.
+                _quadCount=0;
+                if(Gpu.s2_resume_offscreen(_gpu)==0)throw Gpu.Fail("restart canvas offscreen");
+                _canvasFormat=0;
+                PaintCanvas();
+            }
+            FlushCanvasQuads();
+            if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");
+        }
+        catch
+        {
+            _quadCount=0;
+            Gpu.s2_abort_frame(_gpu);
+            throw;
+        }
+        finally{_canvasFormat=0;}
+    }
+
+    private void PaintCanvas()
+    {
         UiRect? activeClip=null;
         SetClip(null,ref activeClip);
         float* rect=stackalloc float[4];
@@ -296,6 +407,7 @@ internal sealed unsafe partial class PlayerHost
                 if(mesh.Atlas.Original.Buffer!=0||mesh.Overrides.Values.Any(m=>m.Buffer!=0))
                 {
                     SetTint(paint,map.ResolveModulation());
+                    FlushCanvasQuads();
                     PaintTiles(mesh,surface*map.GetGlobalTransformWithCanvas(),CanvasPipeline(map,paint,true),paint);
                 }
                 continue;
@@ -321,14 +433,14 @@ internal sealed unsafe partial class PlayerHost
                 }
             }
             else continue;
-            WriteAffine(transform,affine);
             if(drawTexture is {} viewTexture)
             {
+                if(IsSpriteOutside(item,viewTexture,transform,rect,activeClip))continue;
+                WriteAffine(transform,affine);
                 var pipeline=CanvasPipeline(item,paint);
                 SetTint(paint,item.ResolveModulation());
                 SubmitTexture(pipeline,item,viewTexture,sourceRegion,sourceRegion is not null,rect,paint,affine);
             }
         }
-        if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");
     }
 }

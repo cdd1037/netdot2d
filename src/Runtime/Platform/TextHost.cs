@@ -147,7 +147,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
         // Keep off-tree instances, but release departed scenes' text surfaces.
         foreach(var l in _labels.Keys)
         {
-            if(l.IsFreed){var t=_labels[l].Texture;if(t!=0)Gpu.s2_free_texture(gpu,t);_labels.Remove(l);}
+            if(l.IsFreed){var t=_labels[l].Texture;if(t!=0)assets.ReleaseTexture(t);_labels.Remove(l);}
             else if(l.IsInsideTree()&&l.IsVisibleInTree())
             {
                 if(l is Label label&&(label.LabelSettings is not null||label.UsesThemedText)||l is Button {HasThemeCaption:true})ReleaseLabelTexture(_labels[l]);
@@ -159,7 +159,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
     private void ReleaseLabelTexture(LabelState state)
     {
         if(state.Texture==0)return;
-        Gpu.s2_free_texture(gpu,state.Texture);state.Texture=0;state.RasterSize=0;
+        assets.ReleaseTexture(state.Texture);state.Texture=0;state.RasterSize=0;
     }
     public (nint Handle,float[]? Tint) Get(Control l)=>_labels.TryGetValue(l,out var s)?(s.Texture,s.Record.Color):default;
     private static void Size(nint font,int height)
@@ -196,7 +196,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
             raster--;width=Physical(layout.Width,raster,point);height=Physical(layout.Height,raster,point);
         }
         if(state.RasterSize==raster)return;
-        if(state.Texture!=0){Gpu.s2_free_texture(gpu,state.Texture);state.Texture=0;}
+        if(state.Texture!=0){assets.ReleaseTexture(state.Texture);state.Texture=0;}
         int count=state.Lines.Count;
         int lineHeight=state.Ascender+state.Descender;
         int step=lineHeight+state.Record.Spacing;
@@ -284,7 +284,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
     public void Dispose()
     {
         ClearRuns();
-        foreach(var s in _labels.Values)if(s.Texture!=0)Gpu.s2_free_texture(gpu,s.Texture);
+        foreach(var s in _labels.Values)if(s.Texture!=0)assets.ReleaseTexture(s.Texture);
         if(SystemFont.ResolveBackend==_systemResolver)SystemFont.ResolveBackend=null;
         for(int i=_systemHandles.Count-1;i>=0;i--)FontNative.s2_font_close(_systemHandles[i]);
         foreach(nint f in _fonts.Values)FontNative.s2_font_close(f);

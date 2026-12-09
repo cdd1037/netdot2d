@@ -49,6 +49,10 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _gpu=_rootGpu=Gpu.s2_open(pack.Width,pack.Height,live?1:0);
         if(_gpu==0)throw Gpu.Fail("open");
         _assets=new(_gpu,directory);
+        _assets.BeforeTextureRelease=texture=>
+        {
+            if(_quadCount>0&&_quadState.Texture==texture)FlushCanvasQuads();
+        };
         try
         {
             Gpu.s2_window_extent(_gpu,out int pixelsX,out int pixelsY,out int pointsX,out int pointsY);
@@ -156,19 +160,14 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         }
         foreach(var child in _tree.Root.Children)FlattenPaint(child,paintNodes);
         _ordered=paintNodes.OrderBy(Layer).ThenBy(CanvasZ).ToArray();
-        if(_tree.Root.GuiEmbedSubwindows)_mainFocus.Rebind(_nodes.OfType<Control>().Where(c=>c.ProspectiveViewport()==_tree.Root).ToArray());
-        else
-        {
-            var focusGroups=_nodes.OfType<Control>().Where(c=>c.ProspectiveViewport() is not SubViewport).ToLookup(c=>c.NativeWindowOwner());
-            _mainFocus.Rebind(focusGroups[null].ToArray());
-            foreach(var child in _childWindows.Values.ToArray())child.Focus.Rebind(focusGroups[child.Node].ToArray());
-        }
+        var focusGroups=_nodes.OfType<Control>().ToLookup(c=>c.ProspectiveViewport());
+        _mainFocus.Rebind(focusGroups[_tree.Root].ToArray());
+        foreach(var child in _childWindows.Values.ToArray())child.Focus.Rebind(focusGroups[child.Node].ToArray());
         if(_viewportNodes.Length>0)
         {
-            var subControls=_nodes.OfType<Control>().ToLookup(c=>c.ProspectiveViewport() as SubViewport);
             foreach(var viewport in _viewportNodes)
             {
-                viewport.InputFocus.Rebind(subControls[viewport].ToArray());
+                viewport.InputFocus.Rebind(focusGroups[viewport].ToArray());
                 viewport.HoveredControl=()=>HoveredIn(viewport);
             }
         }

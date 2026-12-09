@@ -10,7 +10,7 @@ printf '{"Nodes":[]}\n' >"$w/plain/scene.json"
 printf '{"Nodes":[],"Scenes":{"res://tiles.tscn":[{"Tiles":{"Definitions":[{}]}}]}}\n' >"$w/tiles/scene.json"
 "${cli[@]}" shaders "$w/plain"
 "${cli[@]}" shaders "$w/tiles"
-for k in default solid radial tiles; do
+for k in default solid radial tiles nine_patch quad_batch; do
     for extension in vert.spv frag.spv json; do
         test -s "$w/tiles/programs/$k.$extension"
         if [[ "$k" == tiles ]]; then
