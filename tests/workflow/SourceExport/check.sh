@@ -9,8 +9,8 @@ check_stage "$w"
 project="$w/GodotDemo"
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
 NETDOT2D_NATIVE_DEPS="${NETDOT2D_NATIVE_DEPS:-system}" \
-    "${cli[@]}" build full "$w/game" jit --project "$project" --scene res://scenes/Mainline.tscn
-if "${cli[@]}" export "$project" res://scenes/Mainline.tscn "$w/legacy" >"$w/legacy.log" 2>&1; then
+    "${cli[@]}" build -o "$w/game" --project "$project" --scene res://scenes/Mainline.tscn
+if "${cli[@]}" export-source "$project" res://scenes/Mainline.tscn "$w/legacy" >"$w/legacy.log" 2>&1; then
     echo "The old export command is still accepted" >&2; exit 1
 else
     test "$?" -eq 2
@@ -18,7 +18,7 @@ fi
 test ! -e "$project/.godot"
 test ! -e "$project/export"
 test ! -e "$w/legacy"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/game/netdot2d" "$w/game/pack" "$w/frame.ppm" --text >"$w/run.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/game/netdot2d" capture "$w/game/pack" "$w/frame.ppm" --probe text >"$w/run.log"
 grep -Fxq 'TRACE ready root=32,24 sprite=40,28 step=17 texture=24x18' "$w/run.log"
 grep -Fq 'TEXT large rect=16,8,264,116 lines=2' "$w/run.log"
 grep -Fxq 'AUDIO_TRACE start two sounds and music' "$w/run.log"
@@ -38,10 +38,10 @@ cat >"$project/instances.tscn" <<'SCENE'
 [node name="Marker" parent="Child" index="0"]
 position=Vector2(9,8)
 SCENE
-"${cli[@]}" export-source "$project" res://instances.tscn "$w/instances"
+"${cli[@]}" export "$project" res://instances.tscn -o "$w/instances"
 test -s "$w/instances/scene.ndb"
 test ! -e "$w/instances/scene.json"
-"${cli[@]}" pack inspect "$w/instances/scene.ndb" "$w/instances-view.json"
+"${cli[@]}" dev pack inspect "$w/instances/scene.ndb" "$w/instances-view.json"
 python3 - "$w/instances-view.json" <<'PY'
 import json, sys
 nodes = json.load(open(sys.argv[1]))["Nodes"]
@@ -49,7 +49,7 @@ assert [(n["Name"],n["Parent"],n["Owner"],n["X"],n["Y"]) for n in nodes] == [
     ("Root",-1,-1,0,0), ("Child",0,0,2,5), ("Marker",1,1,9,8)]
 PY
 printf '\nunsupported_property = true\n' >>"$project/instances.tscn"
-if "${cli[@]}" export-source "$project" res://instances.tscn "$w/invalid" >"$w/invalid.log" 2>&1; then
+if "${cli[@]}" export "$project" res://instances.tscn -o "$w/invalid" >"$w/invalid.log" 2>&1; then
     echo "Unexpected success for unsupported property" >&2; exit 1
 fi
 grep -Eq 'res://instances.tscn:[0-9]+: .*unsupported property unsupported_property' "$w/invalid.log"

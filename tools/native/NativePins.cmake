@@ -1,3 +1,5 @@
+netdot2d_pin(sdl libsdl-org/SDL release-3.4.16 7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68
+  https://github.com/libsdl-org/SDL/releases/download/release-3.4.16/SDL3-3.4.16.tar.gz)
 netdot2d_pin(zlib madler/zlib da607da739fa6047df13e66a2af6b8bec7c2a498 b9258cf6254e7f7c37f1cd61dba943a1c5ea3cff5718c789834dac359094f5f7)
 netdot2d_pin(libpng pnggroup/libpng cd952f49f95bb27154ae77dbb103032d95f6e580 ef1bccad2b2a58eb3c09e06ffe3b72b8604abda8b5011e4c4bb5391989040f26)
 netdot2d_pin(brotli google/brotli db24a98aed38a16de78cc05ca15cdd8dc2a0d92d 113b9685dfc14dd2f3360d077283266eec2fbdfb0fe3e5600f11be151da0d68e)

@@ -31,7 +31,7 @@ check_build_bridge "$w" audio
 check_jit "$w" -p:NetDot2DProbeSources="$p" -p:NetDot2DAudio=true
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"
-SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=offscreen timeout 25 dotnet "$dll" "$w/pack" "$w/jit.ppm" "$w/mix.f32" -- "$w" >"$w/jit.log" 2>&1
+SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=offscreen timeout 25 dotnet "$dll" capture "$w/pack" "$w/jit.ppm" --audio "$w/mix.f32" -- "$w" >"$w/jit.log" 2>&1
 grep '^AUDIO_TRANSPORT ' "$w/jit.log"
 python3 - "$w" <<'PY_CHECK'
 from array import array

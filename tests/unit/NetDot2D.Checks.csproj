@@ -11,6 +11,7 @@
     <Compile Include="../../src/Runtime/Diagnostics/ResourceCleanup.cs" Link="ResourceCleanup.cs"/>
     <Compile Include="../../src/Runtime/Rendering/Surfaces/CanvasSurface.cs" Link="CanvasSurface.cs"/>
     <Compile Include="../../src/Runtime/Audio/AudioMixClock.cs" Link="AudioMixClock.cs"/>
+    <Compile Include="../../src/Runtime/Host/LaunchOptions.cs" Link="LaunchOptions.cs"/>
     <Compile Include="../../src/Contract/*.cs" Link="%(Filename)%(Extension)"/>
     <ProjectReference Include="../../src/Compatibility/NetDot2D.Compatibility.csproj"/>
   </ItemGroup>

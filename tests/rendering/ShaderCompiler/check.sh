@@ -14,10 +14,10 @@ printf '%s' 'res://fixtures/binding_gap.gdshader' >"$pack/shader-source/binding_
 dotnet build "$root/tools/NetDot2D.Cli" -m:1 -p:UseSharedCompilation=false --artifacts-path "$temp/build"
 cli="$temp/build/bin/NetDot2D.Cli/debug/NetDot2D.Cli.dll"
 dotnet_bin=$(command -v dotnet)
-"$dotnet_bin" "$cli" pack encode "$temp/scene-fixture.json" "$pack/scene.ndb"
+"$dotnet_bin" "$cli" dev pack encode "$temp/scene-fixture.json" "$pack/scene.ndb"
 # No Python executable is discoverable by the compiler.
-PATH=/nonexistent "$dotnet_bin" "$cli" shaders "$pack"
-"$dotnet_bin" "$cli" pack inspect "$pack/programs/canvas.ndb" "$temp/canvas-view.json"
+PATH=/nonexistent "$dotnet_bin" "$cli" dev shaders "$pack"
+"$dotnet_bin" "$cli" dev pack inspect "$pack/programs/canvas.ndb" "$temp/canvas-view.json"
 python3 - "$pack" "$temp/canvas-view.json" <<'PY'
 import json, struct, sys
 from pathlib import Path
@@ -61,7 +61,7 @@ block, = (pointers[variables[key]] for key,value in sets.items() if value == 3 a
 assert offsets[block, 3] == 48
 PY
 printf 'shader_type canvas_item;\nvoid fragment() { COLOR = vec4(FRAGCOORD.xy, 0., 1.); }\n' >"$pack/shader-source/canvas.gdshader"
-if PATH=/nonexistent "$dotnet_bin" "$cli" shaders "$pack" >"$temp/error" 2>&1; then
+if PATH=/nonexistent "$dotnet_bin" "$cli" dev shaders "$pack" >"$temp/error" 2>&1; then
     echo 'Expected FRAGCOORD to be rejected' >&2; exit 1
 fi
 grep -Fx 'res://fixtures/canvas.gdshader:2: unsupported FRAGCOORD' "$temp/error"

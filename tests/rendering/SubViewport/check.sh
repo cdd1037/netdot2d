@@ -18,7 +18,7 @@ check_compile_pack "$w/pack"
 check_build_bridge "$w"
 check_jit "$w" -p:NetDot2DProbeSources="$p/SubViewportProbe" -p:NetDot2DNodeProfile=scene
 check_runtime_path "$w"
-SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/frame" --size=320x200,448x264
+SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/frame" --size 320x200,448x264
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/tests/lib" python3 - "$w" <<'PY'
 import sys
 from pathlib import Path

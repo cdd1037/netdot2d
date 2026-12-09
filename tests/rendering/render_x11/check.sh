@@ -54,7 +54,7 @@ fi
 if [[ "$tag" == ANIM ]]; then
     for frame in 2 12 21; do
         SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-            dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/jit-$frame.ppm" --scenes -- "$frame" >"$w/jit-$frame.log"
+            dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/jit-$frame.ppm" --probe scenes -- "$frame" >"$w/jit-$frame.log"
         timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy --fixed-fps 60 \
             res://scenes/CameraVerify.tscn -- "$w/official-$frame.png" "res://scenes/$scene.tscn" "$frame" >"$w/official-$frame.log" 2>&1
     done
@@ -84,23 +84,23 @@ PYTEST
 fi
 jit_args=(); reference_args=()
 if [[ "$tag" == LAYOUT ]]; then
-    jit_args=(--scenes -- 15)
+    jit_args=(--probe scenes -- 15)
     reference_args=(15)
 elif [[ "$tag" == GAP ]]; then
-    jit_args=(--scenes -- 16)
+    jit_args=(--probe scenes -- 16)
     reference_args=(16)
 elif [[ "$tag" == TABS ]]; then
-    jit_args=(--scenes -- 30)
+    jit_args=(--probe scenes -- 30)
     reference_args=(30)
 elif [[ "$tag" == OPTION ]]; then
-    jit_args=(--scenes -- 7)
+    jit_args=(--probe scenes -- 7)
     reference_args=(7)
 elif [[ "$tag" == MENU ]]; then
-    jit_args=(--scenes -- 8)
+    jit_args=(--probe scenes -- 8)
     reference_args=(8)
 fi
 SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-  dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/jit.ppm" "${jit_args[@]}" >"$w/jit.log"
+  dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/jit.ppm" "${jit_args[@]}" >"$w/jit.log"
 timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy \
   res://scenes/CameraVerify.tscn -- "$w/official.png" "res://scenes/$scene.tscn" "${reference_args[@]}" >"$w/official.log" 2>&1
 diff -u <(grep "^$tag " "$w/official.log") <(grep "^$tag " "$w/jit.log")

@@ -24,8 +24,8 @@ internal sealed partial class Workspace
             case ["unit"]:
                 return await Run(Dotnet, ["run", "--project", Repo("tests/unit/NetDot2D.Checks.csproj"), "-c", "Release"]);
             case ["smoke"]:
-                var path = await Build("full", null, "jit");
-                await Run(Path.Combine(path, "netdot2d"+GetNativeTarget().ExeSuffix), [Path.Combine(path, "pack"), Path.Combine(path, "dev.ppm"), "--text"],
+                var path = await Build(new BuildRequest());
+                await Run(Path.Combine(path, "netdot2d"+GetNativeTarget().ExeSuffix), ["capture", Path.Combine(path, "pack"), Path.Combine(path, "dev.ppm"), "--probe", "text"],
                     work: path, timeoutSeconds: 30, env: new Dictionary<string, string>
                     { ["SDL_VIDEODRIVER"] = "offscreen", ["SDL_AUDIODRIVER"] = "dummy" });
                 Console.WriteLine("Development smoke passed (JIT, one profile)");
@@ -48,7 +48,7 @@ internal sealed partial class Workspace
                 RequireLinux("This native probe");
                 return await Run("bash", [matches[0].Path, ..rest]);
             default:
-                throw new UsageException("Usage: check [unit | smoke | release | list [MODULE] | probe NAME [ARG ...]]");
+                throw new UsageException(Program.CheckHelp);
         }
     }
 }

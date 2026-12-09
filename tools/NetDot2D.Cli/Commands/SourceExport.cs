@@ -4,29 +4,34 @@ namespace NetDot2D.Cli;
 
 internal sealed partial class Workspace
 {
-    public int ExportSource(string project, string entry, string output, string[] options)
+    public int ExportCommand(string[] args)
     {
+        var (options, extra) = CommandArgs.Split(args);
+        if (options is not [var project, var entry, ..] || project.StartsWith('-') || entry.StartsWith('-'))
+            throw new UsageException(Program.ExportHelp);
+        string? output = null, bridge = null;
+        for (int i = 2; i < options.Length; i++)
+        {
+            switch (options[i])
+            {
+                case "-o" or "--output" when output is null: output = CommandArgs.Value(options, ref i); break;
+                case "--bridge" when bridge is null: bridge = CommandArgs.Value(options, ref i); break;
+                default: throw new UsageException($"Unknown or duplicate option: {options[i]}. Use export --help.");
+            }
+        }
+        if (output is null) throw new UsageException("Specify the export directory with -o.");
         project = Path.GetFullPath(project);
         output = Path.TrimEndingDirectorySeparator(Path.GetFullPath(output));
         RequireEmpty(output);
         if (!File.Exists(Path.Combine(project, "project.godot")))
             throw new UsageException("The source project must contain project.godot.");
-        var extra = new List<string>();
-        string? bridge = null;
-        for (int i=0; i<options.Length; i++)
-        {
-            if (options[i] != "--bridge") { extra.Add(options[i]); continue; }
-            if (bridge is not null || ++i == options.Length)
-                throw new UsageException("Specify --bridge FILE once.");
-            bridge = options[i];
-        }
         bridge ??= Setting("NETDOT2D_EXPORT_BRIDGE");
         SourceExporter.ConfigureBridge(bridge);
         var parent = Path.GetDirectoryName(output) ?? throw new UsageException("Choose an export directory below a filesystem root.");
         var work = Directory.CreateDirectory(Path.Combine(parent,$".netdot2d-export.{Guid.NewGuid():N}")).FullName;
         try
         {
-            new SourceExporter(project,work).Export(entry,extra.ToArray());
+            new SourceExporter(project,work).Export(entry,extra);
             RequireEmpty(output);
             if (Directory.Exists(output)) Directory.Delete(output);
             Directory.Move(work,output);

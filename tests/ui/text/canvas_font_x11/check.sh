@@ -18,7 +18,7 @@ check_build_bridge "$w" text
 check_jit "$w" -p:NetDot2DText=true
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"
-SDL_VIDEODRIVER=offscreen dotnet "$dll" "$w/pack" "$w/jit" --size=320x200,640x400,704x400,320x200 >"$w/jit.log"
+SDL_VIDEODRIVER=offscreen dotnet "$dll" capture "$w/pack" "$w/jit" --size 320x200,640x400,704x400,320x200 >"$w/jit.log"
 SDL_VIDEODRIVER=x11 python3 "$here/tests/ui/text/canvas_font_x11/canvas_input_x11.py" "$w/live.log" dotnet "$dll" "$w/pack"
 timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy \
   res://scenes/CanvasFontVerify.tscn -- "$w/official" >"$w/official.log" 2>&1

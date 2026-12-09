@@ -8,6 +8,9 @@ internal sealed partial class Workspace
     private sealed record NativeTarget(string Rid, string Preset, string BridgeFile, string ExeSuffix,
         string[] CMakeArchitecture);
 
+    private sealed record BridgeRequest(NativeTarget Target, string BuildDirectory, string Output,
+        IReadOnlySet<string> Features, string? PrebuiltSdl, bool EmbedSdl);
+
     private static NativeTarget GetNativeTarget()
     {
         string architecture = RuntimeInformation.ProcessArchitecture switch
@@ -32,57 +35,81 @@ internal sealed partial class Workspace
     {
         switch (args)
         {
-            case ["bridge", var sdl, var destination, ..var flags]:
+            case ["bridge", var destination, ..var options] when !destination.StartsWith('-'):
                 var target = GetNativeTarget();
-                if (flags.Any(flag => !Features.Contains(flag))) throw new UsageException("Unknown native feature.");
+                string? sdl = null;
+                bool embedSdl = false;
+                var flags = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < options.Length; i++)
+                {
+                    string value = options[i];
+                    if (value == "--embed-sdl" && !embedSdl) embedSdl = true;
+                    else if (value == "--sdl" && sdl is null) sdl = CommandArgs.Value(options, ref i);
+                    else if (!Features.Contains(value) || !flags.Add(value))
+                        throw new UsageException($"Unknown or duplicate bridge option: {value}");
+                }
+                if (embedSdl && sdl is not null) throw new UsageException("--embed-sdl builds SDL from source and cannot be combined with --sdl.");
+                if (flags.Contains("mp3") && !flags.Contains("audio"))
+                    throw new UsageException("The mp3 feature requires audio.");
                 var path = Path.GetFullPath(destination);
                 var scratch = Directory.CreateTempSubdirectory("netdot2d-native-").FullName;
                 try
                 {
-                    await Bridge(target, sdl, path, flags.ToHashSet(StringComparer.Ordinal),
-                        Setting("NETDOT2D_NATIVE_DEPS") ?? "static", scratch);
+                    await BuildBridge(new(target, scratch, path, flags, sdl, embedSdl));
                 }
                 finally { Directory.Delete(scratch, recursive: true); }
                 return 0;
-            case ["sdl", var source, var build, ..var options] when options is [] or ["audio"]:
-                return await BuildSdl(Path.GetFullPath(source), Path.GetFullPath(build), options.Length == 1);
+            case ["sdl", var source, var build, ..var sdlOptions] when sdlOptions is [] or ["audio"]:
+                return await BuildSdl(Path.GetFullPath(source), Path.GetFullPath(build), sdlOptions.Length == 1);
             default:
-                throw new UsageException("Usage: native bridge SDL_BUILD OUTPUT [audio|text|mp3|jpeg|webp|svg ...] | native sdl SDL_SOURCE BUILD_DIR [audio]");
+                throw new UsageException("See dev --help for native commands.");
         }
     }
 
-    private async Task Bridge(NativeTarget target, string sdl, string output, IReadOnlySet<string> features, string deps, string build)
+    private async Task BuildBridge(BridgeRequest request)
     {
+        var target = request.Target;
+        var build = request.BuildDirectory;
         var native = Repo("tools/native");
-        var source = Setting("NETDOT2D_NATIVE_SOURCE_ROOT");
-        var cache = Setting("NETDOT2D_NATIVE_DOWNLOAD_CACHE");
-        var ltoJobs = Setting("NETDOT2D_GCC_LTO_JOBS");
-        var sdlBuild = Path.GetFullPath(sdl);
-        string sdlLocation = OperatingSystem.IsLinux()
-            ? $"-DNETDOT2D_SDL_BUILD={sdlBuild}"
-            : $"-DSDL3_DIR={sdlBuild}";
-        var options = Features.Select(kind => $"-DNETDOT2D_{kind.ToUpperInvariant()}={(features.Contains(kind) ? "ON" : "OFF")}");
-        await Run(CMake, ["--preset", target.Preset, "-B", build, ..target.CMakeArchitecture,
-            $"-DNETDOT2D_SDL_SRC={Path.GetFullPath(Required("SDL_SRC"))}", sdlLocation, $"-DNETDOT2D_NATIVE_DEPS={deps}",
-            $"-DNETDOT2D_NATIVE_SOURCE_ROOT={(source is null ? "" : Path.GetFullPath(source))}",
-            ..(cache is null ? Array.Empty<string>() : [$"-DNETDOT2D_NATIVE_DOWNLOAD_CACHE={Path.GetFullPath(cache)}"]),
-            ..(ltoJobs is null ? Array.Empty<string>() : [$"-DNETDOT2D_GCC_LTO_JOBS={ltoJobs}"]), ..options], native);
-        await Run(CMake, ["--build", build, "--config", "Release", "--parallel", Setting("JOBS") ?? "4"], native);
-        await Run(CMake, ["--install", build, "--config", "Release", "--prefix", output,
+        var options = new List<string>
+        {
+            CMakeValue("NETDOT2D_SDL_SRC", Absolute(Setting("SDL_SRC")) ?? ""),
+            CMakeValue("NETDOT2D_SDL_BUILD", Absolute(request.PrebuiltSdl) ?? ""),
+            CMakeFlag("NETDOT2D_EMBED_SDL", request.EmbedSdl),
+            CMakeValue("NETDOT2D_DIALOG", Setting("NETDOT2D_DIALOG") ?? "ON"),
+            CMakeValue("NETDOT2D_NATIVE_DEPS", Setting("NETDOT2D_NATIVE_DEPS") ?? "static"),
+            CMakeValue("NETDOT2D_NATIVE_SOURCE_ROOT", Absolute(Setting("NETDOT2D_NATIVE_SOURCE_ROOT")) ?? ""),
+            CMakeOverride("NETDOT2D_NATIVE_DOWNLOAD_CACHE", Absolute(Setting("NETDOT2D_NATIVE_DOWNLOAD_CACHE"))),
+            CMakeOverride("NETDOT2D_GCC_LTO_JOBS", Setting("NETDOT2D_GCC_LTO_JOBS"))
+        };
+        foreach (var feature in Features)
+            options.Add(CMakeFlag($"NETDOT2D_{feature.ToUpperInvariant()}",request.Features.Contains(feature)));
+
+        await Run(CMake, ["--preset", target.Preset, "-B", build, ..target.CMakeArchitecture, ..options], native);
+        await CompileNative(build,native);
+        await Run(CMake, ["--install", build, "--config", "Release", "--prefix", request.Output,
             ..(OperatingSystem.IsWindows() ? Array.Empty<string>() : ["--strip"])], native);
     }
+
+    private static string? Absolute(string? path) => path is null ? null : Path.GetFullPath(path);
+    private static string CMakeValue(string option, string value) => $"-D{option}={value}";
+    // The CLI owns these overrides, but CMake owns their defaults. Without -U an
+    // unset environment variable silently keeps the last value in CMakeCache.txt.
+    private static string CMakeOverride(string option, string? value) =>
+        value is null ? $"-U{option}" : CMakeValue(option, value);
+
+    private static string CMakeFlag(string option, bool enabled) => CMakeValue(option, enabled ? "ON" : "OFF");
+
+    private Task<int> CompileNative(string build, string? work = null) =>
+        Run(CMake, ["--build", build, "--config", "Release", "--parallel", Setting("JOBS") ?? "4"], work);
 
     private async Task<int> BuildSdl(string source, string build, bool audio)
     {
         var target = GetNativeTarget();
-        List<string> flags = ["-DSDL_SHARED=ON", "-DSDL_STATIC=OFF", "-DSDL_TEST_LIBRARY=OFF", "-DSDL_TESTS=OFF",
-            $"-DSDL_AUDIO={(audio ? "ON" : "OFF")}", "-DSDL_CAMERA=OFF", "-DSDL_JOYSTICK=OFF", "-DSDL_HAPTIC=OFF",
-            "-DSDL_SENSOR=OFF", "-DSDL_RENDER=OFF", "-DSDL_POWER=OFF",
-            $"-DSDL_DIALOG={(Setting("NETDOT2D_DIALOG") ?? "ON")}", "-DSDL_GPU=ON", "-DSDL_VULKAN=ON"];
-        if (OperatingSystem.IsLinux())
-            flags.AddRange([$"-DSDL_ALSA={(audio ? "ON" : "OFF")}", "-DSDL_WAYLAND=OFF", "-DSDL_X11=ON", "-DSDL_X11_XTEST=OFF",
-                "-DSDL_OPENGL=OFF", "-DSDL_OPENGLES=OFF"]);
-        await Run(CMake, ["-S", source, "-B", build, ..target.CMakeArchitecture, "-DCMAKE_BUILD_TYPE=Release", ..flags]);
-        return await Run(CMake, ["--build", build, "--config", "Release", "--parallel", Setting("JOBS") ?? "4"]);
+        await Run(CMake, ["-S", source, "-B", build, ..target.CMakeArchitecture, "-DCMAKE_BUILD_TYPE=Release",
+            "-DNETDOT2D_SDL_STANDALONE=ON", CMakeFlag("NETDOT2D_AUDIO",audio),
+            $"-DNETDOT2D_DIALOG={Setting("NETDOT2D_DIALOG") ?? "ON"}",
+            "-C", Repo("tools/native/NativeSdl.cmake"), "-DSDL_SHARED=ON", "-DSDL_STATIC=OFF"]);
+        return await CompileNative(build);
     }
 }

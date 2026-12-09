@@ -9,10 +9,10 @@ export NETDOT2D_SHADERC="$w/compiler-does-not-exist"
 printf '{"Version":8,"Width":1,"Height":1,"Nodes":[]}\n' >"$w/plain-fixture.json"
 printf '{"Version":8,"Width":1,"Height":1,"Nodes":[],"Scenes":{"res://tiles.tscn":[{"Parent":-1,"Name":"Tiles","Kind":"TileMapLayer","Fields":{},"Tiles":{"Width":16,"Height":16,"Enabled":true,"Visible":true,"Definitions":[{"Texture":"fixture"}],"Cells":[]}}]}}\n' >"$w/tiles-fixture.json"
 for name in plain tiles; do
-    "${cli[@]}" pack encode "$w/$name-fixture.json" "$w/$name/scene.ndb"
+    "${cli[@]}" dev pack encode "$w/$name-fixture.json" "$w/$name/scene.ndb"
 done
-"${cli[@]}" shaders "$w/plain"
-"${cli[@]}" shaders "$w/tiles"
+"${cli[@]}" dev shaders "$w/plain"
+"${cli[@]}" dev shaders "$w/tiles"
 for k in default solid radial tiles nine_patch quad_batch rounded rounded_mask; do
     for extension in vert.spv frag.spv ndb; do
         test -s "$w/tiles/programs/$k.$extension"
@@ -26,7 +26,7 @@ done
 cp "$w/plain/scene.ndb" "$w/custom/"
 cp "$root/samples/assets/tint.gdshader" "$w/custom/shader-source/example.gdshader"
 printf 'res://tint.gdshader\n' >"$w/custom/shader-source/example.path"
-if "${cli[@]}" shaders "$w/custom" >"$w/custom.log" 2>&1; then
+if "${cli[@]}" dev shaders "$w/custom" >"$w/custom.log" 2>&1; then
     echo "Custom shader source unexpectedly compiled without shaderc" >&2
     exit 1
 fi

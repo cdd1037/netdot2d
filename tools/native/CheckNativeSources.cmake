@@ -4,6 +4,7 @@ if(NOT IS_DIRECTORY "${SOURCE_ROOT}")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/NativeSources.cmake")
+set(files_sdl CMakeLists.txt LICENSE.txt include/SDL3/SDL.h src/dynapi/SDL_dynapi.h)
 set(files_zlib ${NETDOT2D_ZLIB_SOURCES})
 set(files_libpng png.c png.h LICENSE)
 set(files_brotli ${NETDOT2D_BROTLI_SOURCES})

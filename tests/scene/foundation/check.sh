@@ -19,7 +19,7 @@ check_jit "$w"
 dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"
 export SDL_VIDEODRIVER=offscreen
-dotnet "$dll" "$w/pack" "$w/jit.ppm" --scenes >"$w/jit.log"
+dotnet "$dll" capture "$w/pack" "$w/jit.ppm" --probe scenes >"$w/jit.log"
 timeout 25 "$GODOT" --headless --fixed-fps 60 --path "$project" res://scenes/FoundationMain.tscn >"$w/official.log" 2>&1
 diff -u <(grep '^BASE ' "$w/official.log") <(grep '^BASE ' "$w/jit.log")
 test "$(grep -c '^BASE ' "$w/jit.log")" = 13
@@ -36,7 +36,7 @@ pack['Nodes']=pack['Scenes']['res://scenes/FoundationVisual.tscn']
 p.write_text(json.dumps(pack))
 PY
   check_pack_encode "$w/scene-view.json" "$w/pack/scene.ndb"
-  dotnet "$dll" "$w/pack" "$w/visual.ppm" --size=320x200 >"$w/visual.log"
+  dotnet "$dll" capture "$w/pack" "$w/visual.ppm" --size 320x200 >"$w/visual.log"
   timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy res://scenes/CameraVerify.tscn \
       -- "$w/official.png" res://scenes/FoundationVisual.tscn >"$w/visual-official.log" 2>&1
   python3 - "$w" <<'PY'

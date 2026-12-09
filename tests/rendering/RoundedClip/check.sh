@@ -7,12 +7,12 @@ w=$(mktemp -d)
 echo "Rounded clip evidence: $w"
 mkdir "$w/project"
 cp "$here/"{Scene.tscn,project.godot,reference.gd} "$w/project/"
-dotnet run --project "$root/tools/NetDot2D.Cli" -- export-source "$w/project" res://Scene.tscn "$w/pack"
+dotnet run --project "$root/tools/NetDot2D.Cli" -- export "$w/project" res://Scene.tscn -o "$w/pack"
 check_compile_pack "$w/pack"
 check_build_bridge "$w"
 check_jit "$w" -p:NetDot2DIncludeSamples=false
 check_runtime_path "$w"
-SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/frame" --size=192x112,240x140,384x224,192x112
+SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/frame" --size 192x112,240x140,384x224,192x112
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/tests/lib" python3 - "$w" <<'PY'
 from pathlib import Path
 import sys

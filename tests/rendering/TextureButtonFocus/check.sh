@@ -19,10 +19,10 @@ check_jit "$w" -p:NetDot2DProbeSources="$p/TextureButtonFocus"
 check_runtime_path "$w"
 export SDL_VIDEODRIVER=offscreen
 for mode in plain flipped atlas only hidden; do
-    NETDOT2D_TEST_FOCUS_CASE="$mode" dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/$mode.ppm" --size=320x200
+    NETDOT2D_TEST_FOCUS_CASE="$mode" dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/$mode.ppm" --size 320x200
 done
 NETDOT2D_FORCE_SPLIT_TEXTURE_TILES=1 NETDOT2D_TEST_FOCUS_CASE=flipped \
-    dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/split-flipped.ppm" --size=320x200
+    dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/split-flipped.ppm" --size 320x200
 cmp "$w/flipped.ppm" "$w/split-flipped.ppm"
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/tests/lib" python3 - "$w" <<'PY'
 from pathlib import Path

@@ -18,8 +18,8 @@ check_build_bridge "$w"
 check_jit "$w" -p:NetDot2DProbeSources="$p/CanvasBatches"
 check_runtime_path "$w"
 export SDL_VIDEODRIVER=offscreen
-NETDOT2D_FORCE_UNBATCHED_QUADS=1 NETDOT2D_FORCE_UNCULLED_SPRITES=1 dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/baseline.ppm"
-dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/optimized.ppm"
+NETDOT2D_FORCE_UNBATCHED_QUADS=1 NETDOT2D_FORCE_UNCULLED_SPRITES=1 dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/baseline.ppm"
+dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/optimized.ppm"
 cmp "$w/baseline.ppm" "$w/optimized.ppm"
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/tests/lib" python3 - "$w/optimized.ppm" <<'PYCODE'
 import sys

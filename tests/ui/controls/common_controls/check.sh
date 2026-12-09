@@ -24,7 +24,7 @@ python3 "$here/tests/ui/controls/common_controls/common_controls_x11.py" "NetDot
 SDL_VIDEODRIVER=x11 python3 "$here/tests/ui/controls/common_controls/common_controls_x11.py" "NetDot2D SDL3 GPU" "$w/jit.log" \
     dotnet "$dll" "$w/pack" > "$w/jit.trace"
 diff -u "$w/godot.trace" "$w/jit.trace"
-SDL_VIDEODRIVER=offscreen dotnet "$dll" "$w/pack" "$w/jit.ppm" --size=320x200 >"$w/capture.log"
+SDL_VIDEODRIVER=offscreen dotnet "$dll" capture "$w/pack" "$w/jit.ppm" --size 320x200 >"$w/capture.log"
 timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy \
     res://scenes/CameraVerify.tscn -- "$w/godot.png" res://scenes/CommonUiMain.tscn >"$w/official_capture.log" 2>&1
 python3 - "$w" <<'PY'

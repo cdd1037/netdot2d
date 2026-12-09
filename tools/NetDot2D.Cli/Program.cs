@@ -3,17 +3,38 @@ namespace NetDot2D.Cli;
 internal static class Program
 {
     private const string Help = """
-        NetDot2D development tool
-          build [full|silent|core] [OUTPUT|-] [aot|jit] [--without-game | --pack DIR | --project DIR --scene SCENE]
+        NetDot2D
+          build   Build a game or the engine (JIT by default).
+          export  Export a Godot source scene without building a game.
+          check   Run tests (unit tests by default).
+          dev     Low-level native, shader and pack tools.
+
+        Use <command> --help for options.
+        """;
+
+    internal const string BuildHelp = """
+        build [-o DIR] [--aot] [--embed-sdl] [--profile full|silent|core]
+              [--project DIR --scene SCENE | --pack DIR | --without-game]
               [--game-project FILE] [-- EXTRA ...]
-          export-source PROJECT_DIR res://Scene.tscn OUTPUT [--bridge FILE] [EXTRA ...]
-          pack inspect INPUT OUTPUT
-          pack encode INPUT OUTPUT
-          shaders PACK_DIR
-          shaders --rebuild-builtins OUTPUT_ZIP
-          native bridge SDL_BUILD OUTPUT [audio] [text] [mp3] [jpeg] [webp] [svg]
-          native sdl SDL_SOURCE BUILD_DIR [audio]
-          check [unit|smoke|release|list [MODULE]|probe NAME [ARG ...]]
+        With no game inputs, builds the sample. --pack takes an existing export.
+        """;
+
+    internal const string ExportHelp = """
+        export PROJECT SCENE -o DIR [--bridge FILE] [-- EXTRA ...]
+        EXTRA: extra scene paths, --texture, --shader or --animation-library with a res:// path.
+        """;
+
+    internal const string CheckHelp = """
+        check [unit | smoke | list [MODULE] | probe NAME [ARG ...] | release]
+        """;
+
+    private const string DevHelp = """
+        dev native bridge OUTPUT [--sdl DIR | --embed-sdl] [audio|text|mp3|jpeg|webp|svg ...]
+        dev native sdl SOURCE OUTPUT [audio]
+        dev shaders PACK
+        dev shaders rebuild OUTPUT_ZIP
+        dev pack inspect INPUT OUTPUT
+        dev pack encode INPUT OUTPUT
         """;
 
     public static async Task<int> Main(string[] args)
@@ -21,6 +42,11 @@ internal static class Program
         if (args is [] || args[0] is "-h" or "--help")
         {
             Console.WriteLine(Help);
+            return 0;
+        }
+        if (args is [var command, "-h" or "--help"] && HelpFor(command) is {} help)
+        {
+            Console.WriteLine(help);
             return 0;
         }
         using var cancel = new CancellationTokenSource();
@@ -32,13 +58,10 @@ internal static class Program
             return args[0] switch
             {
                 "build" => await tool.BuildCommand(rest),
-                "export-source" when rest.Length >= 3 => tool.ExportSource(rest[0], rest[1], rest[2], rest[3..]),
-                "shaders" when rest is ["--rebuild-builtins", var output] => tool.RebuildBuiltinShaders(Path.GetFullPath(output)),
-                "shaders" when rest.Length == 1 => tool.Shaders(Path.GetFullPath(rest[0])),
-                "pack" when rest is [var operation, var input, var destination] => PackInspection.Run(operation, input, destination),
-                "native" => await tool.NativeCommand(rest),
+                "export" => tool.ExportCommand(rest),
                 "check" => await tool.Check(rest),
-                _ => throw new UsageException(Help)
+                "dev" => await RunDev(tool, rest),
+                _ => throw new UsageException($"Unknown command: {args[0]}. Use --help.")
             };
         }
         catch (UsageException e) { Console.Error.WriteLine(e.Message); return 2; }
@@ -47,6 +70,28 @@ internal static class Program
         catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ArgumentException or System.Text.Json.JsonException)
         { Console.Error.WriteLine(e.Message); return 1; }
     }
+    private static string? HelpFor(string command) => command switch
+    {
+        "build" => BuildHelp, "export" => ExportHelp,
+        "check" => CheckHelp, "dev" => DevHelp, _ => null
+    };
+
+    private static async Task<int> RunDev(Workspace tool, string[] args) => args switch
+    {
+        [] => ShowDevHelp(),
+        ["native", ..var rest] => await tool.NativeCommand(rest),
+        ["shaders", "rebuild", var output] => tool.RebuildBuiltinShaders(Path.GetFullPath(output)),
+        ["shaders", var pack] => tool.Shaders(Path.GetFullPath(pack)),
+        ["pack", var operation, var input, var output] => PackInspection.Run(operation, input, output),
+        _ => throw new UsageException(DevHelp)
+    };
+
+    private static int ShowDevHelp()
+    {
+        Console.WriteLine(DevHelp);
+        return 0;
+    }
+
 }
 
 internal sealed class UsageException(string message) : Exception(message);

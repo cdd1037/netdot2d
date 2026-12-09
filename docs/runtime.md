@@ -117,9 +117,9 @@ Camera2D 的位置平滑只在选定的回调中推进一次，查询画布坐�
 
 暂不支持运行时从源码编译着色器，包括动态加载原始 `.gdshader` 或在 C# 中设置内联 `Shader.Code`。如果后续需要，可评估随可选组件分发精简版 glslang 做 GLSL → SPIR-V；`.gdshader` 仍需先由 NetDot2D 转成 GLSL。Metal／D3D12 若纳入支持，再按目标后端选择转换工具。
 
-导出时加入 `--texture res://assets/icon.svg`、`--shader res://shaders/effect.gdshader` 或 `--animation-library res://assets/animations.tres`，即可在运行时用 `GD.Load<T>()` 按原路径读取。SVG 按官方导入结果保存基础层 RGBA，不分发源 SVG 或 mipmap。资源清单与运行时代码配套发布，不把 Godot 的编辑器导入缓存当作运行时资源。
+导出时在 `--` 后加入 `--texture res://assets/icon.svg`、`--shader res://shaders/effect.gdshader` 或 `--animation-library res://assets/animations.tres`，即可在运行时用 `GD.Load<T>()` 按原路径读取。SVG 按官方导入结果保存基础层 RGBA，不分发源 SVG 或 mipmap。资源清单与运行时代码配套发布，不把 Godot 的编辑器导入缓存当作运行时资源。
 
-NetDot2D 将场景记录写入 `scene.ndb`，将着色器的绑定和参数描述写入 `programs/*.ndb`；GPU 程序本身仍是独立的 SPIR-V。运行器直接读取带版本的二进制字段，资源包加载不再走 JSON。它不是 Godot 的 PCK/.scn 格式。已有旧包需要重新导出；排查时可用 `netdot2d pack inspect INPUT OUTPUT` 将元数据读成 JSON。
+NetDot2D 将场景记录写入 `scene.ndb`，将着色器的绑定和参数描述写入 `programs/*.ndb`；GPU 程序本身仍是独立的 SPIR-V。运行器直接读取带版本的二进制字段，资源包加载不再走 JSON。它不是 Godot 的 PCK/.scn 格式。已有旧包需要重新导出；排查时可用 开发 CLI 的 `dev pack inspect INPUT OUTPUT` 将元数据读成 JSON。
 
 `ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v8 目录。若传入现有 `base.pck`，运行器读取旁边的 `base.pck.netdot2d/`；它识别该目录里的命名贴图和动画库，不解析 PCK 本身，也不运行目录中的脚本或场景。调用方可选择是否覆盖同名资源，损坏文件必须整包拒绝。
 

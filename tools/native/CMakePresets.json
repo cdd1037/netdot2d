@@ -2,87 +2,36 @@
   "version": 5,
   "configurePresets": [
     {
-      "name": "linux-release",
-      "displayName": "Linux SDL3/Vulkan bridge (automatic GCC LTO workers)",
-      "generator": "Unix Makefiles",
-      "binaryDir": "${sourceDir}/../../.netdot2d-cache/native/${presetName}",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "NETDOT2D_GCC_LTO_JOBS": "auto",
-        "NETDOT2D_EMBED_SDL": false
-      }
-    },
-    {
-      "name": "linux-release-lto4",
-      "displayName": "Linux bridge (up to four GCC LTO workers)",
-      "inherits": "linux-release",
-      "cacheVariables": { "NETDOT2D_GCC_LTO_JOBS": "4" }
-    },
-    {
-      "name": "linux-release-lto1",
-      "displayName": "Linux bridge (serial GCC LTO fallback)",
-      "inherits": "linux-release",
-      "cacheVariables": { "NETDOT2D_GCC_LTO_JOBS": "1" }
-    },
-    {
-      "name": "linux-release-embedded-sdl",
-      "displayName": "Linux bridge with SDL3 embedded (DynAPI disabled)",
-      "inherits": "linux-release",
-      "cacheVariables": { "NETDOT2D_EMBED_SDL": true }
-    },
-    {
-      "name": "native-toolchain",
+      "name": "release",
       "hidden": true,
       "binaryDir": "${sourceDir}/../../.netdot2d-cache/native/${presetName}",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "NETDOT2D_TOOLCHAIN_ONLY": true
-      }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
-      "name": "windows-msvc-toolchain",
-      "displayName": "Windows default MSVC toolchain check",
-      "inherits": "native-toolchain",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
-      "cacheVariables": { "NETDOT2D_EXPECTED_COMPILER": "MSVC" }
-    },
-    {
-      "name": "macos-appleclang-toolchain",
-      "displayName": "macOS default AppleClang toolchain check",
-      "inherits": "native-toolchain",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
-      "cacheVariables": { "NETDOT2D_EXPECTED_COMPILER": "AppleClang" }
+      "name": "linux-release",
+      "displayName": "Linux native bridge",
+      "inherits": "release",
+      "generator": "Unix Makefiles",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
     },
     {
       "name": "windows-msvc-release",
       "displayName": "Windows MSVC native bridge",
-      "inherits": "windows-msvc-toolchain",
-      "cacheVariables": { "NETDOT2D_TOOLCHAIN_ONLY": false }
+      "inherits": "release",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": { "NETDOT2D_EXPECTED_COMPILER": "MSVC" }
     },
     {
       "name": "macos-appleclang-release",
       "displayName": "macOS AppleClang native bridge",
-      "inherits": "macos-appleclang-toolchain",
-      "cacheVariables": { "NETDOT2D_TOOLCHAIN_ONLY": false }
+      "inherits": "release",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": { "NETDOT2D_EXPECTED_COMPILER": "AppleClang" }
     }
   ],
   "buildPresets": [
     { "name": "linux-release", "configurePreset": "linux-release" },
-    { "name": "linux-release-lto4", "configurePreset": "linux-release-lto4" },
-    { "name": "linux-release-lto1", "configurePreset": "linux-release-lto1" },
-    { "name": "linux-release-embedded-sdl", "configurePreset": "linux-release-embedded-sdl" },
-    {
-      "name": "windows-msvc-release",
-      "configurePreset": "windows-msvc-release",
-      "configuration": "Release",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
-    },
-    {
-      "name": "macos-appleclang-release",
-      "configurePreset": "macos-appleclang-release",
-      "configuration": "Release",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
-    }
+    { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release", "configuration": "Release" },
+    { "name": "macos-appleclang-release", "configurePreset": "macos-appleclang-release", "configuration": "Release" }
   ]
 }

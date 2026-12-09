@@ -18,7 +18,7 @@ check_compile_pack "$w/pack"
 check_build_bridge "$w"
 check_jit "$w" -p:NetDot2DProbeSources="$p/ScreenEffects" -p:NetDot2DNodeProfile=scene
 check_runtime_path "$w"
-SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/frame" --size=320x200,448x264,320x200
+SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/frame" --size 320x200,448x264,320x200
 check_pack_inspect "$w/pack/scene.ndb" "$w/scene-view.json"
 mkdir "$w/program-views"
 for file in "$w/pack/programs/"*.ndb; do

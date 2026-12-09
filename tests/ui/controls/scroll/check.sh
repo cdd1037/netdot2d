@@ -21,7 +21,7 @@ python3 "$here/tests/ui/controls/scroll/scroll_x11.py" "NetDot2D dual-target dem
     "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy res://scenes/ScrollMain.tscn > "$w/godot.trace"
 SDL_VIDEODRIVER=x11 python3 "$here/tests/ui/controls/scroll/scroll_x11.py" "NetDot2D SDL3 GPU" "$w/jit.log" dotnet "$dll" "$w/pack" > "$w/jit.trace"
 diff -u "$w/godot.trace" "$w/jit.trace"
-SDL_VIDEODRIVER=offscreen dotnet "$dll" "$w/pack" "$w/jit.ppm" --size=320x200 >"$w/capture.log"
+SDL_VIDEODRIVER=offscreen dotnet "$dll" capture "$w/pack" "$w/jit.ppm" --size 320x200 >"$w/capture.log"
 timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy \
     res://scenes/CameraVerify.tscn -- "$w/godot.png" res://scenes/ScrollMain.tscn >"$w/capture-godot.log" 2>&1
 python3 - "$w" <<'PY'

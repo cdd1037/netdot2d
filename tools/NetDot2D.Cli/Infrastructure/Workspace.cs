@@ -16,7 +16,6 @@ internal sealed partial class Workspace(string root, CancellationToken cancellat
 
     private string Repo(string relative) => Path.Combine(root, relative);
     private static string? Setting(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
-    private static string Required(string name) => Setting(name) ?? throw new UsageException($"Set {name} first.");
     private static string Dotnet => Setting("DOTNET_HOST_PATH") ?? "dotnet";
     private static string CMake => Setting("CMAKE") ?? "cmake";
 

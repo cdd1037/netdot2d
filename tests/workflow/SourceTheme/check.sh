@@ -14,14 +14,14 @@ printf '\n[gui]\ntheme/custom="res://ProjectTheme.tres"\n' >>"$project/project.g
 check_build_bridge "$w" text
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
 export_source() {
-    env -u GODOT -u NETDOT2D_GODOT_SRC "${cli[@]}" export-source "$project" res://Theme.tscn "$1" --bridge "$w/libnetdot2d.so"
+    env -u GODOT -u NETDOT2D_GODOT_SRC "${cli[@]}" export "$project" res://Theme.tscn -o "$1" --bridge "$w/libnetdot2d.so"
 }
 export_source "$w/pack"
 test ! -e "$project/.godot"
 check_compile_pack "$w/pack"
 check_jit "$w" -p:NetDot2DProbeSources="$project/Probe" -p:NetDot2DText=true
 check_runtime_path "$w"
-SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/frame.ppm" >"$w/run.log"
+SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/frame.ppm" >"$w/run.log"
 diff -u "$here/expected.txt" <(grep '^THEME ' "$w/run.log")
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/tests/lib" python3 - "$w/frame.ppm" <<'PY'
 import sys
@@ -48,7 +48,7 @@ export_source "$w/project-font"
 cp -r "$w/pack/programs" "$w/project-font/"
 test -s "$w/pack/fonts/OpenSans-OFL.txt"
 test ! -e "$w/project-font/fonts/OpenSans-OFL.txt"
-SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" "$w/project-font" "$w/font.ppm" >"$w/font.log"
+SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" capture "$w/project-font" "$w/font.ppm" >"$w/font.log"
 grep -Fxq 'THEME caption 24/8/1/res://ProjectFont.tres' "$w/font.log"
 cmp "$w/frame.ppm" "$w/font.ppm"
 

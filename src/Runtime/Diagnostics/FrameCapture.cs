@@ -3,8 +3,6 @@ using Godot;
 
 namespace NetDot2D.Runtime;
 
-internal enum CaptureProbe { Default, Ui, Text, Scenes }
-
 internal sealed unsafe partial class PlayerHost
 {
     public void RunCapture(string capture,string? audioCapture,CaptureProbe mode)

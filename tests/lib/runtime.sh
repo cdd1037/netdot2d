@@ -43,15 +43,15 @@ check_export() {
 
 # JSON is a test-only representation: keep diagnostic views outside the pack.
 check_pack_inspect() {
-    dotnet run --project "$check_root/tools/NetDot2D.Cli" -- pack inspect "$@"
+    dotnet run --project "$check_root/tools/NetDot2D.Cli" -- dev pack inspect "$@"
 }
 
 check_pack_encode() {
-    dotnet run --project "$check_root/tools/NetDot2D.Cli" -- pack encode "$@"
+    dotnet run --project "$check_root/tools/NetDot2D.Cli" -- dev pack encode "$@"
 }
 
 check_compile_pack() {
-    dotnet run --project "$check_root/tools/NetDot2D.Cli" -- shaders "$1"
+    dotnet run --project "$check_root/tools/NetDot2D.Cli" -- dev shaders "$1"
 }
 
 check_build_bridge() {
@@ -59,6 +59,9 @@ check_build_bridge() {
     shift
     if [[ -n "${NETDOT2D_TEST_BRIDGE_DIR:-}" ]]; then
         ln -s "$NETDOT2D_TEST_BRIDGE_DIR/libnetdot2d.so" "$dir/libnetdot2d.so"
+        if [[ -f "$NETDOT2D_TEST_BRIDGE_DIR/libSDL3.so.0" ]]; then
+            ln -s "$NETDOT2D_TEST_BRIDGE_DIR/libSDL3.so.0" "$dir/libSDL3.so.0"
+        fi
         return
     fi
     local features=("$@")
@@ -67,8 +70,10 @@ check_build_bridge() {
         local switch="NETDOT2D_${option^^}"
         if [[ "${!switch:-OFF}" == ON ]]; then features+=("$option"); fi
     done
+    local sdl=()
+    if [[ -n "${SDL_BUILD_AUDIO:-}" ]]; then sdl=(--sdl "$SDL_BUILD_AUDIO"); fi
     NETDOT2D_NATIVE_DEPS="${NETDOT2D_NATIVE_DEPS:-system}" dotnet run \
-        --project "$check_root/tools/NetDot2D.Cli" -- native bridge "$SDL_BUILD_AUDIO" "$dir" "${features[@]}"
+        --project "$check_root/tools/NetDot2D.Cli" -- dev native bridge "$dir" "${sdl[@]}" "${features[@]}"
 }
 
 check_jit() {
@@ -83,5 +88,5 @@ check_jit_dll() {
 }
 
 check_runtime_path() {
-    export LD_LIBRARY_PATH="$1:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LD_LIBRARY_PATH="$1${SDL_BUILD_AUDIO:+:$SDL_BUILD_AUDIO}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 }

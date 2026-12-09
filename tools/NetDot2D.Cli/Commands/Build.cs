@@ -5,6 +5,20 @@ namespace NetDot2D.Cli;
 internal sealed partial class Workspace
 {
     private enum Profile { Full, Silent, Core }
+    private sealed record BuildRequest
+    {
+        public Profile Profile { get; init; } = Profile.Full;
+        public string? Output { get; init; }
+        public bool Aot { get; init; }
+        public bool EngineOnly { get; init; }
+        public bool EmbedSdl { get; init; }
+        public string? Project { get; init; }
+        public string? Scene { get; init; }
+        public string? GameProject { get; init; }
+        public string? Pack { get; init; }
+        public string[] Extra { get; init; } = [];
+    }
+
     private static string ProfileScene(Profile profile) => profile switch
     {
         Profile.Full => "Mainline",
@@ -14,29 +28,26 @@ internal sealed partial class Workspace
 
     public async Task<int> BuildCommand(string[] args)
     {
-        int i = Array.FindIndex(args, a => a.StartsWith("--", StringComparison.Ordinal));
-        if (i < 0) i = args.Length;
-        if (i > 3) throw new UsageException("Usage: build [full|silent|core] [OUTPUT|-] [aot|jit] [--engine-only | --pack DIR | --project DIR --scene SCENE] [--game-project FILE] [-- EXTRA ...]");
-        var leading = args[..i];
-        string? project = null, entry = null, game = null, exported = null;
-        bool engineOnly = false;
-        while (i < args.Length && args[i] != "--")
+        string? project = null, entry = null, game = null, exported = null, output = null, profile = null;
+        bool engineOnly = false, aot = false, embedSdl = false;
+        var (options, extra) = CommandArgs.Split(args);
+        for (int i = 0; i < options.Length; i++)
         {
-            string option = args[i++];
-            if ((option is "--engine-only" or "--without-game") && !engineOnly) { engineOnly = true; continue; }
-            if (i == args.Length || args[i].StartsWith("--", StringComparison.Ordinal))
-                throw new UsageException($"Expected a value after {option}.");
-            string value = args[i++];
+            string option = options[i];
             switch (option)
             {
-                case "--project" when project is null: project = Path.GetFullPath(value); break;
-                case "--scene" when entry is null: entry = value; break;
-                case "--game-project" when game is null: game = Path.GetFullPath(value); break;
-                case "--pack" when exported is null: exported = Path.GetFullPath(value); break;
-                default: throw new UsageException($"Unknown or duplicate option: {option}");
+                case "--without-game" when !engineOnly: engineOnly = true; break;
+                case "--aot" when !aot: aot = true; break;
+                case "--embed-sdl" when !embedSdl: embedSdl = true; break;
+                case "-o" or "--output" when output is null: output = CommandArgs.Value(options, ref i); break;
+                case "--profile" when profile is null: profile = CommandArgs.Value(options, ref i); break;
+                case "--project" when project is null: project = Path.GetFullPath(CommandArgs.Value(options, ref i)); break;
+                case "--scene" when entry is null: entry = CommandArgs.Value(options, ref i); break;
+                case "--game-project" when game is null: game = Path.GetFullPath(CommandArgs.Value(options, ref i)); break;
+                case "--pack" when exported is null: exported = Path.GetFullPath(CommandArgs.Value(options, ref i)); break;
+                default: throw new UsageException($"Unknown or duplicate option: {option}. Use build --help.");
             }
         }
-        var extra = i < args.Length ? args[(i + 1)..] : [];
         if (engineOnly && (project is not null || entry is not null || game is not null || exported is not null || extra.Length != 0))
             throw new UsageException("--without-game cannot be combined with game inputs.");
         if (exported is not null && (project is not null || entry is not null || extra.Length != 0))
@@ -45,29 +56,34 @@ internal sealed partial class Workspace
         if (game is not null && !File.Exists(game)) throw new UsageException($"Game project not found: {game}");
         if (exported is not null && (!File.Exists(Path.Combine(exported,"Bindings.g.cs")) || !File.Exists(Path.Combine(exported,PackBinary.SceneFileName))))
             throw new UsageException("--pack needs the export directory with scene.ndb and Bindings.g.cs.");
-        await Build(leading.ElementAtOrDefault(0) ?? "full",leading.ElementAtOrDefault(1),leading.ElementAtOrDefault(2) ?? "aot",
-            project,entry,game,extra,exported,engineOnly);
+        await Build(new BuildRequest
+        {
+            Profile = profile switch
+            {
+                null or "full" => Profile.Full, "silent" => Profile.Silent, "core" => Profile.Core,
+                _ => throw new UsageException("The build profile must be full, silent or core.")
+            },
+            Output = output, Aot = aot, EngineOnly = engineOnly, EmbedSdl = embedSdl,
+            Project = project, Scene = entry, GameProject = game, Pack = exported, Extra = extra
+        });
         return 0;
     }
 
-    private async Task<string> Build(string name, string? output, string mode, string? project = null,
-        string? entry = null, string? game = null, string[]? extra = null, string? exported = null, bool engineOnly = false)
+    private async Task<string> Build(BuildRequest request)
     {
-        var profile = name switch
-        {
-            "full" => Profile.Full, "silent" => Profile.Silent, "core" => Profile.Core,
-            _ => throw new UsageException("The build profile must be full, silent or core.")
-        };
-        if (mode is not ("aot" or "jit")) throw new UsageException("The build mode must be aot or jit.");
+        var profile = request.Profile;
+        var name = profile.ToString().ToLowerInvariant();
+        bool aot = request.Aot;
         var target = GetNativeTarget();
-        bool aot = mode == "aot", defaultOutput = output is null or "" or "-";
-        var flavor = engineOnly ? $"engine/{name}" : name;
+        bool defaultOutput = request.Output is null;
+        var variant = request.EmbedSdl ? $"{name}-embedded-sdl" : name;
+        var flavor = request.EngineOnly ? $"engine/{variant}" : variant;
         var cache = Repo(OperatingSystem.IsLinux()
             ? $".netdot2d-cache/{flavor}"
             : $".netdot2d-cache/{target.Rid}/{flavor}");
         bool replaceCache = !aot && defaultOutput;
         var destination = defaultOutput ? (aot ? Repo($"dist/{flavor}") : Path.Combine(cache,"run"))
-            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(output!));
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.Output!));
         if (!replaceCache) RequireEmpty(destination);
         var parent = Path.GetDirectoryName(destination) ?? throw new UsageException("Choose an output below a filesystem root.");
         var external = aot ? Setting("NETDOT2D_BUILD_WORKSPACE") : null;
@@ -78,24 +94,28 @@ internal sealed partial class Workspace
         {
             if (external is not null) RequireEmpty(work);
             Directory.CreateDirectory(work);
-            var pack = engineOnly ? null : exported ?? Path.Combine(work,"pack");
+            var pack = request.EngineOnly ? null : request.Pack ?? Path.Combine(work,"pack");
             var stagedPack = Path.Combine(stage,"pack");
             bool audio = profile == Profile.Full, text = profile != Profile.Core;
             var flags = new HashSet<string>(StringComparer.Ordinal);
-            if (audio) flags.Add("audio");
+            if (audio)
+            {
+                flags.Add("audio");
+                if (Flag("mp3")) flags.Add("mp3");
+            }
             if (text) flags.Add("text");
-            foreach (var kind in new[]{"mp3","jpeg","webp","svg"}) if (Flag(kind)) flags.Add(kind);
-            await Bridge(target,Required(audio?"SDL_BUILD_AUDIO":"SDL_BUILD_SILENT"),stage,flags,
-                Setting("NETDOT2D_NATIVE_DEPS") ?? "static",Path.Combine(cache,"bridge"));
+            foreach (var kind in new[]{"jpeg","webp","svg"}) if (Flag(kind)) flags.Add(kind);
+            var sdl = request.EmbedSdl ? null : Setting(audio ? "SDL_BUILD_AUDIO" : "SDL_BUILD_SILENT");
+            await BuildBridge(new(target, Path.Combine(cache,"bridge"), stage, flags, sdl, request.EmbedSdl));
 
             bool copyPrograms = true;
-            if (pack is not null && exported is null)
+            if (pack is not null && request.Pack is null)
             {
                 if (!aot && Directory.Exists(pack)) Directory.Delete(pack,true);
                 // Let the exporter exit before moving the staged libraries, which Windows locks while loaded.
-                await Run(Dotnet,[typeof(Program).Assembly.Location,"export-source",
-                    project ?? Repo("samples"),entry ?? $"res://scenes/{ProfileScene(profile)}.tscn",pack,
-                    "--bridge",Path.Combine(stage,target.BridgeFile), ..extra ?? []]);
+                await Run(Dotnet,[typeof(Program).Assembly.Location,"export",
+                    request.Project ?? Repo("samples"),request.Scene ?? $"res://scenes/{ProfileScene(profile)}.tscn","-o",pack,
+                    "--bridge",Path.Combine(stage,target.BridgeFile),"--", ..request.Extra]);
                 Shaders(pack);
             }
             else if (pack is not null && (Directory.Exists(Path.Combine(pack,"shader-source")) || !Directory.Exists(Path.Combine(pack,"programs"))))
@@ -107,7 +127,7 @@ internal sealed partial class Workspace
             await Run(Dotnet,["publish",Repo("src/Runtime"),"-c","Release","-m:1","-p:UseSharedCompilation=false",
                 $"-p:NetDot2DText={text}",$"-p:NetDot2DAudio={audio}",
                 ..(pack is null?Array.Empty<string>():[$"-p:NetDot2DPack={pack}"]),
-                ..(game is null?Array.Empty<string>():[$"-p:NetDot2DGameProject={game}"]),
+                ..(request.GameProject is null?Array.Empty<string>():[$"-p:NetDot2DGameProject={request.GameProject}"]),
                 "-r",target.Rid,"--self-contained",aot?"true":"false",$"-p:PublishAot={aot}","-p:OptimizationPreference=Speed",
                 "--artifacts-path",Path.Combine(work,"artifacts"),"-o",publish]);
             if (!aot)
@@ -119,7 +139,7 @@ internal sealed partial class Workspace
             if (!replaceCache) RequireEmpty(destination);
             if (Directory.Exists(destination)) Directory.Delete(destination,replaceCache);
             Directory.Move(stage,destination);
-            Console.WriteLine($"Published {(engineOnly?"engine ":"")}{name} {mode}: {destination}");
+            Console.WriteLine($"Published {(request.EngineOnly?"engine ":"")}{variant} {(aot ? "aot" : "jit")}: {destination}");
             return destination;
         }
         finally

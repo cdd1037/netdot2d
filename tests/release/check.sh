@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")/../.." && pwd)"
 : "${GODOT:?Official Godot 4.8 RC2 .NET}"
 w="$(mktemp -d)"; echo "Evidence: $w"
 work="$w/authoring"
-NETDOT2D_BUILD_WORKSPACE="$work" dotnet run --project "$here/tools/NetDot2D.Cli" -- build full "$w/release" aot | tee "$w/build.log"
+NETDOT2D_BUILD_WORKSPACE="$work" dotnet run --project "$here/tools/NetDot2D.Cli" -- build --aot -o "$w/release" | tee "$w/build.log"
 source "$here/tests/lib/runtime.sh"
 check_stage "$w"
 project="$w/GodotDemo"
@@ -18,8 +18,8 @@ timeout 25 "$GODOT" --headless --path "$project" --audio-driver Dummy res://scen
 dotnet build "$here/src/Runtime" -c Release --artifacts-path "$w/jit" -m:1 -p:UseSharedCompilation=false \
  -p:NetDot2DPack="$work/pack" -p:NetDot2DAudio=true -p:NetDot2DText=true
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LD_LIBRARY_PATH="$w/release${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
- dotnet "$w/jit/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" "$w/release/pack" "$w/jit.ppm" --text "$w/jit.f32" | tee "$w/jit.log"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/release/netdot2d" "$w/release/pack" "$w/native.ppm" --text "$w/native.f32" | tee "$w/native.log"
+ dotnet "$w/jit/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" capture "$w/release/pack" "$w/jit.ppm" --probe text --audio "$w/jit.f32" | tee "$w/jit.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/release/netdot2d" capture "$w/release/pack" "$w/native.ppm" --probe text --audio "$w/native.f32" | tee "$w/native.log"
 for mode in jit native; do
     diff <(grep '^TEXT ' "$w/official-text.log") <(grep '^TEXT ' "$w/$mode.log")
 done

@@ -43,5 +43,5 @@ mkdir "$w/probe";cp "$p/OverlayProbe.cs" "$w/probe/"
 check_jit "$w" -p:NetDot2DProbeSources="$w/probe"
 check_runtime_path "$w"
 SDL_VIDEODRIVER=offscreen timeout 25 dotnet "$(check_jit_dll "$w")" \
-    "$w/pack" "$w/overlay.ppm" --scenes -- "$w" | tee "$w/netdot2d.log"
+    capture "$w/pack" "$w/overlay.ppm" --probe scenes -- "$w" | tee "$w/netdot2d.log"
 grep -q '^PASS converted MOD lookup, non-replacing and replacing order, corrupted blob rejection$' "$w/netdot2d.log"

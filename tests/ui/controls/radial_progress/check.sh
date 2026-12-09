@@ -23,7 +23,7 @@ dll="$(check_jit_dll "$w")"
 check_runtime_path "$w"
 timeout 25 "$GODOT" --path "$w/GodotDemo" --display-driver x11 --audio-driver Dummy res://scenes/CameraVerify.tscn \
     -- "$w/official.png" res://RadialProgressProbe.tscn >"$w/official.log" 2>&1
-SDL_VIDEODRIVER=offscreen timeout 25 dotnet "$dll" "$w/pack" "$w/jit.ppm" --size=320x200 >"$w/jit.log" 2>&1
+SDL_VIDEODRIVER=offscreen timeout 25 dotnet "$dll" capture "$w/pack" "$w/jit.ppm" --size 320x200 >"$w/jit.log" 2>&1
 python3 - "$w" <<'PY_CHECK'
 from pathlib import Path
 from PIL import Image

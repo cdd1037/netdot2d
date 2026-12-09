@@ -16,7 +16,7 @@ check_compile_pack "$w/pack"
 check_build_bridge "$w"
 check_jit "$w"
 SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-    dotnet "$w/build/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" "$w/pack" "$w/timer.ppm" --scenes >"$w/jit.log"
+    dotnet "$w/build/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" capture "$w/pack" "$w/timer.ppm" --probe scenes >"$w/jit.log"
 timeout 25 "$GODOT" --headless --fixed-fps 60 --path "$project" res://scenes/TimerMain.tscn >"$w/official.log" 2>&1
 diff -u <(grep '^TIMER ' "$w/official.log") <(grep '^TIMER ' "$w/jit.log")
 test "$(grep -c '^TIMER ' "$w/jit.log")" = 8
