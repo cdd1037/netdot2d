@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace Godot;
 
-internal static class SystemFontCatalog
+internal static partial class SystemFontCatalog
 {
     internal sealed record Face(string Path,int Index,int Weight,int Slant,int Width);
     private static readonly Lazy<Dictionary<string,List<Face>>> Faces=new(Discover);
@@ -20,6 +20,11 @@ internal static class SystemFontCatalog
     private static Dictionary<string,List<Face>> Discover()
     {
         var result=new Dictionary<string,List<Face>>(StringComparer.OrdinalIgnoreCase);
+        if(OperatingSystem.IsWindows())
+        {
+            DiscoverWindows(result);
+            return result;
+        }
         if(!OperatingSystem.IsLinux())return result;
         try
         {
