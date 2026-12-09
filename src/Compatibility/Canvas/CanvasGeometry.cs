@@ -10,12 +10,17 @@ public partial class CanvasItem
         if(!float.IsFinite(width))throw new ArgumentOutOfRangeException(nameof(width));
         if(width==0)return;
         var path=Clean(points).ToList();
+        if(width<0)
+        {
+            if(path.Count>=2)RecordThinStroke(path.Select(point=>new SolidVertex(point)).ToArray(),color);
+            return;
+        }
         bool closed=path.Count>2&&path[^1].DistanceSquaredTo(path[0])<=1e-8f;
         if(closed)path.RemoveAt(path.Count-1);
         if(path.Count<2)return;
         if(path.Count<3)closed=false;
         var verts=new List<SolidVertex>();
-        float core=width<0?1:width;
+        float core=width;
         const float feather=1.25f;
         antialiased &= width>0;
         if(antialiased)
@@ -131,6 +136,11 @@ public partial class CanvasItem
     private void RequireDraw()
     {
         if(!_drawing)throw new InvalidOperationException("geometry is only available during the canvas draw callbacks");
+    }
+    private void RecordThinStroke(SolidVertex[] vertices,Color color)
+    {
+        if(color.A>0)(_rectangles??=[]).Add(new(default,color,true,0,LocalTransform:_drawTransform,
+            Geometry:vertices,ThinStroke:true));
     }
     private void RecordSolid(List<SolidVertex> verts,Color color)
     {

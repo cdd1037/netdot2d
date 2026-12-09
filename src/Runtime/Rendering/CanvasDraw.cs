@@ -106,9 +106,27 @@ internal sealed unsafe partial class PlayerHost
             if(cmd.Geometry is {} geometry)
             {
                 var material=item.ResolveMaterial();
-                if(material is ShaderMaterial {Shader:not null})throw new NotSupportedException("external shader on solid mesh");
-                FlushCanvasQuads();
-                Gpu.s2_draw_solid(_gpu,_assets.Program("solid",Blend(material),_canvasFormat).Handle,solids,solidOffset,geometry.Length,affine,paint);
+                if(material is ShaderMaterial {Shader:not null})
+                {
+                    if(!cmd.ThinStroke)throw new NotSupportedException("external shader on solid mesh");
+                    // Custom quad shaders retain the existing one-unit strip path.
+                    for(int j=1;j<geometry.Length;j++)
+                    {
+                        var origin=geometry[j-1].Point;var delta=geometry[j].Point-origin;
+                        float length=delta.Length();
+                        if(length<=0)continue;
+                        var direction=delta/length;
+                        WriteAffine(current*new Transform2D(direction,new(-direction.Y,direction.X),origin),affine);
+                        Draw(0,-.5f,length,1);
+                    }
+                    WriteAffine(current,affine);
+                }
+                else
+                {
+                    FlushCanvasQuads();
+                    var handle=_assets.Program("solid",Blend(material),_canvasFormat,lineStrip:cmd.ThinStroke).Handle;
+                    Gpu.s2_draw_solid(_gpu,handle,solids,solidOffset,geometry.Length,affine,paint);
+                }
                 solidOffset+=geometry.Length;
                 continue;
             }

@@ -29,10 +29,11 @@ env -u GODOT -u NETDOT2D_GODOT_SRC dotnet run --project "$root/tools/NetDot2D.Cl
     "$p" res://Entry.tscn "$w/pack" --bridge "$bridge" --texture res://tile.png
 test ! -e "$p/.godot"
 NETDOT2D_SHADERC="$w/no-compiler" check_compile_pack "$w/pack"
-check_jit "$w" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DNodeProfile=scene
+check_jit "$w" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DNodeProfile=scene -p:NetDot2DText=true
 export LD_LIBRARY_PATH="$(dirname "$bridge")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" "$w/pack" "$w/frame.ppm" >"$w/run.log"
 grep -Fxq 'ENTRY True/3.5/7 Choose folder/OpenDir/Filesystem/True/*.png; PNG' "$w/run.log"
+grep -Fxq 'ENTRY dynamic label and bold advance' "$w/run.log"
 grep -Fxq 'ENTRY offset 12/8' "$w/run.log"
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/tests/lib" python3 - "$w/frame.ppm" <<'PY'
 from pathlib import Path

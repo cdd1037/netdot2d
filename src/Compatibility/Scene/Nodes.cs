@@ -390,6 +390,7 @@ internal static class SceneLifecycle
         if(node.Tree!=tree)return;
         tree.NotifyNodeAdded(node);
         foreach(var n in node.Children)if(n.Parent==node)Enter(n,tree);
+        if(node is Window {ManagedEmbedded:true,Visible:true} embedded)tree.RaiseEmbedded(embedded);
     }
     private static void Ready(Node node,SceneTree tree)
     {

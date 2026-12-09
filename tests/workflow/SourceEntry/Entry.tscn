@@ -31,3 +31,9 @@ file_mode = 2
 access = 2
 use_native_dialog = true
 filters = PackedStringArray("*.png; PNG")
+[node name="Dynamic" type="Label" parent="."]
+offset_right = 96.0
+offset_bottom = 72.0
+horizontal_alignment = 1
+vertical_alignment = 2
+autowrap_mode = 3

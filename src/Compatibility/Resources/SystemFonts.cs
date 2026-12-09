@@ -76,6 +76,17 @@ public sealed class SystemFont():Font("")
     private bool _disableEmbeddedBitmaps;
     public bool DisableEmbeddedBitmaps
     {get=>_disableEmbeddedBitmaps;set{if(_disableEmbeddedBitmaps!=value){_disableEmbeddedBitmaps=value;Revision++;}}}
+    private TextServer.SubpixelPositioning _subpixel=TextServer.SubpixelPositioning.Auto;
+    public TextServer.SubpixelPositioning SubpixelPositioning
+    {
+        get=>_subpixel;
+        set
+        {
+            if(value is < TextServer.SubpixelPositioning.Disabled or > TextServer.SubpixelPositioning.OneQuarter)
+                throw new ArgumentOutOfRangeException(nameof(value));
+            if(value!=_subpixel){_subpixel=value;Revision++;Theme.Invalidate();}
+        }
+    }
     internal int Revision {get;private set;}
     internal static Func<SystemFont,Font?>? ResolveBackend {get;set;}
     public string[] FontNames {get=>_names.ToArray();set{_names=value?.ToArray()??[];Revision++;}}

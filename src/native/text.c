@@ -19,7 +19,7 @@ typedef struct TextFont {
     FT_StreamRec stream;
     Sint64 file_position;
     int point;
-    int load_flags;
+    int load_flags,subpixel;
     struct TextFont **faces;
     int count;
 } TextFont;
@@ -75,10 +75,19 @@ TextFont *s2_font_open_file(const char *path,int point,int index,int limit,int *
 fail:
     s2_font_close(f);return NULL;
 }
-void s2_font_disable_bitmaps(TextFont *f){
+void s2_font_system_profile(TextFont *f,int disable_bitmaps,int subpixel){
     if(!f||!f->face)return;
-    f->load_flags=FT_LOAD_NO_BITMAP;
-    hb_ft_font_set_load_flags(f->font,f->load_flags);
+    f->load_flags=disable_bitmaps?FT_LOAD_NO_BITMAP:FT_LOAD_DEFAULT;
+    f->subpixel=subpixel;
+    // Match the unhinted HarfBuzz metrics for subpixel positioning. Glyph bitmaps
+    // still use the face's normal raster hinting.
+    hb_ft_font_set_load_flags(f->font,f->load_flags|(subpixel?FT_LOAD_NO_HINTING:0));
+}
+void s2_font_disable_bitmaps(TextFont *f){s2_font_system_profile(f,1,0);}
+static int subpixel_grid(const TextFont *f){
+    if(f->subpixel==3||(f->subpixel==1&&f->point<=16))return 16;
+    if(f->subpixel==2||(f->subpixel==1&&f->point<=20))return 32;
+    return 0;
 }
 /* A chain borrows immutable face identities; the caller owns their lifetimes. */
 TextFont *s2_font_chain(TextFont *const *faces,int count){
@@ -125,13 +134,15 @@ static void shape(TextFont *f,const char *utf8,int n){
     hb_shape(f->font,f->buffer,NULL,0);
 }
 /* Trim at HarfBuzz cluster boundaries, never through half a ligature or combining sequence. */
-static unsigned fit(TextFont *f,int limit,int *width){
+static int bold_advance(int strength){return (strength+(strength<0?-2:2))/4;}
+static unsigned fit(TextFont *f,int limit,int *width,int embolden){
     unsigned len; const hb_glyph_info_t *g=hb_buffer_get_glyph_infos(f->buffer,&len);
     const hb_glyph_position_t *p=hb_buffer_get_glyph_positions(f->buffer,NULL);
     unsigned i=0;*width=0;
+    int extra=bold_advance(embolden);
     while(i<len){
-        unsigned end=i+1;int advance=p[i].x_advance;
-        while(end<len&&g[end].cluster==g[i].cluster)advance+=p[end++].x_advance;
+        unsigned end=i+1;int advance=p[i].x_advance+extra;
+        while(end<len&&g[end].cluster==g[i].cluster)advance+=p[end++].x_advance+extra;
         if(limit>=0&&*width+advance>limit)break;
         *width+=advance;i=end;
     }
@@ -162,13 +173,23 @@ static int paint_shaped(TextFont *f,unsigned len,int start,int base,
         if(FT_Stroker_New(f->lib,&stroker))return -1;
         FT_Stroker_Set(stroker,radius,FT_STROKER_LINECAP_BUTT,FT_STROKER_LINEJOIN_ROUND,0);
     }
-    int cx=start,cy=base*64,missing=0;
+    int cx=start,cy=base*64,missing=0,extra=bold_advance(embolden);
+    int grid=subpixel_grid(f);
     for(unsigned i=0;i<len;i++){
         if(g[i].codepoint==0)missing++;
         if(!FT_Load_Glyph(f->face,g[i].codepoint,f->load_flags|((radius||embolden)?FT_LOAD_NO_BITMAP:0))){
             FT_GlyphSlot glyph=f->face->glyph;
             int x=round26(cx+p[i].x_offset),y=round26(cy-p[i].y_offset);
-            if(embolden&&glyph->format==FT_GLYPH_FORMAT_OUTLINE)FT_Outline_Embolden(&glyph->outline,embolden);
+            if(glyph->format==FT_GLYPH_FORMAT_OUTLINE){
+                if(grid){
+                    // Quantize the accumulated pen to quarters/halves, not each advance to a pixel.
+                    int pen=cx+p[i].x_offset+grid/2;
+                    int fraction=(pen%64+64)%64;
+                    x=(pen-fraction)/64;
+                    FT_Outline_Translate(&glyph->outline,(fraction/grid)*grid,0);
+                }
+                if(embolden)FT_Outline_Embolden(&glyph->outline,embolden);
+            }
             if(stroker){
                 FT_Glyph stroked;
                 if(!FT_Get_Glyph(glyph,&stroked)){
@@ -181,7 +202,7 @@ static int paint_shaped(TextFont *f,unsigned len,int start,int base,
             }else if(!FT_Render_Glyph(glyph,FT_RENDER_MODE_NORMAL))
                 merge(&glyph->bitmap,x+glyph->bitmap_left,y-glyph->bitmap_top,width,height,rgba);
         }
-        cx+=p[i].x_advance;cy-=p[i].y_advance;
+        cx+=p[i].x_advance+extra;cy-=p[i].y_advance;
     }
     if(stroker)FT_Stroker_Done(stroker);
     return missing;
@@ -214,7 +235,7 @@ static int layout(TextFont *f,const char *utf8,int n,int limit,int* advance,
     *advance=0;
     if(!f->count){
         shape(f,utf8,n);
-        unsigned len=fit(f,limit,advance);
+        unsigned len=fit(f,limit,advance,embolden);
         return rgba?paint_shaped(f,len,start*64,base,width,height,rgba,radius,embolden):0;
     }
     hb_buffer_clear_contents(f->buffer);
@@ -238,7 +259,7 @@ static int layout(TextFont *f,const char *utf8,int n,int limit,int* advance,
         int begin=(int)input[at].cluster, stop=end<count?(int)input[end].cluster:n;
         shape(face,utf8+begin,stop-begin);
         int used;
-        unsigned len=fit(face,limit<0?-1:limit-*advance,&used);
+        unsigned len=fit(face,limit<0?-1:limit-*advance,&used,embolden);
         if(rgba){
             int mark=paint_shaped(face,len,start*64+*advance,base,width,height,rgba,radius,embolden);
             if(mark<0)return -1;
@@ -250,9 +271,12 @@ static int layout(TextFont *f,const char *utf8,int n,int limit,int* advance,
     }
     return missing;
 }
-int s2_font_measure_fit(TextFont *f,const char *utf8,int n,int limit){
+int s2_font_measure_fit_bold(TextFont *f,const char *utf8,int n,int limit,int strength){
     int advance;
-    return layout(f,utf8,n,limit,&advance,0,0,0,0,NULL,0,0)<0?0:advance;
+    return layout(f,utf8,n,limit,&advance,0,0,0,0,NULL,0,strength)<0?0:advance;
+}
+int s2_font_measure_fit(TextFont *f,const char *utf8,int n,int limit){
+    return s2_font_measure_fit_bold(f,utf8,n,limit,0);
 }
 int s2_font_measure(TextFont *f,const char *utf8,int n){
     if(f->count)return s2_font_measure_fit(f,utf8,n,-1);

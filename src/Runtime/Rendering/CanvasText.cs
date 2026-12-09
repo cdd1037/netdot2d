@@ -7,6 +7,7 @@ namespace NetDot2D.Runtime;
 
 internal static unsafe partial class FontNative
 {
+    [LibraryImport(Lib)] internal static partial int s2_font_measure_fit_bold(nint face,byte* text,int length,int limit,int strength);
     [LibraryImport(Lib)] internal static partial int s2_font_measure_fit(nint font,byte* text,int bytes,int limit);
     [LibraryImport(Lib)] internal static partial int s2_font_canvas_paint(nint font,byte* text,int bytes,int x,int y,
         int w,int h,byte* rgba,int limit,int radius,int embolden);
@@ -18,7 +19,7 @@ internal sealed unsafe partial class TextHost
     private readonly Dictionary<RunKey,LinkedListNode<Run>> _runs=[];
     private readonly LinkedList<Run> _recent=[];
     private int _runBytes;
-    private readonly record struct RunKey(nint Font,string Text,int Size,int Raster,int Outline,int Embolden,float Width);
+    private readonly record struct RunKey(nint Font,string Text,int Size,int Raster,int Outline,int Embolden,int LogicalStrength,float Width);
     private sealed record Run(RunKey Key,nint Handle,Rect2 Box,float Advance,int Bytes);
 
     private FontFile CreateFace(string path,nint font,Func<int,(float Ascent,float Descent)> metrics)
@@ -32,18 +33,20 @@ internal sealed unsafe partial class TextHost
         _nativeFaces.Add(face,font);return face;
     }
     private static int Limit(float width)=>width<0?-1:(int)MathF.Floor(width*64);
-    private static int MeasureFit(nint font,byte[] text,int limit)
+    private static int MeasureFit(nint font,byte[] text,int limit,int strength=0)
     {
-        fixed(byte* p=text)return FontNative.s2_font_measure_fit(font,p,text.Length,limit);
+        fixed(byte* p=text)return strength==0?FontNative.s2_font_measure_fit(font,p,text.Length,limit):
+            FontNative.s2_font_measure_fit_bold(font,p,text.Length,limit,strength);
     }
-    private nint GetNativeFace(Font face)
+    private nint NativeFaceOrZero(Font face)
     {
         while(face is FontVariation wrapper)face=wrapper.BaseFont;
-        if(face is SystemFont system)face=ResolveSystem(system)??_projectFace??throw new InvalidDataException("no available font");
-        if(face is not FontFile f||!_nativeFaces.TryGetValue(f,out var native))
-            throw new InvalidDataException("text requires a font in this pack");
-        return native;
+        if(face is SystemFont system)return (ResolveSystem(system)??_projectFace) is {} resolved?
+            _nativeFaces.GetValueOrDefault(resolved):0;
+        return face is FontFile file?_nativeFaces.GetValueOrDefault(file):0;
     }
+    private nint GetNativeFace(Font face)=>NativeFaceOrZero(face) is var native&&native!=0?native:
+        throw new InvalidDataException("text requires a font in this pack");
     public (nint Handle,Rect2 Rect) GetRun(CanvasItem.CanvasText text,Transform2D transform)
     {
         nint native=GetNativeFace(text.Font);
@@ -52,10 +55,8 @@ internal sealed unsafe partial class TextHost
         float density=MathF.Sqrt(MathF.Max(x2,y2));
         if(!float.IsFinite(density)||density<=0)return default;
         int raster=(int)Math.Clamp(MathF.Round(text.Size*density),1,512);
-        float bold=0;
-        for(var face=text.Font;face is FontVariation variation;face=variation.BaseFont)bold+=variation.VariationEmbolden;
-        int embolden=(int)MathF.Round(Math.Clamp(bold,-8,8)*raster*4);
-        var key=new RunKey(native,text.Line,text.Size,raster,text.Outline,embolden,text.Width<0?-1:text.Width);
+        int embolden=FontStrength(text.Font,raster);
+        var key=new RunKey(native,text.Line,text.Size,raster,text.Outline,embolden,FontStrength(text.Font,text.Size),text.Width<0?-1:text.Width);
         if(!_runs.TryGetValue(key,out var cached))
         {
             var run=BakeRun(key);
@@ -68,17 +69,34 @@ internal sealed unsafe partial class TextHost
         var value=cached.Value;
         float spare=text.Width<0?0:MathF.Max(0,text.Width-value.Advance);
         float offset=text.Alignment==HorizontalAlignment.Right?spare:text.Alignment==HorizontalAlignment.Center?MathF.Floor(spare/2):0;
-        return (value.Handle,new(value.Box.Position+text.Baseline+new Vector2(offset,0),value.Box.Size));
+        var baseline=text.Baseline+new Vector2(offset,0);
+        // At ordinary pixel density Godot floors bitmap glyph origins before submitting their quads.
+        // Leaving a half-pixel on a run quad lets raster interpolation pick a different row.
+        if(MathF.Abs(density-1)<1e-4f)baseline=baseline.Floor();
+        return (value.Handle,new(value.Box.Position+baseline,value.Box.Size));
+    }
+    private float MeasureVariation(FontVariation font,string text,int size,float width)
+    {
+        var face=NativeFaceOrZero(font);
+        if(face==0)return font.BaseFont.GetStringSize(text,width:width,fontSize:size).X;
+        Size(face,size);
+        return MeasureFit(face,Encoding.UTF8.GetBytes(text),Limit(width),FontStrength(font,size))/64f;
+    }
+    private static int FontStrength(Font font,int size)
+    {
+        float bold=0;
+        for(var face=font;face is FontVariation variation;face=variation.BaseFont)bold+=variation.VariationEmbolden;
+        return (int)(Math.Clamp(bold,-8,8)*size*4);
     }
     private Run BakeRun(RunKey key)
     {
         float scale=key.Raster/(float)key.Size;
         byte[] bytes=Encoding.UTF8.GetBytes(key.Text);
         Size(key.Font,key.Size);
-        float advance=MathF.Ceiling(MeasureFit(key.Font,bytes,Limit(key.Width))/64f);
+        float advance=MathF.Ceiling(MeasureFit(key.Font,bytes,Limit(key.Width),key.LogicalStrength)/64f);
         Size(key.Font,key.Raster);
         int limit=Limit(key.Width<0?-1:key.Width*scale);
-        int span=(MeasureFit(key.Font,bytes,limit)+63)/64;
+        int span=(MeasureFit(key.Font,bytes,limit,key.Embolden)+63)/64;
         if(span<=0)return new(key,0,default,advance,0);
         // Godot's outline units are quarters of a logical pixel.
         int radius=key.Outline==0?0:Math.Max(1,(int)MathF.Round(key.Outline*16*scale));

@@ -50,7 +50,8 @@ public static class Colors
     public static Color Green=>new(0,1,0);
     public static Color Blue=>new(0,0,1);
     public static Color LightGray=>new("d3d3d3");
-    public static Color Gray=>new("808080");
+    public static Color Gray=>new("bebebe");
+    public static Color WebGray=>new("808080");
     public static Color DimGray=>new("696969");
     public static Color DarkGray=>new("a9a9a9");
     public static Color Silver=>new("c0c0c0");

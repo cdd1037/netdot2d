@@ -4,6 +4,8 @@ internal static partial class UnitChecks
 {
     private static void ConfigurationAndPixels()
     {
+        Check(Colors.Gray==Color.Color8(190,190,190)&&Colors.WebGray==Color.Color8(128,128,128),
+            "Godot Gray and WebGray are distinct named colors");
         var folder=Directory.CreateTempSubdirectory("netdot-config-");
         try
         {

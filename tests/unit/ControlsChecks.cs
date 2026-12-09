@@ -182,6 +182,17 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS source dialog focus, theme copying, layout and option IDs");
     }
 
+    private static void SystemFontSubpixelMode()
+    {
+        var font=new SystemFont();
+        Check(font.SubpixelPositioning==TextServer.SubpixelPositioning.Auto,"system font uses automatic subpixel positioning");
+        font.SubpixelPositioning=TextServer.SubpixelPositioning.OneHalf;
+        Check(font.SubpixelPositioning==TextServer.SubpixelPositioning.OneHalf,"system font supports half-pixel positioning");
+        font.SubpixelPositioning=TextServer.SubpixelPositioning.Disabled;
+        Check(font.SubpixelPositioning==TextServer.SubpixelPositioning.Disabled,"system font can disable subpixel positioning");
+        Console.WriteLine("PASS system font subpixel mode defaults and overrides");
+    }
+
     private static void ThemedScrollbars()
     {
         using var tree=new SceneTree(_=>null){ViewportSize=new(240,200)};

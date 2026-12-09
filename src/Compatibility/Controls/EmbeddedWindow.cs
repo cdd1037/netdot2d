@@ -106,7 +106,6 @@ public partial class Window
             _close.Pressed+=RequestClose;
             _closeIcon.Pressed+=RequestClose;
         }
-        if(Visible)tree.RaiseEmbedded(this);
     }
     internal void RemoveEmbedded()
     {

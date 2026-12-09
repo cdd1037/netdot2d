@@ -135,22 +135,43 @@ public sealed class SceneTree : GodotObject,IDisposable
         if(enabled)_nativeModals.Add(window);
     }
     internal Window? FocusedEmbeddedWindow {get;private set;}
+    private Window? _notifiedEmbeddedFocus;
+    private bool _notifyingEmbeddedFocus;
     internal void FocusEmbedded(Window? window)
     {
         if(FocusedEmbeddedWindow==window)return;
         FocusedEmbeddedWindow=window;
         Control.InvalidateLayout();Changed();
+        if(_notifyingEmbeddedFocus)return;
+        _notifyingEmbeddedFocus=true;
+        try
+        {
+            // Signal handlers can hide or raise windows; always continue from the latest target.
+            while(_notifiedEmbeddedFocus!=FocusedEmbeddedWindow)
+            {
+                var previous=_notifiedEmbeddedFocus;
+                _notifiedEmbeddedFocus=null;
+                previous?.NotifyFocus(false);
+                var target=FocusedEmbeddedWindow;
+                _notifiedEmbeddedFocus=target;
+                target?.NotifyFocus(true);
+            }
+        }
+        finally{_notifyingEmbeddedFocus=false;}
     }
     internal void RaiseEmbedded(Window window)
     {
+        if(!window.Visible||window.GetTree()!=this)return;
+        if(_embeddedWindows.Count==0||_embeddedWindows[^1]!=window)
+        {
+            _embeddedWindows.Remove(window);_embeddedWindows.Add(window);Changed();
+        }
         if(!window.Unfocusable)FocusEmbedded(window);
-        if(_embeddedWindows.Count>0&&_embeddedWindows[^1]==window)return;
-        _embeddedWindows.Remove(window);_embeddedWindows.Add(window);Changed();
     }
     internal void RemoveEmbedded(Window window)
     {
         if(!_embeddedWindows.Remove(window))return;
-        if(FocusedEmbeddedWindow==window)FocusEmbedded(_embeddedWindows.LastOrDefault(w=>!w.Unfocusable));
+        if(FocusedEmbeddedWindow==window)FocusEmbedded(_embeddedWindows.LastOrDefault(w=>w.Visible&&!w.Unfocusable));
         Changed();
     }
     internal Window? EmbeddedAt(Vector2 point)=>_embeddedWindows.LastOrDefault(window=>

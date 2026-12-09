@@ -7,7 +7,7 @@ namespace NetDot2D.Runtime;
 internal sealed unsafe partial class TextHost
 {
     private readonly Dictionary<Label,StyledLayout> _styled=[];
-    private sealed record StyledLayout(string Text,Font Font,nint Face,int Size,int Width,TextServer.AutowrapMode Wrap,
+    private sealed record StyledLayout(string Text,Font Font,nint Face,int Size,int Strength,int Width,TextServer.AutowrapMode Wrap,
         List<string> Lines,int[] Widths)
     {
         public (float Width,int Count,TextServer.OverrunBehavior Mode)? DrawKey;
@@ -79,13 +79,16 @@ internal sealed unsafe partial class TextHost
             throw new InvalidDataException("styled Label exceeds the text profile");
         if(label.AutowrapMode==TextServer.AutowrapMode.Off)width=0;
         nint face=GetNativeFace(font);
+        int strength=FontStrength(font,size);
         if(_styled.TryGetValue(label,out var cached)&&cached.Font==font&&cached.Face==face&&cached.Text==label.Text&&
-            cached.Size==size&&cached.Width==width&&cached.Wrap==label.AutowrapMode)return cached;
+            cached.Size==size&&cached.Strength==strength&&cached.Width==width&&cached.Wrap==label.AutowrapMode)return cached;
         Size(face,size);
-        var lines=Wrap(label.Text,width,(int)label.AutowrapMode,face);
-        var widths=lines.Select(line=>(Measure(face,line)+63)/64).ToArray();
-        return _styled[label]=new(label.Text,font,face,size,width,label.AutowrapMode,lines,widths);
+        var lines=Wrap(label.Text,width,(int)label.AutowrapMode,face,strength);
+        var widths=lines.Select(line=>LabelWidth(face,line,strength)).ToArray();
+        return _styled[label]=new(label.Text,font,face,size,strength,width,label.AutowrapMode,lines,widths);
     }
+    private static int LabelWidth(nint face,string text,int strength)=>
+        (Measure(face,text,strength)+(strength==0?63:32))/64;
     public void DrawStyled(Label label,Transform2D transform,Action<Rect2,Color,nint> draw)
     {
         var s=Look(label);
@@ -102,8 +105,8 @@ internal sealed unsafe partial class TextHost
             if(layout.DrawKey!=key)
             {
                 nint face=GetNativeFace(layout.Font);Size(face,layout.Size);
-                layout.DrawLines=DisplayLines(label,layout.Lines,count,face);
-                layout.DrawWidths=layout.DrawLines.Select(line=>(Measure(face,line)+63)/64).ToArray();
+                layout.DrawLines=DisplayLines(label,layout.Lines,count,face,layout.Strength);
+                layout.DrawWidths=layout.DrawLines.Select(line=>LabelWidth(face,line,layout.Strength)).ToArray();
                 layout.DrawKey=key;
             }
             lines=layout.DrawLines!;widths=layout.DrawWidths!;
@@ -151,7 +154,7 @@ internal sealed unsafe partial class TextHost
         }
         return count;
     }
-    private static List<string> DisplayLines(Label label,List<string> lines,int count,nint face)
+    private static List<string> DisplayLines(Label label,List<string> lines,int count,nint face,int strength=0)
     {
         bool wrapped=label.AutowrapMode!=TextServer.AutowrapMode.Off;
         int width=(int)MathF.Ceiling(label.Size.X)*64;
@@ -159,13 +162,13 @@ internal sealed unsafe partial class TextHost
         for(int i=0;i<count;i++)
         {
             bool hiddenBelow=wrapped&&i==count-1&&count<lines.Count;
-            result.Add(!wrapped||hiddenBelow?FitLine(lines[i],width,label.TextOverrunBehavior,hiddenBelow,face):lines[i]);
+            result.Add(!wrapped||hiddenBelow?FitLine(lines[i],width,label.TextOverrunBehavior,hiddenBelow,face,strength):lines[i]);
         }
         return result;
     }
-    private static string FitLine(string text,int width,TextServer.OverrunBehavior behavior,bool hiddenBelow,nint face)
+    private static string FitLine(string text,int width,TextServer.OverrunBehavior behavior,bool hiddenBelow,nint face,int strength)
     {
-        if(!hiddenBelow&&Measure(face,text)<=width||text.Length==0)return text;
+        if(!hiddenBelow&&Measure(face,text,strength)<=width||text.Length==0)return text;
         if(width<=0)return "";
         bool suffixWanted=behavior>=TextServer.OverrunBehavior.TrimEllipsis;
         bool always=hiddenBelow||behavior>=TextServer.OverrunBehavior.TrimEllipsisForce;
@@ -178,11 +181,11 @@ internal sealed unsafe partial class TextHost
             {
                 int mid=(low+high+1)/2;
                 string head=text[..(mid==starts.Length?text.Length:starts[mid])];
-                if(Measure(face,head+suffix)<=width)low=mid;else high=mid-1;
+                if(Measure(face,head+suffix,strength)<=width)low=mid;else high=mid-1;
             }
             return low;
         }
-        string suffix=suffixWanted&&Measure(face,"…")<=width?"…":"";
+        string suffix=suffixWanted&&Measure(face,"…",strength)<=width?"…":"";
         int count=Fit(suffix);
         if(suffix.Length>0&&!always&&count<6){suffix="";count=Fit(suffix);}
         var prefix=text[..(count==starts.Length?text.Length:starts[count])];

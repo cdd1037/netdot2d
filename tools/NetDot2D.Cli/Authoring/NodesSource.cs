@@ -125,7 +125,9 @@ internal sealed partial class SourceExporter
                 int overrun = kind=="Label"?I("text_overrun_behavior"):0;
                 int lines = kind=="Label"?I("max_lines_visible",-1):-1;
                 LabelRecord? caption = null;
-                if (text.Length != 0 || font is not null)
+                // Labels populated by scripts still need the authored text layout.
+                bool hasLabelLayout = kind=="Label"&&(alignment!=0||vertical!=0||wrap!=0||clipText||overrun!=0||lines!=-1);
+                if (text.Length != 0 || font is not null || hasLabelLayout)
                 {
                     caption = new(text,font?.Asset ?? _font?.Asset ?? DefaultFont(),size is { Number: >0 } ? size.Number : 16,
                         spacing?.Number ?? 3,wrap,alignment,vertical,fontColor,font?.Path ?? _font?.ResourcePath,

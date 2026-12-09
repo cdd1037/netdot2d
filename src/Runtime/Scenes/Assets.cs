@@ -22,7 +22,7 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
     private readonly Dictionary<nint,(int? Blend,int Format)> _defaultQuadPrograms=[];
     public bool TryGetQuadVariant(nint value,out (int? Blend,int Format) variant)=>_defaultQuadPrograms.TryGetValue(value,out variant);
     public bool HasNinePatch {get;}=File.Exists(Path.Combine(directory,"programs","nine_patch"+PackBinary.ShaderSuffix));
-    private readonly Dictionary<(string Key,int? Blend,int Format),(nint Handle,ShaderDescriptor Desc)> _programs=[];
+    private readonly Dictionary<(string Key,int? Blend,int Format,bool LineStrip),(nint Handle,ShaderDescriptor Desc)> _programs=[];
     public Texture2D? Load(string? key)
     {
         if(key is null)return null;
@@ -80,10 +80,10 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
     }
     public nint Get(Texture2D t)=>t is ImageTexture image?GetGenerated(image):_textures[t.Asset].Handle;
 
-    public (nint Handle,ShaderDescriptor Desc) Program(string key,int? blend=null,int format=0)
+    public (nint Handle,ShaderDescriptor Desc) Program(string key,int? blend=null,int format=0,bool lineStrip=false)
     {
         if(key is not ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
-        if(_programs.TryGetValue((key,blend,format),out var p))return p;
+        if(_programs.TryGetValue((key,blend,format,lineStrip),out var p))return p;
         string file=Path.Combine(directory,"programs",key);
         using var descriptor=File.OpenRead(file+PackBinary.ShaderSuffix);
         var desc=PackBinary.ReadShader(descriptor);
@@ -94,11 +94,11 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         var vertex=ReadSpirv(file+".vert.spv");var fragment=ReadSpirv(file+".frag.spv");
         fixed(byte* v=vertex,f=fragment)
         {
-            int instanced=key switch {"tiles"=>1,"solid"=>2,"quad_batch"=>3,_=>0};
+            int instanced=key switch {"tiles"=>1,"solid"=>lineStrip?4:2,"quad_batch"=>3,_=>0};
             nint h=Gpu.s2_pipeline_v4(host,v,vertex.Length,f,fragment.Length,
                 blend??desc.Blend,instanced,samplers,format);
             if(h==0)throw Gpu.Fail($"pipeline {key}");
-            _programs.Add((key,blend,format),p=(h,desc));
+            _programs.Add((key,blend,format,lineStrip),p=(h,desc));
             if(key=="default")_defaultQuadPrograms.Add(h,(blend,format));
         }
         return p;

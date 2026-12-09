@@ -12,6 +12,17 @@ public partial class SourceEntryProbe : Control
         if(packed is null||named is null||packed.GetPixel(0,0)!=Colors.Red||named.GetPixel(1,1)!=Colors.White)
             throw new System.InvalidOperationException("missing CPU pixels for imported or named texture");
         GD.Print($"ENTRY {scroll.FollowFocus}/{scroll.GetHScrollBar().CustomStep}/{scroll.GetVScrollBar().CustomStep} {dialog.Title}/{dialog.FileMode}/{dialog.Access}/{dialog.UseNativeDialog}/{dialog.Filters[0]}");
+        var dynamicLabel=GetNode<Label>("Dynamic");
+        if(dynamicLabel.Text!=""||dynamicLabel.HorizontalAlignment!=HorizontalAlignment.Center||
+            dynamicLabel.VerticalAlignment!=VerticalAlignment.Bottom||dynamicLabel.AutowrapMode!=TextServer.AutowrapMode.WordSmart)
+            throw new System.InvalidOperationException("initially empty label lost its authored alignment or wrapping");
+        dynamicLabel.Text="Runtime";
+        var face=dynamicLabel.GetThemeFont("font");
+        var bold=new FontVariation { BaseFont=face,VariationEmbolden=2 };
+        const string sample="1234567890";
+        if(bold.GetStringSize(sample).X<=face.GetStringSize(sample).X)
+            throw new System.InvalidOperationException("synthetic bold did not grow the measured run");
+        GD.Print("ENTRY dynamic label and bold advance");
         GD.Print($"ENTRY offset {scroll.ScrollHorizontal}/{scroll.ScrollVertical}");
     }
 }

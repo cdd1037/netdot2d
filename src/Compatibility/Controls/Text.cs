@@ -6,6 +6,7 @@ public static class TextServer
     public enum VisibleCharactersBehavior { CharsBeforeShaping,CharsAfterShaping,GlyphsAuto,GlyphsLtr,GlyphsRtl }
     [Flags] public enum LineBreakFlag { None=0,Mandatory=1,WordBound=2,GraphemeBound=4,Adaptive=8 }
     public enum AutowrapMode { Off,Arbitrary,Word,WordSmart }
+    public enum SubpixelPositioning { Disabled,Auto,OneHalf,OneQuarter }
     public enum OverrunBehavior { NoTrimming,TrimChar,TrimWord,TrimEllipsis,TrimWordEllipsis,TrimEllipsisForce,TrimWordEllipsisForce }
 }
 public class Label : Control
@@ -91,16 +92,22 @@ public sealed class FontVariation(string path,Font baseFont):Font(path)
                 if(check is not FontVariation wrapper)break;
                 check=wrapper.BaseFont;
             }
-            _baseFont=value;
+            if(!ReferenceEquals(_baseFont,value)){_baseFont=value;Theme.Invalidate();}
         }
     }
     private float _embolden;
     public float VariationEmbolden
     {
         get=>_embolden;
-        set{if(!float.IsFinite(value)||Math.Abs(value)>8)throw new ArgumentOutOfRangeException(nameof(value));_embolden=value;}
+        set
+        {
+            if(!float.IsFinite(value)||Math.Abs(value)>8)throw new ArgumentOutOfRangeException(nameof(value));
+            if(_embolden!=value){_embolden=value;Theme.Invalidate();}
+        }
     }
     public override float GetAscent(int fontSize=16)=>BaseFont.GetAscent(fontSize);
     public override float GetDescent(int fontSize=16)=>BaseFont.GetDescent(fontSize);
-    protected override float Measure(string text,int fontSize,float width)=>BaseFont.GetStringSize(text,width:width,fontSize:fontSize).X;
+    internal static Func<FontVariation,string,int,float,float>? MeasureBackend {get;set;}
+    protected override float Measure(string text,int fontSize,float width)=>
+        MeasureBackend?.Invoke(this,text,fontSize,width)??BaseFont.GetStringSize(text,width:width,fontSize:fontSize).X;
 }

@@ -10,6 +10,7 @@ internal static partial class UnitChecks
         PackBinaryCodec();
         var state=new ActionState([new("go",.2f,[new(1,68),new(0,4194321)]),new("fire",.2f,[new(2,1)])]);
         WindowCoordinates();
+        EmbeddedWindowFocusSignals();
         ThemeScopesAndSlider();
         SourceDialogControls();
         ThemedControlMinimums();
@@ -20,7 +21,9 @@ internal static partial class UnitChecks
         TweensAndTime(state);
         ScrollClips();
         ThemedScrollbars();
+        SystemFontSubpixelMode();
         ImagesAndRetainedDraw();
+        ThinCanvasStrokes();
         ScriptGeometry();
         AtlasRegions();
         WindowNotifications();

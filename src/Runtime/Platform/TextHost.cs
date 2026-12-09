@@ -54,6 +54,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
     {
         _systemResolver=ResolveSystem;
         SystemFont.ResolveBackend=_systemResolver;
+        FontVariation.MeasureBackend=MeasureVariation;
     }
     private Font BoundFont(string key,string path,nint font,bool projectDefault)
     {
@@ -233,12 +234,13 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
         state.RasterSize=raster;
     }
     private static int Physical(int size,int raster,int point)=>(size*raster+point-1)/point;
-    private static int Measure(nint font,string text)
+    private static int Measure(nint font,string text,int strength=0)
     {
         byte[] bytes=Encoding.UTF8.GetBytes(text);
+        if(strength!=0)return MeasureFit(font,bytes,-1,strength);
         fixed(byte* b=bytes)return FontNative.s2_font_measure(font,b,bytes.Length);
     }
-    private static List<string> Wrap(string text,int width,int mode,nint font)
+    private static List<string> Wrap(string text,int width,int mode,nint font,int strength=0)
     {
         List<string> result=[];
         foreach(string line in text.Replace("\r\n","\n",StringComparison.Ordinal).Split('\n'))
@@ -253,7 +255,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
                 while(lo<=hi)
                 {
                     int mid=(lo+hi)/2;
-                    if(Measure(font,line[starts[start]..Cut(mid)])<=width*64)
+                    if(Measure(font,line[starts[start]..Cut(mid)],strength)<=width*64)
                     {best=mid;lo=mid+1;}else hi=mid-1;
                 }
                 int end=best==start?start+1:best;
@@ -285,6 +287,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
         ClearRuns();
         foreach(var s in _labels.Values)if(s.Texture!=0)assets.ReleaseTexture(s.Texture);
         if(SystemFont.ResolveBackend==_systemResolver)SystemFont.ResolveBackend=null;
+        if(FontVariation.MeasureBackend==MeasureVariation)FontVariation.MeasureBackend=null;
         for(int i=_systemHandles.Count-1;i>=0;i--)FontNative.s2_font_close(_systemHandles[i]);
         foreach(nint f in _fonts.Values)FontNative.s2_font_close(f);
     }

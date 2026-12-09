@@ -3,6 +3,29 @@ using NetDot2D.Runtime;
 
 internal static partial class UnitChecks
 {
+    private static void EmbeddedWindowFocusSignals()
+    {
+        using var tree=new SceneTree(_=>null);
+        var root=new Control();
+        var first=new Window{Visible=false};
+        var second=new Window{Visible=false};
+        var events=new List<string>();
+        first.FocusEntered+=()=>{Check(first.HasFocus(),"first focus is set before the signal");events.Add("first+");};
+        first.FocusExited+=()=>{Check(!first.HasFocus(),"first focus is cleared before the signal");events.Add("first-");};
+        second.FocusEntered+=()=>events.Add("second+");
+        second.FocusExited+=()=>events.Add("second-");
+        root.AddChild(first);root.AddChild(second);tree.Start(root);
+        first.Show();first.Raise();second.Show();second.Hide();
+        Check(events.SequenceEqual(new[]{"first+","first-","second+","second-","first+"}),
+            "embedded focus is reported once, and hiding a window restores previous focus");
+        events.Clear();
+        second.FocusEntered+=()=>second.Hide();
+        second.Show();
+        Check(events.SequenceEqual(new[]{"first-","second+","second-","first+"})&&first.HasFocus()&&!second.Visible,
+            "focus remains coherent when a signal handler hides the incoming window");
+        Console.WriteLine("PASS embedded focus signals and reentrant focus restoration");
+    }
+
     private static void WindowCoordinates()
     {
         {

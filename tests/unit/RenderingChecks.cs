@@ -63,6 +63,28 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS camera limits, offset, fixed/idle smoothing and reset");
     }
 
+    private sealed class StrokeProbe:Node2D
+    {
+        public override void _Draw()
+        {
+            DrawRect(new(2,3,10,9),Colors.White,false);
+            DrawLine(new(4,5),new(14,6),Colors.White,-2);
+            DrawPolyline([new(4,5),new(4,5),new(14,6),new(12,9)],Colors.White);
+            DrawLine(new(4,5),new(14,5),Colors.White,2);
+        }
+    }
+    private static void ThinCanvasStrokes()
+    {
+        var stroke=new StrokeProbe();
+        var list=stroke.DrawList();
+        Check(list.Count==4&&list[0].ThinStroke&&list[1].ThinStroke&&list[2].ThinStroke&&!list[3].ThinStroke,
+            "only negative-width outlines and lines use GPU line strips");
+        var corners=list[0].Geometry!.Select(v=>v.Point);
+        Check(corners.SequenceEqual(new Vector2[]{new(2,3),new(12,3),new(12,12),new(2,12),new(2,3)})&&
+            list[1].Geometry!.Length==2&&list[2].Geometry!.Length==3&&list[3].Rect.Size==new Vector2(10,2),
+            "closed outlines, zero-length segments and positive-width quads");
+        Console.WriteLine("PASS one-pixel line strips and width-based canvas strokes");
+    }
     private static void ImagesAndRetainedDraw()
     {
         using(var img=Image.CreateFromData(3,2,false,Image.Format.Rgba8,[40,50,60,200,40,50,60,200,40,50,60,200,

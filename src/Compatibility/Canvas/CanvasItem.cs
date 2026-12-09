@@ -40,7 +40,7 @@ public partial class CanvasItem:Node
 {
     public sealed record CanvasText(Font Font,Vector2 Baseline,string Line,HorizontalAlignment Alignment,float Width,int Size,int Outline);
     public readonly record struct Rectangle(Rect2 Rect,Color Color,bool Filled,float Width,Texture2D? Texture=null,Rect2? Source=null,
-        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null,bool Tile=false,StyleBoxTexture.NinePatch? Patch=null,Lazy<IReadOnlyList<StyleBoxTexture.Slice>>? PatchSlices=null);
+        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null,bool Tile=false,StyleBoxTexture.NinePatch? Patch=null,Lazy<IReadOnlyList<StyleBoxTexture.Slice>>? PatchSlices=null,bool ThinStroke=false);
     private Transform2D? _drawTransform;
     private bool _dirty=true,_drawing;
     private long _themeStamp=-1;
@@ -300,8 +300,15 @@ public partial class CanvasItem:Node
     public void DrawRect(Rect2 rect,Color color,bool filled=true,float width=-1,bool antialiased=false)
     {
         if(!_drawing)throw new InvalidOperationException("DrawRect is only available during the canvas draw callbacks");
-        if(antialiased||!filled&&width< -1)throw new NotSupportedException("antialiased/custom-width outside the canvas profile");
-        if(rect.HasArea())(_rectangles??=[]).Add(new(rect,color,filled,width<0?1:width,LocalTransform:_drawTransform));
+        if(antialiased)throw new NotSupportedException("antialiased canvas rectangle");
+        if(!rect.HasArea())return;
+        if(!filled&&width<0)
+        {
+            var a=rect.Position;var c=rect.End;
+            RecordThinStroke([new(a),new(new(c.X,a.Y)),new(c),new(new(a.X,c.Y)),new(a)],color);
+            return;
+        }
+        (_rectangles??=[]).Add(new(rect,color,filled,width,LocalTransform:_drawTransform));
     }
     public void DrawLine(Vector2 from,Vector2 to,Color color,float width=-1,bool antialiased=false)
     {
@@ -309,7 +316,8 @@ public partial class CanvasItem:Node
         if(antialiased)throw new NotSupportedException("antialiased canvas line");
         var d=to-from;float length=MathF.Sqrt(d.X*d.X+d.Y*d.Y);
         if(!float.IsFinite(length)||length<=0||!float.IsFinite(width)||width==0)return;
-        float stroke=width<0?1:width;
+        if(width<0){RecordThinStroke([new(from),new(to)],color);return;}
+        float stroke=width;
         var direction=d/length;
         var transform=(_drawTransform??Transform2D.Identity)*new Transform2D(direction,new(-direction.Y,direction.X),from);
         (_rectangles??=[]).Add(new(new(0,-stroke/2,length,stroke),color,true,0,LocalTransform:transform));
