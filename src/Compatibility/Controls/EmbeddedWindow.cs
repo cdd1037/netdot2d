@@ -73,7 +73,7 @@ public partial class Window
     {
         if(size.X<1||size.Y<1)throw new ArgumentOutOfRangeException(nameof(size));
         if(_embeddedSize==size)return;
-        _embeddedSize=size;Control.InvalidateLayout();EmitSizeChanged();
+        _embeddedSize=size.Max(MinSize);Control.InvalidateLayout();EmitSizeChanged();
     }
     private void SetEmbeddedPosition(Vector2I position)
     {
@@ -112,6 +112,12 @@ public partial class Window
     {
         _drag=null;
         if(ManagedEmbedded)Tree?.RemoveEmbedded(this);
+    }
+    private void ClearEmbeddedChrome()
+    {
+        RemoveEmbedded();
+        _body?.Free();_header?.Free();_title?.Free();_close?.Free();_closeIcon?.Free();
+        _body=null;_header=null;_title=null;_close=null;_closeIcon=null;
     }
     private void MoveByTitle(InputEvent input)
     {

@@ -67,6 +67,15 @@ public sealed class SystemFont():Font("")
     private string[] _names=[];
     private Font[] _fallbacks=[];
     private bool _allowSystemFallback=true;
+    private int _weight=400;
+    public int FontWeight
+    {
+        get=>_weight;
+        set{if(value is <100 or >999)throw new ArgumentOutOfRangeException(nameof(value));if(_weight!=value){_weight=value;Revision++;}}
+    }
+    private bool _disableEmbeddedBitmaps;
+    public bool DisableEmbeddedBitmaps
+    {get=>_disableEmbeddedBitmaps;set{if(_disableEmbeddedBitmaps!=value){_disableEmbeddedBitmaps=value;Revision++;}}}
     internal int Revision {get;private set;}
     internal static Func<SystemFont,Font?>? ResolveBackend {get;set;}
     public string[] FontNames {get=>_names.ToArray();set{_names=value?.ToArray()??[];Revision++;}}

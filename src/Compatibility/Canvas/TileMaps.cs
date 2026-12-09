@@ -1,6 +1,6 @@
 namespace Godot;
 
-public readonly record struct Vector2I(int X,int Y)
+public record struct Vector2I(int X,int Y)
 {
     public static Vector2I Zero=>default;
     public static Vector2I One=>new(1,1);
@@ -12,6 +12,8 @@ public readonly record struct Vector2I(int X,int Y)
     public Vector2I Min(Vector2I other)=>new(Math.Min(X,other.X),Math.Min(Y,other.Y));
     public static Vector2I operator +(Vector2I a,Vector2I b)=>new(a.X+b.X,a.Y+b.Y);
     public static Vector2I operator -(Vector2I a,Vector2I b)=>new(a.X-b.X,a.Y-b.Y);
+    public static Vector2I operator *(Vector2I a,int s)=>new(a.X*s,a.Y*s);
+    public static Vector2I operator *(int s,Vector2I a)=>a*s;
     public static Vector2I operator /(Vector2I a,int d)=>new(a.X/d,a.Y/d);
     public Vector2I Max(Vector2I n)=>new(Math.Max(X,n.X),Math.Max(Y,n.Y));
     public Vector2I Clamp(Vector2I lo,Vector2I hi)=>new(Math.Max(lo.X,Math.Min(X,hi.X)),Math.Max(lo.Y,Math.Min(Y,hi.Y)));

@@ -30,6 +30,20 @@ public sealed class Theme:GodotObject
         }
         if((start.GetTree()??SceneTree.Active)?.ProjectTheme is {} project)yield return project;
     }
+    public Theme Duplicate(bool deep=false)
+    {
+        if(deep)throw new NotSupportedException("Deep Theme duplication is not supported");
+        var copy=new Theme{_defaultFont=_defaultFont,_defaultSize=_defaultSize,
+            _variations=_variations is null?null:new Dictionary<string,string>(_variations)};
+        Copy(_styles,copy._styles);Copy(_colors,copy._colors);Copy(_constants,copy._constants);
+        Copy(_sizes,copy._sizes);Copy(_fonts,copy._fonts);Copy(_icons,copy._icons);
+        return copy;
+
+        static void Copy<T>(Dictionary<(string,string),T> source,Dictionary<(string,string),T> target)
+        {
+            foreach(var entry in source)target.Add(entry.Key,entry.Value);
+        }
+    }
     public Font? DefaultFont {get=>_defaultFont;set{_defaultFont=value;Invalidate();}}
     public int DefaultFontSize {get=>_defaultSize;set{_defaultSize=value;Invalidate();}}
     public void SetStylebox(StringName name,StringName type,StyleBox value){_styles[(type.Value,name.Value)]=value;Invalidate();}

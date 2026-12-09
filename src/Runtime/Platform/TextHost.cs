@@ -48,9 +48,12 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
         // Godot loads the theme font bypassing the path cache, but both share the same TTF bytes.
         _projectFont=record.Variation?new FontVariation(record.ResourcePath,_projectFace):CreateFace(record.BasePath,native,Metrics);
         _projectResource=record.Variation?new FontVariation(record.ResourcePath,_projectFace):_projectFace;
+        return (_projectFont,_projectResource);
+    }
+    public void EnableSystemFontResolution()
+    {
         _systemResolver=ResolveSystem;
         SystemFont.ResolveBackend=_systemResolver;
-        return (_projectFont,_projectResource);
     }
     private Font BoundFont(string key,string path,nint font,bool projectDefault)
     {

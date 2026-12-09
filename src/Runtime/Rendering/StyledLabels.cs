@@ -27,7 +27,8 @@ internal sealed unsafe partial class TextHost
     }
     public void BindDynamic(Label label)
     {
-        if(_project is not {} font||_labels.ContainsKey(label))return;
+        if(_labels.ContainsKey(label))return;
+        if(_project is not {} font){ConfigureLabel(label);return;}
         BindText(label,new(label.Text,font.Asset,16,3,0,0,0,[1,1,1,1],font.ResourcePath,true),
             ()=>label.Text,()=>(int)label.AutowrapMode,()=>(int)label.HorizontalAlignment,()=>(int)label.VerticalAlignment,()=>0);
         ConfigureLabel(label);
@@ -36,18 +37,20 @@ internal sealed unsafe partial class TextHost
     {
         label.LineCount=()=>
         {
-            if(label.LabelSettings is not null||label.UsesThemedText)return StyledLines(label,Look(label)).Lines.Count;
-            var state=_labels[label];EnsureLayout(label,state);return state.Lines.Count;
+            if(HasStyledLabelFont(label))return StyledLines(label,Look(label)).Lines.Count;
+            if(!_labels.TryGetValue(label,out var state))return 1;
+            EnsureLayout(label,state);return state.Lines.Count;
         };
         label.TextMinimum=()=>
         {
             bool wraps=label.AutowrapMode!=TextServer.AutowrapMode.Off;
             bool trims=label.TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming;
             bool narrow=wraps||label.ClipText||trims;
-            if(label.LabelSettings is null&&!label.UsesThemedText)
+            if(!HasStyledLabelFont(label))
             {
                 if(!label.ClipText&&!trims)return default;
-                var state=_labels[label];EnsureLayout(label,state);
+                if(!_labels.TryGetValue(label,out var state))return default;
+                EnsureLayout(label,state);
                 int lineHeight=state.Ascender+state.Descender;
                 return Minimum(lineHeight,lineHeight+state.Record.Spacing,state.Lines.Count,state.Widths.Max());
             }
@@ -63,6 +66,8 @@ internal sealed unsafe partial class TextHost
             }
         };
     }
+    public static bool HasStyledLabelFont(Label label)=>label.LabelSettings?.Font is not null||
+        (label.LabelSettings is not null||label.UsesThemedText)&&label.FindThemeFont() is not null;
     private StyledLayout StyledLines(Label label,LabelLook styled)
     {
         Font font=styled.Font;
@@ -123,12 +128,14 @@ internal sealed unsafe partial class TextHost
             };
             var at=new Vector2(x,y);
             Layer(s.ShadowColor,at+s.ShadowOffset,s.ShadowSize);
+            if(label.LabelSettings is {} settings)
+                foreach(var shadow in settings.StackedShadows.Reverse())Layer(shadow.Color,at+shadow.Offset,0);
             if(s.OutlineSize>0)Layer(s.OutlineColor,at,s.OutlineSize);
             Layer(s.FontColor,at,0);
             void Layer(Color tint,Vector2 origin,int outline)
             {
                 if(tint.A<=0)return;
-                var (texture,box)=GetRun(new(layout.Font,origin,line,HorizontalAlignment.Left,-1,layout.Size,outline),transform);
+                var (texture,box)=GetRun(new(layout.Font,origin,line,HorizontalAlignment.Left,-1,layout.Size,outline),label.OversampleWithScale?transform:Transform2D.Identity);
                 if(texture!=0)draw(box,tint,texture);
             }
         }

@@ -1,6 +1,6 @@
 namespace Godot;
 
-public sealed partial class Image:IDisposable
+public sealed partial class Image:Resource
 {
     public enum Format
     {
@@ -88,7 +88,7 @@ public sealed partial class Image:IDisposable
         }
         return outPixels;
     }
-    public void Dispose()=>_data=[];
+    public override void Dispose(){base.Dispose();_data=[];}
 }
 public sealed class ImageTexture:Texture2D
 {

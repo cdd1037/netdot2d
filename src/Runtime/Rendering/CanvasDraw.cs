@@ -75,7 +75,7 @@ internal sealed unsafe partial class PlayerHost
             {
 #if NETDOT2D_TEXT
                 var host=_text??throw new InvalidDataException("Canvas text requires a packed font");
-                var (handle,box)=host.GetRun(text,current);
+                var (handle,box)=host.GetRun(text,item.OversampleWithScale?current:_surface.Transform);
                 if(handle!=0)Draw(box.Position.X,box.Position.Y,box.Size.X,box.Size.Y,handle);
                 continue;
 #else
@@ -87,7 +87,7 @@ internal sealed unsafe partial class PlayerHost
                 rect[0]=p.X;rect[1]=p.Y;rect[2]=s.X;rect[3]=s.Y;
                 if(cmd.TextureMask is {} mask)
                     DrawMaskedQuad(item,texture,mask,rect,cmd.Color*modulation,affine);
-                else SubmitTexture(program,item,texture,cmd.Source,cmd.FilterClip,rect,paint,affine);
+                else SubmitTexture(program,item,texture,cmd.Source,cmd.FilterClip,rect,paint,affine,cmd.Tile);
             }
             else if(cmd.Filled)Draw(p.X,p.Y,s.X,s.Y);
             else
@@ -125,10 +125,10 @@ internal sealed unsafe partial class PlayerHost
         if(paint[PaintFlags]==0&&item.ResolveTextureRepeat()==CanvasItem.TextureRepeatEnum.Disabled)Gpu.s2_draw_affine(_gpu,program,texture,rect,paint,affine);
         else DrawShaderQuad(program,item,texture,rect,paint,affine,null,null,false);
     }
-    private void DrawShaderQuad(nint program,CanvasItem item,nint primary,float* rect,float* paint,float* affine,float* uv,float* clip,bool linear)
+    private void DrawShaderQuad(nint program,CanvasItem item,nint primary,float* rect,float* paint,float* affine,float* uv,float* clip,bool linear,bool tile=false)
     {
         int flags=(int)paint[PaintFlags];
-        var repeat=item.ResolveTextureRepeat();
+        var repeat=tile?CanvasItem.TextureRepeatEnum.Enabled:item.ResolveTextureRepeat();
         if((flags&(ExtraSamplers|CanvasBuiltins))!=0)
         {
             var material=(ShaderMaterial)item.ResolveMaterial()!;
@@ -150,7 +150,7 @@ internal sealed unsafe partial class PlayerHost
                 else handles[i]=textures[i] is {} texture?_assets.Get(texture):_white;
                 if(filters[i])bits|=1u<<i;
             }
-            if((flags&CanvasBuiltins)!=0)
+            if((flags&CanvasBuiltins)!=0||tile)
             {
                 if(Gpu.s2_draw_canvas_v2(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0,
                     (flags&VectorUniforms)!=0?1:0,handles,textures.Length,bits,(int)repeat)==0)
@@ -168,7 +168,7 @@ internal sealed unsafe partial class PlayerHost
         else if((flags&VectorUniforms)!=0)Gpu.s2_draw_vectors(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0);
         else Gpu.s2_draw_region(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0);
     }
-    private void SubmitTexture(nint program,CanvasItem item,Texture2D texture,Rect2? source,bool filterClip,float* rect,float* paint,float* affine)
+    private void SubmitTexture(nint program,CanvasItem item,Texture2D texture,Rect2? source,bool filterClip,float* rect,float* paint,float* affine,bool tile=false)
     {
         bool linear=item.UsesLinearTextureFilter();
         if(texture is ViewportTexture viewport)
@@ -222,7 +222,7 @@ internal sealed unsafe partial class PlayerHost
             clip[2]=(region.End.X-x)/w;clip[3]=(region.End.Y-y)/h;
         }
         var handle=_assets.Get(texture);
-        DrawShaderQuad(program,item,handle,rect,paint,affine,uv,clip,linear);
+        DrawShaderQuad(program,item,handle,rect,paint,affine,uv,clip,linear,tile);
     }
 
     private void CopyBackBuffer(BackBufferCopy copy,Transform2D surface)
@@ -275,7 +275,7 @@ internal sealed unsafe partial class PlayerHost
             {
                 var clipping=control.AncestorClip();
                 if(control.ClipsBuiltInDrawing)clipping=clipping?.Intersect(control.CanvasBounds(control.Size))??control.CanvasBounds(control.Size);
-                if(control.IsVisibleInTree()&&SetClip(clipping,ref activeClip))
+                if(control.ClipChildren!=CanvasItem.ClipChildrenMode.Only&&control.IsVisibleInTree()&&SetClip(clipping,ref activeClip))
                 {
                     var controlTransform=surface*control.GetGlobalTransformWithCanvas();
                     PaintControl(control,controlTransform,rect,paint,affine);

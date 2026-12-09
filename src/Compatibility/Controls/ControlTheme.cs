@@ -86,6 +86,7 @@ public partial class Control
         foreach(var (theme,key) in ThemeCandidates(type))if(theme.FindIcon(name,key) is {} value)return value;
         return null;
     }
+    public bool HasThemeIcon(StringName name,StringName type=default)=>FindThemeIcon(name.Value,type) is not null;
     public Texture2D? GetThemeIcon(StringName name,StringName type=default)=>FindThemeIcon(name.Value,type);
     public Color? FindThemeColor(string name,StringName type=default)
     {
@@ -105,6 +106,10 @@ public partial class Control
     {
         if(HasLocalThemeScope(type)&&_localSize?.TryGetValue(name.Value,out var local)==true&&local>0)return local;
         foreach(var (theme,key) in ThemeCandidates(type))if(theme.FindSize(name.Value,key) is >0 and var value)return value;
+        return GetThemeDefaultFontSize();
+    }
+    public int GetThemeDefaultFontSize()
+    {
         foreach(var theme in ThemesInScope())if(theme.DefaultFontSize>0)return theme.DefaultFontSize;
         return 16;
     }

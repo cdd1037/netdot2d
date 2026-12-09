@@ -43,6 +43,19 @@ internal static partial class UnitChecks
             Check(files.SequenceEqual(new[]{"甲.png","乙.jpg"}),"ordered multiselect");
             picker.PopupCentered();complete!(new([]));
             Check(cancels==1,"cancel signal");
+            picker.FileMode=FileDialog.FileModeEnum.SaveFile;
+            picker.RootSubfolder=launchPack;
+            picker.CurrentFile="new.sav";
+            picker.CurrentDir=Path.GetDirectoryName(launchPack)!;
+            string? selected=null;
+            picker.FileSelected+=p=>selected=p;
+            picker.PopupCentered();
+            Check(captured is {Save:true}&&captured.InitialDirectory==Path.Combine(launchPack,"new.sav"),"save request carries filename within root");
+            complete!(new([Path.Combine(launchPack,"..","outside.sav")]));
+            Check(selected is null&&cancels==2,"reject out-of-root save target");
+            picker.PopupCentered();complete!(new([Path.Combine(launchPack,"inside.sav")]));
+            Check(selected==Path.Combine(launchPack,"inside.sav"),"accept in-root save target");
+
         }
         Console.WriteLine("PASS native file dialog filters, stale callback isolation and cancellation");
         Console.WriteLine("PASS pack and user filesystem roots, separator and traversal boundaries");

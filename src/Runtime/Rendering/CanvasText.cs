@@ -9,7 +9,7 @@ internal static unsafe partial class FontNative
 {
     [LibraryImport(Lib)] internal static partial int s2_font_measure_fit(nint font,byte* text,int bytes,int limit);
     [LibraryImport(Lib)] internal static partial int s2_font_canvas_paint(nint font,byte* text,int bytes,int x,int y,
-        int w,int h,byte* rgba,int limit,int radius);
+        int w,int h,byte* rgba,int limit,int radius,int embolden);
 }
 internal sealed unsafe partial class TextHost
 {
@@ -18,7 +18,7 @@ internal sealed unsafe partial class TextHost
     private readonly Dictionary<RunKey,LinkedListNode<Run>> _runs=[];
     private readonly LinkedList<Run> _recent=[];
     private int _runBytes;
-    private readonly record struct RunKey(nint Font,string Text,int Size,int Raster,int Outline,float Width);
+    private readonly record struct RunKey(nint Font,string Text,int Size,int Raster,int Outline,int Embolden,float Width);
     private sealed record Run(RunKey Key,nint Handle,Rect2 Box,float Advance,int Bytes);
 
     private FontFile CreateFace(string path,nint font,Func<int,(float Ascent,float Descent)> metrics)
@@ -52,7 +52,10 @@ internal sealed unsafe partial class TextHost
         float density=MathF.Sqrt(MathF.Max(x2,y2));
         if(!float.IsFinite(density)||density<=0)return default;
         int raster=(int)Math.Clamp(MathF.Round(text.Size*density),1,512);
-        var key=new RunKey(native,text.Line,text.Size,raster,text.Outline,text.Width<0?-1:text.Width);
+        float bold=0;
+        for(var face=text.Font;face is FontVariation variation;face=variation.BaseFont)bold+=variation.VariationEmbolden;
+        int embolden=(int)MathF.Round(Math.Clamp(bold,-8,8)*raster*4);
+        var key=new RunKey(native,text.Line,text.Size,raster,text.Outline,embolden,text.Width<0?-1:text.Width);
         if(!_runs.TryGetValue(key,out var cached))
         {
             var run=BakeRun(key);
@@ -87,7 +90,7 @@ internal sealed unsafe partial class TextHost
         var rgba=new byte[4*w*h];
         fixed(byte* b=bytes,p=rgba)
         {
-            int missing=FontNative.s2_font_canvas_paint(key.Font,b,bytes.Length,pad,pad+ascent,w,h,p,limit,radius);
+            int missing=FontNative.s2_font_canvas_paint(key.Font,b,bytes.Length,pad,pad+ascent,w,h,p,limit,radius,key.Embolden);
             if(missing<0)throw new InvalidDataException("canvas text failed to rasterize");
             if(missing>0)Console.Error.WriteLine($"Canvas text: {missing} glyphs absent in explicit font");
         }

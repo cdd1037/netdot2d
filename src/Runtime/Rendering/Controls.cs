@@ -241,7 +241,8 @@ internal sealed unsafe partial class PlayerHost
                     foreach(var piece in fill.GetPieces(extent))
                     {
                         var tint=piece.Border?fill.BorderColor:fill.BgColor;
-                        if(tint.A>0&&(piece.Border||fill.DrawCenter))
+                        tint=tint with {A=tint.A*piece.Coverage};
+                    if(tint.A>0&&(piece.Border||fill.DrawCenter))
                             Rect(at.X+piece.Rect.Position.X,at.Y+piece.Rect.Position.Y,piece.Rect.Size.X,piece.Rect.Size.Y,tint);
                     }
                     break;
@@ -314,7 +315,7 @@ internal sealed unsafe partial class PlayerHost
                 if(frame.Window.FrameStyle is {} windowStyle)PaintBox(windowStyle,new(Vector2.Zero,size));
                 else
                 {
-                    Rect(0,0,size.X,size.Y,new Color(.10f,.12f,.16f));
+                    if(!frame.Window.TransparentBg)Rect(0,0,size.X,size.Y,new Color(.10f,.12f,.16f));
                     if(frame.Window.FrameHeaderHeight is >0 and var titleHeight)
                         Rect(0,-titleHeight,size.X,titleHeight,new Color(.20f,.22f,.28f));
                 }
@@ -396,10 +397,10 @@ internal sealed unsafe partial class PlayerHost
             {
                 string state=ButtonState(b);
                 var style=b.StyleOverride(state)??(state=="hover_pressed"?b.StyleOverride("pressed"):null)??b.StyleOverride("normal");
-                var focus=b.HasFocus()?b.StyleOverride("focus"):null;
+                var focus=b.HasVisibleFocus()?b.StyleOverride("focus"):null;
                 if(!b.Flat&&style is not null)PaintBox(style,new(Vector2.Zero,size));
-                else if(style is null&&(!b.Flat||b.HasFocus()||b.ButtonPressed))
-                    Rect(0,0,size.X,size.Y,Grey((b.Disabled?35f:b==_armed||b==_keyArmed||b.ButtonPressed?90f:b.HasFocus()?75f:50f)/255f));
+                else if(style is null&&(!b.Flat||b.HasVisibleFocus()||b.ButtonPressed))
+                    Rect(0,0,size.X,size.Y,Grey((b.Disabled?35f:b==_armed||b==_keyArmed||b.ButtonPressed?90f:b.HasVisibleFocus()?75f:50f)/255f));
                 if(focus is not null)PaintBox(focus,new(Vector2.Zero,size));
                 if(b.Icon is {} icon)
                 {
@@ -415,7 +416,7 @@ internal sealed unsafe partial class PlayerHost
                             HorizontalAlignment.Right=>available.X-fit.X,
                             _=>0
                         };
-                        var tint=b.IconTint(state=="normal"&&b.HasFocus()?"focus":state);
+                        var tint=b.IconTint(state=="normal"&&b.HasVisibleFocus()?"focus":state);
                         Rect(MathF.Floor(offset.X+ix),MathF.Floor(offset.Y+(available.Y-fit.Y)/2),fit.X,fit.Y,tint,viewTexture:icon);
                     }
                 }
@@ -541,7 +542,7 @@ internal sealed unsafe partial class PlayerHost
 #if NETDOT2D_TEXT
         if(_text is {} text)
         {
-            if(control is Label styled&&(styled.LabelSettings is not null||styled.UsesThemedText))
+            if(control is Label styled&&TextHost.HasStyledLabelFont(styled))
                 text.DrawStyled(styled,surface,(bounds,tint,handle)=>Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle));
             else if(control is Button {HasThemeCaption:true} button&&button.Text.Length>0&&button.FindThemeFont() is {} font)
             {
@@ -552,15 +553,26 @@ internal sealed unsafe partial class PlayerHost
                 var reserve=button.CaptionIndicatorReserve;
                 offset.X+=reserve.X;available.X-=reserve.X+reserve.Y;
                 int px=button.GetThemeFontSize("font_size");
-                string caption=button.Text.Replace('\n',' ').Replace('\r',' ');
-                float baseline=offset.Y+MathF.Max(0,(available.Y-font.GetHeight(px))/2)+font.GetAscent(px);
+                var flags=button.AutowrapMode switch
+                {
+                    TextServer.AutowrapMode.Arbitrary=>TextServer.LineBreakFlag.GraphemeBound,
+                    TextServer.AutowrapMode.Word=>TextServer.LineBreakFlag.WordBound,
+                    _=>TextServer.LineBreakFlag.WordBound|TextServer.LineBreakFlag.Adaptive
+                };
+                var captions=button.AutowrapMode==TextServer.AutowrapMode.Off?
+                    [button.Text.Replace('\n',' ').Replace('\r',' ')]:
+                    TextParagraph.Wrap(button.Text,font,px,Math.Max(1,available.X),flags);
+                float lineHeight=font.GetHeight(px);
+                float baseline=offset.Y+MathF.Max(0,(available.Y-lineHeight*captions.Count)/2)+font.GetAscent(px);
                 var tint=button.FindThemeColor(state=="normal"?"font_color":"font_"+state+"_color")??button.GetThemeColor("font_color");
                 if(available.X>0)
-                {
-                    caption=CaptionFit.Trim(font,caption,px,available.X,button.TextOverrunBehavior);
-                    var (handle,bounds)=text.GetRun(new(font,new(offset.X,baseline),caption,button.Alignment,available.X,px,0),surface);
-                    if(handle!=0)Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle);
-                }
+                    foreach(string line in captions)
+                    {
+                        var caption=CaptionFit.Trim(font,line,px,available.X,button.TextOverrunBehavior);
+                        var (handle,bounds)=text.GetRun(new(font,new(offset.X,baseline),caption,button.Alignment,available.X,px,0),surface);
+                        if(handle!=0)Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle);
+                        baseline+=lineHeight;
+                    }
             }
             else
             {

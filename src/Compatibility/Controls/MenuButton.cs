@@ -4,7 +4,17 @@ public class MenuButton:Button
 {
     internal override bool UsesHostCaption=>false;
     private readonly PopupMenu _popup=new();
-    public MenuButton(){_popup.ThemeParent=this;Pressed+=ShowPopup;}
+    public bool SwitchOnHover {get;set;}
+    public MenuButton()
+    {
+        _popup.ThemeParent=this;Pressed+=ShowPopup;
+        MouseEntered+=()=>
+        {
+            if(SwitchOnHover&&!Disabled&&Tree?.ActivePopup?.Anchor is MenuButton other&&
+                other!=this&&other.SwitchOnHover&&other.Parent==Parent)
+                _popup.Open(this,-1,true);
+        };
+    }
     public PopupMenu GetPopup()=>_popup;
     public void ShowPopup()
     {

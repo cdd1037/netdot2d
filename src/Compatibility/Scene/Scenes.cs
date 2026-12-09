@@ -45,6 +45,20 @@ public readonly record struct Callable(Action Handler)
             OneArgument=value=>action(ConvertOneArgument<T>(value))
         };
     }
+    internal Action<Variant,Variant>? TwoArguments {get;init;}
+    public static Callable From<T1,T2>(Action<T1,T2> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return new(()=>throw new ArgumentException("this Callable requires two arguments"))
+        {
+            TwoArguments=(first,second)=>action(ConvertOneArgument<T1>(first),ConvertOneArgument<T2>(second))
+        };
+    }
+    public Variant Call(Variant first,Variant second)
+    {
+        (TwoArguments??throw new ArgumentException("this Callable does not take two arguments"))(first,second);
+        return default;
+    }
     private static T ConvertOneArgument<T>(Variant value)
     {
         if(typeof(T)==typeof(Variant))return (T)(object)value;
@@ -114,6 +128,12 @@ public sealed class SceneTree : GodotObject,IDisposable
     public PopupMenu? ActivePopup {get;internal set;}
     public PopupPanel? ActivePopupPanel {get;internal set;}
     private readonly List<Window> _embeddedWindows=[];
+    private readonly List<Window> _nativeModals=[];
+    internal void SetNativeModal(Window window,bool enabled)
+    {
+        _nativeModals.Remove(window);
+        if(enabled)_nativeModals.Add(window);
+    }
     internal Window? FocusedEmbeddedWindow {get;private set;}
     internal void FocusEmbedded(Window? window)
     {
@@ -123,16 +143,24 @@ public sealed class SceneTree : GodotObject,IDisposable
     }
     internal void RaiseEmbedded(Window window)
     {
-        FocusEmbedded(window);
+        if(!window.Unfocusable)FocusEmbedded(window);
         if(_embeddedWindows.Count>0&&_embeddedWindows[^1]==window)return;
         _embeddedWindows.Remove(window);_embeddedWindows.Add(window);Changed();
     }
     internal void RemoveEmbedded(Window window)
     {
         if(!_embeddedWindows.Remove(window))return;
-        if(FocusedEmbeddedWindow==window)FocusEmbedded(_embeddedWindows.LastOrDefault());
+        if(FocusedEmbeddedWindow==window)FocusEmbedded(_embeddedWindows.LastOrDefault(w=>!w.Unfocusable));
         Changed();
     }
+    internal Window? EmbeddedAt(Vector2 point)=>_embeddedWindows.LastOrDefault(window=>
+        new Rect2(window.Position.X,window.Position.Y-window.FrameHeaderHeight,window.Size.X,window.Size.Y+window.FrameHeaderHeight).HasPoint(point));
+    internal bool CloseEmbeddedPopupOutside(Vector2 point)
+    {
+        if(FocusedEmbeddedWindow is not {PopupWindow:true,Exclusive:false} popup||EmbeddedAt(point)==popup)return false;
+        popup.Hide();return true;
+    }
+    private Window? ExclusiveWindow=>_embeddedWindows.LastOrDefault(window=>window.Visible&&window.Exclusive);
     internal int EmbeddedLayer(Window window)=>4_000+Math.Clamp(_embeddedWindows.IndexOf(window),0,999);
     private readonly List<AcceptDialog> _dialogs=[];
     public AcceptDialog? TopDialog=>_dialogs.Count==0?null:_dialogs[^1];
@@ -157,7 +185,11 @@ public sealed class SceneTree : GodotObject,IDisposable
     {
         if(ActivePopup is {} menu)return node==menu||menu.IsAncestorOf(node);
         if(ActivePopupPanel is {} popup)return node==popup||popup.IsAncestorOf(node);
-        if(ActiveDialog is not {} dialog)return true;
+        if(ActiveDialog is not {} dialog)
+        {
+            var modal=_nativeModals.LastOrDefault()??ExclusiveWindow;
+            return modal is null||ReferenceEquals(modal,node)||modal.IsAncestorOf(node);
+        }
         for(Node? parent=node;parent is not null;parent=parent.Parent)
             if(parent is AcceptDialog {Visible:true} window)return window.OverlayLayer>=dialog.OverlayLayer;
         return false;
@@ -210,6 +242,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     internal void NotifyNodeRemoved(Node node)=>NodeRemoved?.Invoke(node);
     public Action<Node>? PrepareAttach{get;set;}
     public Func<IAudioHost>? AudioHostFactory {get;set;}
+    internal Func<string>? AudioDriverName {get;set;}
     public bool QuitRequested{get;private set;}
     public int ExitCode{get;private set;}
     public SceneTree(Func<string,PackedScene?> loader,Func<string,Texture2D?>? loadTexture=null,Func<string,Shader?>? loadShader=null)

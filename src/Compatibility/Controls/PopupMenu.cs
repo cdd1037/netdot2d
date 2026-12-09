@@ -7,7 +7,9 @@ public class PopupMenu:ItemList
     private Control? _anchor;
     private readonly List<int> _ids=[];
     private readonly List<int> _separators=[];
-    private readonly HashSet<int> _checkable=[],_checked=[];
+    private readonly HashSet<int> _checkable=[],_checked=[],_radio=[];
+    private int _requestedFocus=-1;
+    internal Control? Anchor=>_anchor;
     public event Action<long>? IdPressed,IndexPressed;
     public event Action? AboutToPopup;
     public event Action<InputEvent>? WindowInput;
@@ -16,6 +18,22 @@ public class PopupMenu:ItemList
     public void AddCheckItem(string caption,int id=-1){AddItem(caption,id);_checkable.Add(ItemCount-1);}
     public bool IsItemChecked(int i)=>_checked.Contains(i);
     public bool IsItemCheckable(int i)=>_checkable.Contains(i);
+    public void SetItemAsRadioCheckable(int index,bool enabled)
+    {
+        if(index<0||index>=ItemCount||IsItemSeparator(index))return;
+        if(enabled){_radio.Add(index);_checkable.Add(index);}
+        else{_radio.Remove(index);_checkable.Remove(index);_checked.Remove(index);}
+        QueueRedraw();
+    }
+    public void SetFocusedItem(int index)
+    {
+        _requestedFocus=index;
+        if(IsPopupVisible){
+            DeselectAll();
+            if(index>=0&&index<ItemCount&&IsItemSelectable(index)&&!IsItemDisabled(index))
+            {Select(index);EnsureCurrentIsVisible();}
+        }
+    }
     public bool IsItemSeparator(int i)=>_separators.Contains(i);
     public void SetItemChecked(int i,bool value)
     {
@@ -24,8 +42,18 @@ public class PopupMenu:ItemList
         QueueRedraw();
     }
     public bool IsPopupVisible=>_overlay is not null;
+    public override bool Visible
+    {
+        get=>base.Visible;
+        set
+        {
+            if(!value&&_overlay is not null){ClosePopup();return;}
+            if(!value||_overlay is not null)base.Visible=value;
+        }
+    }
     public PopupMenu()
     {
+        base.Visible=false;
         AllowReselect=true;
         TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;
         ItemActivated+=index=>Activate((int)index);
@@ -39,7 +67,7 @@ public class PopupMenu:ItemList
     }
     private Texture2D? CheckIcon(int index)
     {
-        string key=IsItemChecked(index)?"checked":"unchecked";
+        string key=(_radio.Contains(index)?"radio_":"")+(IsItemChecked(index)?"checked":"unchecked");
         return (IsItemDisabled(index)?FindThemeIcon(key+"_disabled"):null)??FindThemeIcon(key);
     }
     protected override float LeadingItemInset(int index)
@@ -50,13 +78,13 @@ public class PopupMenu:ItemList
             if(FindThemeIcon(key) is {} icon)width=MathF.Max(width,icon.GetWidth());
         return width>0?width+Math.Max(0,FindThemeConstant("h_separation")??4):0;
     }
-    private static readonly string[] CheckIconNames=["checked","unchecked","checked_disabled","unchecked_disabled"];
+    private static readonly string[] CheckIconNames=["checked","unchecked","checked_disabled","unchecked_disabled","radio_checked","radio_unchecked","radio_checked_disabled","radio_unchecked_disabled"];
     public void AddSeparator(string label="",int id=-1)
     {
         int index=base.AddItem(label,null,false);
         _ids.Add(id<0?index:id);_separators.Add(index);
     }
-    public new void Clear(){base.Clear();_ids.Clear();_separators.Clear();_checkable.Clear();_checked.Clear();}
+    public new void Clear(){base.Clear();_ids.Clear();_separators.Clear();_checkable.Clear();_checked.Clear();_radio.Clear();_requestedFocus=-1;}
     internal override void DrawBuiltIn()
     {
         base.DrawBuiltIn();
@@ -99,7 +127,8 @@ public class PopupMenu:ItemList
             var old=set.Where(n=>n!=index).Select(n=>n>index?n-1:n).ToArray();
             set.Clear();set.UnionWith(old);
         }
-        Shift(_checkable,index);Shift(_checked,index);
+        Shift(_checkable,index);Shift(_checked,index);Shift(_radio,index);
+        if(_requestedFocus>=index)_requestedFocus=_requestedFocus==index?-1:_requestedFocus-1;
         for(int i=0;i<_separators.Count;i++)if(_separators[i]>index)_separators[i]--;
     }
     public int GetItemId(int index)=>_ids[index];
@@ -108,30 +137,33 @@ public class PopupMenu:ItemList
 
     internal void Open(Control owner,int current,bool mouse)
     {
-        if(owner.GetTree() is not {} tree||IsPopupVisible)return;
+        if(owner.GetTree() is not {} tree||owner.GetViewport() is not {} viewport||IsPopupVisible)return;
         AboutToPopup?.Invoke();
         if(ItemCount==0||owner.GetTree()!=tree)return;
         tree.ActivePopup?.ClosePopup(false);
         tree.ActivePopup=this;_anchor=owner;
         var anchor=owner.GetGlobalRect();
-        float width=MathF.Min(tree.ViewportSize.X,MathF.Max(64,anchor.Size.X));
-        float height=MathF.Min(MathF.Max(24,tree.ViewportSize.Y-8),ItemCount*26+8);
+        var viewportSize=viewport.GetVisibleRect().Size;
+        float width=MathF.Min(viewportSize.X,MathF.Max(64,anchor.Size.X));
+        float height=MathF.Min(MathF.Max(24,viewportSize.Y-8),ItemCount*26+8);
         var parent=new CanvasLayer { Layer=10_000 };
         _overlay=parent;
-        tree.Root.AddChild(parent);
-        float x=Math.Clamp(anchor.Position.X,0,MathF.Max(0,tree.ViewportSize.X-width));
-        float y=anchor.End.Y+height<=tree.ViewportSize.Y?anchor.End.Y:MathF.Max(0,anchor.Position.Y-height);
+        viewport.AddChild(parent);
+        float x=Math.Clamp(anchor.Position.X,0,MathF.Max(0,viewportSize.X-width));
+        float y=anchor.End.Y+height<=viewportSize.Y?anchor.End.Y:MathF.Max(0,anchor.Position.Y-height);
         Position=new(x,y);Size=new(width,height);
         parent.AddChild(this);
         // Font metrics are available only once the popup enters the tree.
-        height=MathF.Min(MathF.Max(24,tree.ViewportSize.Y-8),ContentHeight);
+        height=MathF.Min(MathF.Max(24,viewportSize.Y-8),ContentHeight);
         Size=new(width,height);
-        Position=new(x,anchor.End.Y+height<=tree.ViewportSize.Y?anchor.End.Y:MathF.Max(0,anchor.Position.Y-height));
+        Position=new(x,anchor.End.Y+height<=viewportSize.Y?anchor.End.Y:MathF.Max(0,anchor.Position.Y-height));
+        if(_requestedFocus>=0){current=_requestedFocus;_requestedFocus=-1;}
         if(current<0||current>=ItemCount||IsItemDisabled(current)||!IsItemSelectable(current))
             current=Enumerable.Range(0,ItemCount).FirstOrDefault(i=>!IsItemDisabled(i)&&IsItemSelectable(i),-1);
         DeselectAll();if(current>=0){Select(current);EnsureCurrentIsVisible();}
         if(mouse)ResetCursor();
-        GrabFocus();
+        base.Visible=true;
+        if(IsPopupVisible)GrabFocus();
     }
     public new void Hide()=>ClosePopup();
     internal void ClosePopup(bool restoreFocus=true)
@@ -140,9 +172,18 @@ public class PopupMenu:ItemList
         var owner=_anchor;var tree=GetTree();
         _overlay=null;_anchor=null;
         if(tree?.ActivePopup==this)tree.ActivePopup=null;
-        parent.RemoveChild(this);
+        base.Visible=false;
+        if(Parent==parent)parent.RemoveChild(this);
         parent.Free();
         if(restoreFocus&&owner?.IsInsideTree()==true&&owner.IsVisibleInTree())owner.GrabFocus();
+    }
+    public override void _ExitTree()
+    {
+        if(_overlay is not {} parent)return;
+        if(GetTree()?.ActivePopup==this)GetTree()!.ActivePopup=null;
+        _overlay=null;_anchor=null;
+        base.Visible=false;
+        if(!parent.IsQueuedForDeletion())parent.QueueFree();
     }
     private void Activate(int index)
     {

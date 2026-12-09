@@ -31,6 +31,12 @@ public class StyleBoxFlat:StyleBox
     public float ExpandMarginBottom {get=>_expandMarginBottom;set=>Change(ref _expandMarginBottom,value);}
     private bool _drawCenter=true;
     public bool DrawCenter {get=>_drawCenter;set=>Change(ref _drawCenter,value);}
+    private float _antiAliasingSize;
+    public float AntiAliasingSize
+    {
+        get=>_antiAliasingSize;
+        set{if(!float.IsFinite(value)||value<0||value>5)throw new ArgumentOutOfRangeException(nameof(value));Change(ref _antiAliasingSize,value);}
+    }
     public int ShadowSize {get;set;}
     public Color ShadowColor {get;set;}=new(0,0,0,.6f);
     public Vector2 ShadowOffset {get;set;}
@@ -46,8 +52,8 @@ public class StyleBoxFlat:StyleBox
     protected override float StyleMargin(Side side)=>Math.Max(0,side switch
     { Side.Left=>BorderWidthLeft,Side.Top=>BorderWidthTop,Side.Right=>BorderWidthRight,_=>BorderWidthBottom });
 
-    public readonly record struct Piece(Rect2 Rect,bool Border);
-    private readonly record struct Shape(Vector2 Size,int L,int T,int R,int B,int A,int C,int D,int E);
+    public readonly record struct Piece(Rect2 Rect,bool Border,float Coverage=1);
+    private readonly record struct Shape(Vector2 Size,int L,int T,int R,int B,int A,int C,int D,int E,float Aa);
     private Shape? _previous;
     private Piece[] _pieces=[];
     public Vector2 ExpandedOffset=>new(-ExpandMarginLeft,-ExpandMarginTop);
@@ -55,7 +61,7 @@ public class StyleBoxFlat:StyleBox
     {
         var shape=new Shape(size+new Vector2(ExpandMarginLeft+ExpandMarginRight,ExpandMarginTop+ExpandMarginBottom),
             Math.Max(0,BorderWidthLeft),Math.Max(0,BorderWidthTop),Math.Max(0,BorderWidthRight),Math.Max(0,BorderWidthBottom),
-            Math.Max(0,CornerRadiusTopLeft),Math.Max(0,CornerRadiusTopRight),Math.Max(0,CornerRadiusBottomRight),Math.Max(0,CornerRadiusBottomLeft));
+            Math.Max(0,CornerRadiusTopLeft),Math.Max(0,CornerRadiusTopRight),Math.Max(0,CornerRadiusBottomRight),Math.Max(0,CornerRadiusBottomLeft),AntiAliasingSize);
         if(_previous==shape)return _pieces;
         _previous=shape;return _pieces=Build(shape);
     }
@@ -94,6 +100,12 @@ public class StyleBoxFlat:StyleBox
         {
             if(!open)return;
             Add(leftRun,innerLeftRun,true);Add(innerLeftRun,innerRightRun,false);Add(innerRightRun,rightRun,true);
+            if(s.Aa>0)
+            {
+                bool borderLeft=innerLeftRun>leftRun,borderRight=innerRightRun<rightRun;
+                if(leftRun>0)result.Add(new(new(Math.Max(0,leftRun-s.Aa),topRun,Math.Min(leftRun,s.Aa),end-topRun),borderLeft,.5f));
+                if(rightRun<w)result.Add(new(new(rightRun,topRun,Math.Min(w-rightRun,s.Aa),end-topRun),borderRight,.5f));
+            }
             void Add(float x,float to,bool border)
             {if(to>x&&end>topRun)result.Add(new(new(x,topRun,to-x,end-topRun),border));}
         }

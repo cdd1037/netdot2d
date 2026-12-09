@@ -10,8 +10,12 @@ public readonly struct Rid
         internal Action<Texture2D,Rect2,Rect2,Color,bool>? Draw=draw;
     }
     private readonly DrawTarget? _target;
+    private readonly CanvasItem? _canvas;
     internal Rid(DrawTarget target)=>_target=target;
-    public bool IsValid=>_target?.Draw is not null;
+    internal Rid(CanvasItem canvas)=>_canvas=canvas;
+    public bool IsValid=>_target?.Draw is not null||_canvas is {IsFreed:false};
+    internal CanvasItem RequireCanvas()=>_canvas is {IsFreed:false} canvas?canvas:
+        throw new InvalidOperationException("Canvas item handle is not active");
     internal void DrawRegion(Texture2D texture,Rect2 rect,Rect2 source,Color color,bool clip)=>
         (_target?.Draw??throw new InvalidOperationException("StyleBox canvas handle is not active"))(texture,rect,source,color,clip);
 }

@@ -42,6 +42,9 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial float s2_window_screen_info(nint h,int screen,int* rect);
     [LibraryImport(Lib)] internal static partial void s2_window_read(nint h,int* state);
     [LibraryImport(Lib)] internal static partial int s2_window_write(nint h,int operation,int a,int b);
+    [LibraryImport(Lib)] internal static partial void s2_global_mouse(float* xy);
+    [LibraryImport(Lib)] internal static partial void s2_warp_mouse(nint h,float x,float y);
+    [LibraryImport(Lib)] internal static partial int s2_window_icon(nint h,int w,int height,byte* rgba);
     [LibraryImport(Lib)] internal static partial nint s2_window_handle(nint h);
     [LibraryImport(Lib)] internal static partial int s2_poll_v9(nint h,float* xy,int* codes,out nint text,out uint windowId);
     [LibraryImport(Lib)] internal static partial nint s2_clipboard_get();

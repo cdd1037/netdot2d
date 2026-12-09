@@ -38,6 +38,7 @@ public record struct Vector2(float X, float Y)
     public readonly Vector2 Lerp(Vector2 to,float weight)=>this+(to-this)*weight;
     public readonly bool IsEqualApprox(Vector2 other)=>Mathf.IsEqualApprox(X,other.X)&&Mathf.IsEqualApprox(Y,other.Y);
     public static Vector2 operator -(Vector2 a, Vector2 b)=>new(a.X-b.X,a.Y-b.Y);
+    public static Vector2 operator *(float a,Vector2 b)=>b*a;
     public static Vector2 operator *(Vector2 a,float b)=>new(a.X*b,a.Y*b);
     public static Vector2 operator /(Vector2 a,float b)=>new(a.X/b,a.Y/b);
     public static Vector2 operator +(Vector2 a,Vector2 b)=>new(a.X+b.X,a.Y+b.Y);
@@ -361,9 +362,8 @@ internal static class SceneLifecycle
     {
         if(root is Window window && window!=tree.Root)
         {
-            window.UsesNativeSurface=!tree.Root.GuiEmbedSubwindows&&window is not (AcceptDialog or FileDialog or PopupPanel);
-            if(window.UsesNativeSurface&&window.Parent?.NativeWindowOwner() is not null)
-                throw new NotSupportedException("Nested native child windows are not supported");
+            window.UsesNativeSurface=(window.ForceNative||!tree.Root.GuiEmbedSubwindows)&&window is not (AcceptDialog or FileDialog or PopupPanel);
+
         }
         foreach(var child in root.Children)SelectWindowSurfaces(child,tree);
     }
@@ -452,6 +452,8 @@ public class Texture2D(string asset,int width,int height,string resourcePath="")
     public virtual int GetHeight()=>height;
     public virtual Image.Format GetFormat()=>Image.Format.Rgba8;
     public virtual Image? GetImage()=>null;
+    public void Draw(Rid canvasItem,Vector2 position,Color? modulate=null,bool transpose=false)=>
+        canvasItem.RequireCanvas().DrawTextureRect(this,new(position,GetSize()),false,modulate,transpose);
     public void DrawRectRegion(Rid canvasItem,Rect2 rect,Rect2 srcRect,Color? modulate=null,bool transpose=false,bool clipUv=true)
     {
         if(transpose)throw new NotSupportedException("transposed Texture2D.DrawRectRegion");

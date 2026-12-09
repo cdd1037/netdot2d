@@ -9,6 +9,8 @@ public partial class RichTextLabel:Control
 {
     internal override bool ClipsBuiltInDrawing=>true;
     private string _text="";
+    private readonly List<(int Start,int End,Color? Color)> _literalRuns=[];
+    private readonly Stack<Color> _programColors=new();
     private HorizontalAlignment _horizontal;
     public HorizontalAlignment HorizontalAlignment
     {get=>_horizontal;set{if(_horizontal!=value){_horizontal=value;Changed();}}}
@@ -70,9 +72,48 @@ public partial class RichTextLabel:Control
         foreach(var rune in s.EnumerateRunes()){if(runeCount--<=0)break;at+=rune.Utf16SequenceLength;}
         return at;
     }
-    public string Text {get=>_text;set{ArgumentNullException.ThrowIfNull(value);if(_text!=value){_text=value;Changed();}}}
+    public string Text
+    {
+        get=>_text;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            bool changed=_text!=value||_literalRuns.Count>0;
+            _text=value;_literalRuns.Clear();_programColors.Clear();
+            if(changed)Changed();
+        }
+    }
     public void Clear()=>Text="";
-    public void AppendText(string text)=>Text+=text;
+    public void AppendText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if(text.Length==0)return;
+        _text+=text;Changed();
+    }
+    public void AddText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if(text.Length==0)return;
+        int start=_text.Length;
+        _text+=text;
+        Color? color=_programColors.TryPeek(out var tint)?tint:null;
+        if(_literalRuns.Count>0&&_literalRuns[^1] is var previous&&previous.End==start&&previous.Color==color)
+            _literalRuns[^1]=(previous.Start,_text.Length,color);
+        else _literalRuns.Add((start,_text.Length,color));
+        Changed();
+    }
+    public void PushColor(Color color)=>_programColors.Push(color);
+    public void Pop(){if(_programColors.Count>0)_programColors.Pop();}
+    public void Newline()=>AddText("\n");
+    public void ScrollToLine(int line)
+    {
+        var doc=GetDocument();
+        if(!_scroll||line<0||line>=doc.Lines.Count)return;
+        _follow=false;
+        _scrollbar.Value=Math.Clamp(doc.Lines[line].Y,0,Math.Max(0,doc.Height-Size.Y));
+        _scrollY=(float)_scrollbar.Value;
+        QueueRedraw();
+    }
     public bool BbcodeEnabled {get=>_bbcode;set{if(_bbcode!=value){_bbcode=value;Changed();}}}
     public bool FitContent {get=>_fit;set{if(_fit!=value){_fit=value;Changed();}}}
     public bool ScrollActive {get=>_scroll;set{if(_scroll!=value){_scroll=value;_scrollY=0;QueueRedraw();}}}
@@ -286,22 +327,35 @@ public partial class RichTextLabel:Control
             }
             if(count>0)AddRun(word.ToString(),count);
         }
+        int literalIndex=0;
+        Style previousStyle=default;
+        bool literal=false;
         for(int i=0;i<_text.Length;)
         {
+            if(literal&&i>=_literalRuns[literalIndex].End)
+            {
+                Flush();style=previousStyle;literal=false;literalIndex++;
+            }
+            if(literalIndex<_literalRuns.Count&&i==_literalRuns[literalIndex].Start)
+            {
+                Flush();previousStyle=style;literal=true;
+                if(_literalRuns[literalIndex].Color is {} tint)style=style with {Color=tint};
+            }
             char c=_text[i];
             if(c is '\r' or '\n')
             {
                 Flush();if(c=='\r'&&i+1<_text.Length&&_text[i+1]=='\n')i++;
                 plain.Append('\n');index++;Finish();lastParagraphStart=lines.Count;paragraphs.Add(lastParagraphStart);paragraphAlignment=alignment;i++;continue;
             }
-            if(_bbcode&&c=='['&&_text.IndexOf(']',i+1) is >0 and var end)
+            if(_bbcode&&!literal&&c=='['&&_text.IndexOf(']',i+1) is >0 and var end&&
+                (literalIndex>=_literalRuns.Count||end<_literalRuns[literalIndex].Start))
             {
                 string tag=_text[(i+1)..end];
                 if(tag is "lb" or "rb"){pending.Append(tag=="lb"?'[':']');i=end+1;continue;}
                 if(tag=="img"||tag.StartsWith("img ",StringComparison.Ordinal))
                 {
                     var match=ImageTag().Match(_text,i);
-                    if(match.Success)
+                    if(match.Success&&(literalIndex>=_literalRuns.Count||i+match.Length<=_literalRuns[literalIndex].Start))
                     {
                         Flush();
                         if(GD.Load<Texture2D>(match.Groups["path"].Value) is {} image)

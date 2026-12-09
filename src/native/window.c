@@ -1,7 +1,7 @@
 #include "host.h"
 
 int s2_open_file_dialog(Host *h,SDL_DialogFileCallback callback,void *userdata,const char *title,
-        const char *directory,int folder,int multiple,const SDL_DialogFileFilter *filters,int count){
+        const char *directory,int mode,int multiple,const SDL_DialogFileFilter *filters,int count){
     if(!h||!h->window||!callback)return 0;
     SDL_PropertiesID props=SDL_CreateProperties();
     if(!props)return 0;
@@ -11,7 +11,7 @@ int s2_open_file_dialog(Host *h,SDL_DialogFileCallback callback,void *userdata,c
         (!directory||!*directory||SDL_SetStringProperty(props,SDL_PROP_FILE_DIALOG_LOCATION_STRING,directory))&&
         (count==0||(SDL_SetPointerProperty(props,SDL_PROP_FILE_DIALOG_FILTERS_POINTER,(void *)filters)&&
                      SDL_SetNumberProperty(props,SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER,count)));
-    if(ok)SDL_ShowFileDialogWithProperties(folder?SDL_FILEDIALOG_OPENFOLDER:SDL_FILEDIALOG_OPENFILE,callback,userdata,props);
+    if(ok)SDL_ShowFileDialogWithProperties(mode==2?SDL_FILEDIALOG_SAVEFILE:mode==1?SDL_FILEDIALOG_OPENFOLDER:SDL_FILEDIALOG_OPENFILE,callback,userdata,props);
     SDL_DestroyProperties(props);
     return ok?1:0;
 }
@@ -194,7 +194,12 @@ int s2_window_write(Host*h,int operation,int a,int b){
     if(!h->window)return 0;
     bool ok;
     switch(operation){
-        case 0:ok=SDL_SetWindowPosition(h->window,a,b);break;
+        case 0:{
+            // Compositors that own placement have no global position setter.
+            const char *driver=SDL_GetCurrentVideoDriver();
+            if(driver&&(!strcmp(driver,"offscreen")||!strcmp(driver,"wayland")))return 1;
+            ok=SDL_SetWindowPosition(h->window,a,b);break;
+        }
         case 1:ok=SDL_SetWindowSize(h->window,a,b);break;
         case 2:
             if(a<0||a>4)return SDL_SetError("Invalid window mode");
@@ -229,9 +234,24 @@ int s2_window_write(Host*h,int operation,int a,int b){
             if(!SDL_SetWindowRelativeMouseMode(h->window,a==2))return 0;
             if(!SDL_SetWindowMouseGrab(h->window,a==3||a==4))return 0;
             return a==1||a==2||a==4?SDL_HideCursor():SDL_ShowCursor();
+        case 4:ok=SDL_SetWindowMinimumSize(h->window,a,b);break;
+        case 5:ok=SDL_SetWindowResizable(h->window,a!=0);break;
+        case 6:ok=SDL_SetWindowFocusable(h->window,a!=0);break;
+        case 7:ok=SDL_RaiseWindow(h->window);break;
+        case 8:ok=SDL_SetWindowModal(h->window,a!=0);break;
         default:return 0;
     }
     return ok&&SDL_SyncWindow(h->window);
+}
+void s2_global_mouse(float *xy){SDL_GetGlobalMouseState(xy,xy+1);}
+void s2_warp_mouse(Host*h,float x,float y){if(h->window)SDL_WarpMouseInWindow(h->window,x,y);}
+int s2_window_icon(Host*h,int w,int height,const uint8_t *rgba){
+    if(!h->window||!rgba||w<=0||height<=0)return 0;
+    SDL_Surface *pixels=SDL_CreateSurfaceFrom(w,height,SDL_PIXELFORMAT_RGBA32,(void*)rgba,w*4);
+    if(!pixels)return 0;
+    int ok=SDL_SetWindowIcon(h->window,pixels);
+    SDL_DestroySurface(pixels);
+    return ok;
 }
 uintptr_t s2_window_handle(Host*h){
     if(!h->window)return 0;

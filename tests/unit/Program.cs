@@ -10,6 +10,7 @@ internal static partial class UnitChecks
         var state=new ActionState([new("go",.2f,[new(1,68),new(0,4194321)]),new("fire",.2f,[new(2,1)])]);
         WindowCoordinates();
         ThemeScopesAndSlider();
+        SourceDialogControls();
         InputEdges(state);
         ProcessOrder(state);
         CameraTransforms(state);

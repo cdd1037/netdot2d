@@ -14,7 +14,6 @@ public class AcceptDialog:Window
     private bool _visible;
     public int OverlayLayer {get;internal set;}
     internal Rect2 ScreenBox {get;private set;}
-    public bool Exclusive {get;set;}=true;
     public bool DialogHideOnOk {get;set;}=true;
     public bool DialogCloseOnEscape {get;set;}=true;
     public bool DialogAutowrap
@@ -37,6 +36,7 @@ public class AcceptDialog:Window
     public event Action<StringName>? CustomAction;
     public AcceptDialog()
     {
+        Exclusive=true;
         Title="Alert!";
         _message.Visible=false;
         AddChild(_background,@internal:InternalMode.Front);

@@ -49,6 +49,7 @@ public class OptionButton:Button
     }
     public string GetItemText(int index)=>_menu.GetItemText(index);
     public int GetItemId(int index)=>_menu.GetItemId(index);
+    public int GetItemIndex(int id)=>_menu.GetItemIndex(id);
     public void SetItemId(int index,int id)=>_menu.SetItemId(index,id);
     public void SetItemDisabled(int index,bool disabled)=>_menu.SetItemDisabled(index,disabled);
     public bool IsItemDisabled(int index)=>_menu.IsItemDisabled(index);

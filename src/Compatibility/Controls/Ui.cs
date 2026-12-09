@@ -24,7 +24,7 @@ public partial class Control:CanvasItem
     public enum FocusModeEnum { None,Click,All }
     public float[] Anchors {get;set;}=[0,0,0,0];
     public float[] Offsets {get;set;}=[0,0,0,0];
-    public enum LayoutPreset { FullRect=15 }
+    public enum LayoutPreset { TopRight=1,FullRect=15 }
     public enum LayoutPresetMode { Minsize,KeepWidth,KeepHeight,KeepSize }
     public float AnchorLeft {get=>Anchors[0];set=>SetAnchor(0,value);}
     public float AnchorTop {get=>Anchors[1];set=>SetAnchor(1,value);}
@@ -51,11 +51,22 @@ public partial class Control:CanvasItem
     }
     public void SetAnchorsAndOffsetsPreset(LayoutPreset preset,LayoutPresetMode resizeMode=LayoutPresetMode.Minsize,int margin=0)
     {
-        if(preset!=LayoutPreset.FullRect)throw new NotSupportedException($"Control layout preset {preset}");
         if(!Enum.IsDefined(resizeMode))throw new ArgumentOutOfRangeException(nameof(resizeMode));
-        // FullRect stretches both dimensions regardless of the resize mode.
-        Anchors=[0,0,1,1];
-        Offsets=[margin,margin,-(float)margin,-(float)margin];
+        switch(preset)
+        {
+            case LayoutPreset.FullRect:
+                Anchors=[0,0,1,1];
+                Offsets=[margin,margin,-(float)margin,-(float)margin];
+                break;
+            case LayoutPreset.TopRight:
+                var min=GetCombinedMinimumSize();
+                float width=resizeMode is LayoutPresetMode.KeepWidth or LayoutPresetMode.KeepSize?Size.X:min.X;
+                float height=resizeMode is LayoutPresetMode.KeepHeight or LayoutPresetMode.KeepSize?Size.Y:min.Y;
+                Anchors=[1,0,1,0];
+                Offsets=[-margin-width,margin,-(float)margin,margin+height];
+                break;
+            default:throw new NotSupportedException($"Control layout preset {preset}");
+        }
         UpdateAnchoredGeometry();
     }
     private void UpdateAnchoredGeometry()
@@ -73,6 +84,7 @@ public partial class Control:CanvasItem
     public event Action? MinimumSizeChanged;
     public virtual Vector2 GetMinimumSize()=>Intrinsic;
     public Vector2 GetCombinedMinimumSize()=>Layout2D.Measure(this);
+    public void ResetSize()=>Size=GetCombinedMinimumSize();
     internal void TrackMinimum(Vector2 value)
     {
         _measuredMinimum=value;
@@ -210,7 +222,8 @@ public partial class Control:CanvasItem
     public FocusModeEnum FocusMode
     {get=>_focusMode;set{if(_focusMode!=value){_focusMode=value;if(value==FocusModeEnum.None)ReleaseFocus();}}}
     public bool HasFocus()=>UiFocus?.Focused==this;
-    public void GrabFocus()=>UiFocus?.Set(this);
+    public bool HasVisibleFocus()=>HasFocus()&&UiFocus?.FocusHidden!=true;
+    public void GrabFocus(bool hideFocus=false)=>UiFocus?.Set(this,hideFocus:hideFocus);
     public void ReleaseFocus()=>UiFocus?.Clear(this);
     public event Action? FocusEntered;
     public event Action? FocusExited;
@@ -241,7 +254,14 @@ public class Button:BaseButton
     private TextServer.OverrunBehavior _overrun;
     public bool ClipText {get=>_clipText;set{if(value!=_clipText){_clipText=value;InvalidateLayout();QueueRedraw();}}}
     public TextServer.OverrunBehavior TextOverrunBehavior {get=>_overrun;set{if(value!=_overrun){_overrun=value;InvalidateLayout();QueueRedraw();}}}
-    public bool HasThemeCaption=>(UsesThemedText||ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)&&UsesHostCaption;
+    private TextServer.AutowrapMode _autowrap;
+    public TextServer.AutowrapMode AutowrapMode
+    {
+        get=>_autowrap;
+        set{if(_autowrap!=value){_autowrap=value;InvalidateLayout();QueueRedraw();}}
+    }
+    public string Language {get;set;}="";
+    public bool HasThemeCaption=>(UsesThemedText||AutowrapMode!=TextServer.AutowrapMode.Off||ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)&&UsesHostCaption;
     internal virtual bool UsesHostCaption=>true;
     public string Text {get=>_text;set{if(_text!=value){_text=value;InvalidateLayout();QueueRedraw();}}}
     public HorizontalAlignment Alignment {get;set;}=HorizontalAlignment.Center;
@@ -361,17 +381,20 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
         Attach();
     }
     public Control? Focused {get;private set;}
+    internal bool FocusHidden {get;private set;}
     public void Attach(){foreach(var c in _controls)c.UiFocus=this;}
     public void Retain(Control? c){if(c is not null&&_controls.Contains(c))Focused=c;}
     internal void Clear(Control c)
     {
         if(Focused!=c)return;
-        Focused=null;c._Focus(false);
+        Focused=null;FocusHidden=false;c._Focus(false);
     }
-    public void Set(Control c,bool allowDisabled=false)
+    public void Set(Control c,bool allowDisabled=false,bool hideFocus=false)
     {
-        if(c.FocusMode==Control.FocusModeEnum.None||c==Focused||!c.IsVisibleInTree()||!c.CanProcess()||c.GetTree()?.AllowsModalInput(c)==false||
+        if(c.FocusMode==Control.FocusModeEnum.None||!c.IsVisibleInTree()||!c.CanProcess()||c.GetTree()?.AllowsModalInput(c)==false||
             !allowDisabled&&c is BaseButton {Disabled:true})return;
+        FocusHidden=hideFocus;
+        if(c==Focused)return;
         var old=Focused;Focused=c;old?._Focus(false);c._Focus(true);
         if(Focused==c)c.GetViewport()?.NotifyGuiFocusChanged(c);
         for(var p=c.Parent;p is not null;p=p.Parent)
@@ -443,7 +466,7 @@ public static partial class Layout2D
             space=c.Size;
             if(c is SubViewportContainer container&&container.ChildViewport is {} rendered)
                 container.UpdateChildSize(rendered);
-            if(node is ScrollContainer scroll){SortScroll(scroll);return;}
+            if(node is ScrollContainer scroll){SortScroll(scroll);scroll.NotifySortChildren();return;}
             if(node is HSplitContainer split){SortSplit(split);return;}
             if(node is HFlowContainer flow){SortFlow(flow);return;}
             if(node is TabContainer tabs)

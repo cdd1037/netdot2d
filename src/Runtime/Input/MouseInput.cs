@@ -62,6 +62,10 @@ internal sealed unsafe partial class PlayerHost
         @event.ShiftPressed=(mods&1)!=0;@event.CtrlPressed=(mods&2)!=0;
         @event.AltPressed=(mods&4)!=0;@event.MetaPressed=(mods&8)!=0;
         view.BeginInput();
+        if(!globalOnly&&view==_tree?.Root&&@event is InputEventMouseButton {Pressed:true}&&
+            _tree.CloseEmbeddedPopupOutside(point))
+        {view.SetInputAsHandled();return;}
+        if(!globalOnly)DispatchWindowInput(view,@event);
         DispatchNodeInput(@event,InputPhase.Raw);
         if(globalOnly||_activeChild is null&&GuiDragInput(@event,view.IsInputHandled()))return;
         if(!view.IsInputHandled())
@@ -81,6 +85,18 @@ internal sealed unsafe partial class PlayerHost
             RefreshTree();
             DispatchNodeInput(@event,InputPhase.Unhandled);
         }
+    }
+    private void DispatchWindowInput(Viewport view,InputEvent input)
+    {
+        if(view is not Window physical||_tree is not {} tree)return;
+        var target=physical==tree.Root?(input is InputEventMouse mouse?tree.EmbeddedAt(mouse.Position):tree.FocusedEmbeddedWindow)??physical:physical;
+        if(!tree.AllowsModalInput(target))return;
+        if(target==physical){target.DispatchWindowInput(input);return;}
+        target.BeginInput();
+        var local=input is InputEventMouse pointer?
+            pointer.LocalTo(new Transform2D(0,-(Vector2)target.Position)):input;
+        target.DispatchWindowInput(local);
+        if(target.IsInputHandled())physical.SetInputAsHandled();
     }
     private void CancelMouseRelease(InputEventMouseButton button,Vector2 point)
     {

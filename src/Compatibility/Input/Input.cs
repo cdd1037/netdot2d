@@ -19,12 +19,18 @@ public static class Input
     public static void UseState(ActionState state)=>State=state;
     public enum CursorShape { Arrow,Ibeam,PointingHand,Cross,Wait,Busy,Drag,CanDrop,Forbidden,Vsize,Hsize,Bdiagsize,Fdiagsize,Move,Vsplit,Hsplit,Help }
     public static CursorShape GetCurrentCursorShape()=>SceneTree.Active?.Root.CurrentCursorShape??CursorShape.Arrow;
-    public static void SetCustomMouseCursor(Texture2D? image,CursorShape shape=CursorShape.Arrow,Vector2 hotspot=default)
+    public static void SetCustomMouseCursor(Resource? image,CursorShape shape=CursorShape.Arrow,Vector2 hotspot=default)
     {
         if(!Enum.IsDefined(shape))throw new ArgumentOutOfRangeException(nameof(shape));
-        if(image is not null&&(!float.IsFinite(hotspot.X)||!float.IsFinite(hotspot.Y)||hotspot.X<0||hotspot.Y<0||
-            hotspot.X>=image.GetWidth()||hotspot.Y>=image.GetHeight()))throw new ArgumentOutOfRangeException(nameof(hotspot));
-        if(SceneTree.Active?.Root.Backend is {} backend&&!backend.SetCustomCursor(image,shape,new((int)hotspot.X,(int)hotspot.Y)))
+        using var scratch=image is Image pixels?ImageTexture.CreateFromImage(pixels):null;
+        var texture=image switch
+        {
+            null=>null,Texture2D existing=>existing,Image=>scratch,
+            _=>throw new ArgumentException("cursor must be an Image or Texture2D",nameof(image))
+        };
+        if(texture is not null&&(!float.IsFinite(hotspot.X)||!float.IsFinite(hotspot.Y)||hotspot.X<0||hotspot.Y<0||
+            hotspot.X>=texture.GetWidth()||hotspot.Y>=texture.GetHeight()))throw new ArgumentOutOfRangeException(nameof(hotspot));
+        if(SceneTree.Active?.Root.Backend is {} backend&&!backend.SetCustomCursor(texture,shape,new((int)hotspot.X,(int)hotspot.Y)))
             GD.PushWarning("Could not set the native mouse cursor.");
     }
     public enum MouseModeEnum { Visible,Hidden,Captured,Confined,ConfinedHidden }

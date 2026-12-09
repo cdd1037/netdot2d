@@ -1,7 +1,7 @@
 namespace Godot;
 
 public sealed record FileDialogRequest(string Title,string InitialDirectory,bool ChooseDirectory,bool Multiple,
-    IReadOnlyList<(string Label,string Pattern)> Filters);
+    IReadOnlyList<(string Label,string Pattern)> Filters,bool Save=false);
 public sealed record FileDialogResult(string[] Paths,string? Error=null);
 
 public class FileDialog:Window
@@ -13,6 +13,8 @@ public class FileDialog:Window
     public bool UseNativeDialog {get;set;}
     public string[] Filters {get;set;}=[];
     public string CurrentDir {get;set;}="";
+    public string CurrentFile {get;set;}="";
+    public string RootSubfolder {get;set;}="";
     public override string Title {get;set;}="";
     public event Action<string>? FileSelected,DirSelected;
     public event Action<string[]>? FilesSelected;
@@ -20,14 +22,24 @@ public class FileDialog:Window
     private bool _pending;
     private int _request;
 
-    public void PopupCenteredRatio(float ratio=.8f)=>PopupCentered();
-    public override void PopupCentered(Vector2I minSize=default)
+    public override bool Visible {get=>false;set{if(value)Show();}}
+    public override void Show()=>RequestDialog();
+    public override void Hide(){}
+    public override void Popup(Rect2I rect=default)=>RequestDialog();
+    public void PopupCenteredRatio(float ratio=.8f)=>RequestDialog();
+    public override void PopupCentered(Vector2I minSize=default)=>RequestDialog();
+    private void RequestDialog()
     {
         if(_pending)return;
         var tree=GetTree()??throw new InvalidOperationException("FileDialog must be in the scene tree");
-        if(Access!=AccessEnum.Filesystem||!UseNativeDialog||FileMode is not (FileModeEnum.OpenFile or FileModeEnum.OpenFiles or FileModeEnum.OpenDir))
-            throw new NotSupportedException("only native open file/folder dialogs in filesystem scope are supported");
+        if(Access!=AccessEnum.Filesystem||FileMode is not (FileModeEnum.OpenFile or FileModeEnum.OpenFiles or FileModeEnum.OpenDir or FileModeEnum.SaveFile))
+            throw new NotSupportedException("only filesystem open/save file and open folder dialogs are supported");
         var mode=FileMode;
+        string? root=string.IsNullOrEmpty(RootSubfolder)?null:Path.GetFullPath(RootSubfolder);
+        string location=CurrentDir;
+        if(root is not null&&(location.Length==0||!Within(location,root)))location=root;
+        if(mode==FileModeEnum.SaveFile&&CurrentFile.Length!=0&&Path.GetFileName(CurrentFile)==CurrentFile)
+            location=Path.Combine(location,CurrentFile);
         var filters=mode==FileModeEnum.OpenDir?[]:Filters.Select(ParseFilter).ToArray();
         int request=++_request;
         _pending=true;
@@ -37,6 +49,11 @@ public class FileDialog:Window
             _pending=false;
             if(result.Error is {} error)GD.PushWarning(error);
             if(result.Paths.Length==0){Canceled?.Invoke();return;}
+            if(root is not null&&result.Paths.Any(path=>!Within(path,root)))
+            {
+                GD.PushWarning("The selected path is outside the file dialog root");
+                Canceled?.Invoke();return;
+            }
             switch(mode)
             {
                 case FileModeEnum.OpenDir:DirSelected?.Invoke(result.Paths[0]);break;
@@ -44,9 +61,16 @@ public class FileDialog:Window
                 default:FileSelected?.Invoke(result.Paths[0]);break;
             }
         }
-        var options=new FileDialogRequest(Title,CurrentDir,mode==FileModeEnum.OpenDir,mode==FileModeEnum.OpenFiles,filters);
+        var options=new FileDialogRequest(Title,location,mode==FileModeEnum.OpenDir,mode==FileModeEnum.OpenFiles,filters,mode==FileModeEnum.SaveFile);
         if(tree.ShowNativeFileDialog?.Invoke(options,Finish)!=true)
             tree.Defer(()=>Finish(new([],"Native file dialog unavailable or already in use.")));
+    }
+    private static bool Within(string path,string root)
+    {
+        if(!Path.IsPathFullyQualified(path))return false;
+        var relative=Path.GetRelativePath(root,path);
+        return !Path.IsPathRooted(relative)&&relative!=".."&&
+            !relative.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal);
     }
     private static (string Label,string Pattern) ParseFilter(string text)
     {

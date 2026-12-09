@@ -51,6 +51,7 @@ internal sealed unsafe partial class PlayerHost
     {
         bool down=@event.Pressed;
         var view=InputViewport;view.BeginInput();
+        DispatchWindowInput(view,@event);
         DispatchNodeInput(@event,InputPhase.Raw);
         if(!view.IsInputHandled()&&down&&@event.Keycode==Godot.Key.Escape&&view.GuiIsDragging())
         {FinishGuiDrag();view.SetInputAsHandled();}

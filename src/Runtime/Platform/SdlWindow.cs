@@ -58,6 +58,22 @@ internal sealed unsafe class SdlWindow(nint host,Assets assets):IWindowBackend
     {
         var rect=stackalloc int[4];return Gpu.s2_window_screen_info(host,screen,rect);
     }
+    public void SetMinimumSize(Vector2I size)=>Apply(4,size.X,size.Y,"minimum window size");
+    public void SetResizable(bool enabled)=>Apply(5,enabled?1:0,0,"window resize policy");
+    public void SetFocusable(bool enabled)=>Apply(6,enabled?1:0,0,"window focus policy");
+    public void Raise()=>Apply(7,0,0,"raise window");
+    public bool SetModal(bool modal)=>Gpu.s2_window_write(host,8,modal?1:0,0)!=0;
+    public Vector2 GlobalMousePosition
+    {
+        get{float* point=stackalloc float[2];Gpu.s2_global_mouse(point);return new(point[0],point[1]);}
+    }
+    public void WarpMouse(Vector2 at)=>Gpu.s2_warp_mouse(host,at.X,at.Y);
+    public void SetIcon(Image image)
+    {
+        var data=image.CopyRgba();
+        fixed(byte* rgba=data)
+            if(Gpu.s2_window_icon(host,image.GetWidth(),image.GetHeight(),rgba)==0)GD.PushWarning("Could not set window icon.");
+    }
     public nint NativeHandle=>Gpu.s2_window_handle(host);
     public string ClipboardText
     {

@@ -40,7 +40,7 @@ public partial class CanvasItem:Node
 {
     public sealed record CanvasText(Font Font,Vector2 Baseline,string Line,HorizontalAlignment Alignment,float Width,int Size,int Outline);
     public readonly record struct Rectangle(Rect2 Rect,Color Color,bool Filled,float Width,Texture2D? Texture=null,Rect2? Source=null,
-        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null);
+        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null,bool Tile=false);
     private Transform2D? _drawTransform;
     private bool _dirty=true,_drawing;
     private long _themeStamp=-1;
@@ -95,10 +95,31 @@ public partial class CanvasItem:Node
         Window {ManagedEmbedded:true} w=>Transform2D.Identity with {Origin=new(w.Position.X,w.Position.Y)},
         _=>Transform2D.Identity
     };
+    public void WarpMouse(Vector2 position)
+    {
+        if(GetViewport() is Window window)
+            window.Backend?.WarpMouse(window.GetStretchTransform()*(GetGlobalTransformWithCanvas()*position));
+    }
     public Transform2D GetTransform()=>LocalCanvasTransform;
     public Transform2D GetGlobalTransform()=>ParentCanvasItemTransform*LocalCanvasTransform;
     public Transform2D GetCanvasTransform()=>HasCanvasLayer()?Transform2D.Identity:GetViewport()?.CanvasTransform??Transform2D.Identity;
     public Transform2D GetGlobalTransformWithCanvas()=>GetCanvasTransform()*GetGlobalTransform();
+    public enum ClipChildrenMode { Disabled,Only,AndDraw }
+    private ClipChildrenMode _clipChildren;
+    public ClipChildrenMode ClipChildren
+    {get=>_clipChildren;set{if(_clipChildren!=value){_clipChildren=value;Control.InvalidateLayout();}}}
+    public enum OversamplingWithScaleEnum { Inherit,Disabled,Enabled }
+    public OversamplingWithScaleEnum OversamplingWithScale {get;set;}
+    public bool OversampleWithScale
+    {
+        get
+        {
+            for(CanvasItem? item=this;item is not null;item=item.Parent as CanvasItem)
+                if(item.OversamplingWithScale!=OversamplingWithScaleEnum.Inherit)
+                    return item.OversamplingWithScale==OversamplingWithScaleEnum.Enabled;
+            return true;
+        }
+    }
     public UiRect? AncestorClip()
     {
         UiRect? clip=null;
@@ -117,7 +138,7 @@ public partial class CanvasItem:Node
                 return clip?.Intersect(bounds)??bounds;
             }
             if(item is not CanvasItem)break;
-            if(item is Control {ClipContents:true} control)
+            if(item is Control control&&(control.ClipContents||control.ClipChildren!=ClipChildrenMode.Disabled))
             {
                 UiRect bounds=control.CanvasBounds(control is ScrollContainer scroll?scroll.ViewSize:control.Size);
                 clip=clip?.Intersect(bounds)??bounds;
@@ -152,7 +173,7 @@ public partial class CanvasItem:Node
     }
     public const int NotificationVisibilityChanged=31;
     private bool _visible=true,_parentVisible=true;
-    public bool Visible
+    public virtual bool Visible
     {
         get=>_visible;
         set
@@ -205,6 +226,18 @@ public partial class CanvasItem:Node
         if(!_drawing)throw new InvalidOperationException("DrawSetTransform is only available during the canvas draw callbacks");
         _drawTransform=transform==Transform2D.Identity?null:transform;
     }
+    public Rid GetCanvasItem()=>new(this);
+    public void DrawChar(Font font,Vector2 pos,string character,int fontSize=16,Color? modulate=null)=>
+        DrawString(font,pos,character,fontSize:fontSize,modulate:modulate);
+    public void DrawCharOutline(Font font,Vector2 pos,string character,int fontSize=16,int size=1,Color? modulate=null)=>
+        DrawStringOutline(font,pos,character,fontSize:fontSize,size:size,modulate:modulate);
+    public void DrawMultilineString(Font font,Vector2 pos,string text,HorizontalAlignment alignment=HorizontalAlignment.Left,
+        float width=-1,int fontSize=16,int maxLines=-1,Color? modulate=null)
+    {
+        var lines=TextParagraph.Wrap(text,font,fontSize,width,TextServer.LineBreakFlag.Mandatory|
+            TextServer.LineBreakFlag.WordBound|TextServer.LineBreakFlag.Adaptive);
+        TextParagraph.DrawLines(this,font,pos,maxLines<0?lines:lines.Take(maxLines),alignment,width,fontSize,modulate);
+    }
     public void DrawString(Font font,Vector2 pos,string text,HorizontalAlignment alignment=HorizontalAlignment.Left,
         float width=-1,int fontSize=16,Color? modulate=null)=>RecordText(font,pos,text,alignment,width,fontSize,0,modulate);
     public void DrawStringOutline(Font font,Vector2 pos,string text,HorizontalAlignment alignment=HorizontalAlignment.Left,
@@ -232,6 +265,7 @@ public partial class CanvasItem:Node
                 foreach(var piece in flat.GetPieces(rect.Size))
                 {
                     var tint=piece.Border?flat.BorderColor:flat.BgColor;
+                    tint=tint with {A=tint.A*piece.Coverage};
                     if(tint.A>0&&(piece.Border||flat.DrawCenter))
                         DrawRect(piece.Rect with {Position=rect.Position+flat.ExpandedOffset+piece.Rect.Position},tint);
                 }
@@ -273,8 +307,9 @@ public partial class CanvasItem:Node
     public void DrawTextureRect(Texture2D texture,Rect2 rect,bool tile,Color? modulate=null,bool transpose=false)
     {
         if(!_drawing)throw new InvalidOperationException("DrawTextureRect is only available during the canvas draw callbacks");
-        if(tile||transpose)throw new NotSupportedException("tiled or transposed DrawTextureRect");
-        RecordTexture(texture,rect,null,modulate,false);
+        if(transpose)throw new NotSupportedException("transposed DrawTextureRect");
+        bool repeat=tile&&texture is not AtlasTexture;
+        RecordTexture(texture,rect,repeat?new Rect2(Vector2.Zero,rect.Size):null,modulate,false,repeat);
     }
     public void DrawTextureRectRegion(Texture2D texture,Rect2 rect,Rect2 srcRect,Color? modulate=null,bool transpose=false,bool clipUv=true)
     {
@@ -282,10 +317,15 @@ public partial class CanvasItem:Node
         if(transpose)throw new NotSupportedException("transposed DrawTextureRectRegion");
         RecordTexture(texture,rect,srcRect,modulate,clipUv);
     }
-    private void RecordTexture(Texture2D texture,Rect2 rect,Rect2? source,Color? modulate,bool clip)
+    private void RecordTexture(Texture2D texture,Rect2 rect,Rect2? source,Color? modulate,bool clip,bool tile=false)
     {
         // Late atlases only become visible when the owning canvas does another _Draw.
-        if(TextureRegions.Resolve(texture,rect,source,clip,out var image,out var dest,out var region,out bool filterClip))
+        if(!clip&&texture is not AtlasTexture&&source is {} unbounded)
+        {
+            if(rect.HasArea()&&unbounded.HasArea())
+                (_rectangles??=[]).Add(new(rect,modulate??Colors.White,true,0,texture,unbounded,LocalTransform:_drawTransform,Tile:tile));
+        }
+        else if(TextureRegions.Resolve(texture,rect,source,clip,out var image,out var dest,out var region,out bool filterClip))
             (_rectangles??=[]).Add(new(dest,modulate??Colors.White,true,0,image,region,filterClip,LocalTransform:_drawTransform));
     }
     public long DrawRevision {get;private set;}

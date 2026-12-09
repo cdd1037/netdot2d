@@ -7,6 +7,7 @@ namespace NetDot2D.Runtime;
 internal static unsafe partial class FontNative
 {
     [LibraryImport(Lib)] internal static partial nint s2_font_open_index(byte* source,int bytes,int point,int index);
+    [LibraryImport(Lib)] internal static partial void s2_font_disable_bitmaps(nint face);
     [LibraryImport(Lib)] internal static partial nint s2_font_chain(nint* faces,int count);
 }
 
@@ -14,15 +15,15 @@ internal sealed unsafe partial class TextHost
 {
     private const int MaxSystemFaces=64,MaxSystemFile=32*1024*1024,MaxSystemBytes=128*1024*1024;
     private int _installedBytes;
-    private readonly Dictionary<(string Path,int Index),nint> _installed=[];
+    private readonly Dictionary<(string Path,int Index,bool NoBitmaps),nint> _installed=[];
     private readonly Dictionary<string,FontFile> _fontChains=new(StringComparer.Ordinal);
     private readonly List<nint> _systemHandles=[];
     private sealed record Resolution(int Revision,FontFile? Font);
     private readonly ConditionalWeakTable<SystemFont,Resolution> _systemResolved=new();
     private Func<SystemFont,Font?>? _systemResolver;
-    private nint OpenInstalled(SystemFontCatalog.Face face)
+    private nint OpenInstalled(SystemFontCatalog.Face face,bool noBitmaps)
     {
-        var key=(face.Path,face.Index);
+        var key=(face.Path,face.Index,noBitmaps);
         if(_installed.TryGetValue(key,out var handle))return handle;
         if(_installed.Count>=MaxSystemFaces||_installedBytes>=MaxSystemBytes)return 0;
         int bytesRead=0;
@@ -38,7 +39,7 @@ internal sealed unsafe partial class TextHost
             }
         }
         catch(Exception error) when(error is IOException or UnauthorizedAccessException){}
-        if(handle!=0){_systemHandles.Add(handle);_installedBytes+=bytesRead;}
+        if(handle!=0){if(noBitmaps)FontNative.s2_font_disable_bitmaps(handle);_systemHandles.Add(handle);_installedBytes+=bytesRead;}
         return _installed[key]=handle;
     }
     private FontFile? ResolveSystem(SystemFont font)
@@ -70,7 +71,7 @@ internal sealed unsafe partial class TextHost
                 case FontFile file:if(_nativeFaces.TryGetValue(file,out var handle))Add(handle);break;
                 case SystemFont system:
                     foreach(var name in system.Names.Take(32))
-                        if(name is not null&&SystemFontCatalog.Find(name) is {} face)Add(OpenInstalled(face));
+                        if(name is not null&&SystemFontCatalog.Find(name,weight:system.FontWeight) is {} face)Add(OpenInstalled(face,system.DisableEmbeddedBitmaps));
                     foreach(var fallback in system.ExplicitFallbacks.Take(32))
                         if(fallback is not null)Visit(fallback,depth+1);
                     if(system.AllowSystemFallback&&_projectFace is not null)Visit(_projectFace,depth+1);

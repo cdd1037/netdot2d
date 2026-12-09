@@ -1,6 +1,11 @@
 namespace Godot;
 
-public class Container : Control;
+public class Container : Control
+{
+    public void QueueSort()=>InvalidateLayout();
+    public event Action? SortChildren;
+    internal void NotifySortChildren()=>SortChildren?.Invoke();
+}
 
 public readonly record struct UiRect(float X,float Y,float Width,float Height)
 {

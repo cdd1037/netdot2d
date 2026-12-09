@@ -21,6 +21,7 @@ public static class AudioServer
             throw new InvalidDataException("invalid audio bus layout");
         Volatile.Write(ref _buses,buses);
     }
+    public static string GetDriverName()=>SceneTree.Active?.AudioDriverName?.Invoke()??"Dummy";
     public static int BusCount=>Volatile.Read(ref _buses).Length;
     public static StringName GetBusName(int bus)=>Volatile.Read(ref _buses)[bus].Name;
     public static int GetBusIndex(StringName name)

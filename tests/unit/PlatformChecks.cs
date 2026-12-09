@@ -78,6 +78,29 @@ internal static partial class UnitChecks
             windowTree.AutoAcceptQuit=true;window.RequestClose();
             Check(closes==2&&windowTree.QuitRequested,"opt-in root auto close");
         }
+        using(var windowTree=new SceneTree(_=>null))
+        {
+            var branch=new Node();windowTree.Start(branch);
+            var outside=new Control();branch.AddChild(outside);
+            var popup=new Window {Visible=false,Exclusive=true,MinSize=new(40,30)};
+            popup.Size=new(20,10);
+            Check(popup.Size==new Vector2I(40,30),"minimum clamps logical embedded size");
+            branch.AddChild(popup);
+            var contents=new Control();popup.AddChild(contents);
+            popup.Show();
+            Check(windowTree.AllowsModalInput(contents)&&!windowTree.AllowsModalInput(outside),"exclusive embedded window scopes input");
+            int close=0;popup.CloseRequested+=()=>close++;
+            Check(popup.EmitSignal(Window.SignalName.CloseRequested)==Error.Ok&&close==1,"explicit close-request signal");
+            popup.Hide();
+            Check(windowTree.AllowsModalInput(outside),"hiding exclusive window restores input");
+            var migratable=new Window {Visible=false};
+            branch.AddChild(migratable);
+            Check(migratable.IsEmbedded(),"hidden child starts embedded");
+            migratable.ForceNative=true;
+            Check(!migratable.IsEmbedded()&&migratable.GetChildCount()==0,"hidden empty window can switch to native");
+            migratable.ForceNative=false;
+            Check(migratable.IsEmbedded(),"hidden empty child can switch back to embedded");
+        }
         Console.WriteLine("PASS root viewport drives Window size/close notifications");
         using(var focusTree=new SceneTree(_=>null))
         {

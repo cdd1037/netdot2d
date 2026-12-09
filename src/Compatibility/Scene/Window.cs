@@ -26,6 +26,13 @@ public interface IWindowBackend
     Rect2I UsableRect(int screen);
     float ScreenScale(int screen);
     nint NativeHandle {get;}
+    void SetMinimumSize(Vector2I size){}
+    void SetResizable(bool enabled){}
+    void SetFocusable(bool enabled){}
+    void Raise(){}
+    Vector2 GlobalMousePosition=>default;
+    void WarpMouse(Vector2 at){}
+    void SetIcon(Image image){}
     bool SetMouseMode(Input.MouseModeEnum mode);
     bool SetCursor(Input.CursorShape shape)=>true;
     bool SetCustomCursor(Texture2D? texture,Input.CursorShape shape,Vector2I hotspot)=>false;
@@ -42,6 +49,109 @@ public partial class Window:Viewport
     private ContentScaleAspectEnum _contentScaleAspect;
     private Vector2I _contentScaleSize;
     internal event Action? ContentScaleChanged;
+    public event Action? DpiChanged;
+    public event Action<InputEvent>? WindowInput;
+    public static class SignalName { public const string CloseRequested="close_requested"; }
+    private float _scaleFactor=1,_reportedDpiScale=1;
+    private bool _unresizable,_unfocusable,_forceNative;
+    private Vector2I _minSize;
+    public bool Exclusive {get;set;}
+    public bool Transient {get;set;}
+    public bool PopupWindow {get;set;}
+    public bool TransparentBg {get;set;}
+    private bool _transparent;
+    public bool Transparent
+    {
+        get=>_transparent;
+        set
+        {
+            if(_transparent==value)return;
+            if(Backend is not null)throw new NotSupportedException("native window transparency must be set before showing the window");
+            _transparent=value;
+        }
+    }
+    public bool ForceNative
+    {
+        get=>_forceNative;
+        set
+        {
+            if(_forceNative==value)return;
+            if(Tree is {} tree&&this!=tree.Root&&this is not (FileDialog or AcceptDialog or PopupPanel))
+            {
+                bool useNative=value||!tree.Root.GuiEmbedSubwindows;
+                if(useNative!=UsesNativeSurface)
+                {
+                    if(Visible||GetChildCount()!=0)throw new NotSupportedException("changing a window surface requires a hidden, empty window");
+
+                    if(useNative)
+                    {
+                        ClearEmbeddedChrome();
+                        UsesNativeSurface=true;SurfaceViewport=this;
+                        tree.NativeWindowEntered?.Invoke(this);
+                    }
+                    else
+                    {
+                        tree.NativeWindowExited?.Invoke(this);
+                        UsesNativeSurface=false;SurfaceViewport=Parent?.SurfaceViewport??tree.Root;
+                        PrepareEmbedded(tree);
+                    }
+                    tree.Changed();
+                }
+            }
+            _forceNative=value;
+        }
+    }
+    public bool Unresizable
+    {get=>_unresizable;set{if(_unresizable!=value){Backend?.SetResizable(!value);_unresizable=value;}}}
+    public bool Unfocusable
+    {get=>_unfocusable;set{if(_unfocusable!=value){Backend?.SetFocusable(!value);_unfocusable=value;}}}
+    public Vector2I MinSize
+    {
+        get=>_minSize;
+        set
+        {
+            if(value.X<0||value.Y<0)throw new ArgumentOutOfRangeException(nameof(value));
+            Backend?.SetMinimumSize(value);_minSize=value;
+        }
+    }
+    public float ContentScaleFactor
+    {
+        get=>_scaleFactor;
+        set
+        {
+            if(!float.IsFinite(value)||value<=0)throw new ArgumentOutOfRangeException(nameof(value));
+            if(_scaleFactor!=value){_scaleFactor=value;ContentScaleChanged?.Invoke();}
+        }
+    }
+    internal Transform2D StretchTransform {get;set;}=Transform2D.Identity;
+    public Transform2D GetStretchTransform()=>StretchTransform;
+    internal void UpdateDpi(float scale)
+    {
+        if(_reportedDpiScale==scale)return;
+        _reportedDpiScale=scale;DpiChanged?.Invoke();
+    }
+    public Vector2I GetPositionWithDecorations()=>Backend?.DecoratedPosition??Position-new Vector2I(0,FrameHeaderHeight);
+    public Vector2I GetSizeWithDecorations()=>Backend?.DecoratedSize??Size+new Vector2I(0,FrameHeaderHeight);
+    private (Vector2 Mouse,Vector2I Window)? _manualDrag;
+    public void StartDrag()
+    {
+        if(!Visible)return;
+        if(Backend is {} native)_manualDrag=(native.GlobalMousePosition,Position);
+        else if(ManagedEmbedded&&Tree is {} tree)_manualDrag=(tree.Root.MousePosition,Position);
+    }
+    internal void DispatchWindowInput(InputEvent input)
+    {
+        if(_manualDrag is {} drag&&input is InputEventMouse mouse)
+        {
+            if((mouse.ButtonMask&MouseButtonMask.Left)==0)_manualDrag=null;
+            else if(mouse is InputEventMouseMotion)
+            {
+                var global=Backend?.GlobalMousePosition??Tree?.Root.MousePosition??mouse.GlobalPosition;
+                Position=drag.Window+(Vector2I)(global-drag.Mouse).Round();
+            }
+        }
+        WindowInput?.Invoke(input);
+    }
     public ContentScaleModeEnum ContentScaleMode
     {
         get=>_contentScaleMode;
@@ -87,10 +197,37 @@ public partial class Window:Viewport
     public virtual Vector2I Position {get=>Backend?.Position??_embeddedPosition;set{if(Backend is {} b)b.Position=value;else SetEmbeddedPosition(value);}}
     public virtual string Title {get=>Backend?.Title??_embeddedTitle;set{if(Backend is {} b)b.Title=value;else SetEmbeddedTitle(value);}}
     public ModeEnum Mode {get=>Backend?.Mode??ModeEnum.Windowed;set{if(Backend is {} b)b.Mode=value;}}
-    public int CurrentScreen=>Backend?.Screen??0;
+    public int CurrentScreen
+    {
+        get=>Backend?.Screen??0;
+        set
+        {
+            if(Backend is not {} backend||value==backend.Screen)return;
+            var desired=backend.UsableRect(value);
+            if(!desired.HasArea())throw new ArgumentOutOfRangeException(nameof(value));
+            Position+=desired.Position-backend.UsableRect(backend.Screen).Position;
+        }
+    }
     public int GetWindowId()=>Backend?.Id??0;
     public virtual bool IsEmbedded()=>ManagedEmbedded;
-    public bool HasFocus()=>ManagedEmbedded?Tree?.FocusedEmbeddedWindow==this:Backend?.Focused==true;
+    public bool HasFocus()=>!Unfocusable&&(ManagedEmbedded?Tree?.FocusedEmbeddedWindow==this:Backend?.Focused==true);
+    public void GrabFocus()
+    {
+        if(!Visible||Unfocusable)return;
+        if(ManagedEmbedded)Raise();else Backend?.Raise();
+    }
+    internal void ApplyNativeFlags()
+    {
+        if(Backend is not {} backend)return;
+        if(MinSize!=default)backend.SetMinimumSize(MinSize);
+        if(Unresizable)backend.SetResizable(false);
+        if(Unfocusable)backend.SetFocusable(false);
+    }
+    protected override bool DispatchGeneratedSignal(string name,object?[] args)
+    {
+        if(name==SignalName.CloseRequested&&args.Length==0){NotifyCloseRequested();return true;}
+        return base.DispatchGeneratedSignal(name,args);
+    }
     public Input.CursorShape CurrentCursorShape {get;private set;}
     public void SetCursorShape(Input.CursorShape shape)
     {
@@ -132,6 +269,28 @@ public static class DisplayServer
     }
     public static Rect2I ScreenGetUsableRect(int screen=-1)=>Backend?.UsableRect(screen)??default;
     public static float ScreenGetScale(int screen=-1)=>Backend?.ScreenScale(screen)??1;
+    public static int ScreenGetDpi(int screen=-1)=>(int)MathF.Round(ScreenGetScale(screen)*96);
+    public static Vector2I MouseGetPosition()=>(Vector2I)(Backend?.GlobalMousePosition??default);
+    public static int GetWindowAtScreenPosition(Vector2I position)
+    {
+        var tree=SceneTree.Active;
+        if(tree is null)return -1;
+        for(int i=tree.Root.Children.Count-1;i>=0;i--)
+        {
+            var found=Find(tree.Root.Children[i]);
+            if(found>=0)return found;
+        }
+        return In(tree.Root)?tree.Root.GetWindowId():-1;
+        int Find(Node node)
+        {
+            for(int i=node.Children.Count-1;i>=0;i--)
+            {int found=Find(node.Children[i]);if(found>=0)return found;}
+            return node is Window win&&In(win)?win.GetWindowId():-1;
+        }
+        bool In(Window win)=>win.Visible&&win.Backend is {} backend&&new Rect2I(backend.DecoratedPosition,backend.DecoratedSize).HasPoint(position);
+    }
+    public static void SetIcon(Image image)=>Backend?.SetIcon(image);
+    public static int GetScreenFromRect(Rect2 rect)=>GetScreenFromRect(new Rect2I((Vector2I)rect.Position,(Vector2I)rect.Size));
     public static int GetScreenFromRect(Rect2I rect)=>Backend?.ScreenFrom(rect)??-1;
     public static Vector2I WindowGetSizeWithDecorations(int windowId=0)=>AtWindow(windowId)?.DecoratedSize??default;
     public static Vector2I WindowGetPositionWithDecorations(int windowId=0)=>AtWindow(windowId)?.DecoratedPosition??default;

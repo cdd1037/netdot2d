@@ -40,8 +40,9 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         _dir=dir;
         _stream=AudioNative.s2_audio_open();
         if(_stream==0)throw AudioNative.Error("open");
-        Console.WriteLine($"AUDIO {Gpu.String(AudioNative.s2_audio_driver())} 48000 stereo");
+        Console.WriteLine($"AUDIO {DriverName.ToLowerInvariant()} 48000 stereo");
     }
+    public string DriverName=>Gpu.String(AudioNative.s2_audio_driver()) switch {"dummy"=>"Dummy",var driver=>driver};
     public void Bind(AudioStreamPlayer node,AudioRecord r)
     {
         node.Host=this;node.VolumeDb=r.VolumeDb;node.Bus=r.Bus;

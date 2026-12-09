@@ -55,6 +55,39 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS scaled slider click and drag remain in the local axis");
     }
 
+    private static void SourceDialogControls()
+    {
+        using var tree=new SceneTree(_=>null);
+        var theme=new Theme{DefaultFontSize=22};
+        var style=new StyleBoxFlat();
+        theme.SetStylebox("panel","Panel",style);
+        theme.SetConstant("marker","Control",2);
+        var copy=theme.Duplicate();
+        copy.SetConstant("marker","Control",8);
+        Check(theme.GetConstant("marker","Control")==2&&ReferenceEquals(copy.GetStylebox("panel","Panel"),style),
+            "shallow theme copies tables and shares style resources");
+        var root=new Control{Theme=copy};
+        var btn=new Button{FocusMode=Control.FocusModeEnum.All,CustomMinimumSize=new(40,20)};
+        root.AddChild(btn);
+        tree.Start(root);
+        root.Size=new(240,120);
+        btn.Size=new(70,40);
+        btn.ResetSize();
+        btn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight,Control.LayoutPresetMode.KeepSize,5);
+        Near(btn.Position,new(195,5),"top right preset follows parent width");
+        Near(btn.Size,new(40,20),"reset size uses combined minimum");
+        var focus=new UiFocus([btn]);
+        focus.Attach();
+        btn.GrabFocus(hideFocus:true);
+        Check(btn.HasFocus()&&!btn.HasVisibleFocus(),"hidden focus still owns input");
+        btn.GrabFocus();
+        Check(btn.HasVisibleFocus()&&btn.GetThemeDefaultFontSize()==22,"focus indicator can be restored");
+        var choice=new OptionButton();
+        choice.AddItem("one",4);choice.AddItem("two",9);
+        Check(choice.GetItemIndex(9)==1&&choice.GetItemIndex(8)==-1,"option indexes use id");
+        Console.WriteLine("PASS source dialog focus, theme copying, layout and option IDs");
+    }
+
     private static void ScrollClips()
     {
         using(var tree=new SceneTree(_=>null))
@@ -496,6 +529,38 @@ internal static partial class UnitChecks
             tree.Clear();Check(!GodotObject.IsInstanceValid(leaf)&&tree.GetRoot()==null&&tree.GetSelected()==null,"clear invalidates item handles");
         }
         Console.WriteLine("PASS tree metadata, row and cell selection, collapse, filter and clear");
+        using(var scene=new SceneTree(_=>null))
+        {
+            var tree=new Tree{Columns=2,HideRoot=true,HideFolding=true,ColumnTitlesVisible=true,AllowRmbSelect=true,Size=new(180,160)};
+            scene.Start(tree);
+            var root=tree.CreateItem();
+            var tall=root.CreateChild();tall.CustomMinimumHeight=45;
+            var shortRow=root.CreateChild();
+            var area=tree.GetItemAreaRect(tall,0);
+            var next=tree.GetItemAreaRect(shortRow,0);
+            Check(area.Size.Y==45&&next.Position.Y==area.End.Y&&tall.GetTree()==tree&&shortRow.GetIndex()==1,
+                "custom tree row height, geometry and child index");
+            Check(tree.GetItemAtPosition(new(3,area.End.Y-1))==tall&&tree.GetItemAtPosition(new(3,area.End.Y))==shortRow,
+                "tree hit test honors variable row boundaries");
+            int clicks=0,draws=0;
+            tree.ColumnTitleClicked+=(column,button)=>{if(column==1&&button==(long)MouseButton.Left)clicks++;};
+            tree._GuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=new(tree.GetColumnWidth(0)+3,3)});
+            tree._GuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=new(3,next.Position.Y+1)});
+            tall.SetCustomBgColor(0,Colors.White);
+            tall.SetCellMode(0,TreeItem.TreeCellMode.Custom);
+            tall.SetCustomDrawCallback(0,Callable.From<TreeItem,Rect2>((item,rect)=>
+            {
+                if(item==tall&&rect==area)draws++;
+                tree.DrawRect(rect,new Color(1,0,0));
+            }));
+            Check(tree.DrawList().Count>0&&draws==1&&clicks==1&&tree.GetSelected()==shortRow,
+                "tree header, right selection and custom draw receive live events");
+            shortRow.MoveBefore(tall);
+            Check(shortRow.GetIndex()==0&&tall.GetIndex()==1&&tree.GetItemAtPosition(new(2,area.Position.Y+1))==shortRow,
+                "reordering updates row indices and hit test");
+
+        }
+        Console.WriteLine("PASS tree variable row boundaries, header, right selection and custom painting");
         using(var dragTree=new SceneTree(_=>null))
         {
             var probe=new DragSourceProbe();dragTree.Start(probe);

@@ -2,6 +2,7 @@
 #include FT_FREETYPE_H
 #include FT_GLYPH_H
 #include FT_STROKER_H
+#include FT_OUTLINE_H
 #include <hb.h>
 #include <hb-ft.h>
 #include <stdint.h>
@@ -15,6 +16,7 @@ typedef struct TextFont {
     hb_buffer_t *buffer;
     unsigned char *bytes;
     int point;
+    int load_flags;
     struct TextFont **faces;
     int count;
 } TextFont;
@@ -47,6 +49,11 @@ fail:
 }
 TextFont *s2_font_open(const uint8_t *source,int length,int point){
     return s2_font_open_index(source,length,point,0);
+}
+void s2_font_disable_bitmaps(TextFont *f){
+    if(!f||!f->face)return;
+    f->load_flags=FT_LOAD_NO_BITMAP;
+    hb_ft_font_set_load_flags(f->font,f->load_flags);
 }
 /* A chain borrows immutable face identities; the caller owns their lifetimes. */
 TextFont *s2_font_chain(TextFont *const *faces,int count){
@@ -122,7 +129,7 @@ static void merge(const FT_Bitmap *b,int x,int y,int width,int height,uint8_t *r
     }
 }
 static int paint_shaped(TextFont *f,unsigned len,int start,int base,
-      int width,int height,uint8_t *rgba,int radius){
+      int width,int height,uint8_t *rgba,int radius,int embolden){
     const hb_glyph_info_t *g=hb_buffer_get_glyph_infos(f->buffer,NULL);
     const hb_glyph_position_t *p=hb_buffer_get_glyph_positions(f->buffer,NULL);
     FT_Stroker stroker=NULL;
@@ -133,9 +140,10 @@ static int paint_shaped(TextFont *f,unsigned len,int start,int base,
     int cx=start,cy=base*64,missing=0;
     for(unsigned i=0;i<len;i++){
         if(g[i].codepoint==0)missing++;
-        if(!FT_Load_Glyph(f->face,g[i].codepoint,radius?FT_LOAD_NO_BITMAP:FT_LOAD_DEFAULT)){
+        if(!FT_Load_Glyph(f->face,g[i].codepoint,f->load_flags|((radius||embolden)?FT_LOAD_NO_BITMAP:0))){
             FT_GlyphSlot glyph=f->face->glyph;
             int x=round26(cx+p[i].x_offset),y=round26(cy-p[i].y_offset);
+            if(embolden&&glyph->format==FT_GLYPH_FORMAT_OUTLINE)FT_Outline_Embolden(&glyph->outline,embolden);
             if(stroker){
                 FT_Glyph stroked;
                 if(!FT_Get_Glyph(glyph,&stroked)){
@@ -177,12 +185,12 @@ static TextFont *choose(TextFont *f,const hb_glyph_info_t *input,unsigned from,u
     return f->faces[0];
 }
 static int layout(TextFont *f,const char *utf8,int n,int limit,int* advance,
-      int start,int base,int width,int height,uint8_t *rgba,int radius){
+      int start,int base,int width,int height,uint8_t *rgba,int radius,int embolden){
     *advance=0;
     if(!f->count){
         shape(f,utf8,n);
         unsigned len=fit(f,limit,advance);
-        return rgba?paint_shaped(f,len,start*64,base,width,height,rgba,radius):0;
+        return rgba?paint_shaped(f,len,start*64,base,width,height,rgba,radius,embolden):0;
     }
     hb_buffer_clear_contents(f->buffer);
     hb_buffer_add_utf8(f->buffer,utf8,n,0,n);
@@ -207,7 +215,7 @@ static int layout(TextFont *f,const char *utf8,int n,int limit,int* advance,
         int used;
         unsigned len=fit(face,limit<0?-1:limit-*advance,&used);
         if(rgba){
-            int mark=paint_shaped(face,len,start*64+*advance,base,width,height,rgba,radius);
+            int mark=paint_shaped(face,len,start*64+*advance,base,width,height,rgba,radius,embolden);
             if(mark<0)return -1;
             missing+=mark;
         }
@@ -219,7 +227,7 @@ static int layout(TextFont *f,const char *utf8,int n,int limit,int* advance,
 }
 int s2_font_measure_fit(TextFont *f,const char *utf8,int n,int limit){
     int advance;
-    return layout(f,utf8,n,limit,&advance,0,0,0,0,NULL,0)<0?0:advance;
+    return layout(f,utf8,n,limit,&advance,0,0,0,0,NULL,0,0)<0?0:advance;
 }
 int s2_font_measure(TextFont *f,const char *utf8,int n){
     if(f->count)return s2_font_measure_fit(f,utf8,n,-1);
@@ -231,10 +239,10 @@ int s2_font_measure(TextFont *f,const char *utf8,int n){
 int s2_font_paint(TextFont *f,const char *utf8,int n,int start,int base,
       int width,int height,uint8_t *rgba){
     int advance;
-    return layout(f,utf8,n,-1,&advance,start,base,width,height,rgba,0);
+    return layout(f,utf8,n,-1,&advance,start,base,width,height,rgba,0,0);
 }
 int s2_font_canvas_paint(TextFont *f,const char *utf8,int n,int start,int base,
-      int width,int height,uint8_t *rgba,int limit,int radius){
+      int width,int height,uint8_t *rgba,int limit,int radius,int embolden){
     int advance;
-    return layout(f,utf8,n,limit,&advance,start,base,width,height,rgba,radius);
+    return layout(f,utf8,n,limit,&advance,start,base,width,height,rgba,radius,embolden);
 }

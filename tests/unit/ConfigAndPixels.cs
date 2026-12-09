@@ -37,6 +37,19 @@ internal static partial class UnitChecks
             fresh.SetValue("window","remember",true);
             Check(fresh.Load("res://settings.cfg")==Error.Ok&&fresh.GetValue("window","size").AsVector2I()==new Vector2I(640,460)&&
                 fresh.GetValue("window","remember").AsBool()&&fresh.GetValue("display","equals=key").AsVector2I()==new Vector2I(-61,42),"config merge and round trip");
+            var path=Path.Combine(folder.FullName,"tone.wav");
+            using(var writer=new BinaryWriter(File.Create(path)))
+            {
+                writer.Write("RIFF"u8);writer.Write(40);writer.Write("WAVEfmt "u8);
+                writer.Write(16);writer.Write((ushort)1);writer.Write((ushort)1);
+                writer.Write(8000);writer.Write(16000);writer.Write((ushort)2);writer.Write((ushort)16);
+                writer.Write("data"u8);writer.Write(4);writer.Write(0);
+            }
+            using var wav=AudioStreamWav.LoadFromFile(path);
+            using var loop=wav.Duplicate();
+            loop.LoopMode=AudioStreamWav.LoopModeEnum.Forward;loop.LoopEnd=1;
+            Check(wav.MixRate==8000&&wav.GetLength()==.00025&&wav.LoopMode==AudioStreamWav.LoopModeEnum.Disabled&&
+                wav.LoopEnd==2&&loop.Loop&&loop.LoopEnd==1,"WAV loop settings stay local to the duplicate");
             Console.WriteLine("PASS Godot scalar config, signed window coordinates, quoted keys, merge and atomic errors");
         }
         finally

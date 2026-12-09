@@ -12,6 +12,7 @@ public class PopupPanel : Window
     public override Vector2I Size {get=>new((int)ScreenBox.Size.X,(int)ScreenBox.Size.Y);set{_request=new(_request.Position,value);Control.InvalidateLayout();}}
     public override Vector2I Position {get=>new((int)ScreenBox.Position.X,(int)ScreenBox.Position.Y);set{_request=new(value,_request.Size);Control.InvalidateLayout();}}
     public event Action? AboutToPopup,PopupHide;
+    public override event Action? VisibilityChanged;
     public PopupPanel()=>AddChild(_back,@internal:InternalMode.Front);
     public override bool IsEmbedded()=>true;
     public override void Popup(Rect2I rect=default)
@@ -25,8 +26,9 @@ public class PopupPanel : Window
             if(Tree!=tree)return;
             tree.ActivePopup?.ClosePopup(false);
             tree.ActivePopupPanel?.Hide();
-            _returnFocus=tree.Root.GuiGetFocusOwner();
+            _returnFocus=GetViewport()?.GuiGetFocusOwner();
             _shown=true;tree.ActivePopupPanel=this;RefreshChildVisibility(this);
+            VisibilityChanged?.Invoke();
         }
         Control.InvalidateLayout();tree.Changed();Layout2D.Arrange(tree.Root,tree.ViewportSize);
     }
@@ -37,13 +39,13 @@ public class PopupPanel : Window
     {
         if(!_shown)return;
         var tree=GetTree();
-        var focus=tree?.Root.GuiGetFocusOwner();
+        var focus=GetViewport()?.GuiGetFocusOwner();
         _shown=false;RefreshChildVisibility(this);
         if(tree?.ActivePopupPanel==this)tree.ActivePopupPanel=null;
         if(focus is not null&&IsAncestorOf(focus))focus.ReleaseFocus();
         var target=_returnFocus;_returnFocus=null;
         if(restoreFocus&&target?.IsInsideTree()==true&&target.IsVisibleInTree())target.GrabFocus();
-        Control.InvalidateLayout();tree?.Changed();PopupHide?.Invoke();
+        Control.InvalidateLayout();tree?.Changed();VisibilityChanged?.Invoke();PopupHide?.Invoke();
     }
     private static void RefreshChildVisibility(Node node)
     {

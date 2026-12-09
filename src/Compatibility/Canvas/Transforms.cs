@@ -8,6 +8,13 @@ public readonly record struct Transform2D(Vector2 X, Vector2 Y, Vector2 Origin)
     public Transform2D(float rotation,Vector2 position) : this(rotation,Vector2.One,0,position) {}
     private static Vector2 Direction(float angle)=>new(MathF.Cos(angle),MathF.Sin(angle));
     private static Vector2 Perpendicular(float angle)=>new(-MathF.Sin(angle),MathF.Cos(angle));
+    public Vector2 Scale=>new(X.Length(),Y.Length()*(Determinant()<0?-1:1));
+    public static Rect2 operator *(Transform2D t,Rect2 r)
+    {
+        var start=t*r.Position;
+        return new Rect2(start,Vector2.Zero).Expand(t*new Vector2(r.End.X,r.Position.Y))
+            .Expand(t*new Vector2(r.Position.X,r.End.Y)).Expand(t*r.End);
+    }
     public float Determinant()=>X.X*Y.Y-X.Y*Y.X;
     public Vector2 BasisXform(Vector2 v)=>X*v.X+Y*v.Y;
     public static Vector2 operator *(Transform2D a,Vector2 point)=>a.BasisXform(point)+a.Origin;

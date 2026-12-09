@@ -20,6 +20,11 @@ public class InputEventWithModifiers:InputEvent
     public bool AltPressed {get;set;}
     public bool MetaPressed {get;set;}
 }
+public class InputEventJoypadButton:InputEvent
+{
+    public int ButtonIndex {get;set;}
+    public float Pressure {get;set;}
+}
 public class InputEventMouse:InputEventWithModifiers
 {
     public Vector2 Position {get;set;}

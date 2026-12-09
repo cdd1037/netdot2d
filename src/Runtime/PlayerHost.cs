@@ -66,6 +66,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             {
 #if NETDOT2D_TEXT
                 _text=new TextHost(_gpu,_assets,directory){RasterScale=_surface.TextScale};
+                _text.EnableSystemFontResolution();
 #else
                 throw new InvalidDataException("Label pack requires the text build");
 #endif
@@ -100,6 +101,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                 if(live)_audio.Start();
                 return _audio;
             };
+            _tree.AudioDriverName=()=>live?((AudioHost)_tree.AudioHostFactory()).DriverName:"Dummy";
 #endif
             if(live)
             {
@@ -244,6 +246,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             if(_keyboardChild==child)_keyboardChild=null;
             if(_textInputHost==_gpu)StopTextInput();
             window.NotifyFocus(false);
+            if(child is not null&&window.PopupWindow)window.Hide();
             if(child is null){tree.NotifyWindowFocus(false);tree.NotifyApplicationFocus(false);}
             return;
         }
@@ -251,6 +254,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         {
             if(child is null)ResizeOutput((int)xy[0],(int)xy[1],(int)xy[2],(int)xy[3]);
             else UpdateChildSize(child,(int)xy[0],(int)xy[1],(int)xy[2],(int)xy[3]);
+            if(window.Backend is {} backend)window.UpdateDpi(backend.ScreenScale(window.CurrentScreen));
             return;
         }
         if(e is 19 or 20)
@@ -312,6 +316,11 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             if(root.ContentScaleSize is {X:>0,Y:>0} size){wantedX=size.X;wantedY=size.Y;}
         }
         _surface=CanvasSurface.Fit(canvas,wantedX,wantedY,_width,_height);
+        if(_tree?.Root is {} window)
+        {
+            _surface=_surface with {LogicalSize=_surface.LogicalSize/window.ContentScaleFactor};
+            SetStretch(window,_surface,_windowPixels);
+        }
 #if NETDOT2D_TEXT
         if(_text is {} text)text.RasterScale=_surface.TextScale;
 #endif
@@ -321,6 +330,11 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             Layout2D.Arrange(tree.Root,tree.ViewportSize);
         }
         RefreshHover(force:true);
+    }
+    private static void SetStretch(Window window,CanvasSurface surface,WindowPixels pixels)
+    {
+        var native=surface.Transform;
+        window.StretchTransform=new(pixels.ToPoints(native.X),pixels.ToPoints(native.Y),pixels.ToPoints(native.Origin));
     }
     private void Key(int kind)
     {

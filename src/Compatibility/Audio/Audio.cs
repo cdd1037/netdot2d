@@ -22,6 +22,20 @@ public sealed class AudioStreamWav(string asset,int sampleRate,int channels,int 
     public int LoopBegin {get;set;}=loopBegin;
     public int LoopEnd {get;set;}=loopEnd;
     public bool Loop {get;set;}
+    public int MixRate=>SampleRate;
+    public enum LoopModeEnum { Disabled,Forward,Pingpong,Backward }
+    public LoopModeEnum LoopMode
+    {
+        get=>Loop?LoopModeEnum.Forward:LoopModeEnum.Disabled;
+        set
+        {
+            if(value is not (LoopModeEnum.Disabled or LoopModeEnum.Forward))throw new NotSupportedException("only forward WAV loops");
+            Loop=value==LoopModeEnum.Forward;
+        }
+    }
+    public double GetLength()=>Payload is {} bytes?bytes.Length/(2.0*Channels*SampleRate):0;
+    public AudioStreamWav Duplicate(bool subresources=false)=>
+        new(Asset,SampleRate,Channels,LoopBegin,LoopEnd){Payload=Payload is {} bytes?(byte[])bytes.Clone():null,Loop=Loop};
     public static AudioStreamWav LoadFromFile(string path,Collections.Dictionary? options=null)
     {
         byte[] data=ReadBounded(path);
