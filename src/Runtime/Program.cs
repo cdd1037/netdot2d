@@ -5,6 +5,13 @@ using NetDot2D.Runtime;
 int split=Array.IndexOf(args,"--");
 OS.ConfigureArgs([],split>=0?args[(split+1)..]:[]);
 if(split>=0)args=args[..split];
+#if NETDOT2D_BOUND_GAME
+if(args.Length==0)
+{
+    string siblingPack=Path.Combine(AppContext.BaseDirectory,"pack");
+    if(File.Exists(Path.Combine(siblingPack,PackBinary.SceneFileName)))args=[siblingPack];
+}
+#endif
 if(args.Length is <1 or >4){Console.Error.WriteLine("Usage: netdot2d PACK_DIR [OUTPUT_PPM [--ui|--text|--scenes|--size=WxH|MIX_F32] [MIX_F32]] [-- GAME_ARGS]");return 2;}
 try
 {
