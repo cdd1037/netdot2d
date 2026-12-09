@@ -28,7 +28,8 @@ from pixels import ppm_pixels
 
 pixel=ppm_pixels(Path(sys.argv[1]),320,200)
 assert pixel(44,177)==(255,0,0), "queued old image vanished after replacement"
-assert pixel(64,177)==(0,0,255), "updated image was not sampled"
+assert pixel(64,177)==(0,0,255), "first upload was not preserved"
+assert pixel(84,177)==(0,255,0), "second upload was not sampled"
 assert pixel(14,189)==(255,255,255), "offscreen node's visible Draw callback was skipped"
 PYCODE
 echo "PASS consecutive alpha ordering, clips, atlas variants, uniform bank rollover and retained draw callbacks"

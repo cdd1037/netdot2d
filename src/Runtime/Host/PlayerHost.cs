@@ -51,7 +51,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _gpu=_rootGpu=Gpu.s2_open(pack.Width,pack.Height,live?1:0);
         if(_gpu==0)throw Gpu.Fail("open");
         _assets=new(_gpu,directory);
-        _assets.BeforeTextureRelease=texture=>
+        _assets.BeforeTextureChange=texture=>
         {
             if(_quadCount>0&&_quadState.Texture==texture)FlushCanvasQuads();
         };
@@ -108,7 +108,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
 #if NETDOT2D_AUDIO
             _tree.AudioHostFactory=()=>
             {
-                _audio??=new AudioHost(directory);
+                if(_audio is null)
+                    _tree.InitializedAudioHost=_audio=new AudioHost(directory);
                 if(live)_audio.Start();
                 return _audio;
             };

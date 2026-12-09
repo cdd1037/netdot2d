@@ -22,8 +22,8 @@ public static class AudioServer
         Volatile.Write(ref _buses,buses);
     }
     public static string GetDriverName()=>SceneTree.Active?.AudioDriverName?.Invoke()??"Dummy";
-    public static double GetTimeSinceLastMix()=>SceneTree.Active?.AudioHostFactory?.Invoke().GetTimeSinceLastMix()??0;
-    public static double GetOutputLatency()=>SceneTree.Active?.AudioHostFactory?.Invoke().GetOutputLatency()??0;
+    public static double GetTimeSinceLastMix()=>SceneTree.Active?.InitializedAudioHost?.GetTimeSinceLastMix()??0;
+    public static double GetOutputLatency()=>SceneTree.Active?.InitializedAudioHost?.GetOutputLatency()??0;
     public static int BusCount=>Volatile.Read(ref _buses).Length;
     public static StringName GetBusName(int bus)=>Volatile.Read(ref _buses)[bus].Name;
     public static int GetBusIndex(StringName name)

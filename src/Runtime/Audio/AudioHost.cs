@@ -26,7 +26,8 @@ internal static unsafe partial class AudioNative
 
 internal sealed unsafe class AudioHost : IAudioHost,IDisposable
 {
-    private const int Rate=48000, Frames=480;
+    private const int Rate=48000, Frames=480, RefillBlocks=3;
+    private const int BytesPerFrame=2*sizeof(float);
     private readonly nint _stream;
     private readonly string _dir;
     private readonly List<Voice> _voices=[];
@@ -34,9 +35,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     private readonly ConcurrentQueue<(AudioStreamPlayer Node,int Generation)> _finished=new();
     private readonly object _gate=new();
     private readonly float[] _mix=new float[Frames*2];
-    private readonly double _deviceBufferTime;
-    private long _lastMix;
-    private int _queuedAtMix;
+    private readonly AudioMixClock _clock;
     private volatile bool _running;
     private Thread? _thread;
     private Exception? _workerError;
@@ -45,16 +44,12 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         _dir=dir;
         _stream=AudioNative.s2_audio_open();
         if(_stream==0)throw AudioNative.Error("open");
-        _deviceBufferTime=AudioNative.s2_audio_device_buffer_time(_stream);
+        _clock=new((RefillBlocks+1)*Frames/(double)Rate,AudioNative.s2_audio_device_buffer_time(_stream));
         Console.WriteLine($"AUDIO {DriverName.ToLowerInvariant()} 48000 stereo");
     }
     public string DriverName=>Gpu.String(AudioNative.s2_audio_driver()) switch {"dummy"=>"Dummy",var driver=>driver};
-    public double GetTimeSinceLastMix()
-    {
-        long timestamp=Volatile.Read(ref _lastMix);
-        return timestamp==0?0:Stopwatch.GetElapsedTime(timestamp).TotalSeconds;
-    }
-    public double GetOutputLatency()=>_deviceBufferTime+Volatile.Read(ref _queuedAtMix)/(Rate*2.0*sizeof(float));
+    public double GetTimeSinceLastMix()=>_clock.GetTimeSinceLastMix(Stopwatch.GetTimestamp());
+    public double GetOutputLatency()=>_clock.OutputLatency;
     public void Bind(AudioStreamPlayer node,AudioRecord r)
     {
         node.Host=this;node.VolumeDb=r.VolumeDb;node.Bus=r.Bus;
@@ -149,13 +144,13 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             {
                 int queued=AudioNative.s2_audio_queued(_stream);
                 if(queued<0)throw AudioNative.Error("queued");
-                if(queued<Frames*2*sizeof(float)*3)Fill();
+                if(queued<Frames*BytesPerFrame*RefillBlocks)Fill(publishClock:true);
                 else Thread.Sleep(2);
             }
         }
         catch(Exception e){Volatile.Write(ref _workerError,e);}
     }
-    private void Fill()
+    private void Fill(bool publishClock)
     {
         Array.Clear(_mix);
         lock(_gate)
@@ -175,15 +170,17 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         }
         for(int i=0;i<_mix.Length;i++)_mix[i]=Math.Clamp(_mix[i],-1f,1f);
         fixed(float* p=_mix)if(AudioNative.s2_audio_put(_stream,p,Frames)==0)throw AudioNative.Error("put");
-        int queued=AudioNative.s2_audio_queued(_stream);
-        if(queued<0)throw AudioNative.Error("queued");
-        Volatile.Write(ref _queuedAtMix,queued);
-        Volatile.Write(ref _lastMix,Stopwatch.GetTimestamp());
+        if(publishClock)
+        {
+            int queued=AudioNative.s2_audio_queued(_stream);
+            if(queued<0)throw AudioNative.Error("queued");
+            _clock.Submitted(Stopwatch.GetTimestamp(),queued/(double)(Rate*BytesPerFrame));
+        }
     }
     public void Capture(string path)
     {
         using(var f=File.Create(path))
-            for(int i=0;i<32;i++){Fill();f.Write(MemoryMarshal.AsBytes(_mix.AsSpan()));PumpSignals();}
+            for(int i=0;i<32;i++){Fill(publishClock:false);f.Write(MemoryMarshal.AsBytes(_mix.AsSpan()));PumpSignals();}
         int queued=AudioNative.s2_audio_queued(_stream);
         var until=DateTime.UtcNow.AddSeconds(2);
         while(AudioNative.s2_audio_queued(_stream)>0&&DateTime.UtcNow<until)Thread.Sleep(4);

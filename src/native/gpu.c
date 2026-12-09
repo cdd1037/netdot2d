@@ -122,28 +122,37 @@ error:{
 NETDOT2D_API int s2_child_visible(Host *a,int visible){return visible?SDL_ShowWindow(a->window):SDL_HideWindow(a->window);}
 NETDOT2D_API int s2_child_bordered(Host *a,int bordered){return SDL_SetWindowBordered(a->window,bordered!=0);}
 NETDOT2D_API int s2_child_raise(Host *a){return SDL_RaiseWindow(a->window);}
+static bool upload_rgba(Host *a,SDL_GPUTexture *tex,int w,int h,const uint8_t *rgba,bool cycle){
+    SDL_GPUTransferBufferCreateInfo info={.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,.size=4u*w*h};
+    SDL_GPUTransferBuffer *buf=SDL_CreateGPUTransferBuffer(a->gpu,&info);
+    if(!buf)return false;
+    bool ok=false;
+    void *p=SDL_MapGPUTransferBuffer(a->gpu,buf,false);
+    if(!p)goto done;
+    memcpy(p,rgba,info.size);SDL_UnmapGPUTransferBuffer(a->gpu,buf);
+    SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(a->gpu);
+    if(!cmd)goto done;
+    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(cmd);
+    if(!copy){SDL_CancelGPUCommandBuffer(cmd);goto done;}
+    SDL_GPUTextureTransferInfo src={.transfer_buffer=buf,.pixels_per_row=w,.rows_per_layer=h};
+    SDL_GPUTextureRegion dst={.texture=tex,.w=w,.h=h,.d=1};
+    SDL_UploadToGPUTexture(copy,&src,&dst,cycle);SDL_EndGPUCopyPass(copy);
+    ok=SDL_SubmitGPUCommandBuffer(cmd);
+done:
+    SDL_ReleaseGPUTransferBuffer(a->gpu,buf);
+    return ok;
+}
 NETDOT2D_API SDL_GPUTexture *s2_texture(Host *a,int w,int h,const uint8_t *rgba){
     SDL_GPUTextureCreateInfo t={.type=SDL_GPU_TEXTURETYPE_2D,.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
         .usage=SDL_GPU_TEXTUREUSAGE_SAMPLER,.width=w,.height=h,.layer_count_or_depth=1,.num_levels=1};
     SDL_GPUTexture *tex=SDL_CreateGPUTexture(a->gpu,&t);
     if(!tex)return NULL;
-    SDL_GPUTransferBufferCreateInfo info={.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,.size=4u*w*h};
-    SDL_GPUTransferBuffer *buf=SDL_CreateGPUTransferBuffer(a->gpu,&info);
-    if(!buf)goto fail;
-    void *p=SDL_MapGPUTransferBuffer(a->gpu,buf,false);
-    if(!p)goto fail;
-    memcpy(p,rgba,info.size);SDL_UnmapGPUTransferBuffer(a->gpu,buf);
-    SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(a->gpu);
-    if(!cmd)goto fail;
-    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(cmd);
-    SDL_GPUTextureTransferInfo src={.transfer_buffer=buf,.pixels_per_row=w,.rows_per_layer=h};
-    SDL_GPUTextureRegion dst={.texture=tex,.w=w,.h=h,.d=1};
-    SDL_UploadToGPUTexture(copy,&src,&dst,false);SDL_EndGPUCopyPass(copy);
-    if(!SDL_SubmitGPUCommandBuffer(cmd))goto fail;
-    SDL_ReleaseGPUTransferBuffer(a->gpu,buf);return tex;
-fail:
-    if(buf)SDL_ReleaseGPUTransferBuffer(a->gpu,buf);
+    if(upload_rgba(a,tex,w,h,rgba,false))return tex;
     SDL_ReleaseGPUTexture(a->gpu,tex);return NULL;
+}
+NETDOT2D_API int s2_update_texture(Host *a,SDL_GPUTexture *tex,int w,int h,const uint8_t *rgba){
+    // Full upload; draws already recorded keep the old backing image when SDL cycles it.
+    return upload_rgba(a,tex,w,h,rgba,true);
 }
 NETDOT2D_API void s2_free_texture(Host *a,SDL_GPUTexture *t){SDL_ReleaseGPUTexture(a->gpu,t);}
 

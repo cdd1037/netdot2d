@@ -89,10 +89,10 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
             return t!=0?t:throw Gpu.Fail("create texture");
         }
     }
-    public Action<nint>? BeforeTextureRelease;
+    public Action<nint>? BeforeTextureChange;
     public void ReleaseTexture(nint handle)
     {
-        BeforeTextureRelease?.Invoke(handle);
+        BeforeTextureChange?.Invoke(handle);
         Gpu.s2_free_texture(host,handle);
     }
     public nint Get(Texture2D t)=>t is ImageTexture image?GetGenerated(image):_textures[t.Asset].Handle;

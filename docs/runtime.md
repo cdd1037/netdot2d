@@ -129,6 +129,8 @@ PNG 读写统一走编入原生桥的 libpng。发布默认把 zlib 静态编入
 
 `Image.SavePng(path)` 和 `SavePngToBuffer()` 编码时保留 L8、LA8、RGB8 或 RGBA8；文件保存沿用本地路径与 `user://` 写入规则。
 
+运行时 `ImageTexture.Update()` 更新同尺寸像素时复用 GPU 纹理句柄，只上传新的像素。已经录制的绘制仍采样更新前的像素；SDL 在纹理仍被 GPU 引用时会轮换底层存储。此路径不提供视频解码，也不省去 CPU 到 GPU 的上传。
+
 [PNG 的对照数据和选型结论](design-notes.md#png-选型)。
 
 #### 其他图片和平台 I/O
@@ -142,6 +144,10 @@ JPEG 和静态 WebP 是同一原生桥里的独立功能，分别用 `NETDOT2D_J
 ### WAV 读取
 
 外部 WAV 支持单声道和双声道的 8 位、16 位整数 PCM。8 位源在加载时无损转成有符号 PCM16，长度和循环点仍按样本帧计算，混音和重采样继续使用原来的 PCM16 路径。Godot 可以保留 PCM8；本引擎统一缓存 PCM16，因此 8 位源解码后每样本占 2 字节。暂不支持其他位深、浮点或压缩 WAV。
+
+### 音频同步
+
+播放启动后可以缓存一次 `AudioServer.GetOutputLatency()`，后续用混音位置加 `GetTimeSinceLastMix()` 再减去该延迟。NetDot2D 在提交混音块时用 SDL 队列深度校正混音时钟，应用不需要逐帧刷新延迟。两项查询不会打开音频设备，音频宿主尚未初始化时返回 0。设备延迟仍是缓冲估计，和扬声器的实测延迟可能不同。
 
 ### MP3 构建选项
 

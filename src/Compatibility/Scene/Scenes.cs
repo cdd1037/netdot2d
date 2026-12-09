@@ -264,6 +264,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     internal void NotifyNodeRemoved(Node node)=>NodeRemoved?.Invoke(node);
     public Action<Node>? PrepareAttach{get;set;}
     public Func<IAudioHost>? AudioHostFactory {get;set;}
+    internal IAudioHost? InitializedAudioHost {get;set;}
     internal Func<string>? AudioDriverName {get;set;}
     public bool QuitRequested{get;private set;}
     public int ExitCode{get;private set;}

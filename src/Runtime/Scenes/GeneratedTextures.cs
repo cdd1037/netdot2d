@@ -7,11 +7,22 @@ internal sealed unsafe partial class Assets
     private nint GetGenerated(ImageTexture image)
     {
         ObjectDisposedException.ThrowIf(image.Disposed,image);
-        if(_generated.TryGetValue(image,out var cached)&&cached.Revision==image.Revision)return cached.Handle;
+        if(_generated.TryGetValue(image,out var cached))
+        {
+            if(cached.Revision!=image.Revision)
+            {
+                // Record pending draws before the upload can cycle their texture.
+                BeforeTextureChange?.Invoke(cached.Handle);
+                fixed(byte* pixels=image.Pixels)
+                    if(Gpu.s2_update_texture(host,cached.Handle,image.GetWidth(),image.GetHeight(),pixels)==0)
+                        throw Gpu.Fail("update texture");
+                _generated[image]=(cached.Handle,image.Revision);
+            }
+            return cached.Handle;
+        }
         nint texture=CreateTexture(image.GetWidth(),image.GetHeight(),image.Pixels);
-        if(cached.Handle==0)image.Released+=RemoveGenerated;
-        else ReleaseTexture(cached.Handle);
-        _generated[image]=(texture,image.Revision);
+        image.Released+=RemoveGenerated;
+        _generated.Add(image,(texture,image.Revision));
         return texture;
     }
     private void RemoveGenerated(ImageTexture image)

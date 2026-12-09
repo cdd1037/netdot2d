@@ -44,6 +44,7 @@ internal static partial class UnitChecks
         LocalAndNativeDialogPaths();
         ConfigurationAndPixels();
         GeneratedAudio();
+        AudioTiming();
     }
 
     static void Near(Vector2 actual,Vector2 expected,string what)=>

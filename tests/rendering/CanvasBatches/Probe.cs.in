@@ -38,17 +38,25 @@ public partial class CanvasBatchProbe : Node2D
             AddChild(new Sprite2D{Texture=slices[n%2],Position=new(10+n%30*10,55+n/30*9),
                 Scale=new(n%3==0?-1:1,1),Modulate=new Color(1,1,1,.4f+(n%10)*.05f)});
 
-        // A later Draw callback replacing the same GPU image cannot retire the queued old draw.
+        // Two in-frame uploads must preserve draws already recorded with older pixels.
         var updated=Texture(Colors.Red);
-        AddChild(new Sprite2D{Texture=updated,Centered=false,Position=new(40,172),Scale=new(2,2)});
-        var mutation=new Node2D();
-        mutation.Draw+=()=>
+        AddFrame(40);
+        ChangeFrame(Colors.Blue);
+        AddFrame(60);
+        ChangeFrame(new Color(0f,1f,0f));
+        AddFrame(80);
+
+        void AddFrame(int pos)=>AddChild(new Sprite2D{Texture=updated,Centered=false,Position=new(pos,172),Scale=new(2,2)});
+        void ChangeFrame(Color color)
         {
-            using var replacement=Image.CreateEmpty(8,8,false,Image.Format.Rgba8);
-            replacement.Fill(Colors.Blue);updated.Update(replacement);
-        };
-        AddChild(mutation);
-        AddChild(new Sprite2D{Texture=updated,Centered=false,Position=new(60,172),Scale=new(2,2)});
+            var mutation=new Node2D();
+            mutation.Draw+=()=>
+            {
+                using var replacement=Image.CreateEmpty(8,8,false,Image.Format.Rgba8);
+                replacement.Fill(color);updated.Update(replacement);
+            };
+            AddChild(mutation);
+        }
         AddChild(new Sprite2D{Texture=first,Position=new(500,500)});
         var offscreen=new Sprite2D{Texture=first,Position=new(700,700)};
         offscreen.Draw+=()=>offscreen.DrawRect(new Rect2(-690,-515,10,10),Colors.White);
