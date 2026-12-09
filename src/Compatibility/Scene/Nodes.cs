@@ -97,7 +97,7 @@ public class GodotObject
     public static bool IsInstanceValid(GodotObject? item)=>item is not (null or Node {IsFreed:true} or Resource {Disposed:true} or TreeItem {Current:false} or SceneTree {IsDisposed:true});
 }
 
-public class Node:GodotObject
+public partial class Node:GodotObject
 {
     public const int NotificationApplicationFocusIn=2016,NotificationApplicationFocusOut=2017;
     public const int NotificationApplicationResumed=2014,NotificationApplicationPaused=2015;
@@ -108,12 +108,44 @@ public class Node:GodotObject
     public bool UniqueNameInOwner {get;set;}
     internal SceneTree? Tree;
     public enum ProcessModeEnum { Inherit,Pausable,WhenPaused,Always,Disabled }
-    public ProcessModeEnum ProcessMode {get;set;}
+    private ProcessModeEnum _processMode;
+    private Node? _processOwner;
+    private Window? _windowScope;
+
+    public ProcessModeEnum ProcessMode
+    {
+        get=>_processMode;
+        set
+        {
+            if(_processMode==value)return;
+            bool hadOwner=_processMode!=ProcessModeEnum.Inherit;
+            _processMode=value;
+            if(Tree is {} tree&&hadOwner!=(value!=ProcessModeEnum.Inherit))
+                UpdateProcessOwner(tree,value==ProcessModeEnum.Inherit?Parent?._processOwner:this);
+        }
+    }
+
+    // Only the identity of the inherited owner is cached. Its mode, tree
+    // pause state and window visibility are read at the time of each query.
+    private void UpdateProcessOwner(SceneTree tree,Node? owner)
+    {
+        _processOwner=owner;
+        foreach(var child in _children)
+            if(child.Tree==tree&&child._processMode==ProcessModeEnum.Inherit)
+                child.UpdateProcessOwner(tree,owner);
+    }
+
+    internal void EnterAncestorScopes(SceneTree tree)
+    {
+        _processOwner=_processMode==ProcessModeEnum.Inherit?Parent?._processOwner:this;
+        _windowScope=this is Window window&&this!=tree.Root?window:Parent?._windowScope;
+    }
+    internal void LeaveAncestorScopes(){_processOwner=null;_windowScope=null;}
+
     public bool CanProcess()
     {
-        if(Tree is not {} tree||!IsDialogBranchVisible())return false;
-        var mode=ProcessMode;
-        for(var p=Parent;mode==ProcessModeEnum.Inherit&&p is not null;p=p.Parent)mode=p.ProcessMode;
+        if(Tree is not {} tree||(_windowScope is {} window&&!IsWindowChainVisible(window)))return false;
+        var mode=_processOwner?._processMode??ProcessModeEnum.Inherit;
         return mode switch
         {
             ProcessModeEnum.Always=>true,
@@ -143,12 +175,23 @@ public class Node:GodotObject
         void OnFinished(string _) {Detach();wait.TrySetResult();}
         void Detach() {mixer.AnimationFinished-=OnFinished;mixer.TreeExiting-=Detach;}
     }
-    internal Window? NativeWindowOwner()
+    internal Window? NativeWindowOwner()=>FindWindowOwner(nativeOnly:true);
+
+    private Window? FindWindowOwner(bool nativeOnly)
     {
-        for(Node? p=this;p is not null;p=p.Parent)
-            if(p is Window {UsesNativeSurface:true} window)return window;
+        if(Tree is not null)
+        {
+            for(var window=_windowScope;window is not null;window=window.Parent?._windowScope)
+                if(window.UsesNativeSurface||(!nativeOnly&&window.ManagedEmbedded))return window;
+        }
+        else
+        {
+            for(Node? n=this;n is not null;n=n.Parent)
+                if(n is Window window&&(window.UsesNativeSurface||(!nativeOnly&&window.ManagedEmbedded)))return window;
+        }
         return null;
     }
+
     internal Viewport? SurfaceViewport;
     public Viewport? GetViewport()=>SurfaceViewport??Tree?.Root;
     // GUI focus tables are refreshed when a new subtree is attached, just before _EnterTree.
@@ -162,19 +205,27 @@ public class Node:GodotObject
         }
         return null;
     }
-    public Window? GetWindow()
-    {
-        for(Node? p=this;p is not null;p=p.Parent)
-            if(p is Window window&&(window.ManagedEmbedded||window.UsesNativeSurface))return window;
-        return Tree?.Root;
-    }
+    public Window? GetWindow()=>FindWindowOwner(nativeOnly:false)??Tree?.Root;
     public Tween CreateTween()=>(Tree??throw new InvalidOperationException("CreateTween requires a node in the tree")).CreateTween().BindNode(this);
     public bool IsInsideTree()=>Tree is not null;
     public bool IsDialogBranchVisible()
     {
-        for(Node? p=this;p is not null;p=p.Parent)if(p is AcceptDialog {Visible:false} or PopupPanel {Visible:false} or Window {ManagedEmbedded:true,Visible:false} or Window {UsesNativeSurface:true,Visible:false})return false;
+        if(Tree is not null)return _windowScope is null||IsWindowChainVisible(_windowScope);
+        for(Node? n=this;n is not null;n=n.Parent)
+            if(n is Window window&&IsWindowBlockingVisibility(window))return false;
         return true;
     }
+
+    // Traverse only window ancestors. Include currently unmanaged windows so a
+    // surface kind or visibility change never invalidates the cached ancestry.
+    private static bool IsWindowChainVisible(Window window)
+    {
+        for(Window? w=window;w is not null;w=w.Parent?._windowScope)
+            if(IsWindowBlockingVisibility(w))return false;
+        return true;
+    }
+    private static bool IsWindowBlockingVisibility(Window w)=>
+        (w is AcceptDialog or PopupPanel||w.ManagedEmbedded||w.UsesNativeSurface)&&!w.Visible;
     public bool IsQueuedForDeletion()=>Queued;
     public bool IsFreed=>Freed;
     public event Action? TreeExiting;
@@ -212,9 +263,16 @@ public class Node:GodotObject
         if(index<0)index+=count;
         if(index==count)index--;
         if((uint)index>=(uint)count)throw new ArgumentOutOfRangeException(nameof(index));
-        if(first+index==_children.IndexOf(child))return;
-        _children.Remove(child);_children.Insert(first+index,child);
+        int oldIndex=_children.IndexOf(child),newIndex=first+index;
+        if(newIndex==oldIndex)return;
+        _children.RemoveAt(oldIndex);_children.Insert(newIndex,child);
+        UpdateFrameSiblingOrder(Math.Min(oldIndex,newIndex));
+        Tree?.FrameUpdates.OrderChanged();
         InvalidateChildren();Tree?.Changed();
+    }
+    private void UpdateFrameSiblingOrder(int start)
+    {
+        for(int i=start;i<_children.Count;i++)_children[i].FrameSiblingOrder=i;
     }
     private void InvalidateChildren(){_snapshot=null;_publicChildren=null;if(this is TabContainer tabs)tabs.PagesChanged();}
     public T GetChild<T>(int index) where T:Node=>(T)GetChild(index);
@@ -238,7 +296,8 @@ public class Node:GodotObject
         if(parent is not null)
         {
             int next=parent._children.FindIndex(c=>InternalOrder(c._internal)>InternalOrder(_internal));
-            if(next<0)parent._children.Add(this);else parent._children.Insert(next,this);
+            if(next<0){FrameSiblingOrder=parent._children.Count;parent._children.Add(this);}
+            else {parent._children.Insert(next,this);parent.UpdateFrameSiblingOrder(next);}
             parent.InvalidateChildren();
         }
     }
@@ -286,7 +345,9 @@ public class Node:GodotObject
     {
         if(child.Parent!=this)throw new InvalidOperationException("not a child");
         if(Tree is {} tree){SceneLifecycle.Exit(child);tree.Changed();}
-        _children.Remove(child);child.Parent=null;InvalidateChildren();
+        int index=_children.IndexOf(child);
+        if(index>=0){_children.RemoveAt(index);UpdateFrameSiblingOrder(index);}
+        child.Parent=null;InvalidateChildren();
     }
     public void QueueFree()
     {
@@ -305,26 +366,44 @@ public class Node:GodotObject
     public T GetNode<T>(string path) where T:Node=>(T)(FindNode(path)??throw new KeyNotFoundException(path));
     private Node? FindNode(string path)
     {
-        Node? n=this;
-        foreach(string part in path.Split('/'))
+        Node? node=this;
+        var remaining=path.AsSpan(0,path.Length);
+        while(node is not null)
         {
-            if(n is null)return null;
-            n=part switch { "."=>n, ".."=>n.Parent,
-                _ when part.StartsWith('%')=>FindOwnedUnique(n,part[1..])??(n.Owner is {} o?FindOwnedUnique(o,part[1..]):null),
-                _=>n._children.Find(c=>c.Name==part) };
+            int slash=remaining.IndexOf('/');
+            var part=slash<0?remaining:remaining[..slash];
+            if(part.SequenceEqual(".."))
+                node=node.Parent;
+            else if(!part.SequenceEqual("."))
+                node=part.Length>0&&part[0]=='%'
+                    ?FindOwnedUnique(node,part[1..])??(node.Owner is {} owner?FindOwnedUnique(owner,part[1..]):null)
+                    :node.FindDirectChild(part);
+            if(slash<0)return node;
+            remaining=remaining[(slash+1)..];
         }
-        return n;
-    }
-    private static Node? FindOwnedUnique(Node owner,string name)
-    {
-        foreach(var c in owner.Children)if(Visit(c) is {} found)return found;
         return null;
-        Node? Visit(Node n)
-        {
-            if(n.Owner==owner&&n.UniqueNameInOwner&&n.Name==name)return n;
-            foreach(var child in n.Children)if(Visit(child) is {} found)return found;
-            return null;
-        }
+    }
+    private Node? FindDirectChild(ReadOnlySpan<char> name)
+    {
+        // The tree cannot change during this synchronous lookup. Use the ordered list
+        // directly so renames and reparenting need no separate index or invalidation.
+        foreach(var child in _children)
+            if(child.Name is {} childName&&name.SequenceEqual(childName))return child;
+        return null;
+    }
+    private static Node? FindOwnedUnique(Node owner,ReadOnlySpan<char> name)
+    {
+        foreach(var child in owner._children)
+            if(FindOwnedUniqueBelow(child,owner,name) is {} found)return found;
+        return null;
+    }
+    private static Node? FindOwnedUniqueBelow(Node node,Node owner,ReadOnlySpan<char> name)
+    {
+        if(node.Owner==owner&&node.UniqueNameInOwner&&node.Name is {} nodeName&&name.SequenceEqual(nodeName))
+            return node;
+        foreach(var child in node._children)
+            if(FindOwnedUniqueBelow(child,owner,name) is {} found)return found;
+        return null;
     }
     public virtual void _EnterTree(){}
     public virtual void _Ready(){}
@@ -347,11 +426,20 @@ public class Node:GodotObject
     public void SetProcessInput(bool enable)=>_processInput=enable;
     public void SetProcessUnhandledInput(bool enable)=>_processUnhandledInput=enable;
     private int _processPriority;
-    public int ProcessPriority {get=>_processPriority;set{if(value!=_processPriority){_processPriority=value;Tree?.Changed();}}}
+    public int ProcessPriority
+    {
+        get=>_processPriority;
+        set
+        {
+            if(value==_processPriority)return;
+            _processPriority=value;
+            if(FrameRegistration is { } r&&(r.IdleScript!=0||r.IdleInternal!=0))Tree?.FrameUpdates.Idle.OrderChanged();
+        }
+    }
     internal bool WantsProcess {get;private set;}=true;
     internal bool WantsPhysics {get;private set;}=true;
-    public void SetProcess(bool enabled)=>WantsProcess=enabled;
-    public void SetPhysicsProcess(bool enabled)=>WantsPhysics=enabled;
+    public void SetProcess(bool enabled){if(WantsProcess!=enabled){WantsProcess=enabled;RefreshFrameUpdates();}}
+    public void SetPhysicsProcess(bool enabled){if(WantsPhysics!=enabled){WantsPhysics=enabled;RefreshFrameUpdates();}}
     public bool IsProcessing()=>WantsProcess;
     public bool IsPhysicsProcessing()=>WantsPhysics;
 }
@@ -376,6 +464,8 @@ internal static class SceneLifecycle
         if(node.Tree==tree)return;
         if(node is Window window)window.PrepareEmbedded(tree);
         node.Tree=tree;
+        node.EnterAncestorScopes(tree);
+        node.FrameDepth=(node.Parent?.FrameDepth??-1)+1;
         node.SurfaceViewport=node switch
         {
             SubViewport viewport=>viewport,
@@ -386,6 +476,7 @@ internal static class SceneLifecycle
         if(node is CanvasItem item)item.PrepareVisibility();
         if(node is Camera2D camera)node.GetViewport()?.AddCamera(camera);
         if(node is CanvasItem canvas)canvas.QueueRedraw();
+        node.RefreshFrameUpdates();
         node._EnterTree();
         if(node.Tree!=tree)return;
         tree.NotifyNodeAdded(node);
@@ -421,7 +512,9 @@ internal static class SceneLifecycle
         if(node is Control control)control.ReleaseFocus();
         if(node is Camera2D camera)node.GetViewport()?.RemoveCamera(camera);
         node.Tree?.NotifyNodeRemoved(node);
+        node.Tree?.FrameUpdates.Update(node,FrameWork.None);
         node.Tree=null;node.SurfaceViewport=null;node.ReadyInTree=false;
+        node.LeaveAncestorScopes();
         node.NotifyTreeExited();
     }
 }

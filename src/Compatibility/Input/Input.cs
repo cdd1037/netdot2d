@@ -196,23 +196,7 @@ public sealed class FrameLoop
         if(count==8&&_accumulator>=_step)_accumulator%=_step;
         Dispatch(root,input,elapsed,false);
     }
-    private Node? _priorityRoot;
-    private long _priorityRevision=-1;
-    private Node[]? _priorityOrder;
-    private Node[]? GetPriorityOrder(Node root,SceneTree tree)
-    {
-        if(_priorityRoot==root&&_priorityRevision==tree.Revision)return _priorityOrder;
-        _priorityRoot=root;_priorityRevision=tree.Revision;
-        List<Node> nodes=[];
-        static void Collect(Node node,List<Node> into)
-        {
-            into.Add(node);
-            foreach(var child in node.Children)if(child.Parent==node)Collect(child,into);
-        }
-        Collect(root,nodes);
-        return _priorityOrder=nodes.Any(n=>n.ProcessPriority!=0)?nodes.OrderBy(n=>n.ProcessPriority).ToArray():null;
-    }
-    private void Dispatch(Node root,ActionState input,double rawDelta,bool physics)
+    private static void Dispatch(Node root,ActionState input,double rawDelta,bool physics)
     {
         double delta=rawDelta*Engine.TimeScale;
         if(!physics)Engine.ProcessDelta=delta;
@@ -220,39 +204,33 @@ public sealed class FrameLoop
         try
         {
             var tree=root.Tree;
-            tree?.EmitFrame(physics);
-            if(!physics&&tree is not null&&GetPriorityOrder(root,tree) is {} ordered)
+            if(tree is null){DispatchDetached(root,delta,physics);return;}
+            tree.EmitFrame(physics);
+            var phase=physics?tree.FrameUpdates.Fixed:tree.FrameUpdates.Idle;
+            var ordered=phase.Begin();
+            try
             {
-                foreach(var node in ordered)
-                    if(node.Tree==tree)DispatchSingle(node,tree,delta,rawDelta,false);
+                foreach(var entry in ordered)
+                {
+                    var node=entry.Node;
+                    if(node.Tree!=tree||(root!=tree.Root&&root!=node&&!root.IsAncestorOf(node))||
+                        (!entry.CanRunInternal(physics)&&!entry.CanRunScript(physics))||!node.CanProcess())continue;
+                    if(entry.CanRunInternal(physics))node.UpdateInternalFrame(delta,rawDelta,physics);
+                    if(node.Tree!=tree||!entry.CanRunScript(physics))continue;
+                    if(physics)node._PhysicsProcess(delta);else node._Process(delta);
+                }
             }
-            else Walk(root,tree,delta,rawDelta,physics);
-            tree?.AdvanceScheduled(delta,rawDelta,physics);
+            finally{phase.End();}
+            tree.AdvanceScheduled(delta,rawDelta,physics);
         }
         finally{input.Leave();}
     }
-    private static void Walk(Node n,SceneTree? tree,double delta,double rawDelta,bool physics)
+    private static void DispatchDetached(Node node,double delta,bool physics)
     {
-        DispatchSingle(n,tree,delta,rawDelta,physics);
-        if(n.Tree==tree)foreach(var child in n.Children)if(child.Parent==n&&child.Tree==tree)Walk(child,tree,delta,rawDelta,physics);
-    }
-    private static void DispatchSingle(Node n,SceneTree? tree,double delta,double rawDelta,bool physics)
-    {
-        if(tree is null||n.CanProcess())
-        {
-            if(tree is not null)
-            {
-                if(n is Camera2D camera)camera.Advance(delta,physics);
-                if(n is Timer timer)timer.Advance(timer.IgnoreTimeScale?rawDelta:delta,physics);
-                if(!physics&&n is AnimatedSprite2D sprite)sprite.Advance(delta);
-                if(!physics&&n is ProgressBar progress)progress.AdvanceIndeterminate(delta);
-                var clock=physics?AnimationMixer.AnimationCallbackModeProcess.Physics:AnimationMixer.AnimationCallbackModeProcess.Idle;
-                if(n is AnimationPlayer animation&&animation.CallbackModeProcess==clock)animation.Advance(delta);
-                if(n is AnimationTree animationTree&&animationTree.CallbackModeProcess==clock)animationTree.Advance(delta);
-            }
-            if(n.Tree!=tree)return;
-            if(physics) {if(n.WantsPhysics)n._PhysicsProcess(delta);}
-            else if(n.WantsProcess)n._Process(delta);
-        }
+        if(physics){if(node.WantsPhysics)node._PhysicsProcess(delta);}
+        else if(node.WantsProcess)node._Process(delta);
+        if(node.Tree is null)
+            foreach(var child in node.Children)
+                if(child.Parent==node&&child.Tree is null)DispatchDetached(child,delta,physics);
     }
 }

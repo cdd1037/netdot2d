@@ -43,7 +43,10 @@ public sealed class AnimationNodeStateMachinePlayback : GodotObject
 {
     internal string? Requested;
     internal string Current="Start";
-    internal bool Playing=true,Restart,TeleportReset=true;
+    internal bool Restart,TeleportReset=true;
+    private bool _playing=true;
+    internal event Action? PlayingChanged;
+    internal bool Playing {get=>_playing;set{if(_playing!=value){_playing=value;PlayingChanged?.Invoke();}}}
     internal double Position,Length;
     internal void Reset()
     {
@@ -68,12 +71,17 @@ public class AnimationTree : AnimationMixer
     private AnimationPlayer? _source;
     private readonly Dictionary<string,Animation> _clips=new(StringComparer.Ordinal);
     private bool _seekPending=true,_sourceUpdatePending;
-    public bool Active {get;set;}=true;
+    private bool _active=true;
+    public bool Active {get=>_active;set{if(_active!=value){_active=value;RefreshFrameUpdates();}}}
+    public AnimationTree()=>_playback.PlayingChanged+=RefreshFrameUpdates;
+    internal override FrameWork InternalFrameWork=>Active&&_playback.Playing&&_treeRoot is AnimationNodeStateMachine
+        ?AnimationFrameWork:FrameWork.None;
+    internal override void UpdateInternalFrame(double delta,double rawDelta,bool physics)=>Advance(delta);
     public string AnimPlayer {get;set;}="";
     public AnimationRootNode? TreeRoot
     {
         get=>_treeRoot;
-        set {if(_treeRoot!=value){_treeRoot=value;_playback.Reset();_seekPending=true;}}
+        set {if(_treeRoot!=value){_treeRoot=value;_playback.Reset();_seekPending=true;RefreshFrameUpdates();}}
     }
     public Variant Get(string path)=>path=="parameters/playback"?_playback:default;
     public override void _EnterTree()=>BindSource(GetNodeOrNull<AnimationPlayer>(AnimPlayer));

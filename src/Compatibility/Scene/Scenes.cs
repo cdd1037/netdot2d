@@ -123,6 +123,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     public Transform2D CanvasTransform=>Root.CanvasTransform;
     public static SceneTree? Active {get;private set;}
     public Window Root {get;}
+    internal FrameUpdateRegistry FrameUpdates {get;}=new();
     internal Action<Window>? NativeWindowEntered {get;set;}
     internal Action<Window>? NativeWindowExited {get;set;}
     public PopupMenu? ActivePopup {get;internal set;}
@@ -404,7 +405,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     public void Dispose()
     {
         if(IsDisposed)return;
-        Root.Release();_pending?.Release();
+        Root.Release();_pending?.Release();FrameUpdates.Clear();
         IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;
         foreach(var wait in _frameWaiters)wait.TrySetCanceled();
         _frameWaiters.Clear();

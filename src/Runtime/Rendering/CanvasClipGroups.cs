@@ -11,7 +11,7 @@ internal sealed unsafe partial class PlayerHost
     // the main canvas. Unsupported ordering/materials keep the existing rectangular clip.
     private bool TryPaintClipGroup(Control owner,ref int index,float* rect,float* paint,float* affine,ref UiRect? activeClip)
     {
-        if(!_assets.HasRoundedMask||!InCurrentSurface(owner)||!owner.IsVisibleInTree()||!owner.IsDialogBranchVisible()||
+        if(!_assets.HasRoundedMask||!InCurrentSurface(owner)||!owner.IsVisibleInTree()||
             owner.ResolveMaterial() is not (null or CanvasItemMaterial {BlendMode:CanvasItemMaterial.BlendModeEnum.Mix}))
             return false;
 
@@ -38,7 +38,7 @@ internal sealed unsafe partial class PlayerHost
                 if(k>index)gap=true;
                 continue;
             }
-            if(node is not CanvasItem child||!child.IsVisibleInTree()||!child.IsDialogBranchVisible())continue;
+            if(node is not CanvasItem child||!child.IsVisibleInTree())continue;
             if(k<index||gap||child is BackBufferCopy {CopyMode:not BackBufferCopy.CopyModeEnum.Disabled}||
                 child.ClipChildren!=CanvasItem.ClipChildrenMode.Disabled||
                 child.ResolveMaterial() is not (null or CanvasItemMaterial

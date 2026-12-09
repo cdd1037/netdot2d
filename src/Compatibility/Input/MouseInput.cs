@@ -98,10 +98,16 @@ public class Viewport:Node
     internal Camera2D? Camera {get;private set;}
     internal void AddCamera(Camera2D camera){camera.ResetSmoothing();_cameras.Add(camera);SelectCamera();}
     internal void RemoveCamera(Camera2D camera){_cameras.Remove(camera);SelectCamera();}
-    internal void MakeCurrent(Camera2D camera){if(camera.Enabled&&_cameras.Contains(camera))Camera=camera;}
+    internal void MakeCurrent(Camera2D camera){if(camera.Enabled&&_cameras.Contains(camera))UseCamera(camera);}
+    private void UseCamera(Camera2D? camera)
+    {
+        if(Camera==camera)return;
+        var previous=Camera;Camera=camera;
+        previous?.RefreshFrameUpdates();camera?.RefreshFrameUpdates();
+    }
     internal void SelectCamera()
     {
-        if(Camera is not {Enabled:true} current||!_cameras.Contains(current))Camera=_cameras.FirstOrDefault(c=>c.Enabled);
+        if(Camera is not {Enabled:true} current||!_cameras.Contains(current))UseCamera(_cameras.FirstOrDefault(c=>c.Enabled));
     }
     public Transform2D CanvasTransform=>Camera?.View(GetVisibleRect().Size)??Transform2D.Identity;
     public Vector2 MousePosition {get;set;}

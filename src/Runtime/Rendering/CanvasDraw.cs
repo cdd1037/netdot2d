@@ -466,9 +466,9 @@ internal sealed unsafe partial class PlayerHost
 
     private void PaintCanvasItem(Node n,Transform2D surface,float* rect,float* paint,float* affine,ref UiRect? activeClip)
     {
-        if(!InCurrentSurface(n))return;
-        if(n is CanvasItem notification)notification.FlushCanvasTransformNotification();
-        if(!n.IsDialogBranchVisible())return;
+        if(!InCurrentSurface(n)||n is not CanvasItem item)return;
+        item.FlushCanvasTransformNotification();
+        if(!item.IsVisibleInTree())return;
         Texture2D? drawTexture=null;
         Rect2? sourceRegion=null;
         var transform=surface;
@@ -476,7 +476,7 @@ internal sealed unsafe partial class PlayerHost
         {
             var clipping=control.AncestorClip(_clipGroupOwner);
             if(control.ClipsBuiltInDrawing)clipping=clipping?.Intersect(control.CanvasBounds(control.Size))??control.CanvasBounds(control.Size);
-            if(control.ClipChildren!=CanvasItem.ClipChildrenMode.Only&&control.IsVisibleInTree()&&SetClip(clipping,ref activeClip))
+            if(control.ClipChildren!=CanvasItem.ClipChildrenMode.Only&&SetClip(clipping,ref activeClip))
             {
                 var controlTransform=surface*control.GetGlobalTransformWithCanvas();
                 PaintControl(control,controlTransform,rect,paint,affine);
@@ -484,7 +484,6 @@ internal sealed unsafe partial class PlayerHost
             }
             return;
         }
-        if(n is not CanvasItem item||!item.IsVisibleInTree())return;
         if(n is BackBufferCopy copy){CopyBackBuffer(copy,surface);return;}
         var clip=item.AncestorClip(_clipGroupOwner);
         if(!SetClip(clip,ref activeClip))return;

@@ -15,10 +15,16 @@ public class Timer : Node
         }
     }
     public double TimeLeft=>Math.Max(0,_left);
-    public TimerProcessCallback ProcessCallback {get;set;}=TimerProcessCallback.Idle;
+    private TimerProcessCallback _processCallback=TimerProcessCallback.Idle;
+    public TimerProcessCallback ProcessCallback
+    {get=>_processCallback;set{if(_processCallback!=value){_processCallback=value;RefreshFrameUpdates();}}}
     public bool OneShot {get;set;}
     public bool Autostart {get;set;}
-    public bool Paused {get;set;}
+    private bool _paused;
+    public bool Paused {get=>_paused;set{if(_paused!=value){_paused=value;RefreshFrameUpdates();}}}
+    internal override FrameWork InternalFrameWork=>!_running||Paused?FrameWork.None:
+        ProcessCallback==TimerProcessCallback.Physics?FrameWork.FixedInternal:FrameWork.IdleInternal;
+    internal override void UpdateInternalFrame(double delta,double rawDelta,bool physics)=>Advance(IgnoreTimeScale?rawDelta:delta,physics);
     public bool IgnoreTimeScale {get;set;}
     public event Action? Timeout;
     public bool IsStopped()=>TimeLeft<=0;
@@ -26,9 +32,9 @@ public class Timer : Node
     {
         if(!IsInsideTree())throw new InvalidOperationException("Timer.Start requires a node in the tree");
         if(timeSec>0)WaitTime=timeSec;
-        _left=WaitTime;_running=true;
+        _left=WaitTime;_running=true;RefreshFrameUpdates();
     }
-    public void Stop(){_left=-1;_running=false;Autostart=false;}
+    public void Stop(){_left=-1;_running=false;Autostart=false;RefreshFrameUpdates();}
     internal void StartIfAutomatic()
     {
         if(!Autostart)return;

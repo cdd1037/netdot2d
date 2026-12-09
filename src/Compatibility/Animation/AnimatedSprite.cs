@@ -75,6 +75,8 @@ public class AnimatedSprite2D : Node2D
     public bool FlipV {get;set;}
     public event Action? SpriteFramesChanged,AnimationChanged,FrameChanged,AnimationFinished,AnimationLooped;
     public Texture2D? CurrentTexture=>SpriteFrames?.GetFrameTexture(_animation,_frame);
+    internal override FrameWork InternalFrameWork=>_playing?FrameWork.IdleInternal:FrameWork.None;
+    internal override void UpdateInternalFrame(double delta,double rawDelta,bool physics)=>Advance(delta);
     public bool IsPlaying()=>_playing;
     public float GetPlayingSpeed()=>_playing?SpeedScale*_custom:0;
     public void SetFrameAndProgress(int frame,float progress)=>SetFrameCore(frame,Math.Clamp(progress,0,1));
@@ -91,7 +93,7 @@ public class AnimatedSprite2D : Node2D
         if(frames?.HasAnimation(name)!=true)throw new ArgumentException($"Unknown animation: {name}");
         int end=frames.GetFrameCount(name)-1;
         if(end<0)return;
-        _playing=true;_custom=customSpeed;
+        _playing=true;_custom=customSpeed;RefreshFrameUpdates();
         if(name!=_animation)
         {
             _animation=name;SetFrameCore(fromEnd?end:0,fromEnd?1:0);AnimationChanged?.Invoke();
@@ -100,8 +102,8 @@ public class AnimatedSprite2D : Node2D
         else if(!fromEnd&&GetPlayingSpeed()>=0&&_frame==end&&_progress>=1)SetFrameCore(0,0);
     }
     public void PlayBackwards(string name="")=>Play(name,-1,true);
-    public void Pause()=>_playing=false;
-    public void Stop(){_playing=false;_custom=1;SetFrameCore(0,0);}
+    public void Pause(){_playing=false;RefreshFrameUpdates();}
+    public void Stop(){Pause();_custom=1;SetFrameCore(0,0);}
     internal void StartIfAutomatic(){if(!string.IsNullOrEmpty(Autoplay)&&SpriteFrames?.HasAnimation(Autoplay)==true)Play(Autoplay);}
     internal void Advance(double elapsed)
     {

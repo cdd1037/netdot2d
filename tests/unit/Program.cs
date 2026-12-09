@@ -16,7 +16,10 @@ internal static partial class UnitChecks
         ThemedControlMinimums();
         ButtonStateMargins();
         InputEdges(state);
+        NodePathLookup();
         ProcessOrder(state);
+        FrameUpdateLists(state);
+        AncestorScopes(state);
         CameraTransforms(state);
         TweensAndTime(state);
         ScrollClips();

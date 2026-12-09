@@ -41,7 +41,15 @@ public class AnimationMixer : Node
 {
     public static class SignalName {public const string AnimationFinished="animation_finished";}
     public enum AnimationCallbackModeProcess { Physics,Idle,Manual }
-    public AnimationCallbackModeProcess CallbackModeProcess {get;set;}=AnimationCallbackModeProcess.Idle;
+    private AnimationCallbackModeProcess _callbackMode=AnimationCallbackModeProcess.Idle;
+    public AnimationCallbackModeProcess CallbackModeProcess
+    {get=>_callbackMode;set{if(_callbackMode!=value){_callbackMode=value;RefreshFrameUpdates();}}}
+    internal FrameWork AnimationFrameWork=>_callbackMode switch
+    {
+        AnimationCallbackModeProcess.Idle=>FrameWork.IdleInternal,
+        AnimationCallbackModeProcess.Physics=>FrameWork.FixedInternal,
+        _=>FrameWork.None
+    };
     public string RootNode {get;set;}="..";
     private readonly Dictionary<string,Animation> _clips=new(StringComparer.Ordinal);
     protected Dictionary<string,Animation> Clips {get{RefreshLibraries();return _clips;}}
@@ -125,6 +133,8 @@ public class AnimationPlayer : AnimationMixer
         if(library is null){library=new();AddAnimationLibrary(libraryName,library);}
         if(library.AddAnimation(local,animation)!=Error.Ok)throw new ArgumentException($"Duplicate or invalid animation {name}");
     }
+    internal override FrameWork InternalFrameWork=>_playing?AnimationFrameWork:FrameWork.None;
+    internal override void UpdateInternalFrame(double delta,double rawDelta,bool physics)=>Advance(delta);
     public bool IsPlaying()=>_playing&&HasAnimation(_assigned);
     public float GetPlayingSpeed()=>IsPlaying()?SpeedScale*_customSpeed:0;
     public void Play(StringName name,double customBlend=-1,float customSpeed=1,bool fromEnd=false)=>Play(name.Value,customBlend,customSpeed,fromEnd);
@@ -134,17 +144,17 @@ public class AnimationPlayer : AnimationMixer
         if(name=="")name=_assigned;
         if(!Clips.TryGetValue(name,out var clip))throw new ArgumentException($"Unknown AnimationPlayer clip: {name}");
         bool changed=_assigned!=name,wasPlaying=IsPlaying();
-        _assigned=name;_customSpeed=customSpeed;_playing=true;_active=true;
+        _assigned=name;_customSpeed=customSpeed;_playing=true;_active=true;RefreshFrameUpdates();
         if(changed||(!fromEnd&&_position>=clip.Length)||(fromEnd&&_position<=0))_position=fromEnd?clip.Length:0;
         if(changed)CurrentAnimationChanged?.Invoke(name);
         if(changed||!wasPlaying)AnimationStarted?.Invoke(name);
     }
     public void PlayBackwards(string name="",double customBlend=-1)=>Play(name,customBlend,-1,true);
-    public void Pause()=>_playing=false;
+    public void Pause(){_playing=false;RefreshFrameUpdates();}
     public void Stop(bool keepState=false)
     {
         if(_active&&!keepState)Seek(0,true,true);
-        _position=0;_playing=false;_active=false;_customSpeed=1;
+        _position=0;_playing=false;_active=false;_customSpeed=1;RefreshFrameUpdates();
         CurrentAnimationChanged?.Invoke("");
     }
     public void Seek(double seconds,bool update=false,bool updateOnly=false)
@@ -174,7 +184,7 @@ public class AnimationPlayer : AnimationMixer
             else {next=Math.Clamp(next,0,clip.Length);finished=true;}
         }
         _position=next;Apply(clip);
-        if(finished){_playing=false;NotifyFinished(_assigned);}
+        if(finished){Pause();NotifyFinished(_assigned);}
     }
     private void Apply(Animation clip)=>_pose.Apply(GetNode<Node>(RootNode.Length==0?".":RootNode),clip,_position);
 }

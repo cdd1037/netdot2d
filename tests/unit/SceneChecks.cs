@@ -2,6 +2,53 @@ using Godot;
 
 internal static partial class UnitChecks
 {
+    private static void NodePathLookup()
+    {
+        using var tree=new SceneTree(_=>null);
+        var root=new Node();
+        var branch=new Node{Name="Branch"};
+        var peer=new Node{Name="Peer"};
+        var leaf=new Node2D{Name="武将",UniqueNameInOwner=true};
+        var duplicate=new Node{Name="Duplicate"};
+        root.AddChild(branch);root.AddChild(peer);branch.AddChild(leaf);
+        branch.AddChild(duplicate);duplicate.Name=leaf.Name;
+        peer.Owner=root;leaf.Owner=root;
+        tree.Start(root);
+
+        NodePath cached=new("Branch/武将");
+        Check(root.GetNode<Node2D>(cached)==leaf&&leaf.GetNode<Node>("./../..")==root,
+            "cached relative path, ordinal Unicode and dot segments");
+        Check(root.GetNode<Node2D>("%武将")==leaf&&peer.GetNode<Node2D>("%武将")==leaf,
+            "unique name under the owner and through owner fallback");
+        Check(root.GetNodeOrNull<Node>("branch/武将") is null&&root.GetNodeOrNull<Node>("Branch//武将") is null&&
+            root.GetNodeOrNull<Node>("Branch/武将/") is null&&root.GetNodeOrNull<Node>("") is null,
+            "missing and empty path segments keep existing lookup behavior");
+        Check(root.GetNodeOrNull<Control>(cached) is null,"GetNodeOrNull preserves type checking");
+        bool missingThrew=false;
+        try{root.GetNode<Node>("Branch/Missing");}catch(KeyNotFoundException){missingThrew=true;}
+        Check(missingThrew,"GetNode throws for missing paths");
+
+        branch.MoveChild(duplicate,0);
+        Check(root.GetNode<Node>(cached)==duplicate,"duplicate sibling names follow child order");
+        duplicate.Name="Renamed";
+        Check(root.GetNode<Node>(cached)==leaf&&branch.GetNode<Node>("Renamed")==duplicate,"lookup sees renames");
+        duplicate.Reparent(peer);
+        Check(branch.GetNodeOrNull<Node>("Renamed") is null&&root.GetNode<Node>("Peer/Renamed")==duplicate,
+            "lookup follows reparenting immediately");
+        peer.RemoveChild(duplicate);
+        Check(peer.GetNodeOrNull<Node>("Renamed") is null,"lookup sees child removal");
+        duplicate.Free();
+
+        bool LookupsMatch()=>root.GetNode<Node2D>(cached)==leaf&&
+            root.GetNode<Node2D>("Branch/武将")==leaf&&peer.GetNode<Node2D>("%武将")==leaf&&
+            root.GetNodeOrNull<Node>("Branch/Missing") is null;
+        for(int i=0;i<2000;i++)Check(LookupsMatch(),"warm node lookup");
+        long before=GC.GetAllocatedBytesForCurrentThread();
+        for(int i=0;i<4000;i++)Check(LookupsMatch(),"allocation check node lookup");
+        Check(GC.GetAllocatedBytesForCurrentThread()==before,"relative, unique and missing node paths allocate nothing");
+        Console.WriteLine("PASS allocation-free node paths, owner lookup and tree edits");
+    }
+
     private static void ProcessOrder(ActionState state)
     {
         using(var priorities=new SceneTree(_=>null))
@@ -21,6 +68,193 @@ internal static partial class UnitChecks
             Check(order.SequenceEqual(new[]{"parent","later","texture"}),"priority changes affect next frame");
         }
         Console.WriteLine("PASS scene process priority and stable tree order");
+    }
+
+    private sealed class ScheduledProbe : Node
+    {
+        internal int Idle,Fixed;
+        internal Action? DuringIdle,DuringFixed;
+        public override void _Process(double delta){Idle++;DuringIdle?.Invoke();}
+        public override void _PhysicsProcess(double delta){Fixed++;DuringFixed?.Invoke();}
+    }
+    private sealed class ScheduledTimer : Godot.Timer
+    {
+        internal int Idle;
+        public override void _Process(double delta)=>Idle++;
+    }
+    private static void AncestorScopes(ActionState state)
+    {
+        using var tree=new SceneTree(_=>null){ViewportSize=new(640,360)};
+        var scene=new Node();
+        var outer=new Window{ForceNative=true,Visible=false};
+        var inner=new Window{Visible=true};
+        var group=new Node();
+        var child=new ScheduledProbe();
+        var content=new Control();
+        group.AddChild(child);group.AddChild(content);inner.AddChild(group);outer.AddChild(inner);
+        scene.AddChild(outer);
+
+        tree.Start(scene);
+        var loop=new FrameLoop(60);
+        void Tick()=>loop.Tick(tree.Root,state,1d/60);
+        Check(child.GetWindow()==inner&&child.NativeWindowOwner()==outer,"embedded window and native surface resolve independently");
+        Check(!child.CanProcess()&&!content.IsVisibleInTree(),"hidden outer native window gates visible nested embedded window");
+        Tick();
+        Check(child.Idle==0&&child.Fixed==0,"both frame phases skip hidden window descendants");
+
+        outer.Show();Tick();
+        Check(child.Idle==1&&child.Fixed==1&&content.IsVisibleInTree(),"show resumes frame updates and drawing");
+        inner.Hide();Tick();
+        Check(child.Idle==1&&child.Fixed==1&&!content.IsVisibleInTree(),"inner hide takes effect without reattaching");
+        group.Reparent(scene);Tick();
+        Check(child.Idle==2&&child.Fixed==2&&content.IsVisibleInTree()&&child.GetWindow()==tree.Root&&child.NativeWindowOwner() is null,
+            "reparent out of window clears visibility and window-owner scopes");
+        group.Reparent(inner);Tick();
+        Check(child.Idle==2&&!content.IsVisibleInTree(),"reparent into hidden window inherits visibility immediately");
+        inner.Show();
+        var panel=new PopupPanel();
+        scene.AddChild(panel);
+        group.Reparent(panel);Tick();
+        Check(child.Idle==2&&!content.IsVisibleInTree(),"unshown popup still gates descendants");
+        panel.Popup(new(new(20,20),new(200,100)));Tick();
+        Check(child.Idle==3&&child.Fixed==3&&content.IsVisibleInTree(),"popup show restores descendants");
+        panel.Hide();
+        panel.RemoveChild(group);
+        Check(group.IsDialogBranchVisible()&&child.NativeWindowOwner() is null&&!child.CanProcess(),
+            "detached branch does not retain former window ancestors");
+
+        var gate=new Node();
+        var deeper=new Node();
+        var separate=new Node{ProcessMode=Node.ProcessModeEnum.Always};
+        var independent=new ScheduledProbe();
+        separate.AddChild(independent);deeper.AddChild(separate);gate.AddChild(deeper);
+        deeper.AddChild(group);scene.AddChild(gate);
+        var blocker=new ScheduledProbe{ProcessPriority=-1};
+        scene.AddChild(blocker);
+        bool enabled=true;
+        blocker.DuringIdle=()=>{if(enabled)gate.ProcessMode=Node.ProcessModeEnum.Disabled;};
+        int before=child.Idle;
+        Tick();
+        Check(child.Idle==before&&!child.CanProcess()&&independent.Idle==1,
+            "mode changes during dispatch affect later descendants, but stop at explicit child modes");
+        enabled=false;
+        gate.ProcessMode=Node.ProcessModeEnum.WhenPaused;
+        Check(!child.CanProcess(),"explicit-to-explicit change is reflected by the cached owner");
+        tree.Paused=true;Tick();
+        Check(child.Idle==before+1&&independent.Idle==2,"tree pause state is evaluated live");
+        gate.ProcessMode=Node.ProcessModeEnum.Inherit;
+        Check(!child.CanProcess()&&independent.CanProcess(),"clearing a mode resumes inheritance, not the cached old mode");
+        tree.Root.ProcessMode=Node.ProcessModeEnum.Always;
+        Check(child.CanProcess(),"changing the root refreshes inherited mode");
+        tree.Paused=false;
+        inner.ProcessMode=Node.ProcessModeEnum.Disabled;
+        group.Reparent(inner);
+        Check(!child.CanProcess(),"reparent inherits destination process owner");
+        inner.ProcessMode=Node.ProcessModeEnum.Inherit;
+        Check(child.CanProcess()&&child.NativeWindowOwner()==outer,"clearing destination mode finds the new inherited owner");
+
+        var empty=new Window{Visible=false};
+        scene.AddChild(empty);
+        Check(empty.NativeWindowOwner() is null&&!empty.CanProcess(),"hidden unmanaged/native scope baseline");
+        empty.ForceNative=true;
+        Check(empty.NativeWindowOwner()==empty&&!empty.CanProcess(),"restyled native window uses its new surface immediately");
+        empty.ForceNative=false;
+        Check(empty.NativeWindowOwner() is null&&!empty.CanProcess(),"switching surface back leaves no stale native owner");
+        Console.WriteLine("PASS window ancestry, visibility, and live inherited frame modes");
+    }
+
+    private static void FrameUpdateLists(ActionState state)
+    {
+        using(var tree=new SceneTree(_=>null))
+        {
+            var root=new Node();
+            var mover=new ScheduledProbe();
+            var dormant=new ScheduledTimer();
+            var removed=new ScheduledProbe();
+            var toggled=new ScheduledProbe();
+            dormant.SetProcess(false);mover.SetPhysicsProcess(false);
+            removed.SetPhysicsProcess(false);toggled.SetPhysicsProcess(false);
+            var branch=new Node();
+            root.AddChild(mover);root.AddChild(dormant);branch.AddChild(removed);
+            root.AddChild(branch);root.AddChild(toggled);
+            tree.Start(root);
+            dormant.Start(2);
+            mover.DuringIdle=()=>
+            {
+                // An internal timer's idle membership must not admit a newly enabled
+                // user callback into an already-running phase.
+                dormant.SetProcess(true);
+                toggled.SetProcess(false);toggled.SetProcess(true);
+                branch.RemoveChild(removed);branch.AddChild(removed);
+                mover.DuringIdle=null;
+            };
+            var loop=new FrameLoop(60);
+            loop.Tick(tree.Root,state,.1);
+            Check(dormant.Idle==0&&dormant.TimeLeft<2&&removed.Idle==0&&toggled.Idle==0,
+                "internal-only entry, re-add and disable/re-enable do not revive a stale idle slot");
+            loop.Tick(tree.Root,state,0);
+            Check(dormant.Idle==1&&removed.Idle==1&&toggled.Idle==1,
+                "new or re-enabled callbacks run once at the next idle boundary");
+
+            toggled.SetProcess(false);
+            void EnableBeforeList()=>toggled.SetProcess(true);
+            tree.ProcessFrame+=EnableBeforeList;
+            loop.Tick(tree.Root,state,0);
+            tree.ProcessFrame-=EnableBeforeList;
+            Check(toggled.Idle==2,"process frame signal runs before the phase takes its list");
+
+            mover.DuringIdle=()=>removed.SetProcess(false);
+            loop.Tick(tree.Root,state,0);
+            Check(removed.Idle==2,"disabling a later node skips it immediately");
+        }
+        using(var tree=new SceneTree(_=>null))
+        {
+            var first=new ScheduledProbe();
+            var second=new ScheduledProbe();
+            var third=new ScheduledProbe();
+            second.SetPhysicsProcess(false);
+            third.SetProcess(false);
+            var root=new Node();
+            root.AddChild(first);root.AddChild(second);root.AddChild(third);
+            tree.Start(root);
+            first.DuringFixed=()=>{second.SetPhysicsProcess(true);third.SetProcess(true);};
+            var loop=new FrameLoop(60);
+            loop.Tick(tree.Root,state,1.0/60);
+            Check(second.Fixed==0&&third.Idle==1,"fixed phase defers its own additions but can enroll the later idle phase");
+            loop.Tick(tree.Root,state,1.0/60);
+            Check(second.Fixed==1&&third.Idle==2,"fixed and idle lists advance independently");
+
+            var group=new Node{ProcessMode=Node.ProcessModeEnum.WhenPaused};
+            var child=new ScheduledProbe();
+            group.AddChild(child);root.AddChild(group);
+            loop.Tick(tree.Root,state,0);
+            Check(child.Idle==0,"registered node inherits a paused-only mode while the tree is running");
+            tree.Paused=true;
+            loop.Tick(tree.Root,state,0);
+            Check(child.Idle==1,"paused-only mode takes effect without rebuilding membership");
+            group.ProcessMode=Node.ProcessModeEnum.Disabled;
+            loop.Tick(tree.Root,state,0);
+            Check(child.Idle==1,"mode changes never leave behind a callback in the current list");
+        }
+        using(var tree=new SceneTree(_=>null))
+        {
+            List<string> report=[];
+            var root=new Node();
+            var a=new Node{Name="A"};
+            var b=new Node{Name="B"};
+            var a1=new ProcessOrderProbe("a1",report);
+            var a2=new ProcessOrderProbe("a2",report);
+            var b1=new ProcessOrderProbe("b1",report);
+            a.AddChild(a1);a.AddChild(a2);b.AddChild(b1);root.AddChild(a);root.AddChild(b);
+            tree.Start(root);
+            var loop=new FrameLoop(60);
+            loop.Tick(tree.Root,state,0);
+            Check(report.SequenceEqual(new[]{"a1","a2","b1"}),"active order follows scene preorder");
+            report.Clear();root.MoveChild(b,0);a.MoveChild(a2,0);
+            loop.Tick(tree.Root,state,0);
+            Check(report.SequenceEqual(new[]{"b1","a2","a1"}),"moving inactive parent reorders active descendants");
+        }
+        Console.WriteLine("PASS active frame lists, phase boundaries, removal, pause and tree order");
     }
 
     private static void TweensAndTime(ActionState state)

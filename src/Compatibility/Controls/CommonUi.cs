@@ -290,8 +290,10 @@ public class ProgressBar:Range
     }
     private bool _indeterminate;
     private double _progress;
-    public bool Indeterminate {get=>_indeterminate;set{if(_indeterminate!=value){_indeterminate=value;_progress=0;QueueRedraw();}}}
+    public bool Indeterminate {get=>_indeterminate;set{if(_indeterminate!=value){_indeterminate=value;_progress=0;RefreshFrameUpdates();QueueRedraw();}}}
     public ProgressBar()=>Step=.01;
+    internal override FrameWork InternalFrameWork=>Indeterminate?FrameWork.IdleInternal:FrameWork.None;
+    internal override void UpdateInternalFrame(double delta,double rawDelta,bool physics)=>AdvanceIndeterminate(delta);
     internal void AdvanceIndeterminate(double dt)
     {
         if(!Indeterminate||!IsVisibleInTree())return;

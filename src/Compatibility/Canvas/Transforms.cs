@@ -79,7 +79,9 @@ public class Camera2D : Node2D
     public enum AnchorModeEnum { FixedTopLeft,DragCenter }
     public AnchorModeEnum AnchorMode {get;set;}=AnchorModeEnum.DragCenter;
     public enum Camera2DProcessCallback { Physics,Idle }
-    public Camera2DProcessCallback ProcessCallback {get;set;}=Camera2DProcessCallback.Idle;
+    private Camera2DProcessCallback _processCallback=Camera2DProcessCallback.Idle;
+    public Camera2DProcessCallback ProcessCallback
+    {get=>_processCallback;set{if(_processCallback!=value){_processCallback=value;RefreshFrameUpdates();}}}
     public bool LimitEnabled {get;set;}=true;
     public int LimitLeft {get;set;}=-10_000_000;
     public int LimitTop {get;set;}=-10_000_000;
@@ -96,7 +98,7 @@ public class Camera2D : Node2D
         {
             if(_smoothing==value)return;
             _smoothing=value;
-            ResetSmoothing();
+            ResetSmoothing();RefreshFrameUpdates();
         }
     }
     public void SetLimit(Side side,int value)
@@ -134,6 +136,9 @@ public class Camera2D : Node2D
     public void MakeCurrent()=>GetViewport()?.MakeCurrent(this);
     public Vector2 GetTargetPosition()=>Target(GetViewport()?.GetVisibleRect().Size??default);
     public void ResetSmoothing()=>_smoothed=GetTargetPosition();
+    internal override FrameWork InternalFrameWork=>!_smoothing||!IsCurrent()?FrameWork.None:
+        ProcessCallback==Camera2DProcessCallback.Physics?FrameWork.FixedInternal:FrameWork.IdleInternal;
+    internal override void UpdateInternalFrame(double delta,double rawDelta,bool physics)=>Advance(delta,physics);
     internal void Advance(double delta,bool physics)
     {
         if(!_smoothing||!IsCurrent()||physics!=(ProcessCallback==Camera2DProcessCallback.Physics))return;
