@@ -8,10 +8,11 @@ public abstract class AudioStream(string asset):Resource()
     internal byte[]? Payload {get;set;}
     public byte[]? GetRuntimePayload()=>Payload;
     public override void Dispose(){base.Dispose();Payload=null;}
+    private protected const int MaxRuntimeAudioBytes=64*1024*1024;
     internal static byte[] ReadBounded(string path)
     {
         using var file=File.OpenRead(ProjectSettings.GlobalizePath(path));
-        if(file.Length is <1 or >67108864)throw new InvalidDataException("audio file exceeds 64 MiB or is empty");
+        if(file.Length is <1 or >MaxRuntimeAudioBytes)throw new InvalidDataException("audio file exceeds 64 MiB or is empty");
         var data=new byte[(int)file.Length];file.ReadExactly(data);return data;
     }
 }
@@ -41,7 +42,7 @@ public sealed class AudioStreamWav(string asset,int sampleRate,int channels,int 
         byte[] data=ReadBounded(path);
         if(data.Length<12||!data.AsSpan(0,4).SequenceEqual("RIFF"u8)||!data.AsSpan(8,4).SequenceEqual("WAVE"u8))
             throw new InvalidDataException("invalid RIFF/WAVE header");
-        int rates=0,channels=0,align=0;byte[]? pcm=null;
+        int rates=0,channels=0,align=0,bits=0,dataOffset=-1,dataLength=0;
         for(int pos=12;pos<=data.Length-8;)
         {
             var tag=data.AsSpan(pos,4);uint length=BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos+4,4));
@@ -50,24 +51,38 @@ public sealed class AudioStreamWav(string asset,int sampleRate,int channels,int 
             var chunk=data.AsSpan(at,(int)length);
             if(tag.SequenceEqual("fmt "u8))
             {
-                if(length<16||BinaryPrimitives.ReadUInt16LittleEndian(chunk)!=1||
-                    BinaryPrimitives.ReadUInt16LittleEndian(chunk[14..])!=16)
-                    throw new NotSupportedException("runtime WAV supports PCM16 mono/stereo");
+                if(length<16||BinaryPrimitives.ReadUInt16LittleEndian(chunk)!=1)
+                    throw new NotSupportedException("runtime WAV supports 8-bit or 16-bit integer PCM");
                 channels=BinaryPrimitives.ReadUInt16LittleEndian(chunk[2..]);rates=BinaryPrimitives.ReadInt32LittleEndian(chunk[4..]);
                 align=BinaryPrimitives.ReadUInt16LittleEndian(chunk[12..]);
+                bits=BinaryPrimitives.ReadUInt16LittleEndian(chunk[14..]);
+                if(bits is not (8 or 16))throw new NotSupportedException("runtime WAV supports 8-bit or 16-bit integer PCM");
             }
-            else if(tag.SequenceEqual("data"u8)&&pcm is null)pcm=chunk.ToArray();
+            else if(tag.SequenceEqual("data"u8)&&dataOffset<0){dataOffset=at;dataLength=(int)length;}
             long next=at+length+(length&1);
             if(next>data.Length)break;
             pos=(int)next;
         }
-        if(rates is <8000 or >192000||channels is <1 or >2||align!=channels*2||pcm is not {Length:>0}||pcm.Length%align!=0)
+        if(rates is <8000 or >192000||channels is <1 or >2||bits is not (8 or 16)||
+            align!=channels*(bits/8)||dataOffset<0||dataLength==0||dataLength%align!=0)
             throw new InvalidDataException("invalid WAV PCM information");
-        int frames=pcm.Length/align,from=Option("edit/loop_begin",0),to=Option("edit/loop_end",frames);
+        // Loop positions count source frames, not bytes, and survive widening.
+        int frames=dataLength/align,from=Option("edit/loop_begin",0),to=Option("edit/loop_end",frames);
         if(to<0)to=frames;
         int mode=Option("edit/loop_mode",1);
         if(mode is not (0 or 1 or 2))throw new NotSupportedException("only disabled or forward WAV loops");
         if(mode==2&&(from<0||to<=from||to>frames))throw new InvalidDataException("invalid WAV loop points");
+        var samples=data.AsSpan(dataOffset,dataLength);
+        if(bits==8&&samples.Length>MaxRuntimeAudioBytes/2)
+            throw new InvalidDataException("decoded WAV PCM exceeds 64 MiB");
+        byte[] pcm;
+        if(bits==16)pcm=samples.ToArray();
+        else
+        {
+            // WAV PCM8 is unsigned. Widening is exact and keeps the mixer PCM16-only.
+            pcm=new byte[2*samples.Length];
+            for(int i=0;i<samples.Length;i++)pcm[2*i+1]=(byte)(samples[i]^0x80);
+        }
         return new(path,rates,channels,from,to){Payload=pcm,Loop=mode==2};
         int Option(string key,int otherwise)=>options?.TryGetValue(key,out var value)==true?value.AsInt32():otherwise;
     }

@@ -50,6 +50,24 @@ internal static partial class UnitChecks
             loop.LoopMode=AudioStreamWav.LoopModeEnum.Forward;loop.LoopEnd=1;
             Check(wav.MixRate==8000&&wav.GetLength()==.00025&&wav.LoopMode==AudioStreamWav.LoopModeEnum.Disabled&&
                 wav.LoopEnd==2&&loop.Loop&&loop.LoopEnd==1,"WAV loop settings stay local to the duplicate");
+            var path8=Path.Combine(folder.FullName,"pcm8.wav");
+            using(var writer=new BinaryWriter(File.Create(path8)))
+            {
+                // An odd data length is valid for PCM8 mono. The final byte is RIFF padding.
+                writer.Write("RIFF"u8);writer.Write(42);writer.Write("WAVEfmt "u8);
+                writer.Write(16);writer.Write((ushort)1);writer.Write((ushort)1);
+                writer.Write(8000);writer.Write(8000);writer.Write((ushort)1);writer.Write((ushort)8);
+                writer.Write("data"u8);writer.Write(5);writer.Write(new byte[]{0,64,128,192,255,0});
+            }
+            var opts=new Godot.Collections.Dictionary
+            {
+                ["edit/loop_mode"]=2,["edit/loop_begin"]=1,["edit/loop_end"]=4
+            };
+            using var pcm8=AudioStreamWav.LoadFromFile(path8,opts);
+            Check(pcm8.GetRuntimePayload()!.SequenceEqual(new byte[]{0,128,0,192,0,0,0,64,0,127})&&
+                pcm8.GetLength()==5d/8000&&pcm8.Loop&&pcm8.LoopBegin==1&&pcm8.LoopEnd==4,
+                "PCM8 widens without including pad bytes or moving loop points");
+            Console.WriteLine("PASS WAV PCM8 widening and frame-based loop points");
             Console.WriteLine("PASS Godot scalar config, signed window coordinates, quoted keys, merge and atomic errors");
         }
         finally
