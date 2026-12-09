@@ -23,7 +23,8 @@ w=Path(sys.argv[1])
 for name,width in (("first",1),("second",2),("bad",3),("bad-shape",4)):
  (w/(name+".pck")).write_bytes(b"synthetic legacy manifest path; not parsed")
  d=w/(name+".pck.netdot2d");(d/"textures").mkdir(parents=True)
- rgba=struct.pack("<II",width,1)+bytes((15,55,115,255))*width
+ rgba=struct.pack("<II",width,2)
+ rgba+=bytes((15,55,115,255))*width + bytes((185,70,35,163))*width
  if name=="bad-shape": rgba=rgba[:-4]
  key=hashlib.sha256(rgba).hexdigest()+".rgba"
  (d/"textures"/key).write_bytes(rgba if name!="bad" else rgba[:-1]+b"\0")

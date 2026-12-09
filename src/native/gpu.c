@@ -493,6 +493,32 @@ NETDOT2D_API void s2_draw_rounded_mask(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GP
     SDL_PushGPUFragmentUniformData(a->command,0,bounds,sizeof bounds);
     s2_draw_rounded(a,p,mesh,vertices,elements,1,basis,origins,colors);
 }
+// Takes ownership of the command buffer and waits only for its submitted copy.
+static int download_rgba(Host *a,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *texture,uint32_t w,uint32_t h,uint8_t *rgba){
+    SDL_GPUTransferBufferCreateInfo info={.usage=SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,.size=4u*w*h};
+    SDL_GPUTransferBuffer *buf=SDL_CreateGPUTransferBuffer(a->gpu,&info);
+    if(!buf){SDL_CancelGPUCommandBuffer(cmd);return 0;}
+    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureRegion src={.texture=texture,.w=w,.h=h,.d=1};
+    SDL_GPUTextureTransferInfo dst={.transfer_buffer=buf,.pixels_per_row=w,.rows_per_layer=h};
+    SDL_DownloadFromGPUTexture(copy,&src,&dst);SDL_EndGPUCopyPass(copy);
+    SDL_GPUFence *fence=SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    int ok=fence && SDL_WaitForGPUFences(a->gpu,true,&fence,1);
+    if(ok){
+        const void *p=SDL_MapGPUTransferBuffer(a->gpu,buf,false);
+        if(p){memcpy(rgba,p,info.size);SDL_UnmapGPUTransferBuffer(a->gpu,buf);}
+        else ok=0;
+    }
+    if(fence)SDL_ReleaseGPUFence(a->gpu,fence);
+    SDL_ReleaseGPUTransferBuffer(a->gpu,buf);
+    return ok;
+}
+NETDOT2D_API int s2_read_texture_rgba(Host *a,SDL_GPUTexture *texture,int w,int h,uint8_t *rgba){
+    // A loaded texture's upload has already been submitted. Do not disturb
+    // any in-progress canvas command buffer to read that immutable texture.
+    SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(a->gpu);
+    return cmd?download_rgba(a,cmd,texture,w,h,rgba):0;
+}
 static int end_canvas(Host *a,uint8_t *rgba){
     SDL_EndGPURenderPass(a->pass);a->pass=NULL;
     if(rgba){
@@ -500,19 +526,7 @@ static int end_canvas(Host *a,uint8_t *rgba){
             SDL_SubmitGPUCommandBuffer(a->command);
             return SDL_SetError("a swapchain image cannot be read back");
         }
-        SDL_GPUTransferBufferCreateInfo info={.usage=SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,.size=4*a->width*a->height};
-        SDL_GPUTransferBuffer *buf=SDL_CreateGPUTransferBuffer(a->gpu,&info);
-        if(!buf){SDL_CancelGPUCommandBuffer(a->command);return 0;}
-        SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(a->command);
-        SDL_GPUTextureRegion src={.texture=a->target,.w=a->width,.h=a->height,.d=1};
-        SDL_GPUTextureTransferInfo dst={.transfer_buffer=buf,.pixels_per_row=a->width,.rows_per_layer=a->height};
-        SDL_DownloadFromGPUTexture(copy,&src,&dst);SDL_EndGPUCopyPass(copy);
-        SDL_GPUFence *fence=SDL_SubmitGPUCommandBufferAndAcquireFence(a->command);
-        int ok=fence && SDL_WaitForGPUFences(a->gpu,true,&fence,1);
-        if(ok){const void *p=SDL_MapGPUTransferBuffer(a->gpu,buf,false);if(p){memcpy(rgba,p,info.size);SDL_UnmapGPUTransferBuffer(a->gpu,buf);}else ok=0;}
-        if(fence)SDL_ReleaseGPUFence(a->gpu,fence);
-        SDL_ReleaseGPUTransferBuffer(a->gpu,buf);
-        return ok;
+        return download_rgba(a,a->command,a->target,a->width,a->height,rgba);
     }
     if(a->window&&!a->direct){
         SDL_GPUTexture *swap=a->swap;uint32_t w=a->swap_width,h=a->swap_height;

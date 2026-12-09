@@ -19,7 +19,7 @@ internal sealed unsafe partial class Assets
         {
             ImageTexture generated=>generated.Pixels,
             PackedTexture asset=>asset.ReadPixels(),
-            _ when PackTexture.IsKey(image.Asset)=>ReadTextureSnapshot(image,TexturePath(image.Asset)),
+            _ when PackTexture.IsKey(image.Asset)=>ReadPackedCursor(image),
             _=>throw new InvalidDataException("invalid cursor asset key"),
         };
         if(packed.Length!=checked(4*width*height))throw new InvalidDataException("invalid cursor pixel buffer");
@@ -29,6 +29,16 @@ internal sealed unsafe partial class Assets
             packed.Slice(((y+(int)region.Position.Y)*width+(int)region.Position.X)*4,(int)region.Size.X*4)
                 .CopyTo(rgba.AsSpan((y+(int)dest.Position.Y)*stride+(int)dest.Position.X*4));
         return rgba;
+    }
+    private byte[] ReadPackedCursor(Texture2D image)
+    {
+        if(_textures.TryGetValue(image.Asset,out var loaded)||_overlayTextureFiles.ContainsKey(image.Asset))
+        {
+            var packed=loaded.Texture??(PackedTexture)Load(image.Asset)!;
+            if(packed.GetSize()!=image.GetSize())throw new InvalidDataException("cursor texture does not match packed dimensions");
+            return packed.ReadPixels();
+        }
+        return ReadTextureSnapshot(image,Path.Combine(directory,"textures",image.Asset));
     }
     private static bool Integral(Rect2 r)=>r.Position==r.Position.Floor()&&r.Size==r.Size.Floor();
 }

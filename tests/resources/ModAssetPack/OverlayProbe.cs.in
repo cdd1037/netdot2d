@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Godot;
 
 public partial class OverlayProbe : Node
@@ -22,11 +23,30 @@ public partial class OverlayProbe : Node
         if(!ProjectSettings.LoadResourcePack(Path.Combine(dir,"second.pck"),true)||
             GD.Load<Texture2D>(path)?.GetWidth()!=2||Length()!=1)
             throw new InvalidOperationException("replacing mount returned the old texture");
+        // Overwriting an already uploaded overlay file is not a hot reload.
+        // Existing textures, their CPU copies and cursor pixels must keep their original data.
+        var firstFile=Directory.GetFiles(Path.Combine(dir,"first.pck.netdot2d","textures")).Single();
+        var overwritten=File.ReadAllBytes(firstFile);
+        overwritten[8]=225;
+        File.WriteAllBytes(firstFile,overwritten);
         using var oldPixels=first.GetImage();
         using var newPixels=GD.Load<Texture2D>(path)!.GetImage();
         if(oldPixels?.GetWidth()!=1||newPixels?.GetWidth()!=2||
-            oldPixels.GetPixel(0,0)!=newPixels.GetPixel(1,0))
-            throw new InvalidOperationException("replacing mount changed already loaded texture pixels");
+            oldPixels.GetPixel(0,0)!=newPixels.GetPixel(1,0)||
+            !oldPixels.GetData().SequenceEqual(new byte[]{15,55,115,255,185,70,35,163}))
+            throw new InvalidOperationException("replacing mount or editing its file changed already loaded texture pixels");
+        oldPixels.SetPixel(0,0,Colors.Red);
+        using var freshCopy=first.GetImage();
+        if(freshCopy?.GetPixel(0,0)!=newPixels.GetPixel(1,0))
+            throw new InvalidOperationException("editing a CPU image changed the loaded texture snapshot");
+#if NETDOT2D_BOUND_GAME
+        using(var assets=new NetDot2D.Runtime.Assets(0,dir))
+        {
+            using var atlas=new AtlasTexture{Atlas=first,Region=new Rect2(0,0,1,1),Margin=new Rect2(1,0,1,0)};
+            if(!assets.CursorPixels(atlas).SequenceEqual(new byte[]{0,0,0,0,15,55,115,255}))
+                throw new InvalidOperationException("packed MOD atlas cursor did not read uploaded pixels");
+        }
+#endif
         if(ProjectSettings.LoadResourcePack(Path.Combine(dir,"bad.pck"))||
             ProjectSettings.LoadResourcePack(Path.Combine(dir,"bad-shape.pck"))||
             GD.Load<Texture2D>(path)?.GetWidth()!=2||Length()!=1)

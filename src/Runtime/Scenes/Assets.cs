@@ -8,6 +8,7 @@ namespace NetDot2D.Runtime;
 internal sealed unsafe partial class Assets(nint host,string directory) : IDisposable
 {
     private readonly Dictionary<string,(nint Handle,PackedTexture Texture)> _textures=[];
+    private bool _disposed;
     private readonly Dictionary<string,Texture2D> _namedTextures=new(StringComparer.Ordinal);
     public Texture2D? LoadNamed(IReadOnlyDictionary<string,string>? index,string path)
     {
@@ -31,14 +32,14 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         if(!PackTexture.IsKey(key))throw new InvalidDataException("invalid texture key");
         if(!_textures.TryGetValue(key,out var t))
         {
-            var file=TexturePath(key);
+            bool overlay=_overlayTextureFiles.TryGetValue(key,out var file);
+            file??=Path.Combine(directory,"textures",key);
             var data=ReadTextureData(file,out int w,out int h);
-            t=(CreateTexture(w,h,data),new(key,w,h,file));
+            t=(CreateTexture(w,h,data),new(key,w,h,file,overlay?this:null));
             _textures.Add(key,t);
         }
         return t.Texture;
     }
-    private string TexturePath(string key)=>_overlayTextureFiles.GetValueOrDefault(key)??Path.Combine(directory,"textures",key);
 
     private static byte[] ReadTextureData(string path,out int width,out int height)
     {
@@ -55,17 +56,29 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         return rgba;
     }
 
-    // On-demand CPU reads use the original packed file, without retaining pixels or reading back the GPU.
-    private sealed class PackedTexture(string key,int width,int height,string path,string resourcePath=""):
+    // Base pack bytes are immutable. MOD pixels can change on disk, so read
+    // those from the uploaded texture on demand instead of keeping a CPU copy.
+    private sealed class PackedTexture(string key,int width,int height,string path,Assets? overlayOwner,string resourcePath=""):
         Texture2D(key,width,height,resourcePath)
     {
-        public byte[] ReadPixels()=>ReadTextureSnapshot(this,path);
-        public PackedTexture Named(string name)=>new(Asset,GetWidth(),GetHeight(),path,name);
+        public byte[] ReadPixels()=>overlayOwner is null?ReadTextureSnapshot(this,path):overlayOwner.DownloadTexture(this);
+        public PackedTexture Named(string name)=>new(Asset,GetWidth(),GetHeight(),path,overlayOwner,name);
         public override Image? GetImage()
         {
-            if(Disposed)return null;
+            if(Disposed||overlayOwner?._disposed==true)return null;
             return Image.CreateFromData(GetWidth(),GetHeight(),false,Image.Format.Rgba8,ReadPixels());
         }
+    }
+
+    private byte[] DownloadTexture(PackedTexture texture)
+    {
+        ObjectDisposedException.ThrowIf(_disposed,this);
+        int width=texture.GetWidth(),height=texture.GetHeight();
+        var data=GC.AllocateUninitializedArray<byte>(checked(4*width*height));
+        fixed(byte* pixels=data)
+            if(Gpu.s2_read_texture_rgba(host,_textures[texture.Asset].Handle,width,height,pixels)==0)
+                throw Gpu.Fail("read texture");
+        return data;
     }
 
     public nint CreateTexture(int w,int h,ReadOnlySpan<byte> rgba)
@@ -168,6 +181,8 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
     }
     public void Dispose()
     {
+        if(_disposed)return;
+        _disposed=true;
         ClearGenerated();
         foreach(var map in _tileMaps.Values)if(map.Original.Buffer!=0)Gpu.s2_free_tiles(host,map.Original.Buffer);
         foreach(var v in _programs.Values)Gpu.s2_free_pipeline(host,v.Handle);

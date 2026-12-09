@@ -18,6 +18,7 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial int s2_child_bordered(nint h,int bordered);
     [LibraryImport(Lib)] internal static partial int s2_child_raise(nint h);
     [LibraryImport(Lib)] internal static partial nint s2_texture(nint h,int w,int ht,byte* rgba);
+    [LibraryImport(Lib)] internal static partial int s2_read_texture_rgba(nint h,nint texture,int w,int ht,byte* rgba);
     [LibraryImport(Lib)] internal static partial void s2_free_texture(nint h,nint t);
     [LibraryImport(Lib)] internal static partial nint s2_pipeline_v2(nint h,byte* v,int vsz,byte* f,int fsz,int mode,int instanced);
     [LibraryImport(Lib)] internal static partial nint s2_pipeline_v3(nint h,byte* v,int vsz,byte* f,int fsz,int mode,int instanced,int extra);
