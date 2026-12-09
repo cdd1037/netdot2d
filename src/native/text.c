@@ -5,6 +5,7 @@
 #include FT_OUTLINE_H
 #include <hb.h>
 #include <hb-ft.h>
+#include <SDL3/SDL_iostream.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +15,9 @@ typedef struct TextFont {
     FT_Face face;
     hb_font_t *font;
     hb_buffer_t *buffer;
-    unsigned char *bytes;
+    SDL_IOStream *file;
+    FT_StreamRec stream;
+    Sint64 file_position;
     int point;
     int load_flags;
     struct TextFont **faces;
@@ -27,28 +30,50 @@ void s2_font_close(TextFont *f){
     if(f->font)hb_font_destroy(f->font);
     if(f->face)FT_Done_Face(f->face);
     if(f->lib)FT_Done_FreeType(f->lib);
-    free(f->faces);free(f->bytes);free(f);
+    if(f->file)SDL_CloseIO(f->file);
+    free(f->faces);free(f);
 }
-TextFont *s2_font_open_index(const uint8_t *source,int length,int point,int index){
-    if(!source||length<=0||point<=0||index<0)return NULL;
+/* FreeType reads only the tables it needs, even for multi-face TTC files.
+   Keep the UTF-8 SDL handle open until the face and HarfBuzz are destroyed. */
+static unsigned long read_font(FT_Stream stream,unsigned long offset,
+                               unsigned char *buffer,unsigned long count){
+    TextFont *f=stream->descriptor.pointer;
+    if(offset>stream->size)return count?0:1;
+    if(f->file_position!=(Sint64)offset){
+        f->file_position=SDL_SeekIO(f->file,(Sint64)offset,SDL_IO_SEEK_SET);
+        if(f->file_position!=(Sint64)offset)return count?0:1;
+    }
+    if(count==0)return 0;
+    if(count>stream->size-offset)count=stream->size-offset;
+    size_t read=SDL_ReadIO(f->file,buffer,count);
+    f->file_position+=(Sint64)read;
+    return (unsigned long)read;
+}
+TextFont *s2_font_open_file(const char *path,int point,int index,int limit,int *bytes){
+    if(!path||point<=0||index<0||limit<=0||!bytes)return NULL;
+    *bytes=0;
     TextFont *f=calloc(1,sizeof *f);
     if(!f)return NULL;
-    f->bytes=malloc(length);
-    if(!f->bytes)goto fail;
-    memcpy(f->bytes,source,length);
-    if(FT_Init_FreeType(&f->lib)||FT_New_Memory_Face(f->lib,f->bytes,length,index,&f->face)||
+    f->file=SDL_IOFromFile(path,"rb");
+    if(!f->file)goto fail;
+    Sint64 length=SDL_GetIOSize(f->file);
+    if(length<=0||length>limit)goto fail;
+    f->file_position=SDL_TellIO(f->file);
+    f->stream.size=(unsigned long)length;
+    f->stream.descriptor.pointer=f;
+    f->stream.read=read_font;
+    FT_Open_Args args={.flags=FT_OPEN_STREAM,.stream=&f->stream};
+    if(FT_Init_FreeType(&f->lib)||FT_Open_Face(f->lib,&args,index,&f->face)||
        FT_Set_Pixel_Sizes(f->face,0,point))goto fail;
     f->font=hb_ft_font_create_referenced(f->face);
     f->buffer=hb_buffer_create();
     if(f->font==hb_font_get_empty()||!hb_buffer_allocation_successful(f->buffer))goto fail;
     hb_ft_font_set_load_flags(f->font,FT_LOAD_DEFAULT);
     f->point=point;
+    *bytes=(int)length;
     return f;
 fail:
     s2_font_close(f);return NULL;
-}
-TextFont *s2_font_open(const uint8_t *source,int length,int point){
-    return s2_font_open_index(source,length,point,0);
 }
 void s2_font_disable_bitmaps(TextFont *f){
     if(!f||!f->face)return;

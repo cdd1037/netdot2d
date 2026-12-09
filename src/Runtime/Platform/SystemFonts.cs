@@ -6,7 +6,6 @@ using System.Runtime.InteropServices;
 namespace NetDot2D.Runtime;
 internal static unsafe partial class FontNative
 {
-    [LibraryImport(Lib)] internal static partial nint s2_font_open_index(byte* source,int bytes,int point,int index);
     [LibraryImport(Lib)] internal static partial void s2_font_disable_bitmaps(nint face);
     [LibraryImport(Lib)] internal static partial nint s2_font_chain(nint* faces,int count);
 }
@@ -26,19 +25,8 @@ internal sealed unsafe partial class TextHost
         var key=(face.Path,face.Index,noBitmaps);
         if(_installed.TryGetValue(key,out var handle))return handle;
         if(_installed.Count>=MaxSystemFaces||_installedBytes>=MaxSystemBytes)return 0;
-        int bytesRead=0;
-        try
-        {
-            using var stream=File.OpenRead(face.Path);
-            if(stream.Length is >0 and <=MaxSystemFile&&stream.Length<=MaxSystemBytes-_installedBytes)
-            {
-                bytesRead=(int)stream.Length;
-                var bytes=GC.AllocateUninitializedArray<byte>(bytesRead);
-                stream.ReadExactly(bytes);
-                fixed(byte* p=bytes)handle=FontNative.s2_font_open_index(p,bytes.Length,16,face.Index);
-            }
-        }
-        catch(Exception error) when(error is IOException or UnauthorizedAccessException){}
+        handle=FontNative.s2_font_open_file(face.Path,16,face.Index,
+            Math.Min(MaxSystemFile,MaxSystemBytes-_installedBytes),out int bytesRead);
         if(handle!=0){if(noBitmaps)FontNative.s2_font_disable_bitmaps(handle);_systemHandles.Add(handle);_installedBytes+=bytesRead;}
         return _installed[key]=handle;
     }

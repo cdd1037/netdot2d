@@ -9,7 +9,7 @@ namespace NetDot2D.Runtime;
 internal static unsafe partial class FontNative
 {
     private const string Lib="netdot2d";
-    [LibraryImport(Lib)] internal static partial nint s2_font_open(byte* source,int bytes,int point);
+    [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial nint s2_font_open_file(string path,int point,int index,int limit,out int bytes);
     [LibraryImport(Lib)] internal static partial void s2_font_close(nint font);
     [LibraryImport(Lib)] internal static partial int s2_font_size(nint font,int point);
     [LibraryImport(Lib)] internal static partial void s2_font_metrics(nint font,out int asc,out int desc);
@@ -135,8 +135,7 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
             throw new InvalidDataException("invalid font key");
         if(!_fonts.TryGetValue(key,out nint font))
         {
-            byte[] data=File.ReadAllBytes(Path.Combine(directory,"fonts",key));
-            fixed(byte* p=data)font=FontNative.s2_font_open(p,data.Length,size);
+            font=FontNative.s2_font_open_file(Path.Combine(directory,"fonts",key),size,0,int.MaxValue,out _);
             if(font==0)throw new InvalidDataException($"font could not be loaded: {key}");
             _fonts.Add(key,font);
         }
