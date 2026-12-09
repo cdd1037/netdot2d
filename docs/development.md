@@ -43,7 +43,7 @@ dotnet run --project tools/NetDot2D.Cli -- build -o ./dist/game --project sample
 
 1. 可在官方 Godot .NET 中编辑项目。发布用 `build` 直接从源工程导出和编译；用 `--` 传入附加场景或命名资源。也可先单独运行 `export`，之后用 `build --pack` 发布。游戏工程不需要安装导出脚本。
 2. `build` 自动准备着色器。手动构建时也可用 `dev shaders PACK`，再将 `PACK` 传给运行器的 `NetDot2DPack` 构建属性。外部游戏可用 `--game-project FILE`，或直接设置 `NetDot2DGameProject`。游戏项目可导入 `src/SourceGenerators/NetDot2D.Signals.props` 生成静态信号绑定。
-3. `build … jit` 生成依赖 .NET 10 的运行器，`build … aot` 生成 Native AOT 运行器。发布目录包含运行器、匹配的 SDL／原生桥和导出包。Windows 启动文件是 `netdot2d.exe`，Linux 和 macOS 是 `netdot2d`。
+3. `build` 生成依赖 .NET 10 的 JIT 运行器，加 `--aot` 改用 Native AOT。JIT 日常构建仍重新导出资源，但生成的 C# 绑定和场景表未变时保留编译输入的时间戳，避免重复编译；导出或着色器编译失败也不替换上一次成功生成的资源包。发布目录包含运行器、匹配的 SDL／原生桥和导出包。Windows 启动文件是 `netdot2d.exe`，Linux 和 macOS 是 `netdot2d`。
 
 | 目的 | 入口 |
 | --- | --- |
