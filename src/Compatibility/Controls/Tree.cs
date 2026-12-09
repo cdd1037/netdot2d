@@ -43,7 +43,7 @@ public sealed class TreeItem:GodotObject
     public int CustomMinimumHeight
     {
         get=>_minimumHeight;
-        set{_minimumHeight=Math.Max(0,value);Owner.QueueRedraw();}
+        set{int height=Math.Max(0,value);if(_minimumHeight!=height){_minimumHeight=height;Owner.ItemGeometryChanged();}}
     }
     private int _minimumHeight;
     public Tree GetTree()=>Owner;
@@ -132,6 +132,10 @@ public class Tree:Control
     private int _deferredColumn;
     private readonly HashSet<(TreeItem Item,int Column)> _multiSelection=[];
     private List<Row>? _rows;
+    private Geometry? _geometry;
+    private Vector2 _geometrySize;
+    private long _layoutStamp,_geometryThemeStamp;
+    private Font? _geometryCaptionFont,_geometryProjectFont;
     private float _scrollX,_scrollY;
     private int _dragAxis;
     private float _dragAt,_dragValue;
@@ -149,11 +153,11 @@ public class Tree:Control
         {
             if(value is <1 or >512)throw new ArgumentOutOfRangeException(nameof(value));
             if(_columnCount!=value){_columnCount=value;_multiSelection.RemoveWhere(c=>c.Column>=value);
-                if(_selectedColumn>=value){_selected=null;_selectedColumn=-1;}InvalidateLayout();QueueRedraw();}
+                if(_selectedColumn>=value){_selected=null;_selectedColumn=-1;}InvalidateLayout();ItemGeometryChanged();}
         }
     }
     public bool HideRoot {get=>_hideRoot;set{if(_hideRoot!=value){_hideRoot=value;ItemVisibilityChanged();}}}
-    public bool ColumnTitlesVisible {get=>_titles;set{if(_titles!=value){_titles=value;InvalidateLayout();QueueRedraw();}}}
+    public bool ColumnTitlesVisible {get=>_titles;set{if(_titles!=value){_titles=value;InvalidateLayout();ItemGeometryChanged();}}}
     public SelectModeEnum SelectMode
     {
         get=>_mode;
@@ -170,7 +174,7 @@ public class Tree:Control
     public bool AllowRmbSelect {get;set;}
     public bool AutoTooltip {get;set;}=true;
     public bool HideFolding {get=>_hideFolding;set{_hideFolding=value;QueueRedraw();}}
-    public bool ScrollHorizontalEnabled {get=>_horizontal;set{_horizontal=value;QueueRedraw();}}
+    public bool ScrollHorizontalEnabled {get=>_horizontal;set{if(_horizontal!=value){_horizontal=value;ItemGeometryChanged();}}}
     private bool _hideFolding,_horizontal=true;
     public event Action<long,long>? ColumnTitleClicked;
     public event Action? ItemSelected,CellSelected,ItemActivated,NothingSelected;
@@ -185,10 +189,11 @@ public class Tree:Control
     public void SetColumnTitle(int column,string title){At(column).Title=title;QueueRedraw();}
     public string GetColumnTitle(int column)=>At(column).Title;
     public void SetColumnTitleAlignment(int column,HorizontalAlignment alignment){At(column).Align=alignment;QueueRedraw();}
-    public void SetColumnExpandRatio(int column,int ratio){At(column).Ratio=Math.Max(1,ratio);QueueRedraw();}
-    public void SetColumnExpand(int column,bool expand){At(column).Expand=expand;QueueRedraw();}
-    public void SetColumnCustomMinimumWidth(int column,int width){At(column).Minimum=Math.Max(0,width);QueueRedraw();}
-    internal void ItemVisibilityChanged(){_rows=null;QueueRedraw();}
+    public void SetColumnExpandRatio(int column,int ratio){At(column).Ratio=Math.Max(1,ratio);ItemGeometryChanged();}
+    public void SetColumnExpand(int column,bool expand){At(column).Expand=expand;ItemGeometryChanged();}
+    public void SetColumnCustomMinimumWidth(int column,int width){At(column).Minimum=Math.Max(0,width);ItemGeometryChanged();}
+    internal void ItemVisibilityChanged(){_rows=null;ItemGeometryChanged();}
+    internal void ItemGeometryChanged(){_geometry=null;QueueRedraw();}
     public TreeItem CreateItem(TreeItem? parent=null,int index=-1)
     {
         if(index!=-1)throw new NotSupportedException("insert-index TreeItem creation");
@@ -324,7 +329,14 @@ public class Tree:Control
     private readonly record struct Geometry(float[] Widths,float[] RowOffsets,float Step,float Header,float BodyWidth,float BodyHeight,float MaxX,float MaxY);
     private Geometry Measure()
     {
-        float width=MathF.Max(0,Size.X),height=Math.Max(0,Size.Y-Header),step=RowHeight;
+        var projectFont=Tree?.ProjectFont??SceneTree.Active?.ProjectFont;
+        if(_geometry is {} cached&&_geometrySize==Size&&_layoutStamp==LayoutRevision&&
+            _geometryThemeStamp==Godot.Theme.VisualRevision&&_geometryCaptionFont==CaptionFont&&_geometryProjectFont==projectFont)
+            return cached;
+        _geometrySize=Size;_layoutStamp=LayoutRevision;_geometryThemeStamp=Godot.Theme.VisualRevision;
+        _geometryCaptionFont=CaptionFont;_geometryProjectFont=projectFont;
+        float step=RowHeight,header=_titles?step+2:0;
+        float width=MathF.Max(0,Size.X),height=Math.Max(0,Size.Y-header);
         var items=Rows();
         var offsets=new float[items.Count+1];
         for(int i=0;i<items.Count;i++)offsets[i+1]=offsets[i]+Math.Max(step,items[i].Item.CustomMinimumHeight);
@@ -344,7 +356,8 @@ public class Tree:Control
         }
         float maxX=sx?MathF.Max(0,min-bodyW):0,maxY=MathF.Max(0,rows-bodyH);
         _scrollX=Math.Clamp(_scrollX,0,maxX);_scrollY=Math.Clamp(_scrollY,0,maxY);
-        return new(widths,offsets,step,Header,bodyW,bodyH,maxX,maxY);
+        var measured=new Geometry(widths,offsets,step,header,bodyW,bodyH,maxX,maxY);
+        _geometry=measured;return measured;
     }
     public int GetColumnWidth(int column)=>(int)Measure().Widths[column];
     public Vector2 GetScroll(){Measure();return new(_scrollX,_scrollY);}
@@ -636,6 +649,7 @@ public class Tree:Control
         var font=FindThemeFont();int point=FontSize;
         if(_titles)
         {
+            int headerStart=DrawCommandCount;
             DrawRect(new(0,0,g.BodyWidth,g.Header),new Color(.17f,.20f,.24f));
             float x=-_scrollX;
             for(int c=0;c<Columns;c++)
@@ -645,7 +659,9 @@ public class Tree:Control
                 x+=g.Widths[c];
                 DrawRect(new(x-1,0,1,g.Header),new Color(.25f,.29f,.35f));
             }
+            ClipDrawCommandsFrom(headerStart,new(0,0,g.BodyWidth,g.Header));
         }
+        int rowsStart=DrawCommandCount;
         var rows=Rows();
         int first=Math.Max(0,RowAtOffset(g,_scrollY));
         for(int i=first;i<rows.Count;i++)
@@ -653,7 +669,6 @@ public class Tree:Control
             var (item,depth)=rows[i];
             float height=g.RowOffsets[i+1]-g.RowOffsets[i];
             float y=g.Header+g.RowOffsets[i]-_scrollY;if(y>=g.Header+g.BodyHeight)break;
-            if(y<g.Header)continue;  // avoid drawing the partial top row over the fixed header
             float x=-_scrollX;
             for(int c=0;c<Columns;c++)
             {
@@ -701,6 +716,7 @@ public class Tree:Control
                 x+=w;
             }
         }
+        ClipDrawCommandsFrom(rowsStart,new(0,g.Header,g.BodyWidth,g.BodyHeight));
         if(g.MaxY>0)
         {
             float len=Thumb(g.BodyHeight,g.BodyHeight,g.MaxY),at=_scrollY/g.MaxY*(g.BodyHeight-len);

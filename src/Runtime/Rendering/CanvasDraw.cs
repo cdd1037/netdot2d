@@ -57,7 +57,8 @@ internal sealed unsafe partial class PlayerHost
         affine[0]=transform.X.X;affine[1]=transform.X.Y;affine[2]=transform.Y.X;affine[3]=transform.Y.Y;
         affine[4]=transform.Origin.X;affine[5]=transform.Origin.Y;
     }
-    private void PaintDrawList(CanvasItem item,Transform2D transform,float* rect,float* paint,float* affine)
+    private void PaintDrawList(CanvasItem item,Transform2D transform,float* rect,float* paint,float* affine,
+        UiRect? itemClip,ref UiRect? activeClip)
     {
         var commands=item.DrawList();
         var solids=GetSolidBatch(item,commands);
@@ -66,9 +67,27 @@ internal sealed unsafe partial class PlayerHost
         var modulation=item.ResolveModulation();
         var previous=transform;
         WriteAffine(transform,affine);
-        int solidOffset=0;
+        int solidOffset=0,clipIndex=0;
+        bool restoreClip=false;
+        var clips=item.DrawClips;
         for(int i=0;i<commands.Count;i++)
         {
+            if(clips is not null&&clipIndex<clips.Count&&clips[clipIndex].Start==i)
+            {
+                var clip=clips[clipIndex++];
+                var logical=CanvasClipBounds(item.GetGlobalTransformWithCanvas(),clip.Bounds);
+                if(!clip.Bounds.HasArea()||!SetClip(itemClip?.Intersect(logical)??logical,ref activeClip))
+                {
+                    if(restoreClip){SetClip(itemClip,ref activeClip);restoreClip=false;}
+                    for(;i<clip.End;i++)solidOffset+=commands[i].Geometry?.Length??0;
+                    i--;continue;
+                }
+                restoreClip=true;
+            }
+            else if(restoreClip&&clips is not null&&i==clips[clipIndex-1].End)
+            {
+                SetClip(itemClip,ref activeClip);restoreClip=false;
+            }
             var cmd=commands[i];
             var current=cmd.LocalTransform is {} local?transform*local:transform;
             if(current!=previous){WriteAffine(current,affine);previous=current;}
@@ -120,6 +139,7 @@ internal sealed unsafe partial class PlayerHost
                 Draw(p.X,p.Y+w,w,s.Y-2*w);Draw(p.X+s.X-w,p.Y+w,w,s.Y-2*w);
             }
         }
+        if(restoreClip)SetClip(itemClip,ref activeClip);
         void Draw(float x,float y,float w,float h,nint texture=0)
         {
             if(w<=0||h<=0)return;
@@ -127,6 +147,18 @@ internal sealed unsafe partial class PlayerHost
             DrawAffine(program,item,texture==0?_white:texture,rect,paint,affine);
         }
     }
+    private static UiRect CanvasClipBounds(Transform2D transform,Rect2 bounds)
+    {
+        var a=transform*bounds.Position;var b=transform*bounds.End;
+        var c=transform*new Vector2(bounds.Position.X,bounds.End.Y);
+        var d=transform*new Vector2(bounds.End.X,bounds.Position.Y);
+        float left=MathF.Min(MathF.Min(a.X,b.X),MathF.Min(c.X,d.X));
+        float top=MathF.Min(MathF.Min(a.Y,b.Y),MathF.Min(c.Y,d.Y));
+        float right=MathF.Max(MathF.Max(a.X,b.X),MathF.Max(c.X,d.X));
+        float bottom=MathF.Max(MathF.Max(a.Y,b.Y),MathF.Max(c.Y,d.Y));
+        return new(left,top,right-left,bottom-top);
+    }
+
     private readonly bool _forceSplitNinePatch=Environment.GetEnvironmentVariable("NETDOT2D_FORCE_SPLIT_NINE_PATCH")=="1";
     private bool PaintNinePatch(CanvasItem item,StyleBoxTexture.NinePatch patch,Color tint,Transform2D transform)
     {
@@ -390,16 +422,17 @@ internal sealed unsafe partial class PlayerHost
                 {
                     var controlTransform=surface*control.GetGlobalTransformWithCanvas();
                     PaintControl(control,controlTransform,rect,paint,affine);
-                    PaintDrawList(control,controlTransform,rect,paint,affine);
+                    PaintDrawList(control,controlTransform,rect,paint,affine,clipping,ref activeClip);
                 }
                 continue;
             }
             if(n is not CanvasItem item||!item.IsVisibleInTree())continue;
             if(n is BackBufferCopy copy){CopyBackBuffer(copy,surface);continue;}
-            if(!SetClip(item.AncestorClip(),ref activeClip))continue;
+            var clip=item.AncestorClip();
+            if(!SetClip(clip,ref activeClip))continue;
             if(n is Node2D canvas)
             {
-                PaintDrawList(canvas,surface*canvas.GetGlobalTransformWithCanvas(),rect,paint,affine);
+                PaintDrawList(canvas,surface*canvas.GetGlobalTransformWithCanvas(),rect,paint,affine,clip,ref activeClip);
             }
             if(n is TileMapLayer {Enabled:true,Visible:true} map&&_tiles.TryGetValue(map,out var mesh))
             {

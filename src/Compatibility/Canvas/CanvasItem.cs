@@ -45,6 +45,16 @@ public partial class CanvasItem:Node
     private bool _dirty=true,_drawing;
     private long _themeStamp=-1;
     private List<Rectangle>? _rectangles;
+    internal readonly record struct DrawClip(int Start,int End,Rect2 Bounds);
+    private List<DrawClip>? _drawClips;
+    internal IReadOnlyList<DrawClip>? DrawClips=>_drawClips;
+    internal int DrawCommandCount=>_rectangles?.Count??0;
+    // Record clips for consecutive, non-overlapping built-in draw ranges.
+    internal void ClipDrawCommandsFrom(int start,Rect2 bounds)
+    {
+        if(start<DrawCommandCount)(_drawClips??=[]).Add(new(start,DrawCommandCount,bounds));
+    }
+
     private int _z;
     private bool _zAsRelative=true;
     public bool ZAsRelative {get=>_zAsRelative;set{if(_zAsRelative!=value){_zAsRelative=value;Tree?.Changed();}}}
@@ -341,7 +351,7 @@ public partial class CanvasItem:Node
     {
         if(!_dirty&&_themeStamp==Theme.VisualRevision)return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
         _themeStamp=Theme.VisualRevision;DrawRevision++;
-        _dirty=false;_rectangles?.Clear();_drawTransform=null;_drawing=true;
+        _dirty=false;_rectangles?.Clear();_drawClips?.Clear();_drawTransform=null;_drawing=true;
         try{DrawBuiltIn();_Notification(NotificationDraw);Draw?.Invoke();_Draw();}finally{_drawing=false;}
         return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
     }

@@ -1,0 +1,27 @@
+using Godot;
+
+public partial class TreeClipProbe:Control
+{
+    public override void _Ready()
+    {
+        var parent=new Control{Position=new(10,10),Size=new(86,90),ClipContents=true};
+        AddChild(parent);
+        var tree=new Tree{Position=new(3,2),Size=new(100,90),HideRoot=true,ColumnTitlesVisible=true};
+        parent.AddChild(tree);
+        tree.SetColumnCustomMinimumWidth(0,140);
+        var root=tree.CreateItem();
+        var first=root.CreateChild();first.CustomMinimumHeight=100;
+        var second=root.CreateChild();second.CustomMinimumHeight=100;
+        first.SetCellMode(0,TreeItem.TreeCellMode.Custom);
+        first.SetCustomDrawCallback(0,Callable.From<TreeItem,Rect2>((item,rect)=>
+            tree.DrawRect(new Rect2(-10,rect.Position.Y,160,rect.Size.Y),new Color(1,0,0))));
+        var after=new ColorRect{Position=new(4,105),Size=new(16,8),Color=new Color(0,1,0)};
+        AddChild(after);
+        int header=(int)tree.GetItemAreaRect(first).Position.Y;
+        tree.ScrollToItem(first,true);
+        var partial=tree.GetItemAreaRect(first);
+        if(!(partial.Position.Y<header&&partial.End.Y>header&&tree.GetItemAtPosition(new(1,header+.5f))==first))
+            throw new System.InvalidOperationException("top row should be partially visible and clickable");
+        GD.Print($"TREE_CLIP_HEADER={header}");
+    }
+}

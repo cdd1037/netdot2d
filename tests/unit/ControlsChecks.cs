@@ -561,6 +561,7 @@ internal static partial class UnitChecks
 
         }
         Console.WriteLine("PASS tree variable row boundaries, header, right selection and custom painting");
+        TreeLayoutCache();
         using(var dragTree=new SceneTree(_=>null))
         {
             var probe=new DragSourceProbe();dragTree.Start(probe);
@@ -574,6 +575,40 @@ internal static partial class UnitChecks
             Check(stroke.Rect.Size==new Vector2(5,2)&&stroke.LocalTransform is {} transform&&transform*new Vector2(5,0)==new Vector2(5,7),"oriented line records exact geometry");
         }
         Console.WriteLine("PASS drag payload lifecycle and oriented insertion stroke geometry");
+    }
+
+    private static void TreeLayoutCache()
+    {
+        using var scene=new SceneTree(_=>null);
+        var tree=new Tree{Columns=2,HideRoot=true,ColumnTitlesVisible=true,Size=new(180,90)};
+        scene.Start(tree);
+        var root=tree.CreateItem();
+        var first=root.CreateChild();var second=root.CreateChild();
+        first.CustomMinimumHeight=45;
+        second.CustomMinimumHeight=70;
+        for(int i=2;i<10_000;i++)root.CreateChild();
+        var area=tree.GetItemAreaRect(first);
+        Vector2 point=new(3,area.Position.Y+.5f);
+        for(int i=0;i<128;i++)Check(tree.GetItemAtPosition(point)==first,"warm tree hit");
+        long allocated=GC.GetAllocatedBytesForCurrentThread();
+        for(int i=0;i<1024;i++)Check(tree.GetItemAtPosition(point)==first,"cached tree hit");
+        Check(GC.GetAllocatedBytesForCurrentThread()==allocated,"warmed tree hits are allocation-free for 10,000 rows");
+
+        first.CustomMinimumHeight=50;
+        Check(tree.GetItemAreaRect(second).Position.Y==area.Position.Y+50,"cache invalidates on item height");
+        first.Visible=false;Check(tree.GetItemAtPosition(point)==second,"cache invalidates on visibility");
+        first.Visible=true;
+        second.MoveBefore(first);Check(tree.GetItemAtPosition(point)==second,"cache invalidates on reordering");
+        tree.AddThemeFontSizeOverride("font_size",28);
+        Check(tree.GetItemAreaRect(second).Position.Y>area.Position.Y,"cache invalidates on theme");
+        int wide=tree.GetColumnWidth(0);
+        tree.Size=new(140,90);Check(tree.GetColumnWidth(0)<wide,"cache invalidates on resize");
+        tree.SetColumnCustomMinimumWidth(0,170);Check(tree.GetColumnWidth(0)==170,"cache invalidates on column width");
+        tree.SetColumnExpandRatio(1,3);tree.SetColumnCustomMinimumWidth(0,24);
+        Check(tree.GetColumnWidth(1)>tree.GetColumnWidth(0),"cache invalidates on column ratio");
+        tree.ScrollToItem(first,true);Check(tree.GetScroll().Y>0,"scroll sets a nonzero cached offset");
+        tree.Clear();Check(tree.GetScroll()==Vector2.Zero&&tree.GetItemAtPosition(point)==null,"cache resets on clear");
+        Console.WriteLine("PASS Tree layout invalidations and allocation-free hits for 10,000 rows");
     }
 
     private static void DialogModality()
