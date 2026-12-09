@@ -135,6 +135,11 @@ internal static partial class UnitChecks
             Check(tex.Pixels.SequenceEqual(new byte[]{85,85,85,255}),"L8 to RGBA8");
             tex.Update(rgb);
             Check(tex.Revision==1&&tex.Pixels.SequenceEqual(new byte[]{80,45,60,255}),"RGB8 update");
+            byte[] frame=[1,2,3,4];
+            rgb.SetData(1,1,false,Image.Format.Rgba8,frame);
+            frame[0]=99;
+            tex.Update(rgb);
+            Check(tex.Revision==2&&tex.Pixels.SequenceEqual(new byte[]{1,2,3,4}),"frame update copies caller-owned pixels");
         }
         Console.WriteLine("PASS retained draw invalidation and raw texture formats");
     }

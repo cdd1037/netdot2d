@@ -17,12 +17,27 @@ public sealed partial class Image:Resource
     {Format.L8=>1,Format.La8=>2,Format.Rgb8=>3,Format.Rgba8=>4,_=>throw new NotSupportedException($"Image format {format}")};
     private Image(int width,int height,Format format,byte[] data,bool allocate)
     {
-        _width=width;_height=height;
+        if(!allocate){SetData(width,height,false,format,data);return;}
         _channels=Channels(format);
+        _data=new byte[PixelCount(width,height,_channels)];
+        _width=width;_height=height;
+    }
+    private static int PixelCount(int width,int height,int channels)
+    {
         if(width is <1 or >4096||height is <1 or >4096)throw new ArgumentOutOfRangeException(nameof(width),"1–4096 pixels per axis");
-        int bytes=width*height*_channels;
-        if(!allocate&&data.Length!=bytes)throw new ArgumentException("Incorrect Image pixel count");
-        _data=allocate?new byte[bytes]:(byte[])data.Clone();
+        return width*height*channels;
+    }
+    public void SetData(int width,int height,bool useMipmaps,Format format,byte[] data)
+    {
+        ObjectDisposedException.ThrowIf(Disposed,this);
+        if(useMipmaps)throw new NotSupportedException("Image mipmaps");
+        ArgumentNullException.ThrowIfNull(data);
+        int channels=Channels(format);
+        int bytes=PixelCount(width,height,channels);
+        if(data.Length!=bytes)throw new ArgumentException("Incorrect Image pixel count",nameof(data));
+        if(_data.Length!=bytes)_data=new byte[bytes];
+        data.CopyTo(_data,0);
+        _width=width;_height=height;_channels=channels;
     }
     public static Image CreateFromData(int width,int height,bool useMipmaps,Format format,byte[] data)
     {
@@ -74,11 +89,12 @@ public sealed partial class Image:Resource
             }
         }
     }
-    internal byte[] CopyRgba()
+    internal byte[] CopyRgba(byte[]? destination=null)
     {
         if(IsEmpty())throw new ObjectDisposedException(nameof(Image));
-        if(_channels==4)return GetData();
-        byte[] outPixels=new byte[_width*_height*4];
+        int length=_width*_height*4;
+        byte[] outPixels=destination?.Length==length?destination:new byte[length];
+        if(_channels==4){_data.CopyTo(outPixels,0);return outPixels;}
         for(int i=0,j=0;i<_data.Length;i+=_channels,j+=4)
         {
             byte r=_data[i];outPixels[j]=r;
@@ -113,7 +129,7 @@ public sealed class ImageTexture:Texture2D
         ObjectDisposedException.ThrowIf(Disposed,this);
         if(image.GetWidth()!=GetWidth()||image.GetHeight()!=GetHeight())
             throw new ArgumentException("Texture update must preserve dimensions");
-        _rgba=image.CopyRgba();_format=image.GetFormat();Revision++;
+        _rgba=image.CopyRgba(_rgba);_format=image.GetFormat();Revision++;
     }
     public ReadOnlySpan<byte> Pixels=>_rgba;
     public override void Dispose()
