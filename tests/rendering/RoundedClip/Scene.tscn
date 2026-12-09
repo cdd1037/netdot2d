@@ -1,0 +1,80 @@
+[gd_scene format=3]
+
+[sub_resource type="StyleBoxFlat" id="rounded_half"]
+bg_color = Color(0, 0, 1, 0.5)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="rounded_opaque"]
+bg_color = Color(0, 0, 1, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(1, 1, 1, 1)
+corner_radius_top_left = 13
+corner_radius_top_right = 8
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 10
+
+[node name="Root" type="Control"]
+
+[node name="MaskOnly" type="Panel" parent="."]
+offset_left = 12.0
+offset_top = 12.0
+offset_right = 84.0
+offset_bottom = 84.0
+clip_children = 1
+theme_override_styles/panel = SubResource("rounded_half")
+
+[node name="Red" type="ColorRect" parent="MaskOnly"]
+offset_left = -4.0
+offset_top = -4.0
+offset_right = 48.0
+offset_bottom = 54.0
+color = Color(1, 0, 0, 1)
+
+[node name="Green" type="ColorRect" parent="MaskOnly"]
+offset_left = 22.0
+offset_top = -4.0
+offset_right = 76.0
+offset_bottom = 46.0
+color = Color(0, 1, 0, 1)
+
+[node name="MaskAndDraw" type="Panel" parent="."]
+offset_left = 106.0
+offset_top = 27.0
+offset_right = 162.0
+offset_bottom = 64.0
+clip_children = 2
+theme_override_styles/panel = SubResource("rounded_opaque")
+
+[node name="Warm" type="ColorRect" parent="MaskAndDraw"]
+offset_left = -6.0
+offset_top = -2.0
+offset_right = 30.0
+offset_bottom = 26.0
+color = Color(1, 0.5, 0, 1)
+
+[node name="RectClip" type="Control" parent="."]
+offset_left = 105.0
+offset_top = 80.0
+offset_right = 171.0
+offset_bottom = 96.0
+clip_contents = true
+
+[node name="Cyan" type="ColorRect" parent="RectClip"]
+offset_left = -8.0
+offset_top = -6.0
+offset_right = 80.0
+offset_bottom = 24.0
+color = Color(0, 1, 1, 1)
+
+[node name="UnclippedAfter" type="ColorRect" parent="."]
+offset_left = 171.0
+offset_top = 13.0
+offset_right = 181.0
+offset_bottom = 22.0
+color = Color(1, 0, 1, 1)

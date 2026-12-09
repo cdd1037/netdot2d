@@ -141,7 +141,7 @@ internal sealed partial class SourceExporter
                 I("size_flags_vertical",1),F("size_flags_stretch_ratio",1),focus,4,visible,
                 I("mouse_filter",kind=="Label"?2:0),common,B("clip_contents"),B("mouse_force_pass_scroll_events",true),
                 I("grow_horizontal",1),I("grow_vertical",1),kind is "HBoxContainer" or "VBoxContainer"?I("alignment"):0,
-                rotation,scale[0],scale[1],pivot[0],pivot[1],ThemeType:themeType,Tooltip:S("tooltip_text"),Cursor:I("mouse_default_cursor_shape"));
+                rotation,scale[0],scale[1],pivot[0],pivot[1],ThemeType:themeType,Tooltip:S("tooltip_text"),Cursor:I("mouse_default_cursor_shape"),ClipChildren:I("clip_children"));
         }
         FileDialogRecord? dialog = kind=="FileDialog" ? new(S("title"),I("file_mode",4),I("access"),
             B("use_native_dialog"),Get("filters") is { } filters

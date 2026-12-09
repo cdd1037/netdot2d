@@ -790,7 +790,7 @@ public static partial class PackBinary
 
     private static UiRecord ReadUiRecord(Reader r)
     {
-        uint mask = r.Mask(16);
+        uint mask = r.Mask(17);
         return new(
             r.Array(static x => x.Float()),
             r.Array(static x => x.Float()),
@@ -816,7 +816,8 @@ public static partial class PackBinary
             (mask & (1u << 12)) != 0 ? r.Float() : 0,
             (mask & (1u << 13)) != 0 ? r.String() : null,
             (mask & (1u << 14)) != 0 ? r.String() : null,
-            (mask & (1u << 15)) != 0 ? r.Int() : 0);
+            (mask & (1u << 15)) != 0 ? r.Int() : 0,
+            (mask & (1u << 16)) != 0 ? r.Int() : 0);
     }
 
     private static void WriteUiRecord(Writer w, UiRecord v)
@@ -838,6 +839,7 @@ public static partial class PackBinary
         if (v.ThemeType is not null) mask |= 1u << 13;
         if (v.Tooltip is not null) mask |= 1u << 14;
         if (v.Cursor != 0) mask |= 1u << 15;
+        if (v.ClipChildren != 0) mask |= 1u << 16;
         w.UInt(mask);
         w.Array(v.Anchors, static (x, item) => x.Float(item));
         w.Array(v.Offsets, static (x, item) => x.Float(item));
@@ -861,6 +863,7 @@ public static partial class PackBinary
         if ((mask & (1u << 13)) != 0) w.String(v.ThemeType!);
         if ((mask & (1u << 14)) != 0) w.String(v.Tooltip!);
         if ((mask & (1u << 15)) != 0) w.Int(v.Cursor);
+        if ((mask & (1u << 16)) != 0) w.Int(v.ClipChildren);
     }
 
     private static CommonUiRecord ReadCommonUiRecord(Reader r)
@@ -1348,7 +1351,7 @@ public static partial class PackBinary
 
     private static StyleRecord ReadStyleRecord(Reader r)
     {
-        uint mask = r.Mask(14);
+        uint mask = r.Mask(17);
         return new(
             r.String(),
             r.Array(static x => x.Float()),
@@ -1365,7 +1368,10 @@ public static partial class PackBinary
             (mask & (1u << 10)) != 0 ? r.Int() : 0,
             (mask & (1u << 11)) != 0 ? r.Int() : 0,
             (mask & (1u << 12)) != 0 ? r.Array(static x => x.Float()) : null,
-            (mask & (1u << 13)) != 0 ? r.Array(static x => x.Float()) : null);
+            (mask & (1u << 13)) != 0 ? r.Array(static x => x.Float()) : null,
+            (mask & (1u << 14)) == 0,
+            (mask & (1u << 15)) != 0 ? r.Float() : 1,
+            (mask & (1u << 16)) != 0 ? r.Int() : 8);
     }
 
     private static void WriteStyleRecord(Writer w, StyleRecord v)
@@ -1385,6 +1391,9 @@ public static partial class PackBinary
         if (v.ShadowSize != 0) mask |= 1u << 11;
         if (v.ShadowColor is not null) mask |= 1u << 12;
         if (v.ShadowOffset is not null) mask |= 1u << 13;
+        if (v.AntiAliasing != true) mask |= 1u << 14;
+        if (v.AntiAliasingSize != 1) mask |= 1u << 15;
+        if (v.CornerDetail != 8) mask |= 1u << 16;
         w.UInt(mask);
         w.String(v.Kind);
         w.Array(v.Margins, static (x, item) => x.Float(item));
@@ -1401,6 +1410,8 @@ public static partial class PackBinary
         if ((mask & (1u << 11)) != 0) w.Int(v.ShadowSize);
         if ((mask & (1u << 12)) != 0) w.Array(v.ShadowColor!, static (x, item) => x.Float(item));
         if ((mask & (1u << 13)) != 0) w.Array(v.ShadowOffset!, static (x, item) => x.Float(item));
+        if ((mask & (1u << 15)) != 0) w.Float(v.AntiAliasingSize);
+        if ((mask & (1u << 16)) != 0) w.Int(v.CornerDetail);
     }
 
     private static PressedConnection ReadPressedConnection(Reader r)

@@ -73,6 +73,29 @@ internal static partial class UnitChecks
             DrawLine(new(4,5),new(14,5),Colors.White,2);
         }
     }
+    private static void RoundedStyleMeshes()
+    {
+        var style=new StyleBoxFlat {BorderWidthLeft=1,BorderWidthRight=1,
+            BorderWidthTop=1,BorderWidthBottom=1, BgColor=Colors.Red};
+        Check(!style.HasRoundedMesh,"square style preserves the quad path");
+        style.SetCornerRadiusAll(3);
+        var size=new Vector2(46,46);
+        var one=style.GetRoundedMesh(size,1);
+        var high=style.GetRoundedMesh(size,2);
+        Check(one.Vertices.Length>0&&one.Vertices.Length%3==0&&ReferenceEquals(one,style.GetRoundedMesh(size,1)),
+            "first draw caches valid triangles and subsequent tiles share them");
+        Check(one.Vertices.Min(v=>v.Point.X)==-.5f&&high.Vertices.Min(v=>v.Point.X)==-.25f&&
+            one.Vertices.Any(v=>v.Coverage==0),"AA fringe stays one output pixel wide");
+        var snapshot=style.SnapshotRounded();
+        style.BgColor=Colors.Blue;
+        Check(snapshot.BgColor==Colors.Red&&ReferenceEquals(one,style.GetRoundedMesh(size,1))&&
+            style.SnapshotRounded().BgColor==Colors.Blue,"recording preserves colors independently of cached geometry");
+        style.AntiAliasing=false;style.CornerDetail=1;
+        var hard=style.GetRoundedMesh(size,1);
+        Check(hard.Vertices.Length<one.Vertices.Length&&hard.Vertices.All(v=>v.Coverage==1),
+            "authored bevel detail and disabling AA change geometry");
+        Console.WriteLine("PASS rounded style geometry, physical-pixel feather, shape cache and authored controls");
+    }
     private static void ThinCanvasStrokes()
     {
         var stroke=new StrokeProbe();

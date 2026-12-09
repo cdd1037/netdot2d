@@ -13,7 +13,7 @@ for name in plain tiles; do
 done
 "${cli[@]}" shaders "$w/plain"
 "${cli[@]}" shaders "$w/tiles"
-for k in default solid radial tiles nine_patch quad_batch; do
+for k in default solid radial tiles nine_patch quad_batch rounded rounded_mask; do
     for extension in vert.spv frag.spv ndb; do
         test -s "$w/tiles/programs/$k.$extension"
         if [[ "$k" == tiles ]]; then

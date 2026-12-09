@@ -52,6 +52,7 @@ internal sealed unsafe partial class PlayerHost
                 Corners:[var tl,var tr,var brc,var blc],Expand:[var el,var et,var er,var eb]}=>new StyleBoxFlat
             {
                 BgColor=SceneColor(bg),BorderColor=SceneColor(border),DrawCenter=r.Center,
+                AntiAliasing=r.AntiAliasing,AntiAliasingSize=r.AntiAliasingSize,CornerDetail=r.CornerDetail,
                 ShadowSize=r.ShadowSize,ShadowColor=r.ShadowColor is {} shadow?SceneColor(shadow):new Color(0,0,0,.6f),
                 ShadowOffset=r.ShadowOffset is [var sx,var sy]?new(sx,sy):default,
                 BorderWidthLeft=bl,BorderWidthTop=bt,BorderWidthRight=br,BorderWidthBottom=bb,

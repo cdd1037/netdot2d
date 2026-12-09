@@ -40,7 +40,7 @@ public partial class CanvasItem:Node
 {
     public sealed record CanvasText(Font Font,Vector2 Baseline,string Line,HorizontalAlignment Alignment,float Width,int Size,int Outline);
     public readonly record struct Rectangle(Rect2 Rect,Color Color,bool Filled,float Width,Texture2D? Texture=null,Rect2? Source=null,
-        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null,bool Tile=false,StyleBoxTexture.NinePatch? Patch=null,Lazy<IReadOnlyList<StyleBoxTexture.Slice>>? PatchSlices=null,bool ThinStroke=false);
+        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null,bool Tile=false,StyleBoxTexture.NinePatch? Patch=null,Lazy<IReadOnlyList<StyleBoxTexture.Slice>>? PatchSlices=null,bool ThinStroke=false,StyleBoxFlat? RoundedStyle=null);
     private Transform2D? _drawTransform;
     private bool _dirty=true,_drawing;
     private long _themeStamp=-1;
@@ -130,7 +130,8 @@ public partial class CanvasItem:Node
             return true;
         }
     }
-    public UiRect? AncestorClip()
+    public UiRect? AncestorClip()=>AncestorClip(null);
+    internal UiRect? AncestorClip(Control? maskOwner)
     {
         UiRect? clip=null;
         Node branch=this;
@@ -148,7 +149,7 @@ public partial class CanvasItem:Node
                 return clip?.Intersect(bounds)??bounds;
             }
             if(item is not CanvasItem)break;
-            if(item is Control control&&(control.ClipContents||control.ClipChildren!=ClipChildrenMode.Disabled))
+            if(item is Control control&&(control.ClipContents||(control!=maskOwner&&control.ClipChildren!=ClipChildrenMode.Disabled)))
             {
                 UiRect bounds=control.CanvasBounds(control is ScrollContainer scroll?scroll.ViewSize:control.Size);
                 clip=clip?.Intersect(bounds)??bounds;
@@ -271,6 +272,9 @@ public partial class CanvasItem:Node
         ArgumentNullException.ThrowIfNull(styleBox);
         switch(styleBox)
         {
+            case StyleBoxFlat flat when flat.HasRoundedMesh:
+                if(rect.HasArea())(_rectangles??=[]).Add(new(rect,Colors.White,true,0,LocalTransform:_drawTransform,RoundedStyle:flat.SnapshotRounded()));
+                break;
             case StyleBoxFlat flat:
                 foreach(var piece in flat.GetPieces(rect.Size))
                 {

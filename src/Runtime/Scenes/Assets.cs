@@ -21,6 +21,8 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
     public bool HasQuadBatch {get;}=File.Exists(Path.Combine(directory,"programs","quad_batch"+PackBinary.ShaderSuffix));
     private readonly Dictionary<nint,(int? Blend,int Format)> _defaultQuadPrograms=[];
     public bool TryGetQuadVariant(nint value,out (int? Blend,int Format) variant)=>_defaultQuadPrograms.TryGetValue(value,out variant);
+    public bool HasRoundedMesh {get;}=File.Exists(Path.Combine(directory,"programs","rounded"+PackBinary.ShaderSuffix));
+    public bool HasRoundedMask {get;}=File.Exists(Path.Combine(directory,"programs","rounded_mask"+PackBinary.ShaderSuffix));
     public bool HasNinePatch {get;}=File.Exists(Path.Combine(directory,"programs","nine_patch"+PackBinary.ShaderSuffix));
     private readonly Dictionary<(string Key,int? Blend,int Format,bool LineStrip),(nint Handle,ShaderDescriptor Desc)> _programs=[];
     public Texture2D? Load(string? key)
@@ -82,19 +84,19 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
 
     public (nint Handle,ShaderDescriptor Desc) Program(string key,int? blend=null,int format=0,bool lineStrip=false)
     {
-        if(key is not ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
+        if(key is not ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch" or "rounded" or "rounded_mask") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
         if(_programs.TryGetValue((key,blend,format,lineStrip),out var p))return p;
         string file=Path.Combine(directory,"programs",key);
         using var descriptor=File.OpenRead(file+PackBinary.ShaderSuffix);
         var desc=PackBinary.ReadShader(descriptor);
         int samplers=desc.SamplerNames?.Length??0;
         if(desc.Blend is <0 or >2||desc.Names.Length>4||desc.Defaults.Length!=desc.Names.Length||
-            samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch")))
+            samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch" or "rounded" or "rounded_mask")))
             throw new InvalidDataException("invalid shader metadata");
         var vertex=ReadSpirv(file+".vert.spv");var fragment=ReadSpirv(file+".frag.spv");
         fixed(byte* v=vertex,f=fragment)
         {
-            int instanced=key switch {"tiles"=>1,"solid"=>lineStrip?4:2,"quad_batch"=>3,_=>0};
+            int instanced=key switch {"tiles"=>1,"solid"=>lineStrip?4:2,"quad_batch"=>3,"rounded"=>5,"rounded_mask"=>6,_=>0};
             nint h=Gpu.s2_pipeline_v4(host,v,vertex.Length,f,fragment.Length,
                 blend??desc.Blend,instanced,samplers,format);
             if(h==0)throw Gpu.Fail($"pipeline {key}");

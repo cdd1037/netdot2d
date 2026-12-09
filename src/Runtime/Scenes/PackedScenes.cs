@@ -89,6 +89,8 @@ internal sealed unsafe partial class PlayerHost
                     if(u.Tooltip is {} tooltip)c.TooltipText=tooltip;
                     c.MouseDefaultCursorShape=(Control.CursorShape)u.Cursor;
                     c.ClipContents=u.Clip;c.MouseForcePassScrollEvents=u.PassScroll;
+                    if(u.ClipChildren is <0 or >2)throw new InvalidDataException("invalid clip_children mode");
+                    c.ClipChildren=(CanvasItem.ClipChildrenMode)u.ClipChildren;
                     c.GrowHorizontal=(Control.GrowDirection)u.GrowX;c.GrowVertical=(Control.GrowDirection)u.GrowY;
                     if(u.Common is {} common)BindCommon(c,common);
                     if(c is BoxContainer box)

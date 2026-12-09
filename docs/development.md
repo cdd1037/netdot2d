@@ -18,7 +18,7 @@ dotnet run --project tools/NetDot2D.Cli -- build full ./out/game jit --pack ./ou
 
 支持项目级 `gui/theme/custom`、控件的 `theme` 和内嵌 / 外部文本 Theme（`.tres`），沿用运行时的父控件主题和变体查找。可导出颜色、常量、字体／字号、源图标、控件覆盖，以及 `StyleBoxFlat`、`StyleBoxTexture`、`StyleBoxEmpty`。图标和 StyleBoxTexture 引用普通源图。可使用 TTF/OTF 或没有额外参数的 FontVariation；既无控件字体覆盖也无项目自定义字体时，Label/Button 带上 Godot 默认 Open Sans 作为后备，每包最多附带一份（约 63 KiB，附 OFL）。主题字体仍优先。使用独立导出的项目自定义字体时，字体度量由运行时计算。
 
-主题沿用运行时控件和样式绘制的支持范围；不支持 StyleBoxLine、自定义 StyleBox、非中性字体变形、样式盒斜切或边框混色。圆角细分与抗锯齿由运行时绘制决定。不会还原 Godot 编辑器里的完整默认皮肤或资源共享身份。
+主题沿用运行时控件和样式绘制的支持范围；不支持 StyleBoxLine、自定义 StyleBox、非中性字体变形、样式盒斜切或边框混色。独立导出保留 StyleBoxFlat 的圆角细分和抗锯齿设置。不会还原 Godot 编辑器里的完整默认皮肤或资源共享身份。
 
 定向回归：`check probe SourceTheme`；设置 `GODOT` 可额外核对官方 Godot 的主题查询结果。导出本身始终不调用 Godot。
 

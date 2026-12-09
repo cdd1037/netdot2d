@@ -25,6 +25,10 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial nint s2_pipeline_v4(nint h,byte* v,int vsz,byte* f,int fsz,int mode,int instanced,int extra,int format);
     [LibraryImport(Lib)] internal static partial int s2_begin_v2(nint h,int allowDirect);
     [LibraryImport(Lib)] internal static partial int s2_canvas_format(nint h);
+    [LibraryImport(Lib)] internal static partial int s2_clip_group_begin(nint h,int width,int height);
+    [LibraryImport(Lib)] internal static partial int s2_clip_group_end(nint h);
+    [LibraryImport(Lib)] internal static partial void s2_draw_rounded_mask(nint h,nint pipe,nint mesh,int vertices,int elements,
+        float* basis,float* origin,float* colors,int x,int y,int width,int height);
     [LibraryImport(Lib)] internal static partial int s2_resume_offscreen(nint h);
     [LibraryImport(Lib)] internal static partial void s2_abort_frame(nint h);
     [LibraryImport(Lib)] internal static partial void s2_scissor(nint h,int x,int y,int w,int height);
@@ -41,6 +45,8 @@ internal static unsafe partial class Gpu
     [LibraryImport(Lib)] internal static partial void s2_free_tiles(nint h,nint buffer);
     [LibraryImport(Lib)] internal static partial void s2_draw_tiles_v2(nint h,nint p,nint texture,nint buffer,int start,int count,float* affine,float* tint);
     [LibraryImport(Lib)] internal static partial void s2_draw_solid(nint h,nint pipeline,nint buffer,int start,int count,float* affine,float* tint);
+    [LibraryImport(Lib)] internal static partial nint s2_rounded_buffer(nint h,float* vertices,int n,ushort* indices,int elements);
+    [LibraryImport(Lib)] internal static partial void s2_draw_rounded(nint h,nint pipe,nint mesh,int vertices,int elements,int count,float* basis,float* origins,float* colors);
     [LibraryImport(Lib)] internal static partial int s2_end(nint h,byte* readback);
     [LibraryImport(Lib)] internal static partial nint s2_window_string(nint h,int title);
     [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial int s2_window_title(nint h,string title);

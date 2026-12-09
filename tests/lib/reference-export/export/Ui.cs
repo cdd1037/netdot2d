@@ -99,7 +99,8 @@ public partial class Export
                 [f.BorderWidthLeft,f.BorderWidthTop,f.BorderWidthRight,f.BorderWidthBottom],
                 [f.CornerRadiusTopLeft,f.CornerRadiusTopRight,f.CornerRadiusBottomRight,f.CornerRadiusBottomLeft],
                 [f.ExpandMarginLeft,f.ExpandMarginTop,f.ExpandMarginRight,f.ExpandMarginBottom],f.DrawCenter,
-                ShadowSize:f.ShadowSize,ShadowColor:Rgba(f.ShadowColor),ShadowOffset:[f.ShadowOffset.X,f.ShadowOffset.Y]),
+                ShadowSize:f.ShadowSize,ShadowColor:Rgba(f.ShadowColor),ShadowOffset:[f.ShadowOffset.X,f.ShadowOffset.Y],
+                AntiAliasing:f.AntiAliasing,AntiAliasingSize:f.AntiAliasingSize,CornerDetail:f.CornerDetail),
             StyleBoxTexture t=>new("texture",margins,Rgba(t.ModulateColor),Expand:[t.ExpandMarginLeft,t.ExpandMarginTop,t.ExpandMarginRight,t.ExpandMarginBottom],
                 Center:t.DrawCenter,Texture:Asset(t.Texture,here),Region:[t.RegionRect.Position.X,t.RegionRect.Position.Y,t.RegionRect.Size.X,t.RegionRect.Size.Y],
                 TextureMargins:[t.TextureMarginLeft,t.TextureMarginTop,t.TextureMarginRight,t.TextureMarginBottom],H:(int)t.AxisStretchHorizontal,V:(int)t.AxisStretchVertical),
@@ -264,7 +265,7 @@ public partial class Export
             [c.OffsetLeft,c.OffsetTop,c.OffsetRight,c.OffsetBottom],minimum.X,minimum.Y,
             (int)c.SizeFlagsHorizontal,(int)c.SizeFlagsVertical,c.SizeFlagsStretchRatio,(int)c.FocusMode,
             c is BoxContainer b ? ThemeDB.GetDefaultTheme().GetConstant("separation",b.GetClass()) : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents,(int)c.GrowHorizontal,(int)c.GrowVertical,c is BoxContainer box?(int)box.Alignment:0,
-            c.Rotation,c.Scale.X,c.Scale.Y,c.PivotOffset.X,c.PivotOffset.Y,c.ThemeTypeVariation.ToString(),c.TooltipText,(int)c.MouseDefaultCursorShape);
+            c.Rotation,c.Scale.X,c.Scale.Y,c.PivotOffset.X,c.PivotOffset.Y,c.ThemeTypeVariation.ToString(),c.TooltipText,(int)c.MouseDefaultCursorShape,(int)c.ClipChildren);
     }
     private static float DefaultScrollThickness(Theme theme,bool vertical)
     {

@@ -35,7 +35,7 @@ public partial class Control
         copy._localFont=_localFont is null?null:new(_localFont);copy._localSize=_localSize is null?null:new(_localSize);
         copy.ZIndex=ZIndex;copy.ZAsRelative=ZAsRelative;copy.ShowBehindParent=ShowBehindParent;copy.ProcessMode=ProcessMode;
         copy.MouseFilter=MouseFilter;copy.MouseBehaviorRecursive=MouseBehaviorRecursive;copy.MouseDefaultCursorShape=MouseDefaultCursorShape;
-        copy.MouseForcePassScrollEvents=MouseForcePassScrollEvents;copy.TooltipText=TooltipText;copy.ClipContents=ClipContents;
+        copy.MouseForcePassScrollEvents=MouseForcePassScrollEvents;copy.TooltipText=TooltipText;copy.ClipContents=ClipContents;copy.ClipChildren=ClipChildren;
         copy.Material=Material;copy.UseParentMaterial=UseParentMaterial;copy.Modulate=Modulate;copy.SelfModulate=SelfModulate;
         copy.TextureFilter=TextureFilter;copy.TextureRepeat=TextureRepeat;
         if(copy is BaseButton button&&this is BaseButton basis)button.SetPressedNoSignal(basis.ButtonPressed);

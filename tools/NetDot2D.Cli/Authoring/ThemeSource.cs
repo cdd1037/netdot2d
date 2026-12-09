@@ -111,12 +111,11 @@ internal sealed partial class SourceExporter
                 var skew = Vector("skew","Vector2",[0,0]);
                 if (blend || skew.Any(n=>n!=0))
                     throw new InvalidDataException($"{resource.At}: StyleBoxFlat border blending and skew are unsupported");
-                // The runtime has its own edge rendering; the authored AA/corner-tessellation knobs are not used.
-                _ = B("anti_aliasing",true); _ = F("anti_aliasing_size",1); _ = I("corner_detail",8);
                 style = new("flat",margins,Tint("bg_color",[.6f,.6f,.6f,1]),Tint("border_color",[.8f,.8f,.8f,1]),
                     Sides.Select(side=>I("border_width_"+side)).ToArray(),Corners.Select(corner=>I("corner_radius_"+corner)).ToArray(),
                     Floats("expand_margin_"),B("draw_center",true),ShadowSize:I("shadow_size"),
-                    ShadowColor:Tint("shadow_color",[0,0,0,.6f]),ShadowOffset:Vector("shadow_offset","Vector2",[0,0]));
+                    ShadowColor:Tint("shadow_color",[0,0,0,.6f]),ShadowOffset:Vector("shadow_offset","Vector2",[0,0]),AntiAliasing:B("anti_aliasing",true),
+                    AntiAliasingSize:Math.Clamp(F("anti_aliasing_size",1),.01f,10),CornerDetail:Math.Clamp(I("corner_detail",8),1,20));
                 break;
             case "StyleBoxTexture":
                 var texture = Get("texture");

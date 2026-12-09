@@ -233,6 +233,14 @@ internal sealed unsafe partial class PlayerHost
             switch(box)
             {
                 case StyleBoxFlat fill:
+                    if(CanDrawRounded(control,fill))
+                    {
+                        var origin=surface*(pos+fill.ExpandedOffset);
+                        float* origins=stackalloc float[2]{origin.X,origin.Y};
+                        WriteAffine(surface,affine);
+                        DrawRounded(control,fill,extent,surface,origins,1,affine);
+                        break;
+                    }
                     if(fill.ShadowSize>0&&fill.ShadowColor.A>0)
                     {
                         // A bounded soft-edge approximation for the otherwise flat style renderer.

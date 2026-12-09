@@ -24,6 +24,7 @@ internal static partial class UnitChecks
         SystemFontSubpixelMode();
         ImagesAndRetainedDraw();
         ThinCanvasStrokes();
+        RoundedStyleMeshes();
         ScriptGeometry();
         AtlasRegions();
         WindowNotifications();

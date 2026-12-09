@@ -6,7 +6,7 @@ namespace NetDot2D.Cli.Shaders;
 internal static class ShaderPack
 {
     private const string BuiltinResource = "NetDot2D.Shaders.Builtins.zip";
-    private static readonly string[] BuiltinKeys = ["default", "solid", "radial", "tiles", "nine_patch", "quad_batch"];
+    private static readonly string[] BuiltinKeys = ["default", "solid", "radial", "tiles", "nine_patch", "quad_batch", "rounded", "rounded_mask"];
     private static readonly string[] ProgramSuffixes = [".vert.spv", ".frag.spv", PackBinary.ShaderSuffix];
     private sealed record Shader(string Key, string Path, CanvasProfile Profile, bool External = false);
     public static void Compile(string root, CancellationToken token, string? output = null)
@@ -96,12 +96,15 @@ internal static class ShaderPack
         {
             "solid" => CanvasGlsl.Template("solid_vertex"), "tiles" => CanvasGlsl.Template("tiles_vertex"),
             "quad_batch" => CanvasGlsl.Template("quad_batch_vertex"),
+            "rounded" or "rounded_mask" => CanvasGlsl.Template("rounded_vertex"),
             _ => CanvasGlsl.Emit(p, true, external)
         };
         string fragment = key switch
         {
             "solid" => CanvasGlsl.Template("solid_fragment"),
             "quad_batch" => CanvasGlsl.Template("quad_batch_fragment"),
+            "rounded" => CanvasGlsl.Template("rounded_fragment"),
+            "rounded_mask" => CanvasGlsl.Template("rounded_mask_fragment"),
             _ => CanvasGlsl.Emit(p, false, external)
         };
         var descriptor = new ShaderDescriptor(p.Blend, p.Names.ToArray(), p.Defaults.Select(v=>(float)v).ToArray(),

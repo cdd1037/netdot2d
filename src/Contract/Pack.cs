@@ -47,7 +47,7 @@ public sealed record AudioRecord(string? Asset,string? Codec,int Rate,int Channe
 public sealed record AudioBusRecord(string Name,float VolumeDb,bool Muted);
 
 public sealed record UiRecord(float[] Anchors,float[] Offsets,float MinWidth,float MinHeight,int Horizontal,int Vertical,float Stretch,int FocusMode,int Separation,
-    bool Visible=true,int Mouse=0,CommonUiRecord? Common=null,bool Clip=false,bool PassScroll=true,int GrowX=1,int GrowY=1,int BoxAlignment=0,float Rotation=0,float ScaleX=1,float ScaleY=1,float PivotX=0,float PivotY=0,string? ThemeType=null,string? Tooltip=null,int Cursor=0);
+    bool Visible=true,int Mouse=0,CommonUiRecord? Common=null,bool Clip=false,bool PassScroll=true,int GrowX=1,int GrowY=1,int BoxAlignment=0,float Rotation=0,float ScaleX=1,float ScaleY=1,float PivotX=0,float PivotY=0,string? ThemeType=null,string? Tooltip=null,int Cursor=0,int ClipChildren=0);
 public sealed record CommonUiRecord(float[]? Color=null,ImageUiRecord? Image=null,
     ContainerUiRecord? Container=null,ButtonUiRecord? Button=null,RangeUiRecord? Range=null,LabelRecord? Caption=null,ScrollUiRecord? Scroll=null,PanelUiRecord? Panel=null,
     TextureButtonRecord? TextureButton=null,RichTextRecord? RichText=null,ThemeRecord? Theme=null,ThemeItem[]? Overrides=null,LineEditRecord? LineEdit=null,TabRecord? Tab=null,OptionRecord? Option=null,SpinRecord? Spin=null,int? FlowAlignment=null,TreeRecord? Tree=null);
@@ -73,7 +73,8 @@ public sealed record ThemeRecord(string? DefaultFont,string? FontPath,int Defaul
 public sealed record ThemeVariationRecord(string Name,string Base);
 public sealed record ThemeItem(string Type,string Name,string Kind,int Number=0,float[]? Color=null,string? Asset=null,string? Path=null,StyleRecord? Style=null);
 public sealed record StyleRecord(string Kind,float[] Margins,float[]? Color=null,float[]? Border=null,int[]? Widths=null,int[]? Corners=null,
-    float[]? Expand=null,bool Center=true,string? Texture=null,float[]? Region=null,float[]? TextureMargins=null,int H=0,int V=0,int ShadowSize=0,float[]? ShadowColor=null,float[]? ShadowOffset=null);
+    float[]? Expand=null,bool Center=true,string? Texture=null,float[]? Region=null,float[]? TextureMargins=null,int H=0,int V=0,int ShadowSize=0,float[]? ShadowColor=null,float[]? ShadowOffset=null,
+    bool AntiAliasing=true,float AntiAliasingSize=1,int CornerDetail=8);
 
 public sealed record PressedConnection(int Target,string Method);
 

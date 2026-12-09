@@ -1,10 +1,17 @@
 namespace Godot;
 
-public class StyleBoxFlat:StyleBox
+public partial class StyleBoxFlat:StyleBox
 {
+    private StyleBoxFlat? _canvasSnapshot;
+    private void StyleChanged(){_canvasSnapshot=null;Theme.Invalidate();}
+    internal StyleBoxFlat SnapshotRounded()
+    {
+        if(_canvasSnapshot is {} cached)return cached;
+        return _canvasSnapshot=(StyleBoxFlat)MemberwiseClone();
+    }
     private Color _bg=new(.18f,.18f,.18f),_border=Colors.Black;
-    public Color BgColor {get=>_bg;set{if(_bg!=value){_bg=value;Theme.Invalidate();}}}
-    public Color BorderColor {get=>_border;set{if(_border!=value){_border=value;Theme.Invalidate();}}}
+    public Color BgColor {get=>_bg;set{if(_bg!=value){_bg=value;StyleChanged();}}}
+    public Color BorderColor {get=>_border;set{if(_border!=value){_border=value;StyleChanged();}}}
     private int _borderWidthLeft;
     public int BorderWidthLeft {get=>_borderWidthLeft;set=>Change(ref _borderWidthLeft,value);}
     private int _borderWidthTop;
@@ -31,24 +38,28 @@ public class StyleBoxFlat:StyleBox
     public float ExpandMarginBottom {get=>_expandMarginBottom;set=>Change(ref _expandMarginBottom,value);}
     private bool _drawCenter=true;
     public bool DrawCenter {get=>_drawCenter;set=>Change(ref _drawCenter,value);}
-    private float _antiAliasingSize;
+    private bool _antiAliasing=true;
+    public bool AntiAliasing {get=>_antiAliasing;set=>Change(ref _antiAliasing,value);}
+    private int _cornerDetail=8;
+    public int CornerDetail {get=>_cornerDetail;set=>Change(ref _cornerDetail,Math.Clamp(value,1,20));}
+    private float _antiAliasingSize=1;
     public float AntiAliasingSize
     {
         get=>_antiAliasingSize;
-        set{if(!float.IsFinite(value)||value<0||value>5)throw new ArgumentOutOfRangeException(nameof(value));Change(ref _antiAliasingSize,value);}
+        set{if(!float.IsFinite(value)||value<0||value>10)throw new ArgumentOutOfRangeException(nameof(value));Change(ref _antiAliasingSize,value);}
     }
     public int ShadowSize {get;set;}
     public Color ShadowColor {get;set;}=new(0,0,0,.6f);
     public Vector2 ShadowOffset {get;set;}
-    private static void Change<T>(ref T field,T value) where T:struct
+    private void Change<T>(ref T field,T value) where T:struct
     {
         if(EqualityComparer<T>.Default.Equals(field,value))return;
-        field=value;Theme.Invalidate();
+        field=value;StyleChanged();
     }
     public void SetBorderWidthAll(int width)
-    {BorderWidthLeft=BorderWidthTop=BorderWidthRight=BorderWidthBottom=width;Theme.Invalidate();}
+    {BorderWidthLeft=BorderWidthTop=BorderWidthRight=BorderWidthBottom=width;}
     public void SetCornerRadiusAll(int radius)
-    {CornerRadiusTopLeft=CornerRadiusTopRight=CornerRadiusBottomRight=CornerRadiusBottomLeft=radius;Theme.Invalidate();}
+    {CornerRadiusTopLeft=CornerRadiusTopRight=CornerRadiusBottomRight=CornerRadiusBottomLeft=radius;}
     protected override float StyleMargin(Side side)=>Math.Max(0,side switch
     { Side.Left=>BorderWidthLeft,Side.Top=>BorderWidthTop,Side.Right=>BorderWidthRight,_=>BorderWidthBottom });
 
@@ -61,7 +72,7 @@ public class StyleBoxFlat:StyleBox
     {
         var shape=new Shape(size+new Vector2(ExpandMarginLeft+ExpandMarginRight,ExpandMarginTop+ExpandMarginBottom),
             Math.Max(0,BorderWidthLeft),Math.Max(0,BorderWidthTop),Math.Max(0,BorderWidthRight),Math.Max(0,BorderWidthBottom),
-            Math.Max(0,CornerRadiusTopLeft),Math.Max(0,CornerRadiusTopRight),Math.Max(0,CornerRadiusBottomRight),Math.Max(0,CornerRadiusBottomLeft),AntiAliasingSize);
+            Math.Max(0,CornerRadiusTopLeft),Math.Max(0,CornerRadiusTopRight),Math.Max(0,CornerRadiusBottomRight),Math.Max(0,CornerRadiusBottomLeft),AntiAliasing?AntiAliasingSize:0);
         if(_previous==shape)return _pieces;
         _previous=shape;return _pieces=Build(shape);
     }

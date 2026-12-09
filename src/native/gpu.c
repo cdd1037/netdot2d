@@ -3,7 +3,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+static void restore_canvas_dimensions(Host *a){
+    if(!a->in_clip_group)return;
+    a->width=a->canvas_width;a->height=a->canvas_height;
+    a->scissor=a->canvas_scissor;a->scissor_set=a->canvas_scissor_set;
+    a->in_clip_group=false;
+}
 void s2_abort_frame(Host *a){
+    restore_canvas_dimensions(a);
     if(!a->command)return;
     if(a->pass)SDL_EndGPURenderPass(a->pass);
     if(a->swap)SDL_SubmitGPUCommandBuffer(a->command);
@@ -21,6 +28,7 @@ void s2_close(Host *h){
         if(!h->shared_device&&h->linear_sampler)SDL_ReleaseGPUSampler(h->gpu,h->linear_sampler);
         if(h->target)SDL_ReleaseGPUTexture(h->gpu,h->target);
         if(h->screen_snapshot)SDL_ReleaseGPUTexture(h->gpu,h->screen_snapshot);
+        if(h->clip_group)SDL_ReleaseGPUTexture(h->gpu,h->clip_group);
         for(int i=0;i<2;i++)if(h->screen_mip_samplers[i])SDL_ReleaseGPUSampler(h->gpu,h->screen_mip_samplers[i]);
         for(int i=0;i<2;i++)for(int j=0;j<2;j++)
             if(h->repeating[i][j])SDL_ReleaseGPUSampler(h->gpu,h->repeating[i][j]);
@@ -144,12 +152,12 @@ SDL_GPUGraphicsPipeline *s2_pipeline_v4(Host *a,const uint8_t *v,int vsz,const u
         SDL_SetError("unsupported canvas target format");return NULL;
     }
     if(extra<0||extra>4||(instanced&&extra)){SDL_SetError("invalid canvas sampler count");return NULL;}
-    const bool stroke=instanced==4,solid=instanced==2||stroke;
+    const bool stroke=instanced==4,masked=instanced==6,rounded=instanced==5||masked,solid=instanced==2||stroke||rounded;
     SDL_GPUShaderCreateInfo s={.code=v,.code_size=vsz,.entrypoint="main",.format=SDL_GPU_SHADERFORMAT_SPIRV,
-        .stage=SDL_GPU_SHADERSTAGE_VERTEX,.num_uniform_buffers=instanced==3?4:1};
+        .stage=SDL_GPU_SHADERSTAGE_VERTEX,.num_uniform_buffers=instanced==3?4:rounded?2:1};
     SDL_GPUShader *vs=SDL_CreateGPUShader(a->gpu,&s);if(!vs)return NULL;
-    s.code=f;s.code_size=fsz;s.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;s.num_samplers=solid?0:1+extra;
-    s.num_uniform_buffers=instanced==3?0:1;
+    s.code=f;s.code_size=fsz;s.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;s.num_samplers=masked?1:solid?0:1+extra;
+    s.num_uniform_buffers=(instanced==3||(rounded&&!masked))?0:1;
     SDL_GPUShader *fs=SDL_CreateGPUShader(a->gpu,&s);
     if(!fs){SDL_ReleaseGPUShader(a->gpu,vs);return NULL;}
     SDL_GPUColorTargetDescription color={.format=format?(SDL_GPUTextureFormat)format:SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
@@ -168,7 +176,7 @@ SDL_GPUGraphicsPipeline *s2_pipeline_v4(Host *a,const uint8_t *v,int vsz,const u
     color.blend_state.alpha_blend_op=SDL_GPU_BLENDOP_ADD;
     SDL_GPUGraphicsPipelineCreateInfo p={.vertex_shader=vs,.fragment_shader=fs,.primitive_type=stroke?SDL_GPU_PRIMITIVETYPE_LINESTRIP:SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .target_info={.color_target_descriptions=&color,.num_color_targets=1}};
-    const SDL_GPUVertexBufferDescription instances={.slot=0,.pitch=8*sizeof(float),.input_rate=solid?SDL_GPU_VERTEXINPUTRATE_VERTEX:SDL_GPU_VERTEXINPUTRATE_INSTANCE};
+    const SDL_GPUVertexBufferDescription instances={.slot=0,.pitch=(rounded?4:8)*sizeof(float),.input_rate=solid?SDL_GPU_VERTEXINPUTRATE_VERTEX:SDL_GPU_VERTEXINPUTRATE_INSTANCE};
     const SDL_GPUVertexAttribute attributes[]={
         {.location=0,.buffer_slot=0,.format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,.offset=0},
         {.location=1,.buffer_slot=0,.format=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,.offset=4*sizeof(float)}};
@@ -223,11 +231,41 @@ void s2_scissor(Host *a,int x,int y,int w,int h){
 }
 // Copying or generating mipmaps breaks the draw pass, but must keep pixels and clipping.
 static bool resume_canvas(Host *a){
-    SDL_GPUColorTargetInfo target={.texture=a->target,.load_op=SDL_GPU_LOADOP_LOAD,.store_op=SDL_GPU_STOREOP_STORE};
+    SDL_GPUColorTargetInfo target={.texture=a->direct?a->swap:a->target,.load_op=SDL_GPU_LOADOP_LOAD,.store_op=SDL_GPU_STOREOP_STORE};
     a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);
     if(!a->pass)return false;
     if(a->scissor_set)SDL_SetGPUScissor(a->pass,&a->scissor);
     return true;
+}
+int s2_clip_group_begin(Host *a,uint32_t w,uint32_t h){
+    if(!a->pass||a->in_clip_group||!w||!h||w>a->width||h>a->height)
+        return SDL_SetError("invalid canvas clip group");
+    if(!a->clip_group||w>a->clip_width||h>a->clip_height){
+        uint32_t alloc_w=SDL_max(w,a->clip_width),alloc_h=SDL_max(h,a->clip_height);
+        if((uint64_t)alloc_w*alloc_h>4*1024*1024){alloc_w=w;alloc_h=h;}
+        SDL_GPUTexture *texture=create_canvas_target(a->gpu,alloc_w,alloc_h);
+        if(!texture)return 0;
+        if(a->clip_group)SDL_ReleaseGPUTexture(a->gpu,a->clip_group);
+        a->clip_group=texture;a->clip_width=alloc_w;a->clip_height=alloc_h;
+    }
+    SDL_EndGPURenderPass(a->pass);
+    a->canvas_width=a->width;a->canvas_height=a->height;
+    a->canvas_scissor=a->scissor;a->canvas_scissor_set=a->scissor_set;
+    a->width=w;a->height=h;a->scissor_set=false;a->in_clip_group=true;
+    SDL_GPUColorTargetInfo target={.texture=a->clip_group,.clear_color={0,0,0,0},
+        .load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
+    a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);
+    if(!a->pass)return 0;
+    // Reused storage may be larger than this group. The projection maps into this viewport.
+    SDL_GPUViewport viewport={.w=w,.h=h,.max_depth=1.f};
+    SDL_SetGPUViewport(a->pass,&viewport);
+    return 1;
+}
+int s2_clip_group_end(Host *a){
+    if(!a->in_clip_group||!a->pass)return SDL_SetError("no active canvas clip group");
+    SDL_EndGPURenderPass(a->pass);
+    restore_canvas_dimensions(a);
+    return resume_canvas(a);
 }
 static void copy_texture(Host *a,SDL_GPUTexture *src,SDL_GPUTexture *dst,int x,int y,int w,int h){
     SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(a->command);
@@ -259,6 +297,7 @@ static bool screen_snapshot_texture(Host *a,bool mipmaps){
     return true;
 }
 int s2_copy_screen(Host *a,int x,int y,int w,int h,int full){
+    if(a->in_clip_group)return SDL_SetError("screen copy within a clip group");
     if(a->direct)return SDL_SetError("a swapchain image cannot be copied");
     if(full){x=0;y=0;w=a->width;h=a->height;}
     if(w<=0||h<=0)return 1;
@@ -272,7 +311,7 @@ int s2_copy_screen(Host *a,int x,int y,int w,int h,int full){
 }
 // Without an explicit copy, the first screen reader copies the current view.
 SDL_GPUTexture *s2_screen_texture(Host *a,int mip_filter){
-    if(a->direct){SDL_SetError("a swapchain image cannot be sampled");return NULL;}
+    if(a->in_clip_group||a->direct){SDL_SetError("current canvas cannot be sampled");return NULL;}
     if(!screen_snapshot_texture(a,mip_filter!=0))return NULL;
     if(!a->screen_captured&&!s2_copy_screen(a,0,0,0,0,1))return NULL;
     if(mip_filter){
@@ -379,9 +418,10 @@ int s2_draw_quad_batch(Host *a,SDL_GPUGraphicsPipeline *pipeline,SDL_GPUTexture 
     return 1;
 }
 
-SDL_GPUBuffer *s2_tiles(Host *a,const float *instances,int count){
-    const uint32_t size=8u*sizeof(float)*count;
-    SDL_GPUBufferCreateInfo info={.usage=SDL_GPU_BUFFERUSAGE_VERTEX,.size=size};
+static SDL_GPUBuffer *upload_geometry(Host *a,const void *first,uint32_t prefix,
+      const void *second,uint32_t suffix,SDL_GPUBufferUsageFlags usage){
+    const uint32_t size=prefix+suffix;
+    SDL_GPUBufferCreateInfo info={.usage=usage,.size=size};
     SDL_GPUBuffer *buffer=SDL_CreateGPUBuffer(a->gpu,&info);
     if(!buffer)return NULL;
     SDL_GPUTransferBufferCreateInfo upload={.usage=SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,.size=size};
@@ -389,7 +429,9 @@ SDL_GPUBuffer *s2_tiles(Host *a,const float *instances,int count){
     if(!staging)goto fail;
     void *data=SDL_MapGPUTransferBuffer(a->gpu,staging,false);
     if(!data)goto fail;
-    memcpy(data,instances,size);SDL_UnmapGPUTransferBuffer(a->gpu,staging);
+    memcpy(data,first,prefix);
+    if(suffix)memcpy((char *)data+prefix,second,suffix);
+    SDL_UnmapGPUTransferBuffer(a->gpu,staging);
     SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(a->gpu);
     if(!cmd)goto fail;
     SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(cmd);
@@ -401,6 +443,13 @@ SDL_GPUBuffer *s2_tiles(Host *a,const float *instances,int count){
 fail:
     if(staging)SDL_ReleaseGPUTransferBuffer(a->gpu,staging);
     SDL_ReleaseGPUBuffer(a->gpu,buffer);return NULL;
+}
+SDL_GPUBuffer *s2_tiles(Host *a,const float *instances,int count){
+    return upload_geometry(a,instances,8u*sizeof(float)*count,NULL,0,SDL_GPU_BUFFERUSAGE_VERTEX);
+}
+SDL_GPUBuffer *s2_rounded_buffer(Host *a,const float *vertices,int count,const uint16_t *indices,int elements){
+    return upload_geometry(a,vertices,4u*sizeof(float)*count,indices,sizeof(uint16_t)*elements,
+        SDL_GPU_BUFFERUSAGE_VERTEX|SDL_GPU_BUFFERUSAGE_INDEX);
 }
 void s2_free_tiles(Host *a,SDL_GPUBuffer *buffer){SDL_ReleaseGPUBuffer(a->gpu,buffer);}
 void s2_draw_tiles_v2(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUTexture *texture,SDL_GPUBuffer *buffer,int start,int count,const float *affine,const float *tint){
@@ -422,6 +471,27 @@ void s2_draw_solid(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *buffer,int 
     SDL_PushGPUVertexUniformData(a->command,0,geo,sizeof geo);
     SDL_PushGPUFragmentUniformData(a->command,0,tint,4*sizeof(float));
     SDL_DrawGPUPrimitives(a->pass,count,1,0,0);
+}
+void s2_draw_rounded(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *mesh,int vertices,int elements,
+      int count,const float *basis,const float *origins,const float *colors){
+    if(count<1||count>64)return;
+    float geo[8+64*4]={a->width,a->height,0,0,basis[0],basis[1],basis[2],basis[3]};
+    for(int i=0;i<count;i++){geo[8+i*4]=origins[i*2];geo[9+i*4]=origins[i*2+1];}
+    SDL_GPUBufferBinding binding={.buffer=mesh,.offset=0};
+    SDL_BindGPUGraphicsPipeline(a->pass,p);SDL_BindGPUVertexBuffers(a->pass,0,&binding,1);
+    SDL_PushGPUVertexUniformData(a->command,0,geo,sizeof geo);
+    SDL_PushGPUVertexUniformData(a->command,1,colors,8*sizeof(float));
+    SDL_GPUBufferBinding indices={.buffer=mesh,.offset=4u*sizeof(float)*vertices};
+    SDL_BindGPUIndexBuffer(a->pass,&indices,SDL_GPU_INDEXELEMENTSIZE_16BIT);
+    SDL_DrawGPUIndexedPrimitives(a->pass,elements,count,0,0,0);
+}
+void s2_draw_rounded_mask(Host *a,SDL_GPUGraphicsPipeline *p,SDL_GPUBuffer *mesh,int vertices,int elements,
+        const float *basis,const float *origins,const float *colors,int x,int y,int w,int h){
+    const int bounds[4]={x,y,w,h};
+    SDL_GPUTextureSamplerBinding source={.texture=a->clip_group,.sampler=a->sampler};
+    SDL_BindGPUFragmentSamplers(a->pass,0,&source,1);
+    SDL_PushGPUFragmentUniformData(a->command,0,bounds,sizeof bounds);
+    s2_draw_rounded(a,p,mesh,vertices,elements,1,basis,origins,colors);
 }
 static int end_canvas(Host *a,uint8_t *rgba){
     SDL_EndGPURenderPass(a->pass);a->pass=NULL;

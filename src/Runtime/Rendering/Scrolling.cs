@@ -91,11 +91,12 @@ internal sealed unsafe partial class PlayerHost
     }
     private bool SetClip(UiRect? logical,ref UiRect? active)
     {
-        UiRect canvas=new(_surface.X,_surface.Y,_surface.Width,_surface.Height);
-        UiRect pixels=canvas;
-        if(logical is {} clip)
-            pixels=canvas.Intersect(new(_surface.X+clip.X*_surface.ScaleX,_surface.Y+clip.Y*_surface.ScaleY,
-                clip.Width*_surface.ScaleX,clip.Height*_surface.ScaleY));
+        var pixels=CanvasClipPixels(logical);
+        if(_clipGroupPixels is {} group)
+        {
+            pixels=pixels.Intersect(group);
+            pixels=new(pixels.X-group.X,pixels.Y-group.Y,pixels.Width,pixels.Height);
+        }
         if(pixels.Empty)return false;
         static int Pixel(float t)=>(int)MathF.Ceiling(t-.5f);
         int l=Pixel(pixels.X),top=Pixel(pixels.Y),r=Pixel(pixels.Right),bottom=Pixel(pixels.Bottom);
@@ -106,5 +107,13 @@ internal sealed unsafe partial class PlayerHost
         Gpu.s2_scissor(_gpu,l,top,r-l,bottom-top);
         active=aligned;
         return true;
+    }
+    private UiRect CanvasClipPixels(UiRect? logical)
+    {
+        UiRect canvas=new(_surface.X,_surface.Y,_surface.Width,_surface.Height);
+        return logical is {} clip
+            ?canvas.Intersect(new(_surface.X+clip.X*_surface.ScaleX,_surface.Y+clip.Y*_surface.ScaleY,
+                clip.Width*_surface.ScaleX,clip.Height*_surface.ScaleY))
+            :canvas;
     }
 }

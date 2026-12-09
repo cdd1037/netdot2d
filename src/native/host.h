@@ -10,7 +10,10 @@ typedef struct {
     bool shared_device,transparent_target;
     float clear_r,clear_g,clear_b;
     SDL_Window *window;
-    SDL_GPUTexture *target,*screen_snapshot;
+    SDL_GPUTexture *target,*screen_snapshot,*clip_group;
+    uint32_t clip_width,clip_height,canvas_width,canvas_height;
+    SDL_Rect canvas_scissor;
+    bool in_clip_group,canvas_scissor_set;
     SDL_GPUSampler *sampler,*linear_sampler,*screen_mip_samplers[2];
     SDL_GPUSampler *repeating[2][2]; /* [repeat/mirror][nearest/linear] */
     uint64_t epoch;
