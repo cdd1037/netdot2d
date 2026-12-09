@@ -41,11 +41,12 @@ public class OptionButton:Button
         if(index==_selected)Icon=icon;
         InvalidateLayout();
     }
-    public void Clear(){_menu.ClosePopup(false);_menu.Clear();Select(-1);}
+    public void Clear(){_menu.ClosePopup(false);_menu.Clear();Select(-1);InvalidateLayout();}
     public void RemoveItem(int index)
     {
         if(index<0||index>=ItemCount)return;
         _menu.RemoveItem(index);Select(_selected==index?-1:_selected>index?_selected-1:_selected);
+        InvalidateLayout();
     }
     public string GetItemText(int index)=>_menu.GetItemText(index);
     public int GetItemId(int index)=>_menu.GetItemId(index);

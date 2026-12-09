@@ -17,7 +17,7 @@ public class ItemList:Control
     private int _current=-1,_anchor=-1;
     private int FontSize=>GetThemeFontSize("font_size");
     private long _themeLayout=-1;
-    private const float Padding=4;
+    protected const float Padding=4;
     public SelectModeEnum SelectMode {get;set;}
     public bool AllowReselect {get;set;}
     public bool AllowRmbSelect {get;set;}
@@ -34,7 +34,7 @@ public class ItemList:Control
         Resized+=LayoutItems;
         FocusEntered+=QueueRedraw; FocusExited+=QueueRedraw;
     }
-    private float RowHeight
+    protected float RowHeight
     {
         get
         {
@@ -78,6 +78,13 @@ public class ItemList:Control
     public Texture2D? GetItemIcon(int index)=>_items[index].Icon;
     public void SetItemIcon(int index,Texture2D? icon){_items[index].Icon=icon;QueueRedraw();}
     protected virtual float LeadingItemInset(int index)=>0;
+    protected virtual (float Start,float End) ItemHorizontalInsets=>(Padding+2,Padding+2);
+    protected virtual float ItemIconGap=>4;
+    protected Vector2 MeasureItemIcon(Texture2D icon,float rowHeight)
+    {
+        var size=FixedIconSize.X>0&&FixedIconSize.Y>0?new Vector2(FixedIconSize.X,FixedIconSize.Y):icon.GetSize();
+        return size.Y>rowHeight-4?size*(Math.Max(0,rowHeight-4)/size.Y):size;
+    }
     public void SetItemTooltip(int index,string tooltip)=>_items[index].Tooltip=tooltip;
     public string GetItemTooltip(int index)=>_items[index].Tooltip;
     public void SetItemDisabled(int index,bool disabled){_items[index].Disabled=disabled;QueueRedraw();}
@@ -186,12 +193,15 @@ public class ItemList:Control
         else DrawRect(bounds,new Color(.105f,.13f,.16f));
         float offset=(float)_scroll.Value,row=RowHeight;
         var font=FindThemeFont();
+        var (start,end)=ItemHorizontalInsets;
+        float right=Size.X-end-(_scroll.Visible?_scroll.Thickness:0);
+        float iconGap=ItemIconGap;
         int first=Math.Max(0,(int)MathF.Floor(offset/row));
         for(int i=first;i<ItemCount;i++)
         {
             float y=Padding+i*row-offset;
             if(y>=Size.Y-Padding)break;
-            var item=_items[i];float x=Padding+2+LeadingItemInset(i);
+            var item=_items[i];float x=start+LeadingItemInset(i);
             if(item.Selected)
             {
                 var highlight=new Rect2(Padding,y,RowWidth,row);
@@ -200,14 +210,13 @@ public class ItemList:Control
             }
             if(item.Icon is {} icon&&icon.GetWidth()>0&&icon.GetHeight()>0)
             {
-                var iconSize=FixedIconSize.X>0&&FixedIconSize.Y>0?new Vector2(FixedIconSize.X,FixedIconSize.Y):icon.GetSize();
-                if(iconSize.Y>row-4)iconSize*=Math.Max(0,row-4)/iconSize.Y;
+                var iconSize=MeasureItemIcon(icon,row);
                 DrawTextureRect(icon,new(x,y+(row-iconSize.Y)/2,iconSize.X,iconSize.Y),false);
-                x+=iconSize.X+4;
+                x+=iconSize.X+iconGap;
             }
             if(font is not null&&item.Text.Length>0)
             {
-                float available=Padding+RowWidth-x-2;
+                float available=right-x;
                 if(available<=0)continue;
                 string text=Trim(font,item.Text.Replace("\n"," ").Replace("\r"," "),available);
                 if(text.Length==0)continue;

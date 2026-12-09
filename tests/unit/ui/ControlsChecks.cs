@@ -113,6 +113,37 @@ internal static partial class UnitChecks
         outline.ColumnTitlesVisible=false;
         Near(outline.GetCombinedMinimumSize(),new(12,14),"hidden title doesn't consume header height");
         Console.WriteLine("PASS themed toolbar, options, text editors, spin arrows and Tree minimum sizes");
+        OptionPopupMinimumWidth();
+    }
+
+    private static void OptionPopupMinimumWidth()
+    {
+        using var scene=new SceneTree(_=>null){ViewportSize=new(300,200)};
+        var root=new Control{Size=new(300,200),Theme=new Theme{
+            DefaultFont=new FontFile("option metrics",s=>(s,0),(text,s,_)=>text.Length*s/2f),DefaultFontSize=20}};
+        var row=new HBoxContainer();
+        var option=new OptionButton();
+        var popup=option.GetPopup();
+        popup.AddThemeStyleboxOverride("panel",new StyleBoxFlat{ContentMarginLeft=10,ContentMarginRight=8});
+        popup.AddThemeConstantOverride("item_start_padding",9);
+        popup.AddThemeConstantOverride("item_end_padding",13);
+        option.AddItem("AA");
+        option.AddItem("LONGEST!");
+        root.AddChild(row);row.AddChild(option);scene.Start(root);
+        Check(row.GetCombinedMinimumSize().X==120,"option fit preserves the menu minimum with both themed insets");
+        option.FitToLongestItem=false;
+        Check(option.GetCombinedMinimumSize().X==43,"without fit, option width depends only on selected content");
+        Layout2D.Arrange(scene.Root,scene.ViewportSize);
+        option.ShowPopup();
+        Check(popup.IsPopupVisible&&popup.Size.X==120,"opening the menu measures its theme separately from the button");
+        var label=popup.DrawList().Single(command=>command.Text?.Line=="LONGEST!").Text!;
+        Check(label.Baseline.X==19&&label.Width==80,"menu measurement leaves room for the complete label");
+        popup.ClosePopup(false);
+        option.FitToLongestItem=true;
+        Check(row.GetCombinedMinimumSize().X==120,"row caches the restored option minimum");
+        option.RemoveItem(1);
+        Check(row.GetCombinedMinimumSize().X==60,"removing the non-selected longest item invalidates the container minimum");
+        Console.WriteLine("PASS OptionButton popup minimum, theme padding and remove-item relayout");
     }
 
     private static void ButtonStateMargins()
@@ -267,6 +298,13 @@ internal static partial class UnitChecks
 
     private static void ScriptGeometry()
     {
+        Check(Mathf.Round(42.5f)==42&&Mathf.Round(43.5f)==44&&Mathf.Round(-42.5f)==-42&&Mathf.Round(-43.5f)==-44,
+            "GodotSharp float round uses the nearest even integer for both signs");
+        Check(Mathf.Round(42.5)==42&&Mathf.Round(-43.5)==-44&&
+            Mathf.Round(Math.BitDecrement(42.5))==42&&Mathf.Round(Math.BitIncrement(42.5))==43,
+            "GodotSharp double rounding distinguishes exact midpoints from adjacent values");
+        Check(Mathf.RoundToInt(42.5f)==42&&Mathf.RoundToInt(-42.5)==-42&&new Vector2(42.5f,-43.5f).Round()==new Vector2(42,-44),
+            "GodotSharp integer and vector rounding use the same midpoint rule");
         using(var positioned=new SceneTree(_=>null){ViewportSize=new(160,100)})
         {
             var area=new Control{Offsets=[10,10,150,90]};
@@ -674,13 +712,15 @@ internal static partial class UnitChecks
         using(var scene=new SceneTree(_=>null))
         {
             var tree=new Tree{Columns=2,HideRoot=true,HideFolding=true,ColumnTitlesVisible=true,AllowRmbSelect=true,Size=new(180,160)};
+            tree.AddThemeConstantOverride("h_separation",3);
+            tree.AddThemeConstantOverride("v_separation",1);
             scene.Start(tree);
             var root=tree.CreateItem();
             var tall=root.CreateChild();tall.CustomMinimumHeight=45;
             var shortRow=root.CreateChild();
             var area=tree.GetItemAreaRect(tall,0);
             var next=tree.GetItemAreaRect(shortRow,0);
-            Check(area.Size.Y==45&&next.Position.Y==area.End.Y&&tall.GetTree()==tree&&shortRow.GetIndex()==1,
+            Check(area.Size.Y==47&&next.Position.Y==area.End.Y&&tall.GetTree()==tree&&shortRow.GetIndex()==1,
                 "custom tree row height, geometry and child index");
             Check(tree.GetItemAtPosition(new(3,area.End.Y-1))==tall&&tree.GetItemAtPosition(new(3,area.End.Y))==shortRow,
                 "tree hit test honors variable row boundaries");
@@ -692,7 +732,7 @@ internal static partial class UnitChecks
             tall.SetCellMode(0,TreeItem.TreeCellMode.Custom);
             tall.SetCustomDrawCallback(0,Callable.From<TreeItem,Rect2>((item,rect)=>
             {
-                if(item==tall&&rect==area)draws++;
+                if(item==tall&&rect==new Rect2(area.Position+new Vector2(3,0),area.Size-new Vector2(3,0)))draws++;
                 tree.DrawRect(rect,new Color(1,0,0));
             }));
             Check(tree.DrawList().Count>0&&draws==1&&clicks==1&&tree.GetSelected()==shortRow,
@@ -703,6 +743,8 @@ internal static partial class UnitChecks
 
         }
         Console.WriteLine("PASS tree variable row boundaries, header, right selection and custom painting");
+        TreePaintingParity();
+        TreeColumnWidths();
         TreeLayoutCache();
         using(var dragTree=new SceneTree(_=>null))
         {
@@ -717,6 +759,86 @@ internal static partial class UnitChecks
             Check(stroke.Rect.Size==new Vector2(5,2)&&stroke.LocalTransform is {} transform&&transform*new Vector2(5,0)==new Vector2(5,7),"oriented line records exact geometry");
         }
         Console.WriteLine("PASS drag payload lifecycle and oriented insertion stroke geometry");
+    }
+
+    private static void TreePaintingParity()
+    {
+        using var scene=new SceneTree(_=>null);
+        var font=new FontFile("tree metrics",s=>(s*.75f,s*.25f),(text,s,_)=>text.Length*s*.4f);
+        var header=new StyleBoxFlat{BgColor=new(1,1,1,.18f)};
+        var tree=new Tree{Columns=3,HideRoot=true,ColumnTitlesVisible=true,Size=new(135,135),
+            Theme=new Theme{DefaultFont=font,DefaultFontSize=18}};
+        tree.AddThemeStyleboxOverride("panel",new StyleBoxEmpty());
+        tree.AddThemeStyleboxOverride("title_button_normal",header);
+        tree.AddThemeConstantOverride("v_separation",1);
+        tree.AddThemeConstantOverride("item_margin",3);
+        for(int i=0;i<tree.Columns;i++)tree.SetColumnCustomMinimumWidth(i,45);
+        tree.SetColumnTitle(0,"Slot");
+        scene.Start(tree);
+        var root=tree.CreateItem();
+        var section=root.CreateChild();
+        section.SetText(0,"Auto saves");section.SetExpandRight(0,true);
+        section.SetTextAlignment(0,HorizontalAlignment.Center);
+        section.SetCustomBgColor(0,Colors.White);
+        section.SetCustomBgColor(1,Colors.Red);
+        section.SetCellMode(2,TreeItem.TreeCellMode.Custom); // A real cell stops the span.
+        int drawn=0;
+        section.SetCustomDrawCallback(2,Callable.From<TreeItem,Rect2>((_,_)=>drawn++));
+        var slot=root.CreateChild();slot.SetText(0,"No. 0");
+        var tall=root.CreateChild();tall.CustomMinimumHeight=48;
+        Check(tree.GetItemAreaRect(slot).Size.Y==20&&tree.GetItemAreaRect(tall).Size.Y==50,
+            "Tree row spacing applies to normal and custom minima");
+        var paint=tree.DrawList();
+        var heading=paint.Single(d=>d.Text?.Line=="Slot").Text!;
+        var caption=paint.Single(d=>d.Text?.Line=="Auto saves").Text!;
+        var number=paint.Single(d=>d.Text?.Line=="No. 0").Text!;
+        Check(heading.Alignment==HorizontalAlignment.Center&&
+            !paint.Any(d=>d.Color==new Color(.17f,.20f,.24f)),
+            "themed Tree header does not fill with default dark background");
+        Check(caption.Width==87&&drawn==1&&
+            paint.Any(d=>d.Text is null&&d.Color==Colors.White&&d.Rect==new Rect2(0,18,90,20))&&
+            !paint.Any(d=>d.Color==Colors.Red),
+            "Tree spans paint one background, stop at a real cell and show centered text");
+        Check(number.Baseline.X==3&&number.Width==42,"themed Tree indentation leaves room for a narrow column");
+        Console.WriteLine("PASS Tree themed header, spans, cell margins and row spacing");
+    }
+
+    private static void TreeColumnWidths()
+    {
+        using var scene=new SceneTree(_=>null);
+        var font=new FontFile("column metrics",s=>(s,0),(text,s,_)=>text.Length*s);
+        var tree=new Tree{Columns=3,HideRoot=true,ColumnTitlesVisible=true,ScrollHorizontalEnabled=false,
+            Size=new(362,150),Theme=new Theme{DefaultFont=font,DefaultFontSize=12}};
+        var header=new StyleBoxEmpty();
+        header.SetContentMargin(Side.Left,2);
+        header.SetContentMargin(Side.Right,2);
+        tree.AddThemeStyleboxOverride("title_button_normal",header);
+        tree.AddThemeConstantOverride("item_margin",3);
+        tree.AddThemeConstantOverride("h_separation",3);
+        tree.SetColumnTitle(0,"First");tree.SetColumnTitle(1,"Two");tree.SetColumnTitle(2,"End");
+        tree.SetColumnExpandRatio(0,4);tree.SetColumnExpandRatio(1,2);tree.SetColumnExpandRatio(2,2);
+        scene.Start(tree);
+        var row=tree.CreateItem().CreateChild();
+        row.SetText(0,"Long caption");
+        Check(Widths(173,94,94)&&tree.GetItemAreaRect(row,1).Position.X==173,
+            "Tree measures headers before allocating whole-pixel shares");
+        row.SetTextOverrunBehavior(0,TextServer.OverrunBehavior.NoTrimming);
+        Check(Widths(214,73,73),"untrimmed text participates in Tree minimum width");
+        row.Visible=false;Check(Widths(173,94,94),"hidden row no longer contributes to Tree column width");
+        row.Visible=true;tree.SetColumnClipContent(0,true);
+        Check(Widths(173,94,94),"clipping content preserves the heading minimum");
+        tree.SetColumnClipContent(0,false);row.SetText(0,"Short");
+        Check(Widths(173,94,94),"changing cell text invalidates Tree column measurement");
+        tree.SetColumnTitle(1,"Second");
+        Check(Widths(155,121,85),"changing a heading rebalances expandable columns");
+        tree.SetColumnExpand(0,false);tree.SetColumnExpand(1,false);tree.SetColumnExpand(2,false);
+        Check(Widths(64,76,40),"fixed Tree columns do not absorb unused space");
+        tree.SetColumnCustomMinimumWidth(0,82);
+        Check(Widths(82,76,40),"custom column minimum survives automatic measurement");
+        Console.WriteLine("PASS Tree measured columns, weighted pixel shares, clipping and invalidation");
+
+        bool Widths(int left,int middle,int right)=>
+            tree.GetColumnWidth(0)==left&&tree.GetColumnWidth(1)==middle&&tree.GetColumnWidth(2)==right;
     }
 
     private static void TreeLayoutCache()
@@ -737,7 +859,7 @@ internal static partial class UnitChecks
         Check(GC.GetAllocatedBytesForCurrentThread()==allocated,"warmed tree hits are allocation-free for 10,000 rows");
 
         first.CustomMinimumHeight=50;
-        Check(tree.GetItemAreaRect(second).Position.Y==area.Position.Y+50,"cache invalidates on item height");
+        Check(tree.GetItemAreaRect(second).Position.Y==area.Position.Y+58,"cache invalidates on item height");
         first.Visible=false;Check(tree.GetItemAtPosition(point)==second,"cache invalidates on visibility");
         first.Visible=true;
         second.MoveBefore(first);Check(tree.GetItemAtPosition(point)==second,"cache invalidates on reordering");

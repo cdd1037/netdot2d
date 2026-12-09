@@ -18,9 +18,11 @@ public static partial class Mathf
     public static double Floor(double value)=>Math.Floor(value);
     public static float Ceil(float value)=>MathF.Ceiling(value);
     public static double Ceil(double value)=>Math.Ceiling(value);
-    public static float Round(float value)=>MathF.Round(value,MidpointRounding.AwayFromZero);
-    public static double Round(double value)=>Math.Round(value,MidpointRounding.AwayFromZero);
-    public static int RoundToInt(double value)=>(int)Math.Round(value,MidpointRounding.AwayFromZero);
+    // GodotSharp rounds midpoint values to the nearest even integer.
+    public static float Round(float value)=>MathF.Round(value);
+    public static double Round(double value)=>Math.Round(value);
+    public static int RoundToInt(float value)=>(int)Round(value);
+    public static int RoundToInt(double value)=>(int)Round(value);
     public static bool IsZeroApprox(float value)=>MathF.Abs(value)<1e-5f;
     public static bool IsEqualApprox(float a,float b)=>a==b||MathF.Abs(a-b)<MathF.Max(1e-5f,MathF.Abs(a)*1e-5f);
     public static float LinearToDb(float linear)=>20*MathF.Log10(linear);

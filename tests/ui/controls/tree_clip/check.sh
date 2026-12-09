@@ -22,13 +22,17 @@ from pathlib import Path
 from pixels import ppm_pixels
 import re,sys
 w=Path(sys.argv[1])
-header=int(re.search(r"TREE_CLIP_HEADER=(\d+)",(w/"jit.log").read_text())[1])+12
+trace=(w/"jit.log").read_text()
+match=re.search(r"TREE_CLIP_HEADER=(\d+) TREE_CLIP_SCROLL_TOP=(\d+)",trace)
+header=int(match[1])+12
+scroll_top=int(match[2])
+assert header < scroll_top < 100,"scrollbar should be inside the clipped tree"
 pixel=ppm_pixels(w/"capture.ppm",320,200)
 red,green=(255,0,0),(0,255,0)
 assert pixel(15,header-1)!=red,"top row must not bleed into header"
 assert pixel(15,header)==red,"top row must be drawn directly under header"
 assert pixel(95,header)==red and pixel(96,header)!=red,"ancestor clips translated body"
-assert pixel(15,91)==red and pixel(15,92)!=red,"row must not bleed into horizontal scrollbar"
+assert pixel(15,scroll_top-1)==red and pixel(15,scroll_top)!=red,"row must not bleed into horizontal scrollbar"
 assert pixel(7,108)==green,"clip must not leak into another canvas item"
 print("PASS Tree partial first row, header/scrollbar clips and inherited clip")
 PY_CHECK

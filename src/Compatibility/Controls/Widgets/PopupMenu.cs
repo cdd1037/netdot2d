@@ -4,7 +4,7 @@ namespace Godot;
 public class PopupMenu:ItemList
 {
     private CanvasLayer? _overlay;
-    private Control? _anchor;
+    private Control? _anchor,_previousThemeParent;
     private readonly List<int> _ids=[];
     private readonly List<int> _separators=[];
     private readonly HashSet<int> _checkable=[],_checked=[],_radio=[];
@@ -79,6 +79,16 @@ public class PopupMenu:ItemList
         return width>0?width+Math.Max(0,FindThemeConstant("h_separation")??4):0;
     }
     private static readonly string[] CheckIconNames=["checked","unchecked","checked_disabled","unchecked_disabled","radio_checked","radio_unchecked","radio_checked_disabled","radio_unchecked_disabled"];
+    protected override (float Start,float End) ItemHorizontalInsets
+    {
+        get
+        {
+            var panel=FindStyleBox("panel");
+            return ((panel?.GetMargin(Side.Left)??Padding)+(FindThemeConstant("item_start_padding")??2),
+                (panel?.GetMargin(Side.Right)??Padding)+(FindThemeConstant("item_end_padding")??2));
+        }
+    }
+    protected override float ItemIconGap=>Math.Max(0,FindThemeConstant("h_separation")??4);
     internal float ContentMinimumWidth
     {
         get
@@ -86,14 +96,16 @@ public class PopupMenu:ItemList
             var font=FindThemeFont();
             float width=0;
             int point=GetThemeFontSize("font_size");
+            float rowHeight=RowHeight,iconGap=ItemIconGap;
             for(int i=0;i<ItemCount;i++)
             {
                 string label=GetItemText(i).Replace('\n',' ').Replace('\r',' ');
                 float text=font?.GetStringSize(label,fontSize:point).X??0;
                 var icon=GetItemIcon(i);
-                width=MathF.Max(width,LeadingItemInset(i)+text+(icon is null?0:icon.GetWidth()+4));
+                width=MathF.Max(width,LeadingItemInset(i)+text+(icon is not null&&icon.GetWidth()>0&&icon.GetHeight()>0?MeasureItemIcon(icon,rowHeight).X+iconGap:0));
             }
-            return width+MathF.Max(12,FindStyleBox("panel")?.GetMinimumSize().X??0);
+            var (start,end)=ItemHorizontalInsets;
+            return width+start+end;
         }
     }
     public void AddSeparator(string label="",int id=-1)
@@ -105,6 +117,7 @@ public class PopupMenu:ItemList
     internal override void DrawBuiltIn()
     {
         base.DrawBuiltIn();
+        float start=ItemHorizontalInsets.Start;
         foreach(int index in _checkable)
         {
             var row=GetItemRect(index);
@@ -114,7 +127,7 @@ public class PopupMenu:ItemList
             {
                 var size=styled.GetSize();
                 if(size.Y>row.Size.Y&&size.Y>0)size*=row.Size.Y/size.Y;
-                DrawTextureRect(styled,new(row.Position.X+2,y-size.Y/2,size.X,size.Y),false);
+                DrawTextureRect(styled,new(start,y-size.Y/2,size.X,size.Y),false);
             }
             else
             {
@@ -158,7 +171,7 @@ public class PopupMenu:ItemList
         AboutToPopup?.Invoke();
         if(ItemCount==0||owner.GetTree()!=tree)return;
         tree.ActivePopup?.ClosePopup(false);
-        tree.ActivePopup=this;_anchor=owner;ThemeParent=owner;
+        tree.ActivePopup=this;_anchor=owner;_previousThemeParent=ThemeParent;ThemeParent=owner;
         var anchor=owner.GetGlobalRect();
         var viewportSize=viewport.GetVisibleRect().Size;
         float width=MathF.Min(viewportSize.X,MathF.Max(ContentMinimumWidth,anchor.Size.X));
@@ -187,7 +200,7 @@ public class PopupMenu:ItemList
     {
         if(_overlay is not {} parent)return;
         var owner=_anchor;var tree=GetTree();
-        _overlay=null;_anchor=null;ThemeParent=null;
+        ClearPopupOwner();
         if(tree?.ActivePopup==this)tree.ActivePopup=null;
         base.Visible=false;
         if(Parent==parent)parent.RemoveChild(this);
@@ -198,9 +211,16 @@ public class PopupMenu:ItemList
     {
         if(_overlay is not {} parent)return;
         if(GetTree()?.ActivePopup==this)GetTree()!.ActivePopup=null;
-        _overlay=null;_anchor=null;ThemeParent=null;
+        ClearPopupOwner();
         base.Visible=false;
         if(!parent.IsQueuedForDeletion())parent.QueueFree();
+    }
+    private void ClearPopupOwner()
+    {
+        _overlay=null;
+        _anchor=null;
+        ThemeParent=_previousThemeParent;
+        _previousThemeParent=null;
     }
     private void Activate(int index)
     {
