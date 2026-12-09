@@ -60,9 +60,33 @@ assert sorted(bindings[key] for key,value in sets.items() if value == 2) == [0, 
 block, = (pointers[variables[key]] for key,value in sets.items() if value == 3 and bindings[key] == 0)
 assert offsets[block, 3] == 48
 PY
+# Two resource names keep distinct index entries but share one compiled program.
+project="$temp/project"
+alias_pack="$temp/aliases"
+mkdir -p "$project"
+printf 'config_version=5\n' >"$project/project.godot"
+printf '[gd_scene format=3]\n[node name="Root" type="Node2D"]\n' >"$project/Main.tscn"
+cp "$here/binding_gap.gdshader" "$project/first.gdshader"
+cp "$project/first.gdshader" "$project/second.gdshader"
+"$dotnet_bin" "$cli" export "$project" res://Main.tscn -o "$alias_pack" -- \
+    --shader res://first.gdshader --shader res://second.gdshader
+PATH=/nonexistent "$dotnet_bin" "$cli" dev shaders "$alias_pack"
+"$dotnet_bin" "$cli" dev pack inspect "$alias_pack/scene.ndb" "$temp/alias-view.json"
+python3 - "$alias_pack" "$temp/alias-view.json" <<'PY_ALIAS'
+import json, sys
+from pathlib import Path
+pack = Path(sys.argv[1])
+index = json.loads(Path(sys.argv[2]).read_text())["Shaders"]
+assert set(index) == {"res://first.gdshader", "res://second.gdshader"}
+key, = set(index.values())
+assert [f.name for f in (pack/"shader-source").glob("*.gdshader")] == [key+".gdshader"]
+assert (pack/"shader-source"/(key+".path")).read_text() == "res://first.gdshader"
+assert {f.name for f in (pack/"programs").glob(key+".*")} == {
+    key+".ndb", key+".vert.spv", key+".frag.spv"}
+PY_ALIAS
 printf 'shader_type canvas_item;\nvoid fragment() { COLOR = vec4(FRAGCOORD.xy, 0., 1.); }\n' >"$pack/shader-source/canvas.gdshader"
 if PATH=/nonexistent "$dotnet_bin" "$cli" dev shaders "$pack" >"$temp/error" 2>&1; then
     echo 'Expected FRAGCOORD to be rejected' >&2; exit 1
 fi
 grep -Fx 'res://fixtures/canvas.gdshader:2: unsupported FRAGCOORD' "$temp/error"
-echo 'PASS shader compiler without Python, packed uniforms, varyings, sampler metadata, tiles and diagnostics'
+echo 'PASS shader compiler without Python, packed uniforms, varyings, sampler metadata, tiles, shared shader sources and diagnostics'

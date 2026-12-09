@@ -96,9 +96,9 @@ internal sealed partial class SourceExporter
         var name = Store("shader-source", ".gdshader", source);
         var key = Path.GetFileNameWithoutExtension(name);
         var pathFile = Path.Combine(output, "shader-source", key + ".path");
-        if (File.Exists(pathFile) && File.ReadAllText(pathFile) != path)
-            throw new InvalidDataException($"{path}: two shaders with identical source are not supported in one pack");
-        File.WriteAllText(pathFile, path);
+        // Resource paths stay distinct; the shared source only needs one path for diagnostics.
+        if (!File.Exists(pathFile))
+            File.WriteAllText(pathFile, path);
         _shaders.Add(path, key);
         return key;
     }
