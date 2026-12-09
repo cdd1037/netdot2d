@@ -25,26 +25,25 @@ public class LineEdit:Control,ITextInputControl
         return new(Math.Clamp(x,box.Left,box.Right),TextTop(box,height),CaretWidth,height);
     }
     private int FontSize=>GetThemeFontSize("font_size");
-    private int CaretWidth=>Math.Max(1,FindThemeConstant("caret_width")??1);
+    private int CaretWidth=>Math.Max(1,GetThemeConstant("caret_width"));
     private bool _caretForce;
     public bool CaretForceDisplayed
     {get=>_caretForce;set{if(_caretForce!=value){_caretForce=value;QueueRedraw();}}}
-    private StyleBox? TextStyle=>FindStyleBox(Editable?"normal":"read_only");
+    private StyleBox TextStyle=>GetThemeStylebox(Editable?"normal":"read_only");
     private Vector2 ClearIconSize=>FindThemeIcon("clear")?.GetSize()??new Vector2(12,12);
     private bool HasClear=>ClearButtonEnabled&&Editable&&_text.Length>0;
-    private readonly record struct EditBox(float Left,float Right,float Top,float Height,bool Themed)
+    private readonly record struct EditBox(float Left,float Right,float Top,float Height)
     {
         public float Width=>Right-Left;
     }
     private EditBox TextBox()
     {
         var style=TextStyle;
-        float left=style?.GetMargin(Side.Left)??4,top=style?.GetMargin(Side.Top)??4;
-        float right=Size.X-(style?.GetMargin(Side.Right)??4)-(HasClear?ClearIconSize.X:0);
-        return new(left,MathF.Max(left,right),top,Size.Y-top-(style?.GetMargin(Side.Bottom)??4),style is not null);
+        float left=style.GetMargin(Side.Left),top=style.GetMargin(Side.Top);
+        float right=Size.X-style.GetMargin(Side.Right)-(HasClear?ClearIconSize.X:0);
+        return new(left,MathF.Max(left,right),top,Size.Y-top-style.GetMargin(Side.Bottom));
     }
-    private static float TextTop(EditBox box,float height)=>box.Themed?
-        (int)(box.Top+(box.Height-height)/2):MathF.Max(0,(box.Height-height)/2);
+    private static float TextTop(EditBox box,float height)=>(int)(box.Top+(box.Height-height)/2);
     private bool _deleteSignalPending,_preserveFocusSelection,_editable=true,_clearButton;
     private long _deleteSignalVersion;
     public LineEdit()
@@ -219,7 +218,7 @@ public class LineEdit:Control,ITextInputControl
     private float AlignedX(EditBox box,float width)
     {
         float extra=MathF.Max(0,box.Width-width);
-        return box.Left+(_alignment==HorizontalAlignment.Center?(box.Themed?(int)(extra/2):extra/2):
+        return box.Left+(_alignment==HorizontalAlignment.Center?(int)(extra/2):
             _alignment==HorizontalAlignment.Right?extra:0);
     }
     private float CaretX(Font font,EditBox box,(int Start,int End,float X) view,int column)=>
@@ -250,19 +249,18 @@ public class LineEdit:Control,ITextInputControl
         get
         {
             var font=FindThemeFont();int px=FontSize;
-            float width=(font?.GetStringSize("W",fontSize:px).X??px*.75f)*Math.Max(0,FindThemeConstant("minimum_character_width")??4);
+            float width=(font?.GetStringSize("W",fontSize:px).X??px*.75f)*Math.Max(0,GetThemeConstant("minimum_character_width"));
             float height=font?.GetHeight(px)??px;
             if(ClearButtonEnabled){var icon=ClearIconSize;width+=icon.X;height=MathF.Max(height,icon.Y);}
-            var normal=FindStyleBox("normal")?.GetMinimumSize()??new Vector2(8,8);
-            var readOnly=FindStyleBox("read_only")?.GetMinimumSize()??new Vector2(8,8);
+            var normal=GetThemeStylebox("normal").GetMinimumSize();
+            var readOnly=GetThemeStylebox("read_only").GetMinimumSize();
             return new(width+MathF.Max(normal.X,readOnly.X),height+MathF.Max(normal.Y,readOnly.Y));
         }
     }
     public override void _Draw()
     {
         var box=new Rect2(Vector2.Zero,Size);
-        if(TextStyle is {} panel)DrawStyleBox(panel,box);
-        else DrawRect(box,new Color(.14f,.14f,.14f));
+        DrawStyleBox(TextStyle,box);
         if(HasFocus()&&FindStyleBox("focus") is {} focus)DrawStyleBox(focus,box);
         if(FindThemeFont() is not {} font)return;
         var textBox=TextBox();
@@ -274,7 +272,7 @@ public class LineEdit:Control,ITextInputControl
         if(HasFocus()&&HasSelection()&&!composing)
         {
             float left=X(GetSelectionFromColumn()),right=X(GetSelectionToColumn());
-            DrawRect(new(left,top,right-left,height),FindThemeColor("selection_color")??new Color(.24f,.38f,.55f));
+            DrawRect(new(left,top,right-left,height),GetThemeColor("selection_color"));
         }
         var paint=GetThemeColor(Editable?"font_color":"font_uneditable_color");
         if(composing)
@@ -292,7 +290,7 @@ public class LineEdit:Control,ITextInputControl
         {
             string show=_text.Length==0?_placeholder:_text[start..ScalarOffset(_text,view.End)];
             if(show.Length>0&&textBox.Right>view.X)DrawString(font,new(view.X,top+ascent),show,width:textBox.Right-view.X,
-                fontSize:FontSize,modulate:_text.Length==0?FindThemeColor("font_placeholder_color")??new Color(.6f,.6f,.6f):paint);
+                fontSize:FontSize,modulate:_text.Length==0?GetThemeColor("font_placeholder_color"):paint);
             if(CaretForceDisplayed||HasFocus()&&Editable)DrawRect(new(X(_caret),top,CaretWidth,height),GetThemeColor("caret_color"));
         }
         if(HasClear)

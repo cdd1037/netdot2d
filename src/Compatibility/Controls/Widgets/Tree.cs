@@ -140,6 +140,7 @@ public class Tree:Control
     private long _layoutStamp,_geometryThemeStamp;
     private Font? _geometryCaptionFont,_geometryProjectFont;
     private float _scrollX,_scrollY;
+    private int _hoveredHeader=-1,_pressedHeader=-1;
     private readonly HScrollBar _hScroll=new(){ManagedByOwner=true,Visible=false};
     private readonly VScrollBar _vScroll=new(){ManagedByOwner=true,Visible=false};
     internal int Generation {get;private set;}
@@ -151,7 +152,8 @@ public class Tree:Control
         _hScroll.ValueChanged+=value=>{_scrollX=(float)value;QueueRedraw();};
         _vScroll.ValueChanged+=value=>{_scrollY=(float)value;QueueRedraw();};
         Resized+=()=>Measure();
-        FocusEntered+=QueueRedraw;FocusExited+=()=>{_shiftAnchor=_deferredSelection=null;QueueRedraw();};
+        MouseExited+=()=>{if(_hoveredHeader>=0){_hoveredHeader=-1;QueueRedraw();}};
+        FocusEntered+=QueueRedraw;FocusExited+=()=>{_shiftAnchor=_deferredSelection=null;_pressedHeader=-1;QueueRedraw();};
     }
     public int Columns
     {
@@ -164,7 +166,7 @@ public class Tree:Control
         }
     }
     public bool HideRoot {get=>_hideRoot;set{if(_hideRoot!=value){_hideRoot=value;ItemVisibilityChanged();}}}
-    public bool ColumnTitlesVisible {get=>_titles;set{if(_titles!=value){_titles=value;ColumnMinimumChanged();InvalidateLayout();}}}
+    public bool ColumnTitlesVisible {get=>_titles;set{if(_titles!=value){_titles=value;_hoveredHeader=_pressedHeader=-1;ColumnMinimumChanged();InvalidateLayout();}}}
     public SelectModeEnum SelectMode
     {
         get=>_mode;
@@ -360,6 +362,8 @@ public class Tree:Control
         var rows=Rows();
         int point=FontSize;
         float headerPadding=HeaderStyle?.GetMinimumSize().X??10;
+        var headerFont=_titles?HeaderFont:null;
+        int titleSize=_titles?HeaderFontSize:0;
         float indent=ItemMargin,separation=HorizontalSeparation;
         float padding=Math.Max(0,FindThemeConstant("inner_item_margin_left")??0)+
             Math.Max(0,FindThemeConstant("inner_item_margin_right")??0);
@@ -371,7 +375,7 @@ public class Tree:Control
         {
             var column=At(c);
             int min=column.Minimum;
-            if(_titles)min=Math.Max(min,(int)(TextWidth(font,column.Title,point)+headerPadding));
+            if(_titles)min=Math.Max(min,(int)(TextWidth(headerFont,column.Title,titleSize)+headerPadding));
             if(!column.ClipContent)
                 foreach(var (item,depth) in rows)
                 {
@@ -517,14 +521,27 @@ public class Tree:Control
         if(item.GetChildCount()==0)return;
         item.Collapsed=!item.Collapsed;ItemCollapsed?.Invoke(item);
     }
+    private int HeaderAt(Geometry g,Vector2 p)=>p.Y>=0&&p.Y<g.Header&&p.X>=0&&p.X<g.BodyWidth?
+        ColAt(g,p.X+_scrollX):-1;
     public override void _GuiInput(InputEvent input)
     {
         var g=Measure();
+        if(input is InputEventMouse mouse)
+        {
+            int hovered=HeaderAt(g,mouse.Position);
+            if(_hoveredHeader!=hovered){_hoveredHeader=hovered;QueueRedraw();}
+        }
         if(input is InputEventKey {Pressed:false,Keycode:Key.Shift})_shiftAnchor=null;
         if(input is InputEventMouseButton b)
         {
             if(!b.Pressed)
             {
+                if(b.ButtonIndex is MouseButton.Left or MouseButton.Right)
+                {
+                    if(_pressedHeader>=0){_pressedHeader=-1;QueueRedraw();}
+                    int column=HeaderAt(g,b.Position);
+                    if(column>=0){ColumnTitleClicked?.Invoke(column,(long)b.ButtonIndex);AcceptEvent();}
+                }
                 if(b.ButtonIndex==MouseButton.Left)
                 {
                     if(_deferredSelection is {} deferred)
@@ -542,10 +559,12 @@ public class Tree:Control
             var p=b.Position;
             if(p.Y>=0&&p.Y<g.Header&&p.X>=0&&p.X<g.BodyWidth)
             {
-                int column=ColAt(g,p.X+_scrollX);
-                if(column>=0){ColumnTitleClicked?.Invoke(column,(long)b.ButtonIndex);AcceptEvent();}
+                _pressedHeader=HeaderAt(g,p);
+                QueueRedraw();
+                if(_pressedHeader>=0)AcceptEvent();
                 return;
             }
+            if(_pressedHeader>=0){_pressedHeader=-1;QueueRedraw();}
             if(b.ButtonIndex==MouseButton.Right)
             {
                 int index=RowAtPoint(g,p),column=ColAt(g,p.X+_scrollX);
@@ -733,25 +752,6 @@ public class Tree:Control
         var g=Measure();var box=new Rect2(Vector2.Zero,Size);
         if(FindStyleBox("panel") is {} bg)DrawStyleBox(bg,box);else DrawRect(box,new Color(.096f,.11f,.135f));
         var font=FindThemeFont();int point=FontSize;
-        if(_titles)
-        {
-            int headerStart=DrawCommandCount;
-            var style=HeaderStyle;
-            if(style is null)DrawRect(new(0,0,g.BodyWidth,g.Header),new Color(.17f,.20f,.24f));
-            float x=-_scrollX;
-            for(int c=0;c<Columns;c++)
-            {
-                var col=At(c);
-                if(style is not null)DrawStyleBox(style,new(x,0,g.Widths[c],g.Header));
-                var offset=style?.GetOffset()??new Vector2(5,0);
-                var margin=style?.GetMinimumSize()??new Vector2(10,0);
-                Text(col.Title,x+offset.X,offset.Y,g.Widths[c]-margin.X,g.Header-margin.Y,col.Align,
-                    GetThemeColor("title_button_color"),HeaderFont,HeaderFontSize);
-                x+=g.Widths[c];
-                if(style is null)DrawRect(new(x-1,0,1,g.Header),new Color(.25f,.29f,.35f));
-            }
-            ClipDrawCommandsFrom(headerStart,new(0,0,g.BodyWidth,g.Header));
-        }
         int rowsStart=DrawCommandCount;
         var rows=Rows();
         float itemMargin=ItemMargin,separation=HorizontalSeparation;
@@ -827,5 +827,45 @@ public class Tree:Control
             DrawString(face,new(x,y+(height-face.GetHeight(px))/2+face.GetAscent(px)),single,
                 align==HorizontalAlignment.Fill?HorizontalAlignment.Left:align,Math.Min(8192,width),px,color);
         }
+    }
+    internal override void DrawBuiltInOverlay()
+    {
+        if(!_titles)return;
+        var g=Measure();
+        int headerStart=DrawCommandCount;
+        var normal=HeaderStyle;
+        if(normal is null)DrawRect(new(0,0,g.BodyWidth,g.Header),new Color(.17f,.20f,.24f));
+        var titleFont=HeaderFont;
+        int size=HeaderFontSize;
+        var titleColor=GetThemeColor("title_button_color");
+        float x=-_scrollX;
+        for(int c=0;c<Columns;c++)
+        {
+            var col=At(c);
+            var style=c==_pressedHeader?FindStyleBox("title_button_pressed")??normal:
+                c==_hoveredHeader?FindStyleBox("title_button_hover")??normal:normal;
+            if(style is not null)DrawStyleBox(style,new(x,0,g.Widths[c],g.Header));
+            if(titleFont is not null&&col.Title.Length!=0)
+            {
+                float clip=Math.Min(8192,g.Widths[c]-(style?.GetMinimumSize().X??10));
+                if(clip>0)
+                {
+                    string title=SingleLine(col.Title);
+                    float margin=style?.GetMargin(Side.Left)??5;
+                    var textSize=titleFont.GetStringSize(title,width:clip,fontSize:size);
+                    float left=col.Align switch
+                    {
+                        HorizontalAlignment.Left=>margin,
+                        HorizontalAlignment.Right=>g.Widths[c]-margin-textSize.X,
+                        _=>(g.Widths[c]-textSize.X)/2
+                    };
+                    float baseline=MathF.Truncate((g.Header-textSize.Y)/2)+titleFont.GetAscent(size);
+                    DrawSubpixelString(titleFont,new(x+left,baseline),title,clip,size,titleColor);
+                }
+            }
+            x+=g.Widths[c];
+            if(style is null)DrawRect(new(x-1,0,1,g.Header),new Color(.25f,.29f,.35f));
+        }
+        ClipDrawCommandsFrom(headerStart,new(0,0,g.BodyWidth,g.Header));
     }
 }

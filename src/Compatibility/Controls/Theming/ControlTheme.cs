@@ -63,7 +63,7 @@ public partial class Control
         Theme? variationOwner=null;
         if(own&&!string.IsNullOrEmpty(_themeVariation))
             variationOwner=ThemesInScope().FirstOrDefault(theme=>theme.VariationBase(_themeVariation) is not null);
-        foreach(var theme in ThemesInScope())
+        foreach(var theme in ThemesInScope().Append(BuiltInTheme.Instance))
         {
             if(variationOwner is not null)
                 for(string? type=_themeVariation;type is not null&&type!=types[0];type=variationOwner.VariationBase(type))

@@ -9,7 +9,7 @@ internal static unsafe partial class FontNative
 {
     [LibraryImport(Lib)] internal static partial int s2_font_measure_fit_bold(nint face,byte* text,int length,int limit,int strength);
     [LibraryImport(Lib)] internal static partial int s2_font_measure_fit(nint font,byte* text,int bytes,int limit);
-    [LibraryImport(Lib)] internal static partial int s2_font_canvas_paint(nint font,byte* text,int bytes,int x,int y,
+    [LibraryImport(Lib)] internal static partial int s2_font_canvas_paint_26_6(nint font,byte* text,int bytes,int x26_6,int y,
         int w,int h,byte* rgba,int limit,int radius,int embolden);
 }
 internal sealed unsafe partial class TextHost
@@ -19,7 +19,7 @@ internal sealed unsafe partial class TextHost
     private readonly Dictionary<RunKey,LinkedListNode<Run>> _runs=[];
     private readonly LinkedList<Run> _recent=[];
     private int _runBytes;
-    private readonly record struct RunKey(nint Font,string Text,int Size,int Raster,int Outline,int Embolden,int LogicalStrength,float Width);
+    private readonly record struct RunKey(nint Font,string Text,int Size,int Raster,int Outline,int Embolden,int LogicalStrength,float Width,int XPhase);
     private sealed record Run(RunKey Key,nint Handle,Rect2 Box,float Advance,int Bytes);
 
     private FontFile CreateFace(string path,nint font,Func<int,(float Ascent,float Descent)> metrics)
@@ -56,7 +56,12 @@ internal sealed unsafe partial class TextHost
         if(!float.IsFinite(density)||density<=0)return default;
         int raster=(int)Math.Clamp(MathF.Round(text.Size*density),1,512);
         int embolden=FontStrength(text.Font,raster);
-        var key=new RunKey(native,text.Line,text.Size,raster,text.Outline,embolden,FontStrength(text.Font,text.Size),text.Width<0?-1:text.Width);
+        bool unitDensity=MathF.Abs(density-1)<1e-4f;
+        float originX=MathF.Floor(text.Baseline.X);
+        // At unit density, draw the texture on whole pixels but bake its glyphs at the
+        // requested horizontal phase. Filtering a shifted bitmap would soften the glyph.
+        int phase=unitDensity&&text.PreserveSubpixelX?(int)MathF.Floor((text.Baseline.X-originX)*64):0;
+        var key=new RunKey(native,text.Line,text.Size,raster,text.Outline,embolden,FontStrength(text.Font,text.Size),text.Width<0?-1:text.Width,phase);
         if(!_runs.TryGetValue(key,out var cached))
         {
             var run=BakeRun(key);
@@ -72,7 +77,7 @@ internal sealed unsafe partial class TextHost
         var baseline=text.Baseline+new Vector2(offset,0);
         // At ordinary pixel density Godot floors bitmap glyph origins before submitting their quads.
         // Leaving a half-pixel on a run quad lets raster interpolation pick a different row.
-        if(MathF.Abs(density-1)<1e-4f)baseline=baseline.Floor();
+        if(unitDensity)baseline=baseline.Floor();
         return (value.Handle,new(value.Box.Position+baseline,value.Box.Size));
     }
     private float MeasureVariation(FontVariation font,string text,int size,float width)
@@ -108,7 +113,7 @@ internal sealed unsafe partial class TextHost
         var rgba=new byte[4*w*h];
         fixed(byte* b=bytes,p=rgba)
         {
-            int missing=FontNative.s2_font_canvas_paint(key.Font,b,bytes.Length,pad,pad+ascent,w,h,p,limit,radius,key.Embolden);
+            int missing=FontNative.s2_font_canvas_paint_26_6(key.Font,b,bytes.Length,pad*64+key.XPhase,pad+ascent,w,h,p,limit,radius,key.Embolden);
             if(missing<0)throw new InvalidDataException("canvas text failed to rasterize");
             if(missing>0)Console.Error.WriteLine($"Canvas text: {missing} glyphs absent in explicit font");
         }

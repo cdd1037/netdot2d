@@ -138,7 +138,7 @@ internal sealed partial class SourceExporter
                     B("button_pressed"),I("action_mode")),Caption=caption };
             }
             ui = new(anchors,offsets,minimum[0],minimum[1],I("size_flags_horizontal",1),
-                I("size_flags_vertical",1),F("size_flags_stretch_ratio",1),focus,4,visible,
+                I("size_flags_vertical",kind=="Label"?4:1),F("size_flags_stretch_ratio",1),focus,4,visible,
                 I("mouse_filter",kind=="Label"?2:0),common,B("clip_contents"),B("mouse_force_pass_scroll_events",true),
                 I("grow_horizontal",1),I("grow_vertical",1),kind is "HBoxContainer" or "VBoxContainer"?I("alignment"):0,
                 rotation,scale[0],scale[1],pivot[0],pivot[1],ThemeType:themeType,Tooltip:S("tooltip_text"),Cursor:I("mouse_default_cursor_shape"),ClipChildren:I("clip_children"));

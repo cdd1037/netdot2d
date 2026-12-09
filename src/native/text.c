@@ -165,7 +165,7 @@ static void merge(const FT_Bitmap *b,int x,int y,int width,int height,uint8_t *r
         }
     }
 }
-static int paint_shaped(TextFont *f,unsigned len,int start,int base,
+static int paint_shaped(TextFont *f,unsigned len,int start,int phase,int base,
       int width,int height,uint8_t *rgba,int radius,int embolden){
     const hb_glyph_info_t *g=hb_buffer_get_glyph_infos(f->buffer,NULL);
     const hb_glyph_position_t *p=hb_buffer_get_glyph_positions(f->buffer,NULL);
@@ -184,7 +184,7 @@ static int paint_shaped(TextFont *f,unsigned len,int start,int base,
             if(glyph->format==FT_GLYPH_FORMAT_OUTLINE){
                 if(grid){
                     // Quantize the accumulated pen to quarters/halves, not each advance to a pixel.
-                    int pen=cx+p[i].x_offset+grid/2;
+                    int pen=cx+p[i].x_offset+phase+grid/2;
                     int fraction=(pen%64+64)%64;
                     x=(pen-fraction)/64;
                     FT_Outline_Translate(&glyph->outline,(fraction/grid)*grid,0);
@@ -232,12 +232,14 @@ static TextFont *choose(TextFont *f,const hb_glyph_info_t *input,unsigned from,u
     return f->faces[0];
 }
 static int layout(TextFont *f,const char *utf8,int n,int limit,int* advance,
-      int start,int base,int width,int height,uint8_t *rgba,int radius,int embolden){
+      int start_26_6,int base,int width,int height,uint8_t *rgba,int radius,int embolden){
+    int phase=start_26_6%64;
+    int start=start_26_6-phase;
     *advance=0;
     if(!f->count){
         shape(f,utf8,n);
         unsigned len=fit(f,limit,advance,embolden);
-        return rgba?paint_shaped(f,len,start*64,base,width,height,rgba,radius,embolden):0;
+        return rgba?paint_shaped(f,len,start,phase,base,width,height,rgba,radius,embolden):0;
     }
     hb_buffer_clear_contents(f->buffer);
     hb_buffer_add_utf8(f->buffer,utf8,n,0,n);
@@ -262,7 +264,7 @@ static int layout(TextFont *f,const char *utf8,int n,int limit,int* advance,
         int used;
         unsigned len=fit(face,limit<0?-1:limit-*advance,&used,embolden);
         if(rgba){
-            int mark=paint_shaped(face,len,start*64+*advance,base,width,height,rgba,radius,embolden);
+            int mark=paint_shaped(face,len,start+*advance,phase,base,width,height,rgba,radius,embolden);
             if(mark<0)return -1;
             missing+=mark;
         }
@@ -289,10 +291,10 @@ NETDOT2D_API int s2_font_measure(TextFont *f,const char *utf8,int n){
 NETDOT2D_API int s2_font_paint(TextFont *f,const char *utf8,int n,int start,int base,
       int width,int height,uint8_t *rgba){
     int advance;
-    return layout(f,utf8,n,-1,&advance,start,base,width,height,rgba,0,0);
+    return layout(f,utf8,n,-1,&advance,start*64,base,width,height,rgba,0,0);
 }
-NETDOT2D_API int s2_font_canvas_paint(TextFont *f,const char *utf8,int n,int start,int base,
+NETDOT2D_API int s2_font_canvas_paint_26_6(TextFont *f,const char *utf8,int n,int start_26_6,int base,
       int width,int height,uint8_t *rgba,int limit,int radius,int embolden){
     int advance;
-    return layout(f,utf8,n,limit,&advance,start,base,width,height,rgba,radius,embolden);
+    return layout(f,utf8,n,limit,&advance,start_26_6,base,width,height,rgba,radius,embolden);
 }

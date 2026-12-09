@@ -11,6 +11,7 @@ public static class TextServer
 }
 public class Label : Control
 {
+    public Label(){VerticalFlags=(int)SizeFlags.ShrinkCenter;}
     internal override bool ClipsBuiltInDrawing=>ClipText;
     private string _text="";
     private LabelSettings? _settings;

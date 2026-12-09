@@ -237,13 +237,17 @@ public class TabContainer:Container
 
     internal override void DrawBuiltIn()
     {
-        var pages=Pages;
         float height=HeaderHeight;
+        if(height>0&&HeaderBackground is {} bar)DrawStyleBox(bar,new(0,HeaderTop(height),Size.X,height));
         var body=new Rect2(0,TabsPosition==TabPosition.Top?height:0,Size.X,Math.Max(0,Size.Y-height));
         if(Body is {} styleBody)DrawStyleBox(styleBody,body);
         else DrawRect(body,new Color(.14f,.14f,.17f));
+    }
+
+    internal override void DrawBuiltInOverlay()
+    {
         if(!TabsVisible)return;
-        if(height>0&&HeaderBackground is {} bar)DrawStyleBox(bar,new(0,HeaderTop(height),Size.X,height));
+        var pages=Pages;
         var font=FindThemeFont();int px=GetThemeFontSize("font_size");
         var header=LayoutHeader(pages);
         for(int i=0;i<pages.Length;i++)

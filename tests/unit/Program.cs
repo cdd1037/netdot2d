@@ -13,8 +13,10 @@ internal static partial class UnitChecks
         WindowCoordinates();
         EmbeddedWindowFocusSignals();
         ThemeScopesAndSlider();
+        BuiltInThemeAndLabel();
         SourceDialogControls();
         ThemedControlMinimums();
+        SpinBoxThemeStates();
         ButtonStateMargins();
         InputEdges(state);
         NodePathLookup();

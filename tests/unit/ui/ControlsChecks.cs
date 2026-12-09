@@ -506,6 +506,12 @@ internal static partial class UnitChecks
             Layout2D.Arrange(tabsTree.Root,new(320,200));
             Check(changes.SequenceEqual(new[]{1L})&&tabs.GetTabTitle(1)=="Settings"&&second.Visible&&!first.Visible&&
                 second.Position.Y>0&&second.Size.X==180,"programmatic selection and page geometry");
+            tabs.AddThemeStyleboxOverride("tab_selected",new StyleBoxFlat{BgColor=Colors.Green});
+            tabs.Draw+=()=>tabs.DrawRect(new(0,0,180,30),Colors.Red);
+            var tabsPaint=tabs.DrawList().ToArray();
+            int script=Array.FindIndex(tabsPaint,draw=>draw.Color==Colors.Red);
+            int selectedTab=Array.FindIndex(tabsPaint,draw=>draw.Color==Colors.Green);
+            Check(script>=0&&selectedTab>script,"TabBar chrome layers above TabContainer script drawing");
             tabs.TabsVisible=false;Layout2D.Arrange(tabsTree.Root,new(320,200));
             Check(second.Position.Y==0&&second.Size.Y==120,"hiding headers reclaims body space");
             tabs.RemoveChild(first);
@@ -726,7 +732,15 @@ internal static partial class UnitChecks
                 "tree hit test honors variable row boundaries");
             int clicks=0,draws=0;
             tree.ColumnTitleClicked+=(column,button)=>{if(column==1&&button==(long)MouseButton.Left)clicks++;};
-            tree._GuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=new(tree.GetColumnWidth(0)+3,3)});
+            var headerPoint=new Vector2(tree.GetColumnWidth(0)+3,3);
+            tree.AddThemeStyleboxOverride("title_button_hover",new StyleBoxFlat{BgColor=Colors.Blue});
+            tree.AddThemeStyleboxOverride("title_button_pressed",new StyleBoxFlat{BgColor=Colors.Green});
+            tree._GuiInput(new InputEventMouseMotion{Position=headerPoint});
+            Check(tree.DrawList().Any(draw=>draw.Color==Colors.Blue),"Tree header applies hover style");
+            tree._GuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=headerPoint});
+            Check(clicks==0&&tree.DrawList().Any(draw=>draw.Color==Colors.Green),"Tree header shows pressed style before release");
+            tree._GuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=headerPoint});
+            Check(clicks==1&&tree.DrawList().Any(draw=>draw.Color==Colors.Blue),"Tree title signal and released style");
             tree._GuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=new(3,next.Position.Y+1)});
             tall.SetCustomBgColor(0,Colors.White);
             tall.SetCellMode(0,TreeItem.TreeCellMode.Custom);
@@ -765,7 +779,7 @@ internal static partial class UnitChecks
     {
         using var scene=new SceneTree(_=>null);
         var font=new FontFile("tree metrics",s=>(s*.75f,s*.25f),(text,s,_)=>text.Length*s*.4f);
-        var header=new StyleBoxFlat{BgColor=new(1,1,1,.18f)};
+        var header=new StyleBoxFlat{BgColor=new(1,1,1,.18f),ContentMarginLeft=2,ContentMarginRight=6};
         var tree=new Tree{Columns=3,HideRoot=true,ColumnTitlesVisible=true,Size=new(135,135),
             Theme=new Theme{DefaultFont=font,DefaultFontSize=18}};
         tree.AddThemeStyleboxOverride("panel",new StyleBoxEmpty());
@@ -774,6 +788,7 @@ internal static partial class UnitChecks
         tree.AddThemeConstantOverride("item_margin",3);
         for(int i=0;i<tree.Columns;i++)tree.SetColumnCustomMinimumWidth(i,45);
         tree.SetColumnTitle(0,"Slot");
+        tree.SetColumnTitle(1,"I");
         scene.Start(tree);
         var root=tree.CreateItem();
         var section=root.CreateChild();
@@ -788,13 +803,26 @@ internal static partial class UnitChecks
         var tall=root.CreateChild();tall.CustomMinimumHeight=48;
         Check(tree.GetItemAreaRect(slot).Size.Y==20&&tree.GetItemAreaRect(tall).Size.Y==50,
             "Tree row spacing applies to normal and custom minima");
-        var paint=tree.DrawList();
+        var marker=new Color(.1f,.2f,.3f);
+        tree.Draw+=()=>
+        {
+            tree.DrawSetTransform(new(2,3));
+            tree.DrawRect(new(0,0,1,18),marker);
+        };
+        var paint=tree.DrawList().ToArray();
         var heading=paint.Single(d=>d.Text?.Line=="Slot").Text!;
+        var fractionalHeading=paint.Single(d=>d.Text?.Line=="I").Text!;
         var caption=paint.Single(d=>d.Text?.Line=="Auto saves").Text!;
         var number=paint.Single(d=>d.Text?.Line=="No. 0").Text!;
-        Check(heading.Alignment==HorizontalAlignment.Center&&
-            !paint.Any(d=>d.Color==new Color(.17f,.20f,.24f)),
+        Check(heading.Baseline.X==8&&heading.Width==37&&heading.PreserveSubpixelX&&fractionalHeading.Baseline.X==63.5f&&
+            !caption.PreserveSubpixelX&&!paint.Any(d=>d.Color==new Color(.17f,.20f,.24f)),
             "themed Tree header does not fill with default dark background");
+        int foreground=Array.FindIndex(paint,d=>d.Text==heading);
+        int ownDraw=Array.FindIndex(paint,d=>d.Color==marker);
+        int rowDraw=Array.FindIndex(paint,d=>d.Text==caption);
+        Check(rowDraw>=0&&rowDraw<ownDraw&&ownDraw<foreground&&paint[foreground].LocalTransform is null&&
+            tree.DrawClips!.Last().Start>ownDraw,
+            "Tree header is a clean, clipped overlay above script drawing");
         Check(caption.Width==87&&drawn==1&&
             paint.Any(d=>d.Text is null&&d.Color==Colors.White&&d.Rect==new Rect2(0,18,90,20))&&
             !paint.Any(d=>d.Color==Colors.Red),

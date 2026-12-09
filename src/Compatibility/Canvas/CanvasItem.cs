@@ -38,7 +38,10 @@ public record struct Rect2(Vector2 Position,Vector2 Size)
 
 public partial class CanvasItem:Node
 {
-    public sealed record CanvasText(Font Font,Vector2 Baseline,string Line,HorizontalAlignment Alignment,float Width,int Size,int Outline);
+    public sealed record CanvasText(Font Font,Vector2 Baseline,string Line,HorizontalAlignment Alignment,float Width,int Size,int Outline)
+    {
+        internal bool PreserveSubpixelX {get;init;}
+    }
     public readonly record struct Rectangle(Rect2 Rect,Color Color,bool Filled,float Width,Texture2D? Texture=null,Rect2? Source=null,
         bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null,bool Tile=false,StyleBoxTexture.NinePatch? Patch=null,Lazy<IReadOnlyList<StyleBoxTexture.Slice>>? PatchSlices=null,bool ThinStroke=false,StyleBoxFlat? RoundedStyle=null);
     private Transform2D? _drawTransform;
@@ -229,6 +232,8 @@ public partial class CanvasItem:Node
     public event Action? Draw;
     public virtual void _Draw(){}
     internal virtual void DrawBuiltIn(){}
+    // Some Godot controls draw foreground chrome on an internal child canvas item.
+    internal virtual void DrawBuiltInOverlay(){}
     public void QueueRedraw()=>_dirty=true;
     public void DrawSetTransform(Vector2 position,float rotation=0,Vector2? scale=null)=>
         DrawSetTransformMatrix(new(rotation,scale??Vector2.One,0,position));
@@ -257,13 +262,16 @@ public partial class CanvasItem:Node
         if(size is <1 or >32)throw new ArgumentOutOfRangeException(nameof(size));
         RecordText(font,pos,text,alignment,width,fontSize,size,modulate);
     }
-    private void RecordText(Font font,Vector2 pos,string text,HorizontalAlignment alignment,float maxWidth,int size,int outline,Color? modulate)
+    internal void DrawSubpixelString(Font font,Vector2 pos,string text,float width,int size,Color modulate)=>
+        RecordText(font,pos,text,HorizontalAlignment.Left,width,size,0,modulate,preserveSubpixelX:true);
+    private void RecordText(Font font,Vector2 pos,string text,HorizontalAlignment alignment,float maxWidth,int size,int outline,Color? modulate,
+        bool preserveSubpixelX=false)
     {
         if(!_drawing)throw new InvalidOperationException("DrawString is only available during the canvas draw callbacks");
         ArgumentNullException.ThrowIfNull(font);
         Font.ValidateLine(text,alignment,maxWidth,size);
         if(text.Length>0&&maxWidth!=0)
-            (_rectangles??=[]).Add(new(default,modulate??Colors.White,true,0,Text:new(font,pos,text,alignment,maxWidth,size,outline),
+            (_rectangles??=[]).Add(new(default,modulate??Colors.White,true,0,Text:new(font,pos,text,alignment,maxWidth,size,outline){PreserveSubpixelX=preserveSubpixelX},
                 LocalTransform:_drawTransform));
     }
     public void DrawStyleBox(StyleBox styleBox,Rect2 rect)
@@ -364,7 +372,12 @@ public partial class CanvasItem:Node
         if(!_dirty&&_themeStamp==Theme.VisualRevision)return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
         _themeStamp=Theme.VisualRevision;DrawRevision++;
         _dirty=false;_rectangles?.Clear();_drawClips?.Clear();_drawTransform=null;_drawing=true;
-        try{DrawBuiltIn();_Notification(NotificationDraw);Draw?.Invoke();_Draw();}finally{_drawing=false;}
+        try
+        {
+            DrawBuiltIn();_Notification(NotificationDraw);Draw?.Invoke();_Draw();
+            _drawTransform=null;DrawBuiltInOverlay();
+        }
+        finally{_drawing=false;}
         return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
     }
 }
