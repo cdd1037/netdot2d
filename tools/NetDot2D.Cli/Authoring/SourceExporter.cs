@@ -57,7 +57,7 @@ internal sealed partial class SourceExporter(string project, string output)
                 if (arg == "--shader") Shader(path);
                 else
                 {
-                    if (!PackResourcePath.IsTexture(path)) throw new InvalidDataException($"--texture: expected a PNG or SVG: {path}");
+                    if (!PackResourcePath.IsTexture(path)) throw new InvalidDataException($"--texture: expected a res:// PNG, SVG, JPEG or WebP path: {path}");
                     if (!_textures.TryAdd(path, Texture(path))) throw new InvalidDataException($"duplicate texture {path}");
                 }
             }

@@ -33,6 +33,7 @@ internal static partial class UnitChecks
         RoundedStyleMeshes();
         ScriptGeometry();
         AtlasRegions();
+        AtlasImageReadback();
         WindowNotifications();
         NativeChildCanvasLayout();
         WidgetsAndLayout();

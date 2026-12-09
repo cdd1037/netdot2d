@@ -24,7 +24,7 @@ internal sealed partial class SourceExporter
         if (_imageAssets.TryGetValue(path, out var existing)) return existing;
         var file = FilePath(path);
         var ext = Path.GetExtension(path).ToLowerInvariant();
-        if (ext is not (".png" or ".svg" or ".jpg" or ".jpeg" or ".webp"))
+        if (!PackResourcePath.IsTextureExtension(ext))
             throw new InvalidDataException($"{path}: unsupported source image");
         float scale = 1;
         bool fixAlpha = true;

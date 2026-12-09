@@ -22,6 +22,16 @@ public sealed class AtlasTexture:Texture2D
     public override int GetWidth()=>RegionWidth==0?Atlas?.GetWidth()??1:(int)(RegionWidth+Margin.Size.X);
     public override int GetHeight()=>RegionHeight==0?Atlas?.GetHeight()??1:(int)(RegionHeight+Margin.Size.Y);
     public override Image.Format GetFormat()=>Atlas?.GetFormat()??Image.Format.Rgba8;
+    public override Image? GetImage()
+    {
+        if(Disposed||Atlas is not {} atlas)return null;
+        using var image=atlas.GetImage();
+        if(image is null)return null;
+        // Readback crops atlas pixels; the margin only affects drawing and logical size.
+        var region=PixelRegion(atlas);
+        return image.GetRegion(new((int)region.Position.X,(int)region.Position.Y,
+            (int)region.Size.X,(int)region.Size.Y));
+    }
     public override void Dispose(){base.Dispose();Atlas=null;}
     internal Rect2 PixelRegion(Texture2D atlas)=>new(Region.Position,new(RegionWidth==0?atlas.GetWidth():RegionWidth,
         RegionHeight==0?atlas.GetHeight():RegionHeight));

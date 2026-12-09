@@ -47,7 +47,7 @@ NetDot2D 分别登记普通更新与固定步更新。节点进出树、回调�
 
 `ConfigFile` 读写 Godot 文本配置，包括字符串、布尔、整数、浮点数、Vector2 和 Vector2I。支持本地路径与 `user://`，`res://` 只读。出错不会半写文件或部分更新当前配置；暂不支持加密或复杂 Variant 值。
 
-`Image` 可读写单像素、复制和垂直翻转。`GetImage()` 返回独立 CPU 副本。基础包贴图按需从不可变的包文件读取；已加载的 MOD 贴图和基于它的光标按需从 GPU 回读，不常驻 CPU 副本，也不会因为原地覆盖源文件而改变。回读会等待复制完成，不宜在每帧调用。TextureRect 支持按原像素平铺并裁切末尾。
+`Image` 可读写单像素、复制、裁剪和垂直翻转。`GetImage()` 返回独立 CPU 副本；`AtlasTexture.GetImage()` 只裁取图集区域，不把绘制边距算入图片。基础包贴图按需从不可变的包文件读取；已加载的 MOD 贴图和基于它的光标按需从 GPU 回读，不常驻 CPU 副本，也不会因为原地覆盖源文件而改变。回读会等待复制完成，不宜在每帧调用。TextureRect 支持按原像素平铺并裁切末尾。
 
 ### 窗口
 
@@ -117,7 +117,7 @@ Camera2D 的位置平滑只在选定的回调中推进一次，查询画布坐�
 
 暂不支持运行时从源码编译着色器，包括动态加载原始 `.gdshader` 或在 C# 中设置内联 `Shader.Code`。如果后续需要，可评估随可选组件分发精简版 glslang 做 GLSL → SPIR-V；`.gdshader` 仍需先由 NetDot2D 转成 GLSL。Metal／D3D12 若纳入支持，再按目标后端选择转换工具。
 
-导出时在 `--` 后加入 `--texture res://assets/icon.svg`、`--shader res://shaders/effect.gdshader` 或 `--animation-library res://assets/animations.tres`，即可在运行时用 `GD.Load<T>()` 按原路径读取。SVG 按官方导入结果保存基础层 RGBA，不分发源 SVG 或 mipmap。资源清单与运行时代码配套发布，不把 Godot 的编辑器导入缓存当作运行时资源。
+导出时在 `--` 后加入 `--texture res://assets/icon.svg`、`--shader res://shaders/effect.gdshader` 或 `--animation-library res://assets/animations.tres`，即可在运行时用 `GD.Load<T>()` 按原路径读取。`--texture` 支持 PNG、SVG、JPEG 和静态 WebP；导出时按需开启解码模块，运行时读取的是打包后的像素。SVG 按导入配置栅格化，只保存基础层 RGBA，不分发源 SVG 或 mipmap。资源清单与运行时代码配套发布，不把 Godot 的编辑器导入缓存当作运行时资源。
 
 NetDot2D 将场景记录写入 `scene.ndb`，将着色器的绑定和参数描述写入 `programs/*.ndb`；GPU 程序本身仍是独立的 SPIR-V。运行器直接读取带版本的二进制字段，资源包加载不再走 JSON。它不是 Godot 的 PCK/.scn 格式。已有旧包需要重新导出；排查时可用 开发 CLI 的 `dev pack inspect INPUT OUTPUT` 将元数据读成 JSON。
 

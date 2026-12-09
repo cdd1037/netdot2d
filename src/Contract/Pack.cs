@@ -5,8 +5,8 @@ public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nod
 }
 public static class PackResourcePath
 {
-    public static bool IsTexture(string path)=>Canonical(path)&&
-        (path.EndsWith(".svg",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".png",StringComparison.OrdinalIgnoreCase));
+    public static bool IsTexture(string path)=>Canonical(path)&&IsTextureExtension(Path.GetExtension(path));
+    public static bool IsTextureExtension(string extension)=>extension.ToLowerInvariant() is ".png" or ".svg" or ".jpg" or ".jpeg" or ".webp";
     public static bool IsAnimationLibrary(string path)=>Canonical(path)&&!path.Contains("::",StringComparison.Ordinal)&&
         (path.EndsWith(".tres",StringComparison.Ordinal)||path.EndsWith(".res",StringComparison.Ordinal));
     public static bool IsShader(string path)=>Canonical(path)&&path.EndsWith(".gdshader",StringComparison.Ordinal);

@@ -2,6 +2,33 @@ using Godot;
 
 internal static partial class UnitChecks
 {
+    private static void AtlasImageReadback()
+    {
+        using var source=Image.CreateFromData(3,2,false,Image.Format.La8,[1,11,2,12,3,13,4,14,5,15,6,16]);
+        using var texture=ImageTexture.CreateFromImage(source);
+        using var empty=new AtlasTexture();
+        Check(empty.GetImage() is null,"missing atlas has no image");
+
+        using var atlas=new AtlasTexture{Atlas=texture,Region=new(-1,0,3.8f,2),Margin=new(1,1,2,2)};
+        using var crop=atlas.GetImage();
+        Check(crop is not null,"atlas image readback returns an image");
+        Check(crop!.GetWidth()==3&&crop.GetHeight()==2&&crop.GetFormat()==Image.Format.La8&&
+            crop.GetData().AsSpan().SequenceEqual(new byte[]{0,0,1,11,2,12,0,0,4,14,5,15}),
+            "atlas image uses floored region size, zero fill outside bounds, and no draw margin");
+
+        using var nested=new AtlasTexture{Atlas=atlas,Region=new(1,1,0,1)};
+        using var row=nested.GetImage();
+        Check(row is not null&&row.GetData().AsSpan().SequenceEqual(new byte[]{4,14,5,15,0,0,0,0,0,0}),
+            "nested atlas crops the parent image; zero width uses the parent atlas logical width");
+        using var outside=new AtlasTexture{Atlas=texture,Region=new(10,10,1,1)};
+        using var zero=outside.GetImage();
+        Check(zero is not null&&zero.GetData().AsSpan().SequenceEqual(new byte[]{0,0}),"disjoint atlas region produces a zero-filled image");
+        crop.SetPixel(1,0,Colors.White);
+        using var fresh=atlas.GetImage();
+        Check(fresh!.GetData()[2]==1,"atlas readback is an independent snapshot");
+        Console.WriteLine("PASS atlas image readback, margins, and nested cropping");
+    }
+
     private static void ConfigurationAndPixels()
     {
         Check(Colors.Gray==Color.Color8(190,190,190)&&Colors.WebGray==Color.Color8(128,128,128),

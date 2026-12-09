@@ -32,6 +32,10 @@ internal static partial class UnitChecks
         Check(PackTexture.IsKey(new string('a',64)+PackTexture.Suffix)&&
             !PackTexture.IsKey(new string('A',64)+PackTexture.Suffix)&&
             !PackTexture.IsKey("../"+new string('a',61)+PackTexture.Suffix),"packed texture keys");
+        foreach(var name in new[]{"tile.png","icon.SVG","photo.jpg","photo.JPEG","poster.WeBp"})
+            Check(PackResourcePath.IsTexture("res://images/"+name),"named texture allows "+name);
+        foreach(var path in new[]{"res://../tile.jpg","res://images//icon.svg","res://images/tile.webp.import","res://icon.gif","user://tile.png"})
+            Check(!PackResourcePath.IsTexture(path),"reject unsupported named texture path "+path);
         Console.WriteLine("PASS packed RGBA format, dimensions and malformed payloads");
     }
 }

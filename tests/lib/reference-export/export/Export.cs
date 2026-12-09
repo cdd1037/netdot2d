@@ -32,7 +32,7 @@ public partial class Export : Node
                 string path=args[i];
                 if(path=="--texture")
                 {
-                    if(++i==args.Length)throw new InvalidDataException("--texture requires a res:// SVG or PNG path");
+                    if(++i==args.Length)throw new InvalidDataException("--texture requires a res:// PNG, SVG, JPEG or WebP path");
                     path=args[i];
                     if(textures.ContainsKey(path))throw new InvalidDataException($"duplicate texture path {path}");
                     textures.Add(path,ExportNamedTexture(path));

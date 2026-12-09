@@ -28,12 +28,10 @@ public partial class Export
     private string ExportNamedTexture(string path)
     {
         if(!PackResourcePath.IsTexture(path))
-            throw new InvalidDataException($"--texture: expected a canonical res:// PNG or SVG path: {path}");
+            throw new InvalidDataException($"--texture: expected a canonical res:// PNG, SVG, JPEG or WebP path: {path}");
         using var texture=ResourceLoader.Load<Texture2D>(path)
             ??throw new InvalidDataException($"--texture: texture must be imported by Godot: {path}");
-        if(path.EndsWith(".png",StringComparison.OrdinalIgnoreCase))
-            return Asset(texture,path)!;
-        return RasterSvg(texture,path);
+        return Asset(texture,path)!;
     }
     private string RasterSvg(Texture2D texture,string path)
     {

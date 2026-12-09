@@ -30,6 +30,22 @@ public sealed partial class Image
     }
     public void SetPixelv(Vector2I point,Color color)=>SetPixel(point.X,point.Y,color);
     public Image Duplicate(bool subresources=false)=>IsEmpty()?new():new(_width,_height,GetFormat(),_data,false);
+    public Image GetRegion(Rect2I region)
+    {
+        if(!region.HasArea()||IsEmpty())return new();
+        var result=CreateEmpty(region.Size.X,region.Size.Y,false,GetFormat());
+        int x=region.Position.X,y=region.Position.Y;
+        int left=Math.Max(0,x),top=Math.Max(0,y);
+        long right=Math.Min(_width,(long)x+region.Size.X),bottom=Math.Min(_height,(long)y+region.Size.Y);
+        if(right<=left||bottom<=top)return result;
+        int srcStride=_width*_channels,dstStride=result._width*_channels;
+        int bytes=((int)right-left)*_channels;
+        int srcOffset=top*srcStride+left*_channels;
+        int dstOffset=(top-y)*dstStride+(left-x)*_channels;
+        for(int row=top;row<bottom;row++,srcOffset+=srcStride,dstOffset+=dstStride)
+            _data.AsSpan(srcOffset,bytes).CopyTo(result._data.AsSpan(dstOffset,bytes));
+        return result;
+    }
     public void FlipY()
     {
         if(IsEmpty()||_height<2)return;
