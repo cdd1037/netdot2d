@@ -45,7 +45,8 @@ internal sealed unsafe partial class PlayerHost
             var probe=_nodes[0].GetNode<Demo.UiProbe>("Hud/Panel");
             probe.Report("small");Resize(448,264);probe.Report("large");
             probe.BeginFocus();
-            Key(5);Key(5);Key(7);Key(8);Key(6);Key(7);Key(8);
+            MoveGuiFocus();MoveGuiFocus();PressFocusedButton();ReleaseFocusedButton();
+            MoveGuiFocus(reverse:true);PressFocusedButton();ReleaseFocusedButton();
 #else
             throw new InvalidDataException("UI check requires a sample build");
 #endif

@@ -8,6 +8,7 @@ internal static partial class UnitChecks
     {
         CleanupCheck.Run();
         PackBinaryCodec();
+        PackTextureCodec();
         var state=new ActionState([new("go",.2f,[new(1,68),new(0,4194321)]),new("fire",.2f,[new(2,1)])]);
         WindowCoordinates();
         EmbeddedWindowFocusSignals();
@@ -34,6 +35,8 @@ internal static partial class UnitChecks
         WidgetsAndLayout();
         ShaderParameters();
         RichTextAndAdvancedWidgets(state);
+        TextEditingBoundaries();
+        LineEditDeleteSignals();
         FrameWaiters();
         DialogModality();
         LocalAndNativeDialogPaths();

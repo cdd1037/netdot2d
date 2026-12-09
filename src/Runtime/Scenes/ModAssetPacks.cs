@@ -34,12 +34,13 @@ internal sealed unsafe partial class Assets
             var files=new Dictionary<string,string>(StringComparer.Ordinal);
             void CheckTexture(string key)
             {
-                if(!IsTextureKey(key))throw new InvalidDataException("invalid overlay texture key");
+                if(!PackTexture.IsKey(key))throw new InvalidDataException("invalid overlay texture key");
                 if(files.ContainsKey(key))return;
                 var source=Path.Combine(root,"textures",key);
                 using var stream=File.OpenRead(source);
-                if(stream.Length is <8 or >67108872||
-                    !Convert.ToHexString(SHA256.HashData(stream)).Equals(key[..64],StringComparison.OrdinalIgnoreCase))
+                PackTexture.ReadHeader(stream,out _,out _);
+                stream.Position=0;
+                if(!Convert.ToHexString(SHA256.HashData(stream)).Equals(key[..64],StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("overlay texture does not match its content hash");
                 files.Add(key,source);
             }

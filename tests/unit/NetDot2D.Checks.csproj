@@ -7,9 +7,9 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="*.cs"/>
-    <Compile Include="../../src/Runtime/ResourceCleanup.cs" Link="ResourceCleanup.cs"/>
-    <Compile Include="../../src/Runtime/Rendering/CanvasSurface.cs" Link="CanvasSurface.cs"/>
+    <Compile Include="*.cs;scene/*.cs;ui/*.cs;platform/*.cs;rendering/*.cs;resources/*.cs;host/*.cs"/>
+    <Compile Include="../../src/Runtime/Diagnostics/ResourceCleanup.cs" Link="ResourceCleanup.cs"/>
+    <Compile Include="../../src/Runtime/Rendering/Surfaces/CanvasSurface.cs" Link="CanvasSurface.cs"/>
     <Compile Include="../../src/Contract/*.cs" Link="%(Filename)%(Extension)"/>
     <ProjectReference Include="../../src/Compatibility/NetDot2D.Compatibility.csproj"/>
   </ItemGroup>

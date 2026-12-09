@@ -4,6 +4,15 @@ public partial class SourceEntryProbe : Control
 {
     public override void _Ready()
     {
+        if(!ResourceLoader.Exists("res://Entry.tscn")||!ResourceLoader.Exists("res://Extra.tscn")||
+            !ResourceLoader.Exists("res://tile.png")||ResourceLoader.Exists("res://missing.tscn")||
+            GD.Load<PackedScene>("res://missing.tscn") is not null)
+            throw new System.InvalidOperationException("incorrect scene or resource index");
+        var extra=GD.Load<PackedScene>("res://Extra.tscn")!.Instantiate<Godot.Timer>();
+        if(extra.Name!="Extra"||extra.WaitTime!=2.5||!extra.OneShot||extra.IsInsideTree())
+            throw new System.InvalidOperationException("additional packed scene was not configured before entering the tree");
+        extra.Free();
+        GD.Print("ENTRY named scene and resource index");
         var scroll=GetNode<ScrollContainer>("Scroll");
         var dialog=GetNode<FileDialog>("Folder");
         var tile=GetNode<TextureRect>("Tile");
@@ -12,6 +21,14 @@ public partial class SourceEntryProbe : Control
         if(packed is null||named is null||packed.GetPixel(0,0)!=Colors.Red||named.GetPixel(1,1)!=Colors.White)
             throw new System.InvalidOperationException("missing CPU pixels for imported or named texture");
         GD.Print($"ENTRY {scroll.FollowFocus}/{scroll.GetHScrollBar().CustomStep}/{scroll.GetVScrollBar().CustomStep} {dialog.Title}/{dialog.FileMode}/{dialog.Access}/{dialog.UseNativeDialog}/{dialog.Filters[0]}");
+        using(var assets=new NetDot2D.Runtime.Assets(0,OS.GetCmdlineUserArgs()[0]))
+        {
+            using var atlas=new AtlasTexture{Atlas=tile.Texture,Region=new Rect2(1,0,1,1),Margin=new Rect2(1,0,1,0)};
+            var pixels=assets.CursorPixels(atlas);
+            if(!System.MemoryExtensions.SequenceEqual<byte>(pixels,new byte[]{0,0,0,0,0,255,0,255}))
+                throw new System.InvalidOperationException("packed atlas cursor did not retain crop and transparent margin");
+        }
+        GD.Print("ENTRY packed atlas cursor pixels");
         var dynamicLabel=GetNode<Label>("Dynamic");
         if(dynamicLabel.Text!=""||dynamicLabel.HorizontalAlignment!=HorizontalAlignment.Center||
             dynamicLabel.VerticalAlignment!=VerticalAlignment.Bottom||dynamicLabel.AutowrapMode!=TextServer.AutowrapMode.WordSmart)

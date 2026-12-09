@@ -15,13 +15,20 @@ public partial class OverlayProbe : Node
         if(!ProjectSettings.LoadResourcePack(Path.Combine(dir,"first.pck"))||
             GD.Load<Texture2D>(path)?.GetWidth()!=1||Length()!=.5)
             throw new InvalidOperationException("first pack did not register its asset");
+        var first=GD.Load<Texture2D>(path)!;
         if(!ProjectSettings.LoadResourcePack(Path.Combine(dir,"second.pck"),false)||
             GD.Load<Texture2D>(path)?.GetWidth()!=1||Length()!=.5)
             throw new InvalidOperationException("non-replacing mount changed existing resource");
         if(!ProjectSettings.LoadResourcePack(Path.Combine(dir,"second.pck"),true)||
             GD.Load<Texture2D>(path)?.GetWidth()!=2||Length()!=1)
             throw new InvalidOperationException("replacing mount returned the old texture");
+        using var oldPixels=first.GetImage();
+        using var newPixels=GD.Load<Texture2D>(path)!.GetImage();
+        if(oldPixels?.GetWidth()!=1||newPixels?.GetWidth()!=2||
+            oldPixels.GetPixel(0,0)!=newPixels.GetPixel(1,0))
+            throw new InvalidOperationException("replacing mount changed already loaded texture pixels");
         if(ProjectSettings.LoadResourcePack(Path.Combine(dir,"bad.pck"))||
+            ProjectSettings.LoadResourcePack(Path.Combine(dir,"bad-shape.pck"))||
             GD.Load<Texture2D>(path)?.GetWidth()!=2||Length()!=1)
             throw new InvalidOperationException("bad overlay altered the good index");
         GD.Print("PASS converted MOD lookup, non-replacing and replacing order, corrupted blob rejection");

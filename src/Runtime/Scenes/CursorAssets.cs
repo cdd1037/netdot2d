@@ -1,4 +1,5 @@
 using Godot;
+using NetDot2D.Pack;
 
 namespace NetDot2D.Runtime;
 internal sealed unsafe partial class Assets
@@ -13,20 +14,14 @@ internal sealed unsafe partial class Assets
         if(!Integral(region)||!Integral(dest)||region.Size!=dest.Size||
             !region.HasArea()||!dest.HasArea()||!new Rect2(0,0,width,height).Encloses(region)||!extent.Encloses(dest))
             throw new InvalidDataException("native cursor requires integer atlas bounds");
-        ReadOnlySpan<byte> packed;
-        if(image is ImageTexture generated)
+        ObjectDisposedException.ThrowIf(image.Disposed,image);
+        ReadOnlySpan<byte> packed=image switch
         {
-            ObjectDisposedException.ThrowIf(generated.Disposed,generated);
-            packed=generated.Pixels;
-        }
-        else
-        {
-            if(!IsTextureKey(image.Asset))
-                throw new InvalidDataException("invalid cursor asset key");
-            byte[] stored=File.ReadAllBytes(Path.Combine(directory,"textures",image.Asset));
-            if(stored.Length<8)throw new InvalidDataException("invalid cursor asset");
-            packed=stored.AsSpan(8);
-        }
+            ImageTexture generated=>generated.Pixels,
+            PackedTexture asset=>asset.ReadPixels(),
+            _ when PackTexture.IsKey(image.Asset)=>ReadTextureSnapshot(image,TexturePath(image.Asset)),
+            _=>throw new InvalidDataException("invalid cursor asset key"),
+        };
         if(packed.Length!=checked(4*width*height))throw new InvalidDataException("invalid cursor pixel buffer");
         int stride=(int)extent.Size.X*4;
         byte[] rgba=new byte[(int)extent.Size.Y*stride];

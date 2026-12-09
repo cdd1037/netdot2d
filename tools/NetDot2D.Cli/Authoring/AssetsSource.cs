@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Godot;
@@ -69,12 +68,8 @@ internal sealed partial class SourceExporter
         if (status != Error.Ok) throw new InvalidDataException($"{path}: source image decode failed ({status})");
         image.Convert(Image.Format.Rgba8);
         if (fixAlpha) image.FixAlphaEdges();
-        var pixels = image.GetData();
-        byte[] rgba = new byte[8 + pixels.Length];
-        BinaryPrimitives.WriteInt32LittleEndian(rgba, image.GetWidth());
-        BinaryPrimitives.WriteInt32LittleEndian(rgba.AsSpan(4), image.GetHeight());
-        pixels.CopyTo(rgba, 8);
-        return _imageAssets[path] = Store("textures", ".rgba", rgba);
+        var rgba = PackTexture.Encode(image.GetWidth(), image.GetHeight(), image.GetData());
+        return _imageAssets[path] = Store("textures", PackTexture.Suffix, rgba);
     }
 
     private string StoreFont(string path)

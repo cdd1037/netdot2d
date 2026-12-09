@@ -28,41 +28,43 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
     public Texture2D? Load(string? key)
     {
         if(key is null)return null;
-        if(!IsTextureKey(key))throw new InvalidDataException("invalid texture key");
+        if(!PackTexture.IsKey(key))throw new InvalidDataException("invalid texture key");
         if(!_textures.TryGetValue(key,out var t))
         {
-            var file=_overlayTextureFiles.GetValueOrDefault(key)??Path.Combine(directory,"textures",key);
+            var file=TexturePath(key);
             var data=ReadTextureData(file,out int w,out int h);
             t=(CreateTexture(w,h,data),new(key,w,h,file));
             _textures.Add(key,t);
         }
         return t.Texture;
     }
+    private string TexturePath(string key)=>_overlayTextureFiles.GetValueOrDefault(key)??Path.Combine(directory,"textures",key);
+
     private static byte[] ReadTextureData(string path,out int width,out int height)
     {
         using var file=File.OpenRead(path);
-        if(file.Length is <8 or >8+4L*4096*4096)throw new InvalidDataException("bad RGBA length");
-        Span<byte> header=stackalloc byte[8];
-        file.ReadExactly(header);
-        width=BinaryPrimitives.ReadInt32LittleEndian(header);height=BinaryPrimitives.ReadInt32LittleEndian(header[4..]);
-        if(width is <1 or >4096 || height is <1 or >4096 || file.Length!=8+4L*width*height)
-            throw new InvalidDataException("invalid RGBA dimensions");
-        byte[] data=new byte[file.Length-8];
+        byte[] data=new byte[PackTexture.ReadHeader(file,out width,out height)];
         file.ReadExactly(data);
         return data;
     }
+    private static byte[] ReadTextureSnapshot(Texture2D texture,string path)
+    {
+        var rgba=ReadTextureData(path,out int width,out int height);
+        if(width!=texture.GetWidth()||height!=texture.GetHeight())
+            throw new InvalidDataException("packed texture changed dimensions");
+        return rgba;
+    }
 
-    // Read the original packed pixels only on explicit GetImage; no permanent CPU copy or GPU readback.
+    // On-demand CPU reads use the original packed file, without retaining pixels or reading back the GPU.
     private sealed class PackedTexture(string key,int width,int height,string path,string resourcePath=""):
         Texture2D(key,width,height,resourcePath)
     {
+        public byte[] ReadPixels()=>ReadTextureSnapshot(this,path);
         public PackedTexture Named(string name)=>new(Asset,GetWidth(),GetHeight(),path,name);
         public override Image? GetImage()
         {
             if(Disposed)return null;
-            var rgba=ReadTextureData(path,out int w,out int h);
-            if(w!=GetWidth()||h!=GetHeight())throw new InvalidDataException("packed texture changed dimensions");
-            return Image.CreateFromData(w,h,false,Image.Format.Rgba8,rgba);
+            return Image.CreateFromData(GetWidth(),GetHeight(),false,Image.Format.Rgba8,ReadPixels());
         }
     }
 
@@ -152,8 +154,6 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         value=default;
         return false;
     }
-    private static bool IsTextureKey(string? key)=>
-        key is {Length:69}&&key.EndsWith(".rgba",StringComparison.Ordinal)&&IsHex(key.AsSpan(0,64));
     private static byte[] ReadSpirv(string path)
     {
         var data=File.ReadAllBytes(path);

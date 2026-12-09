@@ -6,21 +6,11 @@ internal readonly record struct TextPreedit(string Value,int Cursor,int Selectio
     public bool Active=>!string.IsNullOrEmpty(Value);
     public static TextPreedit Create(string value,int start,int length)
     {
-        value=value.Replace("\r","").Replace("\n","").Replace("\t","").Replace("\0","");
-        int count=0;
-        foreach(var rune in value.EnumerateRunes())count++;
+        value=TextElements.SingleLine(value).Replace("\0","");
+        int count=TextElements.CountScalars(value);
         int cursor=start<0?count:Math.Min(start,count);
-        return new(value,Offset(value,cursor),Offset(value,cursor+Math.Clamp(length,0,count-cursor)));
-    }
-    private static int Offset(string value,int count)
-    {
-        int at=0;
-        foreach(var rune in value.EnumerateRunes())
-        {
-            if(count--==0)break;
-            at+=rune.Utf16SequenceLength;
-        }
-        return at;
+        return new(value,TextElements.ScalarOffset(value,cursor),
+            TextElements.ScalarOffset(value,cursor+Math.Clamp(length,0,count-cursor)));
     }
     public float CursorWidth(Font font,int size)=>font.GetStringSize(Value[..Cursor],fontSize:size).X;
     public void Paint(Control control,Font font,int size,Vector2 position,float height,float maxWidth,float caretWidth=1)

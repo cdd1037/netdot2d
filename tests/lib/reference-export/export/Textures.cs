@@ -82,12 +82,8 @@ public partial class Export
     private string StoreTexture(Image image)
     {
         image.Convert(Image.Format.Rgba8);
-        byte[] pixels=image.GetData();
-        byte[] rgba=new byte[8+pixels.Length];
-        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(rgba,image.GetWidth());
-        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(rgba.AsSpan(4),image.GetHeight());
-        pixels.CopyTo(rgba,8);
-        string name=Convert.ToHexString(SHA256.HashData(rgba)).ToLowerInvariant()+".rgba";
+        byte[] rgba=PackTexture.Encode(image.GetWidth(),image.GetHeight(),image.GetData());
+        string name=Convert.ToHexString(SHA256.HashData(rgba)).ToLowerInvariant()+PackTexture.Suffix;
         string d=Path.Combine(_out,"textures"); Directory.CreateDirectory(d);
         File.WriteAllBytes(Path.Combine(d,name),rgba);
         return name;

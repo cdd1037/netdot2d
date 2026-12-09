@@ -118,19 +118,31 @@ internal sealed unsafe partial class PlayerHost
             MoveStandaloneKey(bar,key.Keycode))return true;
         if(key.Pressed&&key.Keycode==Godot.Key.Tab)
         {
-            Key(key.ShiftPressed?6:5);return _focus.Focused is not null;
+            MoveGuiFocus(key.ShiftPressed);return _focus.Focused is not null;
         }
         if(!IsUiAcceptKey(key.Keycode))return false;
         if(key.Pressed)
         {
             if(_focus.Focused is not BaseButton {Disabled:false} button||!button.IsVisibleInTree()||!button.CanProcess())return false;
-            if(!key.Echo)Key(7);
+            if(!key.Echo)PressFocusedButton();
         }
         else
         {
             if(_keyArmed is null)return false;
-            Key(8);
+            ReleaseFocusedButton();
         }
         return true;
+    }
+
+    private void MoveGuiFocus(bool reverse=false)=>_focus.Tab(reverse);
+    private void PressFocusedButton()
+    {
+        _keyArmed=_focus.Focused as BaseButton;
+        if(_keyArmed?.IsVisibleInTree()==true&&_keyArmed.CanProcess())_keyArmed.EmitDown();
+    }
+    private void ReleaseFocusedButton()
+    {
+        var button=_keyArmed;_keyArmed=null;
+        if(button is not null)button.EmitUp(button==_focus.Focused&&button.IsVisibleInTree()&&button.CanProcess());
     }
 }

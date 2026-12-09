@@ -1,6 +1,12 @@
 # 构建与测试
 
-[快速开始](../README.md)列出 Linux 构建依赖，[运行时契约](runtime.md)列出可用功能和边界。下面命令从 NetDot2D 仓库根目录执行。
+下面命令从 NetDot2D 仓库根目录执行。[快速开始](../README.md)提供首个可运行例子；[运行时契约](runtime.md)列出当前功能和边界。
+
+## 构建环境
+
+- 托管构建、测试列表和单测只用 .NET SDK 10。正常构建和独立导出不启动 Godot，也不依赖 Python。
+- Linux 原生构建使用 CMake、C/C++ 编译器、pkg-config 和 SDL 所需的 X11 开发库；音频版 SDL 还需 ALSA 开发库。运行需 Vulkan 驱动。
+- SDL 使用 `release-3.4.16`（源码包 SHA-256：`7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68`）。官方 Godot .NET 只用于编辑、预览和对照测试。
 
 ## 独立文本导出
 
@@ -44,11 +50,19 @@ dotnet run --project tools/NetDot2D.Cli -- build full ./dist/game jit --project 
 | 完整样例 | `check probe expedition`，在官方 Godot 与 Linux JIT 对照探索、暂停、设置及跨进程读档。 |
 | 发布复核 | `check release`，比较官方 Godot 与发布配置的文字和 PCM，并对照 JIT／AOT 帧。只在准备发布或相关模块变更时运行。 |
 
-测试按 `scene`、`rendering`、`ui`（控件、输入和文字）、`platform`、`audio`、`resources` 和 `workflow` 分类。例如 `check list ui/input` 或 `check probe ScreenEffects`。
+测试按 `scene`、`rendering`、`ui`（控件、输入和文字）、`platform`、`audio`、`resources` 和 `workflow` 分类。一个定向场景一个目录，入口统一是 `check.sh`，同目录放测试夹具。例：`check list ui/input`、`check probe ScreenEffects`。托管单测在 `tests/unit/` 按模块分组；发布对照独立放在 `tests/release/`。
 
 `check unit` 和 `check list` 不需要原生桥。现有 `check probe` 用例及 `check release` 的 X11 对照在 Linux 上运行，部分用例仍使用 Bash。Windows／macOS 上运行这些命令会明确提示平台限制。修改哪一层就跑对应的定向用例；平时无需重复发布或跑全套。窗口对照需要 X11，测试通常使用独立的 `DISPLAY`、Vulkan 软件驱动和 SDL dummy 音频。样例通过不等于实体声卡、高 DPI 桌面或真实游戏资源通过。
 
-## 原生桥
+## 原生桥与构建配置
+
+| 配置 | 文字 | WAV/Ogg | SDL 构建目录 |
+| --- | --- | --- | --- |
+| `full` | 有 | 有 | `SDL_BUILD_AUDIO` |
+| `silent` | 有 | 无 | `SDL_BUILD_SILENT` |
+| `core` | 无 | 无 | `SDL_BUILD_SILENT` |
+
+三个配置使用同一套运行时代码。MP3、SVG、JPEG、静态 WebP 默认关闭，按需设 `NETDOT2D_MP3=ON`、`NETDOT2D_SVG=ON`、`NETDOT2D_JPEG=ON`、`NETDOT2D_WEBP=ON`。独立导出读取对应源图时也需开启解码器。
 
 `native sdl SDL_SOURCE BUILD_DIR [audio]` 配置和编译 SDL。Linux 上使用 `native bridge SDL_BUILD OUTPUT [audio] [text] [mp3] [jpeg] [webp] [svg]` 构建并安装桥和 SDL，使用 `tools/native/CMakePresets.json` 的 `linux-release` 配置。Windows／macOS 的原生桥适配仍未开放；CMake 不会把 Linux 的驱动、库或链接参数套到其他平台。
 

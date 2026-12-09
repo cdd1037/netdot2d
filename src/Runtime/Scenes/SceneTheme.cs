@@ -3,11 +3,11 @@ using NetDot2D.Pack;
 
 namespace NetDot2D.Runtime;
 
-internal sealed unsafe partial class PlayerHost
+internal sealed partial class SceneBinder
 {
     internal static Color SceneColor(float[] v)=>v.Length==4&&v.All(float.IsFinite)
         ?new(v[0],v[1],v[2],v[3]):throw new InvalidDataException("invalid scene color");
-    private Theme BindTheme(ThemeRecord r)
+    internal Theme BindTheme(ThemeRecord r)
     {
         var theme=new Theme {DefaultFontSize=r.DefaultSize};
 #if NETDOT2D_TEXT

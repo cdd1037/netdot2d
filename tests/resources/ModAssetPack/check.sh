@@ -20,17 +20,18 @@ python3 - "$w" <<'PY'
 from pathlib import Path
 import hashlib, json, struct, sys
 w=Path(sys.argv[1])
-for name,width in (("first",1),("second",2),("bad",3)):
+for name,width in (("first",1),("second",2),("bad",3),("bad-shape",4)):
  (w/(name+".pck")).write_bytes(b"synthetic legacy manifest path; not parsed")
  d=w/(name+".pck.netdot2d");(d/"textures").mkdir(parents=True)
  rgba=struct.pack("<II",width,1)+bytes((15,55,115,255))*width
+ if name=="bad-shape": rgba=rgba[:-4]
  key=hashlib.sha256(rgba).hexdigest()+".rgba"
- (d/"textures"/key).write_bytes(rgba if name!="bad" else b"invalid blob")
+ (d/"textures"/key).write_bytes(rgba if name!="bad" else rgba[:-1]+b"\0")
  (w/(name+"-fixture.json")).write_text(json.dumps({"Version":8,"Width":1,"Height":1,"Nodes":[],
      "Textures":{"res://mod/probe.png":key},
      "AnimationLibraries":{"res://mod/unit.tres":{"Clips":[{"Name":"idle","Length":width/2,"Loop":0,"Tracks":[]}]}}}))
 PY
-for name in first second bad; do
+for name in first second bad bad-shape; do
     check_pack_encode "$w/$name-fixture.json" "$w/$name.pck.netdot2d/scene.ndb"
 done
 check_prepare_author "$p" "$w/import.log"
