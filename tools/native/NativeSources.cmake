@@ -170,7 +170,6 @@ set(NETDOT2D_JPEG_COMMON_SOURCES
   jmemnobs.c
   jpeg_nbits.c
   transupp.c
-  turbojpeg.c
 )
 
 set(NETDOT2D_JPEG_DEPTH_SOURCES

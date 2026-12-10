@@ -70,7 +70,7 @@ function(netdot2d_setup_codecs)
 endfunction()
 
 # One target per library so normal CMake builds use compiler dependencies and
-# incrementally rebuild only what changed. All objects join the bridge's LTO link.
+# incrementally rebuild only what changed.
 function(netdot2d_vendor name directory manifest)
   set(sources "${${manifest}}")
   list(TRANSFORM sources PREPEND "${directory}/")
@@ -80,7 +80,12 @@ function(netdot2d_vendor name directory manifest)
   else()
     # Direct objects avoid relying on the ELF archive rescan feature.
     add_library(nd2_${name} OBJECT ${sources})
-    set_target_properties(nd2_${name} PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE
+    set(lto TRUE)
+    # MSVC /GL makes these two libraries' build caches disproportionately large.
+    if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND name MATCHES "^(harfbuzz|thorvg)$")
+      set(lto FALSE)
+    endif()
+    set_target_properties(nd2_${name} PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE "${lto}"
       C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
     if(MSVC)
       target_compile_options(nd2_${name} PRIVATE /UNDEBUG)
@@ -195,6 +200,11 @@ function(netdot2d_svg_library)
   netdot2d_vendor(thorvg "${tvg}" NETDOT2D_THORVG_SOURCES)
   netdot2d_notice("${tvg}/LICENSE" thorvg.txt)
   target_compile_definitions(nd2_thorvg PRIVATE TVG_STATIC)
+  if(WIN32)
+    # Keep Windows headers from defining macros that replace std::min and std::max.
+    target_compile_definitions(nd2_thorvg PRIVATE NOMINMAX)
+    target_compile_definitions(netdot2d PRIVATE NOMINMAX)
+  endif()
   target_include_directories(nd2_thorvg PRIVATE "${native}/svg" "${tvg}/inc"
     "${tvg}/src/common" "${tvg}/src/loaders/svg" "${tvg}/src/loaders/raw"
     "${tvg}/src/renderer" "${tvg}/src/renderer/cpu_engine")

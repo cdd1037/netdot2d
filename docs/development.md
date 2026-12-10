@@ -101,7 +101,7 @@ cmake --install build/embedded --config Release --prefix /path/to/output
 cmake --preset windows-msvc-release -B build/toolchain -DNETDOT2D_TOOLCHAIN_ONLY=ON
 ```
 
-Windows 使用 Visual Studio 和 Windows SDK，Release 用 `/GL` 和 `/LTCG`；macOS 使用 AppleClang，Release 由 CMake 启用 IPO。
+Windows 使用 Visual Studio 和 Windows SDK，Release 的桥仍用 `/GL` 和 `/LTCG`。只有 MSVC 的 HarfBuzz 和 ThorVG 不用 `/GL`，以减小编译中间产物；其余依赖不变。macOS 使用 AppleClang，Release 由 CMake 启用 IPO。
 
 手动编译桥也可以通过 `NETDOT2D_SDL_BUILD` 指向已安装的同架构 SDL 3.4 或更新版本共享开发包。在 `tools/native` 执行：
 
@@ -113,7 +113,7 @@ cmake --preset macos-appleclang-release -DNETDOT2D_SDL_BUILD=<SDL3 安装目录>
 cmake --build --preset macos-appleclang-release
 ```
 
-Windows 产物为 `netdot2d.dll`，macOS 为 `libnetdot2d.dylib`，SDL 是同目录中的独立动态库。手动构建后，可运行 `cmake --install <build-dir> --config Release --prefix <output>` 将两者装到一起。CLI 发布会同时带上 SDL 许可证。Release 通过 CMake IPO 给原生桥和静态依赖启用 LTO。macOS 发布产物通过终端启动。
+Windows 产物为 `netdot2d.dll`，macOS 为 `libnetdot2d.dylib`，SDL 是同目录中的独立动态库。手动构建后，可运行 `cmake --install <build-dir> --config Release --prefix <output>` 将两者装到一起。CLI 发布会同时带上 SDL 许可证。Release 的原生桥和依赖按上述工具链规则使用 LTO。macOS 发布产物通过终端启动。
 
 Windows 目标机器需要同架构的 Visual C++ 运行库。三个平台的 JIT 产物均依赖系统 .NET 10。
 
