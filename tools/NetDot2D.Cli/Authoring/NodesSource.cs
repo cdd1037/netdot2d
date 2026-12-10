@@ -124,15 +124,11 @@ internal sealed partial class SourceExporter
                 bool clipText = kind=="Label"&&B("clip_text");
                 int overrun = kind=="Label"?I("text_overrun_behavior"):0;
                 int lines = kind=="Label"?I("max_lines_visible",-1):-1;
-                LabelRecord? caption = null;
-                // Labels populated by scripts still need the authored text layout.
-                bool hasLabelLayout = kind=="Label"&&(alignment!=0||vertical!=0||wrap!=0||clipText||overrun!=0||lines!=-1);
-                if (text.Length != 0 || font is not null || hasLabelLayout)
-                {
-                    caption = new(text,font?.Asset ?? _font?.Asset ?? DefaultFont(),size is { Number: >0 } ? size.Number : 16,
-                        spacing?.Number ?? 3,wrap,alignment,vertical,fontColor,font?.Path ?? _font?.ResourcePath,
-                        ProjectDefault:font is null&&_font is not null,ClipText:clipText,Overrun:overrun,MaxLines:lines);
-                }
+                // An initially empty text control still needs its font and
+                // layout when game code assigns its text after instantiation.
+                var caption = new LabelRecord(text,font?.Asset ?? _font?.Asset ?? DefaultFont(),size is { Number: >0 } ? size.Number : 16,
+                    spacing?.Number ?? 3,wrap,alignment,vertical,fontColor,font?.Path ?? _font?.ResourcePath,
+                    ProjectDefault:font is null&&_font is not null,ClipText:clipText,Overrun:overrun,MaxLines:lines);
                 if (kind == "Label") label = caption;
                 else common = common with { Button=new(text,alignment,B("flat"),B("disabled"),B("toggle_mode",kind=="CheckBox"),
                     B("button_pressed"),I("action_mode")),Caption=caption };

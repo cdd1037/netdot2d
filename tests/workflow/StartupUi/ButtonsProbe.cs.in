@@ -1,0 +1,10 @@
+using Godot;
+
+public partial class StartupButtonsProbe : Control
+{
+    public override void _Ready()
+    {
+        GetNode<Button>("Button").Text="Button Audit";
+        GetNode<CheckBox>("Check").Text="Check Audit";
+    }
+}

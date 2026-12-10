@@ -3,7 +3,12 @@ namespace Godot;
 public class CanvasLayer : Node
 {
     private bool _visible=true;
-    public int Layer {get;set;}
+    private int _layer;
+    public int Layer
+    {
+        get=>_layer;
+        set{if(_layer!=value){_layer=value;Tree?.Changed();}}
+    }
     public bool Visible
     {
         get=>_visible;

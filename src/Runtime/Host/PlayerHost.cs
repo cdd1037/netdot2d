@@ -69,15 +69,16 @@ internal sealed unsafe partial class PlayerHost : IDisposable
 #else
             if(records.Any(n=>n.Audio is not null))throw new InvalidDataException("Audio pack requires the audio build");
 #endif
-            if(UsesText(pack,records))
-            {
 #if NETDOT2D_TEXT
+            if(UsesText(pack,records,includeEmptyButtonCaptions:true))
+            {
                 _text=new TextHost(_gpu,_assets,directory){RasterScale=_surface.TextScale};
                 _text.EnableSystemFontResolution();
+            }
 #else
+            if(UsesText(pack,records,includeEmptyButtonCaptions:false))
                 throw new InvalidDataException("Label pack requires the text build");
 #endif
-            }
             var scenes=new SceneBinder(pack,_assets,(map,atlas)=>_tiles.Add(map,new(atlas))
 #if NETDOT2D_AUDIO
                 ,_audio
@@ -139,10 +140,13 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         }
         catch(Exception error) { ResourceCleanup.Dispose(this,error);throw; }
     }
-    private static bool UsesText(ScenePack pack,NodeRecord[] records)=>
+    private static bool UsesText(ScenePack pack,NodeRecord[] records,bool includeEmptyButtonCaptions)=>
         pack.ProjectFont is not null||pack.ProjectTheme is not null||records.Any(r=>
             r.Label is not null||r.Window?.TitleFont is not null||r.Window?.Theme is not null||r.Ui?.Common is { } common&&
-            (common.Caption is not null||common.Theme is not null||common.Overrides?.Any(o=>o.Kind=="font")==true));
+            // Empty button captions are a fallback for text-enabled builds,
+            // not a requirement for a pack with icon-only buttons in Core.
+            (common.Caption is {} caption&&(includeEmptyButtonCaptions||caption.Text.Length!=0||r.Kind is not ("Button" or "CheckBox"))||
+                common.Theme is not null||common.Overrides?.Any(o=>o.Kind=="font")==true));
 
     private void RefreshTree()
     {

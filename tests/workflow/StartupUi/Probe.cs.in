@@ -1,0 +1,17 @@
+using Godot;
+
+public partial class StartupUiProbe : Control
+{
+    public override void _Ready()
+    {
+        GetNode<ColorRect>("Red/Box").GuiInput+=e=>ReportHit(e,"red");
+        GetNode<ColorRect>("Blue/Box").GuiInput+=e=>ReportHit(e,"blue");
+        GetNode<CanvasLayer>("Red").Layer=3;
+        GetNode<Label>("Caption").Text="Audit";
+    }
+
+    private static void ReportHit(InputEvent input,string color)
+    {
+        if(input is InputEventMouseButton {Pressed:true})GD.Print($"STARTUP UI hit {color}");
+    }
+}
