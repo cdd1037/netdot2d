@@ -25,6 +25,8 @@ internal static partial class UnitChecks
         InputEdges(state);
         ScenePathUsesResourceCache();
         NodePathLookup();
+        SceneExitLifecycle();
+        SceneLifecycleCallbackOrder();
         ProcessOrder(state);
         FrameUpdateLists(state);
         AncestorScopes(state);

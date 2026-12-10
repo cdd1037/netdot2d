@@ -133,7 +133,19 @@ public partial class Node:GodotObject
     public bool IsFreed=>Freed;
     public event Action? TreeExiting;
     public event Action? TreeExited;
-    internal void NotifyTreeExited()=>TreeExited?.Invoke();
+    private void NotifyBranchExited()
+    {
+        if(Owner is {} owner&&!owner.IsAncestorOf(this))Owner=null;
+        _removingChild=true;
+        try
+        {
+            var children=Children;
+            for(int i=children.Count-1;i>=0;i--)
+                if(children[i].Parent==this)children[i].NotifyBranchExited();
+        }
+        finally{_removingChild=false;}
+        TreeExited?.Invoke();
+    }
     internal void NotifyTreeExiting()=>TreeExiting?.Invoke();
     public void Free()=>Release();
     public enum InternalMode { Disabled,Front,Back }
@@ -185,6 +197,8 @@ public partial class Node:GodotObject
     public IReadOnlyList<Node> Children=>_snapshot??=_children.ToArray();
     private Node[]? _snapshot;
     private readonly List<Node> _children=[];
+    private bool _removingChild;
+    internal bool ExitingTree {get;set;}
     internal bool ReadyNotified,ReadyInTree;
     public bool IsNodeReady()=>ReadyInTree;
     public event Action? Ready;
@@ -231,12 +245,26 @@ public partial class Node:GodotObject
         var transform=keepGlobalTransform&&this is Node2D moved?moved.GlobalTransform:(Transform2D?)null;
         var position=keepGlobalTransform&&this is Control control?control.GlobalPosition:(Vector2?)null;
         var kind=_internal;
-        old.RemoveChild(this);
+        List<(Node Node,Node Owner)>? retainedOwners=null;
+        if(old.Tree is not null)RememberCommonOwners(this);
+        if(!old.TryRemoveChild(this))return;
         newParent.AddChild(this,@internal:kind);
         if(transform is {} basis&&this is Node2D transformNode)transformNode.GlobalTransform=basis;
         if(position is {} origin&&this is Control controlNode)controlNode.PositionAfterReparent(origin);
+        if(retainedOwners is not null)
+            foreach(var (node,owner) in retainedOwners)
+                if(node.Owner is null&&owner.IsAncestorOf(node))node.Owner=owner;
         ClearForeignOwners(this);
         Control.InvalidateLayout();
+
+        void RememberCommonOwners(Node node)
+        {
+            // Detaching clears owners outside the branch. Keep those which
+            // will still be ancestors once the branch reaches its new parent.
+            if(node.Owner is {} owner&&(owner==newParent||owner.IsAncestorOf(newParent)))
+                (retainedOwners??=[]).Add((node,owner));
+            foreach(var child in node.Children)RememberCommonOwners(child);
+        }
 
         static void ClearForeignOwners(Node node)
         {
@@ -244,13 +272,36 @@ public partial class Node:GodotObject
             foreach(var child in node.Children)ClearForeignOwners(child);
         }
     }
-    public void RemoveChild(Node child)
+    public void RemoveChild(Node child)=>TryRemoveChild(child);
+    private bool TryRemoveChild(Node child)
     {
         if(child.Parent!=this)throw new InvalidOperationException("not a child");
-        if(Tree is {} tree){SceneLifecycle.Exit(child);tree.Changed();}
+        // Keep the original parent visible to exit callbacks, but do not let
+        // them re-enter a removal while the branch is being detached.
+        if(_removingChild||child._removingChild||child.ExitingTree||
+            (ExitingTree&&child.Tree is not null))
+        {
+            GD.PushError("RemoveChild cannot remove a node while its branch is exiting; defer the removal instead.");
+            return false;
+        }
+        var tree=Tree;
+        if(tree is not null)
+        {
+            _removingChild=true;
+            try
+            {
+                // A parent is in the tree during its _EnterTree callback,
+                // but its children may not have entered yet.
+                if(child.Tree==tree)SceneLifecycle.Exit(child);
+                tree.Changed();
+            }
+            finally{_removingChild=false;}
+        }
         int index=_children.IndexOf(child);
         if(index>=0){_children.RemoveAt(index);UpdateFrameSiblingOrder(index);}
         child.Parent=null;InvalidateChildren();
+        if(tree is not null)child.NotifyBranchExited();
+        return true;
     }
     public void QueueFree()
     {
@@ -261,7 +312,23 @@ public partial class Node:GodotObject
     internal void Release()
     {
         if(Freed)return;
-        if(Parent is {} p)p.RemoveChild(this);else if(Tree is not null)SceneLifecycle.Exit(this);
+        if(Parent is {} p)
+        {
+            if(!p.TryRemoveChild(this))return;
+        }
+        else
+        {
+            if(ExitingTree||_removingChild)
+            {
+                GD.PushError("Free cannot release a branch while it is exiting; defer the release instead.");
+                return;
+            }
+            if(Tree is not null)
+            {
+                SceneLifecycle.Exit(this);
+                NotifyBranchExited();
+            }
+        }
         foreach(var child in Children){child.Parent=null;child.Release();}
         _children.Clear();_snapshot=null;_publicChildren=null;Freed=true;Queued=false;
     }

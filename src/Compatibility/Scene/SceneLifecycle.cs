@@ -13,7 +13,10 @@ internal static class SceneLifecycle
     }
     internal static void Start(Node root,SceneTree tree)
     {
-        Enter(root,tree);Ready(root,tree);
+        Enter(root,tree);
+        // A child added from its parent's _EnterTree enters immediately, but
+        // the parent's ready traversal will notify it after entry completes.
+        if(root.Parent is null||root.Parent.ReadyInTree)Ready(root,tree);
     }
     private static void Enter(Node node,SceneTree tree)
     {
@@ -56,21 +59,26 @@ internal static class SceneLifecycle
     }
     internal static void Exit(Node node)
     {
-        var children=node.Children;
-        for(int i=children.Count-1;i>=0;i--)
-            if(children[i].Parent==node&&children[i].Tree==node.Tree)Exit(children[i]);
-        node._ExitTree();node.NotifyTreeExiting();
-        if(node is Window window)
+        if(node.Tree is not {} tree||node.ExitingTree)return;
+        node.ExitingTree=true;
+        try
         {
-            window.RemoveEmbedded();
-            if(window.UsesNativeSurface)node.Tree?.NativeWindowExited?.Invoke(window);
+            var children=node.Children;
+            for(int i=children.Count-1;i>=0;i--)
+                if(children[i].Parent==node&&children[i].Tree==tree)Exit(children[i]);
+            node._ExitTree();node.NotifyTreeExiting();
+            if(node is Window window)
+            {
+                window.RemoveEmbedded();
+                if(window.UsesNativeSurface)tree.NativeWindowExited?.Invoke(window);
+            }
+            if(node is Control control)control.ReleaseFocus();
+            if(node is Camera2D camera)node.GetViewport()?.RemoveCamera(camera);
+            tree.NotifyNodeRemoved(node);
+            tree.FrameUpdates.Update(node,FrameWork.None);
+            node.Tree=null;node.SurfaceViewport=null;node.ReadyInTree=false;
+            node.LeaveAncestorScopes();
         }
-        if(node is Control control)control.ReleaseFocus();
-        if(node is Camera2D camera)node.GetViewport()?.RemoveCamera(camera);
-        node.Tree?.NotifyNodeRemoved(node);
-        node.Tree?.FrameUpdates.Update(node,FrameWork.None);
-        node.Tree=null;node.SurfaceViewport=null;node.ReadyInTree=false;
-        node.LeaveAncestorScopes();
-        node.NotifyTreeExited();
+        finally{node.ExitingTree=false;}
     }
 }

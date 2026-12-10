@@ -91,6 +91,127 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS allocation-free node paths, owner lookup and tree edits");
     }
 
+    private sealed class ExitLifecycleProbe : Node
+    {
+        public int Enters,Exits;
+        public Action? AfterEnter,AfterExit,AfterReady;
+        public override void _EnterTree(){Enters++;AfterEnter?.Invoke();}
+        public override void _ExitTree(){Exits++;AfterExit?.Invoke();}
+        public override void _Ready()=>AfterReady?.Invoke();
+    }
+
+    private static void SceneExitLifecycle()
+    {
+        using var tree=new SceneTree(_=>null);
+        var parent=new Node();
+        var child=new ExitLifecycleProbe();
+        parent.AddChild(child);
+        tree.Start(parent);
+        int exiting=0,exited=0;
+        child.TreeExiting+=()=>exiting++;
+        child.TreeExited+=()=>exited++;
+        child.AfterExit=()=>
+        {
+            if(child.Exits==1)parent.RemoveChild(child);
+        };
+        parent.RemoveChild(child);
+
+        var earlyParent=new ExitLifecycleProbe();
+        var unentered=new ExitLifecycleProbe();
+        var unenteredDescendant=new ExitLifecycleProbe();
+        int preEntryExiting=0,preEntryExited=0;
+        unentered.TreeExiting+=()=>preEntryExiting++;
+        unentered.TreeExited+=()=>
+        {
+            if(unentered.Parent is null)preEntryExited++;
+        };
+        unentered.AddChild(unenteredDescendant);
+        earlyParent.AddChild(unentered);
+        earlyParent.AfterEnter=()=>earlyParent.RemoveChild(unentered);
+        tree.Root.AddChild(earlyParent);
+
+        Check(child.Exits==1&&exiting==1&&exited==1&&
+            unentered.Exits==0&&unenteredDescendant.Exits==0,
+            $"exit notifications must match actual tree membership: reentrant={child.Exits}/{exiting}/{exited}, pre-entry={unentered.Exits}/{unenteredDescendant.Exits}");
+        Check(child.Parent is null&&!child.IsInsideTree()&&parent.GetChildCount()==0,
+            "reentrant removal leaves the child detached exactly once");
+        Check(unentered.Parent is null&&unenteredDescendant.Parent==unentered&&
+            unentered.Enters==0&&unenteredDescendant.Enters==0&&earlyParent.GetChildCount()==0&&
+            preEntryExiting==0&&preEntryExited==1,
+            "pre-entry removal emits only the post-detachment signal, preserving the subtree");
+
+        var destination=new Node();
+        tree.Root.AddChild(destination);
+        child.AfterExit=()=>
+        {
+            child.Reparent(destination);
+            child.Free();
+        };
+        parent.AddChild(child);
+        parent.RemoveChild(child);
+        Check(child.Exits==2&&child.Parent is null&&!child.IsFreed&&destination.GetChildCount()==0,
+            "a blocked removal must not reparent or free the exiting child");
+
+        child.AfterExit=null;
+        destination.AddChild(child);
+        child.Free();
+        Check(child.Enters==3&&child.Exits==3&&child.IsFreed&&destination.GetChildCount()==0,
+            "guard is released for subsequent add, remove and free");
+        unentered.Free();
+        Console.WriteLine("PASS single exit notification, no exit before entry, and safe reentrant removal");
+    }
+
+    private static void SceneLifecycleCallbackOrder()
+    {
+        using var tree=new SceneTree(_=>null);
+        var root=new Node();
+        var outside=new Node{Name="Outside",UniqueNameInOwner=true};
+        root.AddChild(outside);outside.Owner=root;
+        tree.Start(root);
+
+        List<string> calls=[];
+        var parent=new ExitLifecycleProbe();
+        var child=new ExitLifecycleProbe
+        {
+            AfterEnter=()=>calls.Add("child.enter"),
+            AfterReady=()=>calls.Add("child.ready")
+        };
+        parent.AfterEnter=()=>
+        {
+            calls.Add("parent.enter.begin");
+            parent.AddChild(child);
+            calls.Add("parent.enter.end");
+        };
+        parent.AfterReady=()=>calls.Add("parent.ready");
+        root.AddChild(parent);
+        string actual=string.Join(",",calls);
+        parent.Owner=root;
+        child.Owner=parent;
+        bool exitingWithOldParent=false,exitedWithoutOldParent=false,childOwnerPreserved=false;
+        parent.TreeExiting+=()=>exitingWithOldParent=parent.GetParent()==root&&parent.IsInsideTree()&&
+            parent.GetNodeOrNull<Node>("%Outside")==outside;
+        parent.TreeExited+=()=>exitedWithoutOldParent=parent.GetParent() is null&&!parent.IsInsideTree()&&
+            parent.Owner is null&&parent.GetNodeOrNull<Node>("%Outside") is null;
+        child.TreeExited+=()=>childOwnerPreserved=child.GetParent()==parent&&child.Owner==parent&&!child.IsInsideTree();
+        root.RemoveChild(parent);
+        Check(actual=="parent.enter.begin,child.enter,parent.enter.end,child.ready,parent.ready"&&
+            exitingWithOldParent&&exitedWithoutOldParent&&childOwnerPreserved,
+            $"lifecycle order: {actual}; exiting attached={exitingWithOldParent}, exited detached={exitedWithoutOldParent}, internal owner={childOwnerPreserved}");
+        parent.Free();
+
+        var from=new Node();
+        var to=new Node();
+        var moved=new Node();
+        var nested=new Node();
+        root.AddChild(from);root.AddChild(to);
+        from.AddChild(moved);moved.AddChild(nested);
+        moved.Owner=root;nested.Owner=root;
+        moved.Reparent(to);
+        Check(moved.Parent==to&&moved.Owner==root&&nested.Owner==root,
+            "reparent restores an owner that is still a common ancestor");
+        Console.WriteLine("PASS child ready after parent enter, detached tree_exited and owner scopes");
+    }
+
     private static void ProcessOrder(ActionState state)
     {
         using(var priorities=new SceneTree(_=>null))
