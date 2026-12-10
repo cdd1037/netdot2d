@@ -15,13 +15,8 @@ public static class Player
             Console.WriteLine(args.Length==1?LaunchOptions.Help:LaunchOptions.CaptureHelp);
             return 0;
         }
-        string? bundledPack=null;
-#if NETDOT2D_BOUND_GAME
-        var siblingPack=Path.Combine(AppContext.BaseDirectory,"pack");
-        if(File.Exists(Path.Combine(siblingPack,PackBinary.SceneFileName)))bundledPack=siblingPack;
-#endif
         LaunchOptions launch;
-        try { launch=LaunchOptions.Parse(args,bundledPack); }
+        try { launch=LaunchOptions.Parse(args,AppContext.BaseDirectory); }
         catch(ArgumentException e){Console.Error.WriteLine(e.Message);return 2;}
 
         OS.ConfigureArgs([],launch.GameArgs);

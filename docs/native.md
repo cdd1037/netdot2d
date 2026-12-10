@@ -77,6 +77,6 @@ Linux 上可用 `check probe audio/Ogv` 复现三种 Release 桥的体积对照�
 
 ### 单文件资源包实验
 
-先正常构建或导出目录包并编译着色器，再用 `dev pack bundle PACK_DIR OUTPUT.ndpack` 生成单文件。运行时传入 `netdot2d OUTPUT.ndpack`，离屏模式同样能以该文件替代目录参数。目录包仍是默认格式；`build --pack` 的输入仍是目录。
+先正常构建或导出目录包并编译着色器，再用 `dev pack bundle PACK_DIR OUTPUT.ndpack` 生成单文件。运行时传入 `netdot2d OUTPUT.ndpack`，离屏模式同样能以该文件替代目录参数。不传资源路径时，运行器在程序所在目录先找 `pack.ndpack`，不存在时才使用 `pack/`；单文件损坏会直接报错。构建仍默认生成目录包；`build --pack` 的输入仍是目录。
 
 容器只加索引，不更改 `scene.ndb` 或任何素材的原有编码，也不二次压缩。游戏通过限界子流读取条目，没有解包目录。把视频放在运行时包目录的 `media/` 下，即可用 `video.Play("res://media/intro.ogv")` 播放；原生端直接从同一资源包的对应偏移流式拆包。试验版不支持把单文件包当成增量 MOD 挂载；操作系统文件路径和目录枚举也不会透视包内条目。

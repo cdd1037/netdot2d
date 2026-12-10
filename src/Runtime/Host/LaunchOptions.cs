@@ -1,4 +1,5 @@
 using Godot;
+using NetDot2D.Pack;
 
 namespace NetDot2D.Runtime;
 
@@ -8,17 +9,17 @@ internal sealed record CaptureOptions(string Output, CaptureProbe Probe, string?
 
 internal sealed record LaunchOptions(string Pack, string[] GameArgs, CaptureOptions? Capture)
 {
-    public const string Help = "Usage: netdot2d [PACK_DIR_OR_ARCHIVE] [-- GAME_ARGS]\nUses the bundled pack when no pack is specified. For offline capture: netdot2d capture --help";
+    public const string Help = "Usage: netdot2d [PACK_DIR_OR_ARCHIVE] [-- GAME_ARGS]\nWithout a pack argument, looks beside the application for pack.ndpack, then pack/. For offline capture: netdot2d capture --help";
     public const string CaptureHelp = "Usage: netdot2d capture PACK_DIR_OR_ARCHIVE OUTPUT [--probe ui|text|scenes] [--audio FILE] [--size WxH[,WxH]] [-- GAME_ARGS]";
 
-    public static LaunchOptions Parse(string[] args, string? bundledPack)
+    public static LaunchOptions Parse(string[] args, string? applicationDirectory)
     {
         int split = Array.IndexOf(args, "--");
         string[] gameArgs = split >= 0 ? args[(split + 1)..] : [];
         if (split >= 0) args = args[..split];
         if (args is [var pack] && !pack.StartsWith('-') && pack != "capture")
             return new(pack, gameArgs, null);
-        if (args.Length == 0 && bundledPack is not null)
+        if (args.Length == 0 && applicationDirectory is not null && FindBundledPack(applicationDirectory) is { } bundledPack)
             return new(bundledPack, gameArgs, null);
         if (args is not ["capture", var directory, var output, ..])
             throw new ArgumentException(args is ["capture", ..] ? CaptureHelp : Help);
@@ -50,6 +51,14 @@ internal sealed record LaunchOptions(string Pack, string[] GameArgs, CaptureOpti
         if (sizes.Length > 0 && (audio is not null || probe != CaptureProbe.Default))
             throw new ArgumentException("--size cannot be combined with --probe or --audio.");
         return new(directory, gameArgs, new(output, probe, audio, sizes));
+    }
+
+    private static string? FindBundledPack(string applicationDirectory)
+    {
+        var archive = Path.Combine(applicationDirectory, "pack.ndpack");
+        if (File.Exists(archive)) return archive;
+        var directory = Path.Combine(applicationDirectory, "pack");
+        return File.Exists(Path.Combine(directory, PackBinary.SceneFileName)) ? directory : null;
     }
 
     private static Vector2I ParseSize(string size)

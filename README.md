@@ -21,7 +21,7 @@ dotnet run --project tools/NetDot2D.Cli -- dev shaders setup
 dotnet run --project tools/NetDot2D.Cli -- build -o ./dist/sample
 ```
 
-在输出目录启动 `netdot2d`（Windows 为 `netdot2d.exe`），程序自动读取相邻的 `pack/`。默认构建 JIT；发布 Native AOT 时加 `--aot`。显式指定的输出目录须为空。[运行需要可用的 Vulkan](docs/native.md#运行与部署)；显卡驱动已提供时不用另装 Vulkan SDK。
+在输出目录启动 `netdot2d`（Windows 为 `netdot2d.exe`），不传资源路径时，程序先读取同目录的 `pack.ndpack`，找不到再读取 `pack/`。默认构建 JIT；发布 Native AOT 时加 `--aot`。显式指定的输出目录须为空。[运行需要可用的 Vulkan](docs/native.md#运行与部署)；显卡驱动已提供时不用另装 Vulkan SDK。
 
 安装 shaderc 后，如果只是想验证环境，用 `dotnet run --project tools/NetDot2D.Cli -- check smoke`，它会自行构建样例并离屏运行，不用先执行 `build`。
 

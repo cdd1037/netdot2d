@@ -118,6 +118,21 @@ fi
 test -f "$w/publish/licenses/netdot2d-native/SDL3.txt"
 timeout 15 dotnet "$w/publish/Consumer.dll" "$w/game.ndpack" | tee "$w/package.log"
 grep -Fxq 'PACKAGE VIDEO FINISHED' "$w/package.log"
+cp "$w/game.ndpack" "$w/publish/pack.ndpack"
+mkdir "$w/publish/pack"
+printf 'broken directory pack' >"$w/publish/pack/scene.ndb"
+timeout 15 dotnet "$w/publish/Consumer.dll" | tee "$w/default-package.log"
+grep -Fxq 'PACKAGE VIDEO FINISHED' "$w/default-package.log"
+printf 'broken archive pack' >"$w/publish/pack.ndpack"
+cp -a "$w/pack/." "$w/publish/pack/"
+if timeout 15 dotnet "$w/publish/Consumer.dll" 2>"$w/default-bad.log"; then
+    echo 'Invalid sibling archive was silently ignored' >&2
+    exit 1
+fi
+grep -Fq 'unsupported NetDot2D resource archive' "$w/default-bad.log"
+rm "$w/publish/pack.ndpack"
+timeout 15 dotnet "$w/publish/Consumer.dll" | tee "$w/default-directory.log"
+grep -Fxq 'PACKAGE VIDEO FINISHED' "$w/default-directory.log"
 timeout 15 dotnet "$w/contributor/bin/NetDot2D.Runtime/debug/NetDot2D.Runtime.dll" "$w/game.ndpack" | tee "$w/source.log"
 grep -Fxq 'PACKAGE VIDEO FINISHED' "$w/source.log"
 python3 - "$w" <<'PY'
