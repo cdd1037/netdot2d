@@ -78,6 +78,8 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 
 v8 包将场景和着色器参数写入 `scene.ndb` 和 `programs/*.ndb`，SPIR-V 独立保存。旧版本须重新导出；`dev pack inspect INPUT OUTPUT` 可把元数据读成 JSON。命名贴图保存烘焙像素，不需要运行时再解码，也不携带 Godot 导入缓存。
 
+打包贴图按内容键共享一次 GPU 上传。节点、主题、动画或脚本持有资源时会保留纹理；不再有引用且 .NET GC 确认后，运行器在提交完一帧时释放它。切换场景不主动清空缓存，也不强制 GC。随后重新加载可能再次读包并上传。不同命名路径可以共享同一份 GPU 纹理；动态 `ImageTexture` 不走此缓存。
+
 `ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v8 目录；传入现有 `base.pck` 时读取旁边的 `base.pck.netdot2d/`，不解析官方 PCK。支持命名贴图和动画库覆盖，不执行包中脚本或场景；损坏的包整包拒绝。
 
 ### 原生 I/O
@@ -90,7 +92,7 @@ v8 包将场景和着色器参数写入 `scene.ndb` 和 `programs/*.ndb`，SPIR-
 
 图片单边上限 4096；关闭可选解码器时运行时返回 `Error.Unavailable`，不影响已烘焙贴图。构建开关见[原生构建](native.md#原生桥与构建配置)。PNG 实测见[方案记录](design-notes.md#png-选型)。
 
-`Image` 支持编辑像素、裁剪、翻转；`GetImage()` 返回独立 CPU 副本，图集只裁取区域、不包含绘制边距。需要 GPU 回读时会等待复制，不适合每帧调用。同尺寸 `ImageTexture.Update()` 可复用句柄，但仍上传像素。
+`Image` 支持编辑像素、裁剪、翻转；`GetImage()` 返回独立 CPU 副本，图集只裁取区域、不包含绘制边距。需要 GPU 回读时会等待复制，不适合每帧调用。动态 `ImageTexture.Update()` 要求尺寸和像素格式与原图一致；可复用纹理句柄，但仍上传像素。`SetImage()` 保留资源对象、替换 GPU 分配，允许改变尺寸或格式。当前不支持 mipmap。普通动态图上传成功后释放 CPU 像素副本：有待上传的更新时 `GetImage()` 复制最新的待上传像素，否则在渲染线程从 GPU 回读。需频繁在 CPU 使用像素的调用方可自行保留原 `Image`。视频仍保留一块可写的 RGBA 缓冲，避免每帧重新分配和复制。动态纹理也不由渲染器强引用：显式 `Dispose()` 或 GC 确认无人引用后，GPU 句柄会在一帧提交后释放。
 
 `res://` 只读，`user://` 根据项目的用户目录配置定位。ConfigFile 支持 Godot 文本格式的标量、Vector2／Vector2I，无加密或复杂 Variant；读取或写入出错不会只更新一部分。
 

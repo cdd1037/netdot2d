@@ -5,15 +5,17 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class Assets
 {
-    private readonly Dictionary<SpriteAnimationRecord,SpriteFrames> _animationFrames=new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<string,AnimationLibrary> _namedAnimations=new(StringComparer.Ordinal);
+    private readonly Dictionary<SpriteAnimationRecord,WeakReference<SpriteFrames>> _animationFrames=new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string,WeakReference<AnimationLibrary>> _namedAnimations=new(StringComparer.Ordinal);
     public AnimationLibrary? LoadNamedAnimation(IReadOnlyDictionary<string,AnimationLibraryRecord>? libraries,string path)
     {
         if(!PackResourcePath.IsAnimationLibrary(path))return null;
         if(!TryFindNamed(path,libraries,_overlayAnimationNames,out var packed))return null;
-        if(_namedAnimations.TryGetValue(path,out var library))return library;
+        if(_namedAnimations.TryGetValue(path,out var cached)&&cached.TryGetTarget(out var library)&&!library.Disposed)
+            return library;
         library=BuildLibrary(packed,path);
-        _namedAnimations.Add(path,library);
+        if(cached is null)_namedAnimations.Add(path,new(library));
+        else cached.SetTarget(library);
         return library;
     }
     public void BindAnimationPlayer(AnimationPlayer player,AnimationPlayerRecord data,IReadOnlyDictionary<string,AnimationLibraryRecord>? bank)
@@ -80,7 +82,7 @@ internal sealed unsafe partial class Assets
     {
         if(data.Clips.Length>0)
         {
-            if(!_animationFrames.TryGetValue(data,out var frames))
+            if(!_animationFrames.TryGetValue(data,out var cached)||!cached.TryGetTarget(out var frames))
             {
                 frames=new();
                 frames.RemoveAnimation("default");
@@ -91,7 +93,8 @@ internal sealed unsafe partial class Assets
                     frames.SetAnimationLoopMode(clip.Name,(SpriteFrames.LoopMode)clip.Loop);
                     foreach(var frame in clip.Frames)frames.AddFrame(clip.Name,Load(frame.Texture),frame.Duration);
                 }
-                _animationFrames.Add(data,frames);
+                if(cached is null)_animationFrames.Add(data,new(frames));
+                else cached.SetTarget(frames);
             }
             sprite.SpriteFrames=frames;
             if(frames.HasAnimation(data.Animation))sprite.Animation=data.Animation;

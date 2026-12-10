@@ -128,18 +128,45 @@ internal static partial class UnitChecks
         Check(cachedCanvas.DrawList().Count==1&&cachedCanvas.DrawList().Count==1&&cachedCanvas.Draws==1,"retained draw tape is reused");
         cachedCanvas.QueueRedraw();
         Check(cachedCanvas.DrawList().Count==1&&cachedCanvas.Draws==2,"redraw replaces rather than appends");
+        using(var empty=new Image())
         using(var l8=Image.CreateFromData(1,1,false,Image.Format.L8,[85]))
         using(var rgb=Image.CreateFromData(1,1,false,Image.Format.Rgb8,[80,45,60]))
-        using(var tex=ImageTexture.CreateFromImage(l8))
+        using(var tex=new ImageTexture())
         {
-            Check(tex.Pixels.SequenceEqual(new byte[]{85,85,85,255}),"L8 to RGBA8");
-            tex.Update(rgb);
-            Check(tex.Revision==1&&tex.Pixels.SequenceEqual(new byte[]{80,45,60,255}),"RGB8 update");
-            byte[] frame=[1,2,3,4];
-            rgb.SetData(1,1,false,Image.Format.Rgba8,frame);
+            Check(tex.GetImage() is null&&tex.GetSize()==Vector2.Zero,"new texture has no allocation");
+            try{tex.Update(l8);throw new Exception("Update unexpectedly initialized a texture");}
+            catch(InvalidOperationException){}
+            tex.SetImage(l8);
+            Check(tex.Revision==1&&tex.AllocationRevision==1&&tex.GetFormat()==Image.Format.L8&&
+                tex.Pixels.SequenceEqual(new byte[]{85,85,85,255}),"SetImage initializes L8 content");
+            try{tex.Update(rgb);throw new Exception("Update unexpectedly changed format");}
+            catch(ArgumentException){}
+            Check(tex.Revision==1&&tex.AllocationRevision==1&&tex.GetFormat()==Image.Format.L8,
+                "rejected format update leaves texture intact");
+            tex.SetImage(rgb);
+            Check(tex.Revision==2&&tex.AllocationRevision==2&&tex.GetFormat()==Image.Format.Rgb8&&
+                tex.Pixels.SequenceEqual(new byte[]{80,45,60,255}),"same-size SetImage can replace format");
+            byte[] frame=[1,2,3];
+            rgb.SetData(1,1,false,Image.Format.Rgb8,frame);
             frame[0]=99;
             tex.Update(rgb);
-            Check(tex.Revision==2&&tex.Pixels.SequenceEqual(new byte[]{1,2,3,4}),"frame update copies caller-owned pixels");
+            Check(tex.Revision==3&&tex.AllocationRevision==2&&tex.Pixels.SequenceEqual(new byte[]{1,2,3,255}),
+                "same-format Update advances the pixel revision without replacing the allocation");
+            using var larger=Image.CreateEmpty(3,2,false,Image.Format.Rgb8);
+            try{tex.Update(larger);throw new Exception("Update unexpectedly changed dimensions");}
+            catch(ArgumentException){}
+            try{tex.SetImage(empty);throw new Exception("SetImage unexpectedly accepted an empty image");}
+            catch(ArgumentException){}
+            Check(tex.GetSize()==new Vector2(1,1)&&tex.Revision==3&&tex.AllocationRevision==2,
+                "size and empty-image errors leave texture intact");
+            var control=new TextureRect{Texture=tex,ExpandMode=TextureRect.ExpandModeEnum.KeepSize};
+            var layout=Control.LayoutRevision;
+            tex.SetImage(larger);
+            Check(ReferenceEquals(control.Texture,tex)&&tex.GetSize()==new Vector2(3,2)&&
+                tex.Pixels.Length==24&&tex.Revision==4&&tex.AllocationRevision==3&&Control.LayoutRevision>layout,
+                "SetImage replaces dimensions on the same texture and invalidates layout");
+            tex.SetImage(larger);
+            Check(tex.AllocationRevision==4,"explicit SetImage replaces the allocation even with identical metadata");
         }
         Console.WriteLine("PASS retained draw invalidation and raw texture formats");
     }

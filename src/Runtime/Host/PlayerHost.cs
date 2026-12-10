@@ -80,7 +80,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             if(UsesText(pack,records,includeEmptyButtonCaptions:false))
                 throw new InvalidDataException("Label pack requires the text build");
 #endif
-            var scenes=new SceneBinder(pack,_assets,(map,atlas)=>_tiles.Add(map,new(atlas)),bindScript
+            var scenes=new SceneBinder(pack,_assets,(map,atlas)=>_tiles.Add(map,new(atlas,_assets)),bindScript
 #if NETDOT2D_AUDIO
                 ,_audio
 #endif
@@ -232,8 +232,13 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             PaintOffscreenViewports();
             Paint(null);
             PaintChildren();
-            _tree.EmitPostDraw();
+            FinishRenderFrame();
         }
+    }
+    private void FinishRenderFrame()
+    {
+        _assets.CollectUnusedTextures();
+        _tree?.EmitPostDraw();
     }
     private double _tileTime;
     private void TickScene(double elapsed)

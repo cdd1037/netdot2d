@@ -1,0 +1,237 @@
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using Godot;
+using NetDot2D.Pack;
+
+namespace NetDot2D.Runtime;
+
+internal sealed unsafe partial class PlayerHost
+{
+    internal Assets ProbeAssets=>_assets;
+    internal SceneTree ProbeTree=>_tree!;
+}
+
+internal static class PackedTextureProbe
+{
+    private const string Entry="res://a.tscn", Empty="res://b.tscn";
+    private const string MainPath="res://image.png", Alias="res://alias.png";
+    private const string OverlayPath="res://overlay.png";
+    private static void Check(bool condition,string what)
+    {
+        if(!condition)throw new InvalidOperationException(what);
+    }
+
+    public static int Main(string[] args)
+    {
+        string pack=args[0],output=args[1];
+        var red=WriteTexture(pack,230,14,28);
+        var green=WriteTexture(pack,25,220,50);
+        var names=new Dictionary<string,string>{{MainPath,red},{Alias,red}};
+        var tiles=new TileMapRecord(8,8,true,true,[new(green,0,0,0,0,0,0,false,false)],[0,0,0]);
+        NodeRecord[] root=[
+            new(-1,"A","Node2D",null,0,0,0,0,0,null,false,[]),
+            new(0,"Sprite","Sprite2D",null,16,0,8,8,0,red,false,[]),
+            new(0,"Tiles","TileMapLayer",null,0,0,0,0,0,null,false,[],Tiles:tiles),
+        ];
+        var scene=new ScenePack(ScenePack.CurrentVersion,32,16,root,
+            Scenes:new(){{Empty,[new(-1,"B","Node2D",null,0,0,0,0,0,null,false,[])]}},
+            EntryScene:Entry,Textures:names);
+        using var frames=new FrameContext();
+        using var host=new PlayerHost(scene,new PackFiles(pack),false,frames,null);
+        var released=new List<nint>();
+        host.ProbeAssets.BeforeTextureChange+=released.Add;
+        host.Capture(Path.Combine(output,"a.ppm"));
+        RunSwitchWithTheme(host,output,pack,red,green,released);
+        Sweep(host,output);
+        Check(released.Count==2,"the last theme owner went away; expected the sprite texture to be released");
+
+        string data=Path.Combine(pack,"textures",red);
+        File.Move(data,data+".bak");
+        try
+        {
+            try { GD.Load<Texture2D>(MainPath); throw new InvalidOperationException("evicted texture did not try to reload"); }
+            catch(FileNotFoundException) { }
+        }
+        finally { File.Move(data+".bak",data); }
+
+        Switch(host,Entry);
+        host.Capture(Path.Combine(output,"a-reloaded.ppm"));
+        Check(File.ReadAllBytes(Path.Combine(output,"a.ppm")).SequenceEqual(
+            File.ReadAllBytes(Path.Combine(output,"a-reloaded.ppm"))),"reloaded sprite/tile render changed");
+
+        string oldMod=Path.Combine(output,"old"),newMod=Path.Combine(output,"new");
+        string oldKey=WriteOverlay(oldMod,31),newKey=WriteOverlay(newMod,153);
+        Check(oldKey!=newKey,"test must change the overlay content key");
+        int previousReleases=released.Count;
+        var retired=ReplaceOverlay(host,oldMod,newMod,oldKey,output,released);
+        Sweep(host,output);
+        Check(released.Skip(previousReleases).Contains(retired),"retired overlay allocation stayed resident");
+        try
+        {
+            host.ProbeAssets.Load(oldKey);
+            throw new InvalidOperationException("evicted modified overlay loaded with a stale content key");
+        }
+        catch(InvalidDataException) { }
+        Console.WriteLine("PASS packed texture alias reuse, scene/theme lifetime, tile redraw and MOD replacement");
+        CheckGenerated(host,output,released);
+        Console.WriteLine("PASS ImageTexture staging, GPU readback, writable buffer and automatic GPU release");
+        return 0;
+    }
+
+    private static void CheckGenerated(PlayerHost host,string output,List<nint> released)
+    {
+        var assets=host.ProbeAssets;
+        using var source=Image.CreateEmpty(2,2,false,Image.Format.Rgba8);
+        using var resized=Image.CreateEmpty(4,2,false,Image.Format.Rgba8);
+        var texture=ImageTexture.CreateFromImage(source);
+        Check(!texture.PendingPixels.IsEmpty,"ordinary texture needs staging before its first upload");
+        nint first=assets.Get(texture);
+        Check(texture.PendingPixels.IsEmpty,"regular texture retained its CPU copy after upload");
+        source.SetPixel(0,0,Colors.Red);
+        texture.Update(source);
+        using(var pending=texture.GetImage())
+            Check(pending?.GetData()[0]==255&&!texture.PendingPixels.IsEmpty,
+                "GetImage must return new CPU data while an update is pending");
+        Check(assets.Get(texture)==first,"Update reallocated instead of uploading into the existing GPU texture");
+        CheckPixels(255,0);
+        using(var snapshot=texture.GetImage())
+        {
+            snapshot!.SetPixel(0,0,Colors.Blue);
+            CheckPixels(255,0);
+        }
+        Check(assets.CursorPixels(texture)[0]==255,"cursor no longer reads an uploaded texture");
+        Check(texture.PendingPixels.IsEmpty,"GPU readback permanently stored CPU data");
+        resized.SetPixel(0,0,Colors.Green);
+        texture.SetImage(resized);
+        nint second=assets.Get(texture);
+        Check(second!=first&&texture.GetWidth()==4,"SetImage did not replace the GPU allocation");
+        CheckPixels(0,255);
+        texture.SetImage(resized);
+        nint third=assets.Get(texture);
+        Check(third!=second,"same-size SetImage did not replace the GPU allocation");
+
+        int before=released.Count;
+        Task.Run(texture.Dispose).GetAwaiter().GetResult();
+        Check(released.Count==before,"worker-thread Dispose freed a GPU texture");
+        host.Capture(Path.Combine(output,"disposed.ppm"));
+        Check(released.Skip(before).SequenceEqual([third]),"Dispose did not release at the next safe point");
+
+        before=released.Count;
+        var unowned=UploadTransient(assets);
+        Sweep(host,output);
+        Check(!unowned.TryGetTarget(out _)&&released.Count==before+1,"unowned ImageTexture was kept alive by renderer");
+
+        using var gray=Image.CreateFromData(1,1,false,Image.Format.La8,[127,64]);
+        using var grayTexture=ImageTexture.CreateFromImage(gray);
+        assets.Get(grayTexture);
+        using(var grayReadback=grayTexture.GetImage())
+            Check(grayTexture.PendingPixels.IsEmpty&&grayReadback?.GetFormat()==Image.Format.La8&&
+                grayReadback.GetData().SequenceEqual(new byte[]{127,64}),"GPU readback lost logical format or alpha");
+
+        using var writable=ImageTexture.CreateWritableRgba(1,1);
+        var reusable=writable.GetWritableRgba();
+        reusable[0]=212;
+        nint video=assets.Get(writable);
+        reusable[0]=128;writable.PublishRgba();
+        Check(assets.Get(writable)==video&&writable.GetWritableRgba()[0]==128,
+            "video producer lost its reusable buffer or GPU handle");
+
+        void CheckPixels(byte red,byte green)
+        {
+            using var copy=texture.GetImage();
+            var pixels=copy!.GetData();
+            Check(pixels[0]==red&&pixels[1]==green,"unexpected pixel after GPU readback");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<ImageTexture> UploadTransient(Assets assets)
+    {
+        using var image=Image.CreateEmpty(1,1,false,Image.Format.Rgba8);
+        var temporary=ImageTexture.CreateFromImage(image);
+        assets.Get(temporary);
+        return new(temporary);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RunSwitchWithTheme(PlayerHost host,string output,string pack,string red,string green,List<nint> released)
+    {
+        var assets=host.ProbeAssets;
+        var first=GD.Load<Texture2D>(MainPath)!;
+        var second=GD.Load<Texture2D>(Alias)!;
+        var sprite=host.ProbeTree.CurrentScene!.GetNode<Sprite2D>("Sprite");
+        var theme=new Theme();
+        theme.SetIcon("icon","Button",second);
+        nint redHandle=assets.Get(sprite.Texture!);
+        var greenHandle=GetHandle(assets,green);
+        Check(!ReferenceEquals(first,second)&&ReferenceEquals(first,GD.Load<Texture2D>(MainPath))&&
+            assets.Get(first)==redHandle&&assets.Get(second)==redHandle,"separate named identities must share the scene GPU upload");
+        string data=Path.Combine(pack,"textures",red);
+        File.Move(data,data+".bak");
+        try
+        {
+            Switch(host,Empty);
+            host.Capture(Path.Combine(output,"b.ppm")); // Drop renderer's references to the old scene.
+            Sweep(host,output);
+            Check(released.SequenceEqual([greenHandle]),"unused tile should be released while the named texture stays live");
+            var third=assets.LoadNamed(new Dictionary<string,string>{{"res://third.png",red}},"res://third.png")!;
+            Check(assets.Get(third)==redHandle,"loading a shared resident texture read or uploaded it again");
+        }
+        finally { File.Move(data+".bak",data); }
+        GC.KeepAlive(theme);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static nint GetHandle(Assets assets,string key)=>assets.Get(assets.Load(key)!);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static nint ReplaceOverlay(PlayerHost host,string oldMod,string newMod,string oldKey,string output,List<nint> released)
+    {
+        Check(ProjectSettings.LoadResourcePack(oldMod),"old overlay did not mount");
+        var old=GD.Load<Texture2D>(OverlayPath)!;
+        nint handle=host.ProbeAssets.Get(old);
+        Check(ProjectSettings.LoadResourcePack(newMod),"new overlay did not mount");
+        var next=GD.Load<Texture2D>(OverlayPath)!;
+        string oldFile=Path.Combine(oldMod,"textures",oldKey);
+        var edited=File.ReadAllBytes(oldFile);edited[8]=255;File.WriteAllBytes(oldFile,edited);
+        int before=released.Count;
+        Sweep(host,output);
+        using var a=old.GetImage();
+        using var b=next.GetImage();
+        Check(a!.GetData()[0]==31&&b!.GetData()[0]==153&&released.Count==before,
+            "replacement or sweep changed the retained old MOD texture");
+        return handle;
+    }
+
+    private static void Switch(PlayerHost host,string path)
+    {
+        Check(host.ProbeTree.ChangeSceneToFile(path)==Error.Ok,"scene transition failed");
+        host.ProbeTree.Flush();
+    }
+
+    private static void Sweep(PlayerHost host,string output)
+    {
+        GC.Collect(2,GCCollectionMode.Forced,blocking:true,compacting:true);
+        host.Capture(Path.Combine(output,"sweep.ppm"));
+    }
+
+    private static string WriteOverlay(string path,byte red)
+    {
+        string key=WriteTexture(path,red,78,97);
+        using var manifest=File.Create(Path.Combine(path,PackBinary.SceneFileName));
+        PackBinary.WriteScene(manifest,new(ScenePack.CurrentVersion,1,1,[],
+            Textures:new(){{OverlayPath,key}}));
+        return key;
+    }
+
+    private static string WriteTexture(string pack,byte r,byte g,byte b)
+    {
+        byte[] pixels=new byte[8*8*4];
+        for(int i=0;i<pixels.Length;i+=4){pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=255;}
+        byte[] data=PackTexture.Encode(8,8,pixels);
+        string key=Convert.ToHexStringLower(SHA256.HashData(data))+PackTexture.Suffix;
+        Directory.CreateDirectory(Path.Combine(pack,"textures"));
+        File.WriteAllBytes(Path.Combine(pack,"textures",key),data);
+        return key;
+    }
+}

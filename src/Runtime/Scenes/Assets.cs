@@ -7,18 +7,8 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class Assets(nint host,PackFiles files) : IDisposable
 {
-    private readonly Dictionary<string,(nint Handle,PackedTexture Texture)> _textures=[];
     private bool _disposed;
-    private readonly Dictionary<string,Texture2D> _namedTextures=new(StringComparer.Ordinal);
-    public Texture2D? LoadNamed(IReadOnlyDictionary<string,string>? index,string path)
-    {
-        if(!TryFindNamed(path,index,_overlayTextureNames,out var key))return null;
-        if(_namedTextures.TryGetValue(path,out var cached))return cached;
-        Load(key);
-        var named=_textures[key].Texture.Named(path);
-        _namedTextures.Add(path,named);
-        return named;
-    }
+    private int _textureCollection=GC.CollectionCount(0);
     public bool HasQuadBatch {get;}=files.Exists("programs/quad_batch"+PackBinary.ShaderSuffix);
     private readonly Dictionary<nint,(int? Blend,int Format)> _defaultQuadPrograms=[];
     public bool TryGetQuadVariant(nint value,out (int? Blend,int Format) variant)=>_defaultQuadPrograms.TryGetValue(value,out variant);
@@ -26,57 +16,27 @@ internal sealed unsafe partial class Assets(nint host,PackFiles files) : IDispos
     public bool HasRoundedMask {get;}=files.Exists("programs/rounded_mask"+PackBinary.ShaderSuffix);
     public bool HasNinePatch {get;}=files.Exists("programs/nine_patch"+PackBinary.ShaderSuffix);
     private readonly Dictionary<(string Key,int? Blend,int Format,bool LineStrip),(nint Handle,ShaderDescriptor Desc)> _programs=[];
-    public Texture2D? Load(string? key)
+    internal void CollectUnusedTextures()
     {
-        if(key is null)return null;
-        if(!PackTexture.IsKey(key))throw new InvalidDataException("invalid texture key");
-        if(!_textures.TryGetValue(key,out var t))
-        {
-            bool overlay=_overlayTextureFiles.TryGetValue(key,out var file);
-            using var source=overlay?File.OpenRead(file!):files.Open("textures/"+key);
-            var data=ReadTextureData(source,out int w,out int h);
-            t=(CreateTexture(w,h,data),new(key,w,h,files,overlay?this:null));
-            _textures.Add(key,t);
-        }
-        return t.Texture;
+        DrainGeneratedReleases();
+        int collection=GC.CollectionCount(0);
+        if(collection==_textureCollection)return;
+        _textureCollection=collection;
+        CollectUnusedGeneratedTextures();
+        CollectUnusedPackedTextures();
+        // Cached animation resources may themselves reference packed textures.
+        foreach(var (record,reference) in _animationFrames)
+            if(!reference.TryGetTarget(out var frames))_animationFrames.Remove(record);
+        foreach(var (path,reference) in _namedAnimations)
+            if(!reference.TryGetTarget(out var library)||library.Disposed)_namedAnimations.Remove(path);
     }
 
-    private static byte[] ReadTextureData(Stream file,out int width,out int height)
-    {
-        byte[] data=new byte[PackTexture.ReadHeader(file,out width,out height)];
-        file.ReadExactly(data);
-        return data;
-    }
-    private static byte[] ReadTextureSnapshot(Texture2D texture,PackFiles files)
-    {
-        using var file=files.Open("textures/"+texture.Asset);
-        var rgba=ReadTextureData(file,out int width,out int height);
-        if(width!=texture.GetWidth()||height!=texture.GetHeight())
-            throw new InvalidDataException("packed texture changed dimensions");
-        return rgba;
-    }
-
-    // Base pack bytes are immutable. MOD pixels can change on disk, so read
-    // those from the uploaded texture on demand instead of keeping a CPU copy.
-    private sealed class PackedTexture(string key,int width,int height,PackFiles files,Assets? overlayOwner,string resourcePath=""):
-        Texture2D(key,width,height,resourcePath)
-    {
-        public byte[] ReadPixels()=>overlayOwner is null?ReadTextureSnapshot(this,files):overlayOwner.DownloadTexture(this);
-        public PackedTexture Named(string name)=>new(Asset,GetWidth(),GetHeight(),files,overlayOwner,name);
-        public override Image? GetImage()
-        {
-            if(Disposed||overlayOwner?._disposed==true)return null;
-            return Image.CreateFromData(GetWidth(),GetHeight(),false,Image.Format.Rgba8,ReadPixels());
-        }
-    }
-
-    private byte[] DownloadTexture(PackedTexture texture)
+    private byte[] DownloadPixels(nint handle,int width,int height)
     {
         ObjectDisposedException.ThrowIf(_disposed,this);
-        int width=texture.GetWidth(),height=texture.GetHeight();
         var data=GC.AllocateUninitializedArray<byte>(checked(4*width*height));
         fixed(byte* pixels=data)
-            if(Gpu.s2_read_texture_rgba(host,_textures[texture.Asset].Handle,width,height,pixels)==0)
+            if(Gpu.s2_read_texture_rgba(host,handle,width,height,pixels)==0)
                 throw Gpu.Fail("read texture");
         return data;
     }
@@ -95,7 +55,12 @@ internal sealed unsafe partial class Assets(nint host,PackFiles files) : IDispos
         BeforeTextureChange?.Invoke(handle);
         Gpu.s2_free_texture(host,handle);
     }
-    public nint Get(Texture2D t)=>t is ImageTexture image?GetGenerated(image):_textures[t.Asset].Handle;
+    public nint Get(Texture2D t)=>t switch
+    {
+        ImageTexture image=>GetGenerated(image),
+        PackedTexture packed=>packed.HandleFor(this),
+        _=>AcquireTexture(t.Asset).Resident.Handle,
+    };
 
     public (nint Handle,ShaderDescriptor Desc) Program(string key,int? blend=null,int format=0,bool lineStrip=false)
     {
@@ -186,6 +151,6 @@ internal sealed unsafe partial class Assets(nint host,PackFiles files) : IDispos
         ClearGenerated();
         foreach(var map in _tileMaps.Values)if(map.Original.Buffer!=0)Gpu.s2_free_tiles(host,map.Original.Buffer);
         foreach(var v in _programs.Values)Gpu.s2_free_pipeline(host,v.Handle);
-        foreach(var v in _textures.Values)ReleaseTexture(v.Handle);
+        ClearPackedTextures();
     }
 }

@@ -6,7 +6,7 @@ namespace NetDot2D.Pack;
 internal static class PackTexture
 {
     public const string Suffix = ".rgba";
-    private const int HeaderSize = 8;
+    internal const int HeaderSize = 8;
     private const int MaxSide = 4096;
 
     public static bool IsKey(string? key)
@@ -22,10 +22,15 @@ internal static class PackTexture
         if (pixels.Length != PixelLength(width, height))
             throw new InvalidDataException("invalid RGBA pixel length");
         byte[] data = new byte[HeaderSize + pixels.Length];
-        BinaryPrimitives.WriteInt32LittleEndian(data, width);
-        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(4), height);
+        WriteHeader(data, width, height);
         pixels.CopyTo(data.AsSpan(HeaderSize));
         return data;
+    }
+
+    internal static void WriteHeader(Span<byte> header, int width, int height)
+    {
+        BinaryPrimitives.WriteInt32LittleEndian(header, width);
+        BinaryPrimitives.WriteInt32LittleEndian(header[4..], height);
     }
 
     public static int ReadHeader(Stream stream, out int width, out int height)

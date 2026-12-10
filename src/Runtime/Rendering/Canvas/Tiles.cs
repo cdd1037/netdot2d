@@ -7,8 +7,8 @@ internal sealed record TileMesh(nint Buffer,TileChunk[] Chunks,Dictionary<Vector
 {
     public static readonly TileMesh Empty=new(0,[]);
 }
-internal readonly record struct TileChunk(Vector2I Key,nint Texture,int First,int Count,Vector2 Min,Vector2 Max);
-internal readonly record struct TileVisual(nint Texture,float U,float V,float DU,float DV)
+internal readonly record struct TileChunk(Vector2I Key,string Texture,int First,int Count,Vector2 Min,Vector2 Max);
+internal readonly record struct TileVisual(string Texture,float U,float V,float DU,float DV)
 {
     public TileVisual Flip(int flags)=>new(Texture,(flags&4096)!=0?U+DU:U,(flags&8192)!=0?V+DV:V,
         (flags&4096)!=0?-DU:DU,(flags&8192)!=0?-DV:DV);
@@ -30,7 +30,7 @@ internal sealed record TileDefinition(TileVisual Still,TileFrame[]? Frames)
     }
 }
 internal sealed record TileAtlas(Vector2I Size,Dictionary<TileMapLayer.Cell,TileDefinition> Definitions,
-    HashSet<TileMapLayer.Cell> CellKinds,Dictionary<Vector2I,TileMapLayer.Cell> Cells,TileMesh Original)
+    HashSet<TileMapLayer.Cell> CellKinds,Dictionary<Vector2I,TileMapLayer.Cell> Cells,TileMesh Original,string[] TextureKeys)
 {
     public TileVisual Resolve(TileMapLayer.Cell cell,double time,out double next)
     {
@@ -38,9 +38,11 @@ internal sealed record TileAtlas(Vector2I Size,Dictionary<TileMapLayer.Cell,Tile
         return Definitions[TileMapLayer.Unflipped(cell)].At(time,out next).Flip(cell.Alternate);
     }
 }
-internal sealed class TileLayerState(TileAtlas atlas)
+internal sealed class TileLayerState(TileAtlas atlas,Assets assets)
 {
     public readonly TileAtlas Atlas=atlas;
+    // The cached mesh only names textures. The actual tile layer keeps them resident.
+    public readonly Dictionary<string,Texture2D> Textures=atlas.TextureKeys.ToDictionary(key=>key,key=>assets.Load(key)!,StringComparer.Ordinal);
     public readonly Dictionary<Vector2I,TileMesh> Overrides=new();
     public readonly Dictionary<Vector2I,double>? AnimationDue=atlas.Definitions.Values.Any(d=>d.Frames is not null)
         ?new(atlas.Original.AnimationDue??[]):null;
@@ -56,18 +58,17 @@ internal sealed unsafe partial class Assets
         var cells=new Dictionary<Vector2I,TileMapLayer.Cell>();
         var size=new Vector2I(map.Width,map.Height);
         var visuals=new Dictionary<TileMapLayer.Cell,TileDefinition>();
-        if(map.Cells.Length==0&&map.Definitions.Length==0)return _tileMaps[map]=new(size,visuals,[],cells,TileMesh.Empty);
+        if(map.Cells.Length==0&&map.Definitions.Length==0)return _tileMaps[map]=new(size,visuals,[],cells,TileMesh.Empty,[]);
         if(map.Width<1||map.Height<1||map.Cells.Length%3!=0||map.Cells.Length/3>2_000_000)
             throw new InvalidDataException("invalid tile map dimensions or cell data");
         var definitions=map.Definitions.Select(d=>
         {
             var texture=Load(d.Texture)??throw new InvalidDataException("missing tile atlas");
-            var gpu=Get(texture);
             TileVisual Visual(int u,int v)
             {
                 if(u<0||v<0||u>texture.GetWidth()-map.Width||v>texture.GetHeight()-map.Height)
                     throw new InvalidDataException("tile outside atlas image");
-                return new TileVisual(gpu,u/(float)texture.GetWidth(),v/(float)texture.GetHeight(),
+                return new TileVisual(d.Texture,u/(float)texture.GetWidth(),v/(float)texture.GetHeight(),
                     map.Width/(float)texture.GetWidth(),map.Height/(float)texture.GetHeight())
                     .Flip((d.FlipX?4096:0)|(d.FlipY?8192:0));
             }
@@ -96,14 +97,15 @@ internal sealed unsafe partial class Assets
                (uint)def>=definitions.Length||!cells.TryAdd(new(x,y),definitions[def]))
                 throw new InvalidDataException("invalid or duplicate tile cell");
         }
-        var atlas=new TileAtlas(size,visuals,new(visuals.Keys),cells,TileMesh.Empty);
+        var atlas=new TileAtlas(size,visuals,new(visuals.Keys),cells,TileMesh.Empty,
+            map.Definitions.Select(d=>d.Texture).Distinct(StringComparer.Ordinal).ToArray());
         return _tileMaps[map]=atlas with {Original=UploadTiles(atlas,cells)};
     }
 
     public TileMesh UploadTiles(TileAtlas atlas,IEnumerable<KeyValuePair<Vector2I,TileMapLayer.Cell>> cells,double time=0)
     {
         Dictionary<Vector2I,double>? animationDue=null;
-        var parts=new Dictionary<(Vector2I Chunk,nint Texture),List<(Vector2I Pos,TileVisual Visual)>>();
+        var parts=new Dictionary<(Vector2I Chunk,string Texture),List<(Vector2I Pos,TileVisual Visual)>>();
         int count=0;
         foreach(var (pos,cell) in cells)
         {
@@ -195,18 +197,18 @@ internal sealed unsafe partial class PlayerHost
         float* affine=stackalloc float[6]{transform.X.X,transform.X.Y,transform.Y.X,transform.Y.Y,transform.Origin.X,transform.Origin.Y};
         var original=layer.Atlas.Original;
         foreach(var chunk in original.Chunks)
-            if(!layer.Overrides.ContainsKey(chunk.Key))DrawTileChunk(original.Buffer,chunk,transform,pipeline,affine,paint);
+            if(!layer.Overrides.ContainsKey(chunk.Key))DrawTileChunk(layer,original.Buffer,chunk,transform,pipeline,affine,paint);
         foreach(var mesh in layer.Overrides.Values)
-        foreach(var chunk in mesh.Chunks)DrawTileChunk(mesh.Buffer,chunk,transform,pipeline,affine,paint);
+        foreach(var chunk in mesh.Chunks)DrawTileChunk(layer,mesh.Buffer,chunk,transform,pipeline,affine,paint);
     }
 
-    private void DrawTileChunk(nint buffer,TileChunk chunk,Transform2D transform,nint pipeline,float* affine,float* paint)
+    private void DrawTileChunk(TileLayerState layer,nint buffer,TileChunk chunk,Transform2D transform,nint pipeline,float* affine,float* paint)
     {
         // Transform the occupied bounds, not the potentially much larger map.
         var a=transform*chunk.Min;var b=transform*new Vector2(chunk.Max.X,chunk.Min.Y);
         var c=transform*new Vector2(chunk.Min.X,chunk.Max.Y);var d=transform*chunk.Max;
         if(MathF.Max(MathF.Max(a.X,b.X),MathF.Max(c.X,d.X))<=0||MathF.Min(MathF.Min(a.X,b.X),MathF.Min(c.X,d.X))>=_width||
            MathF.Max(MathF.Max(a.Y,b.Y),MathF.Max(c.Y,d.Y))<=0||MathF.Min(MathF.Min(a.Y,b.Y),MathF.Min(c.Y,d.Y))>=_height)return;
-        Gpu.s2_draw_tiles_v2(_gpu,pipeline,chunk.Texture,buffer,chunk.First,chunk.Count,affine,paint);
+        Gpu.s2_draw_tiles_v2(_gpu,pipeline,_assets.Get(layer.Textures[chunk.Texture]),buffer,chunk.First,chunk.Count,affine,paint);
     }
 }

@@ -63,7 +63,7 @@ internal sealed unsafe partial class PlayerHost
         var data=new byte[4*_width*_height];
         PaintOffscreenViewports();
         fixed(byte* b=data)Paint(b);
-        _tree?.EmitPostDraw();
+        FinishRenderFrame();
         using var file=File.Create(capture);
         file.Write(Encoding.ASCII.GetBytes($"P6\n{_width} {_height}\n255\n"));
         byte[] rgb=new byte[3*_width*_height];

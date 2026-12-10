@@ -40,7 +40,7 @@ public partial class OverlayProbe : Node
         if(freshCopy?.GetPixel(0,0)!=newPixels.GetPixel(1,0))
             throw new InvalidOperationException("editing a CPU image changed the loaded texture snapshot");
 #if NETDOT2D_BOUND_GAME
-        using(var assets=new NetDot2D.Runtime.Assets(0,dir))
+        using(var assets=new NetDot2D.Runtime.Assets(0,new NetDot2D.Runtime.PackFiles(dir)))
         {
             using var atlas=new AtlasTexture{Atlas=first,Region=new Rect2(0,0,1,1),Margin=new Rect2(1,0,1,0)};
             if(!assets.CursorPixels(atlas).SequenceEqual(new byte[]{0,0,0,0,15,55,115,255}))

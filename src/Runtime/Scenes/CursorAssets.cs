@@ -32,13 +32,13 @@ internal sealed unsafe partial class Assets
     }
     private byte[] ReadPackedCursor(Texture2D image)
     {
-        if(_textures.TryGetValue(image.Asset,out var loaded)||_overlayTextureFiles.ContainsKey(image.Asset))
+        if(_textures.ContainsKey(image.Asset)||_overlayTextureFiles.ContainsKey(image.Asset))
         {
-            var packed=loaded.Texture??(PackedTexture)Load(image.Asset)!;
+            var packed=(PackedTexture)Load(image.Asset)!;
             if(packed.GetSize()!=image.GetSize())throw new InvalidDataException("cursor texture does not match packed dimensions");
             return packed.ReadPixels();
         }
-        return ReadTextureSnapshot(image,files);
+        return ReadTextureSnapshot(image);
     }
     private static bool Integral(Rect2 r)=>r.Position==r.Position.Floor()&&r.Size==r.Size.Floor();
 }

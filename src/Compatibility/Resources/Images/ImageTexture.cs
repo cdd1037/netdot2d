@@ -49,6 +49,14 @@ public sealed partial class Image:Resource
         if(useMipmaps)throw new NotSupportedException("Image mipmaps");
         return new(width,height,format,[],true);
     }
+    // Internal ownership transfer for freshly downloaded pixels. Public
+    // CreateFromData still copies the caller's array.
+    internal static Image TakeRgba(int width,int height,byte[] data)
+    {
+        if(data.Length!=PixelCount(width,height,4))throw new ArgumentException("Incorrect Image pixel count",nameof(data));
+        return new Image{_width=width,_height=height,_channels=4,_data=data};
+    }
+
     public void Convert(Format format)
     {
         int channels=Channels(format);
@@ -108,47 +116,97 @@ public sealed partial class Image:Resource
 }
 public sealed class ImageTexture:Texture2D
 {
-    private byte[] _rgba;
+    private byte[] _rgba=[];
+    private readonly bool _keepCpuPixels;
+    private Func<ImageTexture,byte[]?>? _gpuReadback;
+    private int _width,_height;
     private Image.Format _format=Image.Format.Rgba8;
     public long Revision {get;private set;}
+    internal long AllocationRevision {get;private set;}
     public event Action<ImageTexture>? Released;
-    public ImageTexture():base("",0,0)=>_rgba=[];
-    private ImageTexture(Image image):base("",image.GetWidth(),image.GetHeight())
-    {_rgba=image.CopyRgba();_format=image.GetFormat();}
-    private ImageTexture(int width,int height):base("",width,height)
+    public ImageTexture():base("",0,0){}
+    private ImageTexture(Image image):this()=>ReplacePixels(image);
+    private ImageTexture(int width,int height):this()
     {
         if(width is <1 or >4096||height is <1 or >4096)
             throw new ArgumentOutOfRangeException(nameof(width),"1–4096 pixels per axis");
+        _keepCpuPixels=true;
         _rgba=new byte[width*height*4];
+        _width=width;_height=height;
     }
     // The producer fills the existing RGBA storage synchronously on the scene thread.
     internal static ImageTexture CreateWritableRgba(int width,int height)=>new(width,height);
     internal Span<byte> GetWritableRgba()
     {
         ObjectDisposedException.ThrowIf(Disposed,this);
+        if(!_keepCpuPixels)throw new InvalidOperationException("Texture does not have persistent writable pixels.");
         return _rgba;
     }
     internal void PublishRgba()=>Revision++;
+    internal ReadOnlySpan<byte> PendingPixels=>_rgba;
+    internal void MarkUploaded(Func<ImageTexture,byte[]?> readback)
+    {
+        // Do not discard the staging buffer if the upload fails. Video producers
+        // need the same writable buffer back on the very next frame.
+        if(_keepCpuPixels||Disposed)return;
+        _gpuReadback=readback;
+        _rgba=[];
+    }
+    internal void ForgetReadback(Func<ImageTexture,byte[]?>? readback)
+    {
+        if(_gpuReadback==readback)_gpuReadback=null;
+    }
+    public override int GetWidth()=>_width;
+    public override int GetHeight()=>_height;
     public override Image.Format GetFormat()=>_format;
     public override Image? GetImage()
     {
-        if(Disposed||_rgba.Length==0)return null;
-        var copy=Image.CreateFromData(GetWidth(),GetHeight(),false,Image.Format.Rgba8,_rgba);
+        if(Disposed)return null;
+        Image copy;
+        if(_rgba.Length!=0)copy=Image.CreateFromData(_width,_height,false,Image.Format.Rgba8,_rgba);
+        else if(_gpuReadback?.Invoke(this) is {} downloaded)copy=Image.TakeRgba(_width,_height,downloaded);
+        else return null;
         copy.Convert(_format);
         return copy;
     }
     public static ImageTexture CreateFromImage(Image image)=>new(image);
+    public void SetImage(Image image)
+    {
+        ObjectDisposedException.ThrowIf(Disposed,this);
+        var before=GetSize();
+        ReplacePixels(image);
+        AllocationRevision++;Revision++;
+        if(GetSize()!=before)Control.InvalidateLayout();
+    }
+    private void ReplacePixels(Image image)
+    {
+        ValidateImage(image);
+        _rgba=image.CopyRgba(_rgba);
+        _width=image.GetWidth();_height=image.GetHeight();_format=image.GetFormat();
+    }
     public void Update(Image image)
     {
         ObjectDisposedException.ThrowIf(Disposed,this);
-        if(image.GetWidth()!=GetWidth()||image.GetHeight()!=GetHeight())
-            throw new ArgumentException("Texture update must preserve dimensions");
-        _rgba=image.CopyRgba(_rgba);_format=image.GetFormat();Revision++;
+        ValidateImage(image);
+        if(_width==0)throw new InvalidOperationException("Initialize the texture before updating it.");
+        // All supported Image instances are non-mipmapped; Image rejects mipmaps at construction.
+        if(image.GetWidth()!=_width||image.GetHeight()!=_height||image.GetFormat()!=_format)
+            throw new ArgumentException("Texture update must preserve dimensions and format.",nameof(image));
+        _rgba=image.CopyRgba(_rgba);
+        Revision++;
     }
-    public ReadOnlySpan<byte> Pixels=>_rgba;
+    private static void ValidateImage(Image image)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ObjectDisposedException.ThrowIf(image.Disposed,image);
+        if(image.IsEmpty())throw new ArgumentException("Image must not be empty.",nameof(image));
+    }
+    // Engine-specific raw RGBA accessor. After upload this is a fresh readback for
+    // ordinary textures; it never repopulates their CPU staging buffer.
+    public ReadOnlySpan<byte> Pixels=>_rgba.Length!=0?_rgba:_gpuReadback?.Invoke(this)??[];
     public override void Dispose()
     {
         if(Disposed)return;
-        base.Dispose();_rgba=[];Released?.Invoke(this);
+        base.Dispose();_rgba=[];_gpuReadback=null;Released?.Invoke(this);
     }
 }
