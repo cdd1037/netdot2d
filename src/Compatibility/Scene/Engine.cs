@@ -5,11 +5,11 @@ public static class Engine
     private static double _timeScale=1;
     public static double TimeScale
     {
-        get=>_timeScale;
+        get=>Volatile.Read(ref _timeScale);
         set
         {
             if(!double.IsFinite(value)||value<0)throw new ArgumentOutOfRangeException(nameof(value));
-            _timeScale=value;
+            Volatile.Write(ref _timeScale,value);
         }
     }
     public static SceneTree? GetMainLoop()=>SceneTree.Active;

@@ -149,6 +149,13 @@ public class AudioStreamPlayer:Node
     private readonly HashSet<int> _voices=[];
     private GodotObject? _playback;
     private volatile bool _streamPaused;
+    // Internal override for the video stream; ordinary voices do not use the game clock.
+    private float _videoSpeed=-1; // Sentinel for generators that are not video tracks.
+    internal float VideoSpeed {set=>Volatile.Write(ref _videoSpeed,value);}
+    internal double GeneratorSpeed
+    {
+        get{float speed=Volatile.Read(ref _videoSpeed);return speed<0?1:speed*Engine.TimeScale;}
+    }
     private int _generation,_maxPolyphony=1;
     public bool Playing=>_playback is not null||_voices.Count!=0;
     public bool StreamPaused {get=>_streamPaused;set=>_streamPaused=value;}

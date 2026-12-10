@@ -791,9 +791,14 @@ public static partial class PackBinary
         w.Bool(v.Muted);
     }
 
+    private const uint UiHasVideo=1u << 17;
+    private const uint UiHasVideoSpeed=1u << 18;
+
     private static UiRecord ReadUiRecord(Reader r)
     {
-        uint mask = r.Mask(18);
+        uint mask = r.Mask(19);
+        if ((mask & UiHasVideoSpeed) != 0 && (mask & UiHasVideo) == 0)
+            throw new InvalidDataException("video speed without a video record");
         return new(
             r.Array(static x => x.Float()),
             r.Array(static x => x.Float()),
@@ -821,7 +826,7 @@ public static partial class PackBinary
             (mask & (1u << 14)) != 0 ? r.String() : null,
             (mask & (1u << 15)) != 0 ? r.Int() : 0,
             (mask & (1u << 16)) != 0 ? r.Int() : 0,
-            (mask & (1u << 17)) != 0 ? new VideoRecord(r.NullableString(),r.Bool(),r.Bool(),r.Bool(),r.Bool(),r.Float(),r.String(),r.Int()) : null);
+            (mask & UiHasVideo) != 0 ? ReadVideoRecord(r,(mask & UiHasVideoSpeed) != 0) : null);
     }
 
     private static void WriteUiRecord(Writer w, UiRecord v)
@@ -844,7 +849,11 @@ public static partial class PackBinary
         if (v.Tooltip is not null) mask |= 1u << 14;
         if (v.Cursor != 0) mask |= 1u << 15;
         if (v.ClipChildren != 0) mask |= 1u << 16;
-        if (v.Video is not null) mask |= 1u << 17;
+        if (v.Video is {} settings)
+        {
+            mask |= UiHasVideo;
+            if (settings.SpeedScale != 1) mask |= UiHasVideoSpeed;
+        }
         w.UInt(mask);
         w.Array(v.Anchors, static (x, item) => x.Float(item));
         w.Array(v.Offsets, static (x, item) => x.Float(item));
@@ -869,11 +878,17 @@ public static partial class PackBinary
         if ((mask & (1u << 14)) != 0) w.String(v.Tooltip!);
         if ((mask & (1u << 15)) != 0) w.Int(v.Cursor);
         if ((mask & (1u << 16)) != 0) w.Int(v.ClipChildren);
-        if (v.Video is {} video)
-        {
-            w.NullableString(video.Stream);w.Bool(video.Autoplay);w.Bool(video.Loop);w.Bool(video.Paused);
-            w.Bool(video.Expand);w.Float(video.VolumeDb);w.String(video.Bus);w.Int(video.BufferingMsec);
-        }
+        if (v.Video is {} video) WriteVideoRecord(w,video,(mask & UiHasVideoSpeed) != 0);
+    }
+
+    private static VideoRecord ReadVideoRecord(Reader r,bool withSpeed)=>
+        new(r.NullableString(),r.Bool(),r.Bool(),r.Bool(),r.Bool(),r.Float(),r.String(),r.Int(),withSpeed?r.Float():1);
+
+    private static void WriteVideoRecord(Writer w,VideoRecord video,bool withSpeed)
+    {
+        w.NullableString(video.Stream);w.Bool(video.Autoplay);w.Bool(video.Loop);w.Bool(video.Paused);
+        w.Bool(video.Expand);w.Float(video.VolumeDb);w.String(video.Bus);w.Int(video.BufferingMsec);
+        if (withSpeed) w.Float(video.SpeedScale);
     }
 
     private static CommonUiRecord ReadCommonUiRecord(Reader r)

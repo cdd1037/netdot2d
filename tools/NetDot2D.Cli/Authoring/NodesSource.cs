@@ -142,10 +142,11 @@ internal sealed partial class SourceExporter
                 string bus = S("bus","Master");
                 if (!VideoBuses().Any(item=>item.Name==bus))
                     throw new InvalidDataException($"{location}: video audio bus is not defined: {bus}");
-                if (F("speed_scale",1)!=1) throw new InvalidDataException($"{location}: video speed other than 1 is not supported");
+                float speed=F("speed_scale",1);
+                if (!float.IsFinite(speed)||speed<0) throw new InvalidDataException($"{location}: video speed must be finite and nonnegative");
                 int buffering=I("buffering_msec",500);
                 if (buffering is <1 or >2000) throw new InvalidDataException($"{location}: video buffering must be 1–2000 ms");
-                video = new(path,B("autoplay"),B("loop"),B("paused"),B("expand"),F("volume_db"),bus,buffering);
+                video = new(path,B("autoplay"),B("loop"),B("paused"),B("expand"),F("volume_db"),bus,buffering,speed);
             }
             ui = new(anchors,offsets,minimum[0],minimum[1],I("size_flags_horizontal",1),
                 I("size_flags_vertical",kind=="Label"?4:1),F("size_flags_stretch_ratio",1),focus,4,visible,

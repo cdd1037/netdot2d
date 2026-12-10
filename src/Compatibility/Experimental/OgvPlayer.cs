@@ -23,6 +23,7 @@ public sealed partial class OgvPlayer : TextureRect
         ExpandMode = ExpandModeEnum.IgnoreSize;
         StretchMode = StretchModeEnum.KeepAspectCentered;
         MouseFilter = MouseFilterEnum.Ignore;
+        _speaker.VideoSpeed = 1;
         AddChild(_speaker);
     }
 
@@ -32,6 +33,18 @@ public sealed partial class OgvPlayer : TextureRect
         get => _paused;
         set { _paused = value; _speaker.StreamPaused = value; }
     }
+    private float _speedScale = 1;
+    public float SpeedScale
+    {
+        get => _speedScale;
+        set
+        {
+            if (!float.IsFinite(value) || value < 0) throw new ArgumentOutOfRangeException(nameof(value));
+            _speedScale = value;
+            _speaker.VideoSpeed = value;
+        }
+    }
+
     public event Action? Finished;
     internal StringName Bus { get => _speaker.Bus; set => _speaker.Bus = value; }
     internal float VolumeDb { get => _speaker.VolumeDb; set => _speaker.VolumeDb = value; }
@@ -95,10 +108,10 @@ public sealed partial class OgvPlayer : TextureRect
 
     public override void _Process(double delta)
     {
-        if (_decoder == 0 || _paused) return;
+        if (_decoder == 0 || _paused || _speaker.GeneratorSpeed == 0) return;
         try
         {
-            _time += delta;
+            _time += delta * _speedScale;
             bool audioBlocked = FillAudio();
             if (!_hasNextFrame && !_videoDone) ReadNextFrame();
             for (int n = 0; n < 8 && _hasNextFrame && _nextTime <= _time + 1e-9; n++)

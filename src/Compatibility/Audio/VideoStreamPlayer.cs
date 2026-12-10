@@ -53,6 +53,7 @@ public class VideoStreamPlayer : Control
     }
     public bool Autoplay { get; set; }
     public bool Loop { get; set; }
+    public float SpeedScale { get => _player.SpeedScale; set => _player.SpeedScale = value; }
     public bool Paused { get => _player.Paused; set => _player.Paused = value; }
     public StringName Bus { get => _player.Bus; set => _player.Bus = value; }
     public float VolumeDb { get => _player.VolumeDb; set => _player.VolumeDb = value; }

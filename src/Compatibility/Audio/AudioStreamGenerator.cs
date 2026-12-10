@@ -67,6 +67,18 @@ public sealed class AudioStreamGeneratorPlayback : GodotObject, IDisposable
         }
     }
 
+    // Consume unused input in bulk when downsampling at high playback speeds.
+    internal void SkipFrames(double frames)
+    {
+        lock (_gate)
+        {
+            int skip = (int)Math.Min(frames, _count);
+            if (skip == 0) return;
+            _read = (_read + skip) % _buffer.Length;
+            _count -= skip;
+        }
+    }
+
     public void Dispose()
     {
         lock (_gate)

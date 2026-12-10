@@ -15,9 +15,29 @@ internal static partial class UnitChecks
         CheckFrame(Vector2.Zero);
         Check(playback.PushBuffer([c]),"underrun keeps the playback open");
         CheckFrame(c);
+        Check(playback.PushBuffer([a,b,c,d]),"refill for bulk frame skip");
+        playback.SkipFrames(3);CheckFrame(d);
+        Check(playback.PushBuffer([a,b,c]),"refill for skip through an underrun");
+        playback.SkipFrames(double.PositiveInfinity);
+        Check(playback.GetFramesAvailable()==4,"skip cannot consume more frames than exist");
+        CheckFrame(Vector2.Zero);
+
+        var plain=new AudioStreamPlayer();
+        var video=new AudioStreamPlayer { VideoSpeed=.5f };
+        double prior=Engine.TimeScale;
+        try
+        {
+            Engine.TimeScale=2;
+            Check(plain.GeneratorSpeed==1&&video.GeneratorSpeed==1,"only video multiplies its speed by game time");
+            Engine.TimeScale=.5;
+            Check(plain.GeneratorSpeed==1&&video.GeneratorSpeed==.25,"ordinary generated audio ignores game time");
+            video.VideoSpeed=0;
+            Check(video.GeneratorSpeed==0,"zero video speed pauses mixer consumption");
+        }
+        finally { Engine.TimeScale=prior; }
         playback.Dispose();
         Check(!playback.PushBuffer([a])&&!playback.ReadFrame(out _,out _),"disposed playback rejects further samples");
-        Console.WriteLine("PASS generated stereo PCM capacity, wraparound, underrun and disposal");
+        Console.WriteLine("PASS generated stereo PCM ring, bulk skip and video-only speed scaling");
 
         void CheckFrame(Vector2 expected)
         {

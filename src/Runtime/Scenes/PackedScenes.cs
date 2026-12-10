@@ -188,7 +188,7 @@ internal sealed partial class SceneBinder
         {
             video.Stream=settings.Stream is {} path?LoadVideo(path)??throw new InvalidDataException("video was not exported: "+path):null;
             video.Autoplay=settings.Autoplay;video.Loop=settings.Loop;video.Paused=settings.Paused;
-            video.Expand=settings.Expand;video.VolumeDb=settings.VolumeDb;video.Bus=settings.Bus;video.BufferingMsec=settings.BufferingMsec;
+            video.Expand=settings.Expand;video.VolumeDb=settings.VolumeDb;video.Bus=settings.Bus;video.BufferingMsec=settings.BufferingMsec;video.SpeedScale=settings.SpeedScale;
         }
 #endif
 #if NETDOT2D_TEXT

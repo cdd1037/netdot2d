@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace NetDot2D.Runtime;
+
 internal sealed unsafe class AudioHost : IAudioHost,IDisposable
 {
     private const int Rate=48000, Frames=480, RefillBlocks=3;
@@ -141,11 +142,12 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             for(int j=_voices.Count-1;j>=0;j--)
             {
                 var v=_voices[j];
-                if(v.Node.StreamPaused&&!v.Done)continue;
+                double pitch=v.PlaybackRate;
+                if((v.Node.StreamPaused||pitch==0)&&!v.Done)continue;
                 float gain=v.Node.GainFor(v.Bus)*v.Gain;
                 for(int i=0;i<Frames;i++)
                 {
-                    if(!v.Frame(out float l,out float r))break;
+                    if(!v.Frame(pitch,out float l,out float r))break;
                     _mix[2*i]+=l*gain;_mix[2*i+1]+=r*gain;
                 }
                 if(v.Done){_finished.Enqueue((v.Node,v.Generation));Remove(j);}
@@ -184,6 +186,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         public string? Bus {get;init;}
         public float Gain=1,Pitch=1;
         public bool Done=>!_current;
+        public double PlaybackRate=>_generator is null?Pitch:Node.GeneratorSpeed;
         private readonly byte[] _raw=[];
         private readonly int _channels,_rate,_total,_loopStart,_loopEnd;
         private readonly bool _loop;
@@ -274,7 +277,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             }
             _cursor++;return true;
         }
-        public bool Frame(out float l,out float r)
+        public bool Frame(double pitch,out float l,out float r)
         {
             if(!_current){l=r=0;return false;}
             float position=(float)(_phase/Rate);
@@ -282,7 +285,16 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             r=_r+position*((_next?_nextR:_r)-_r);
             // With pitch 1 the phase numerator is an integer; a 44.1 kHz stream ends on the
             // exact output frame instead of accumulating fractional-step error.
-            _phase+=_rate*(double)Pitch;
+            _phase+=_rate*pitch;
+            if(_generator is {} generated&&_phase>=3*Rate)
+            {
+                // Two samples are already cached. Skip the rest without iterating across
+                // unbuffered silence when the playback rate is unusually high.
+                generated.SkipFrames(Math.Floor(_phase/Rate)-2);
+                _phase=double.IsFinite(_phase)?_phase%Rate:0;
+                _current=Read(out _l,out _r);_next=_current&&Read(out _nextL,out _nextR);
+                return true;
+            }
             while(_phase>=Rate&&_current)
             {
                 _phase-=Rate;

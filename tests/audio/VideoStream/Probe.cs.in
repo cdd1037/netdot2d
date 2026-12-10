@@ -2,23 +2,51 @@ using Godot;
 
 public sealed partial class VideoSceneProbe : Node2D
 {
+    private VideoStreamPlayer? _video;
+    private bool _resume;
+    private double _resumedAt;
+    private double _elapsed;
+
     public override void _Ready()
     {
         var video=GetNode<VideoStreamPlayer>("Movie");
         var stream=ResourceLoader.Load<VideoStreamTheora>("res://clip.ogv");
         int bus=AudioServer.GetBusIndex("Bgm");
         if(stream is null || !ReferenceEquals(stream,video.Stream) || !video.Autoplay ||
-           !video.IsPlaying() || video.GetVideoTexture()?.GetWidth()!=96 ||
+           !video.IsPlaying() || video.GetVideoTexture()?.GetWidth()!=96 || video.SpeedScale!=.5f ||
            video.BufferingMsec!=250 || video.Bus.ToString()!="Bgm" || bus<1 || AudioServer.GetBusVolumeDb(bus)!=-3)
             throw new System.InvalidOperationException("scene video or named stream is not bound");
-        if(System.Array.IndexOf(OS.GetCmdlineUserArgs(),"live")>=0)
+
+        var args=OS.GetCmdlineUserArgs();
+        bool Has(string value)=>System.Array.IndexOf(args,value)>=0;
+        if(Has("engine")) Engine.TimeScale=2;
+        if(Has("script")) video.SpeedScale=2;
+        if(Has("freeze")||Has("resume")) video.SpeedScale=0;
+        if(Has("freeze-engine")) Engine.TimeScale=0;
+        _video=video;
+        _resume=Has("resume");
+        if(Has("live"))
         {
             video.Finished+=()=>
             {
                 if(video.IsPlaying()) throw new System.InvalidOperationException("video must be stopped before Finished");
+                if(_resume||(_resumedAt>0&&_elapsed-_resumedAt<.25))
+                    throw new System.InvalidOperationException("video advanced while speed was zero");
                 System.Console.WriteLine("VIDEO Finished");
                 GetTree()!.Quit();
             };
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        _elapsed+=delta;
+        if(_resume&&_elapsed>=.25)
+        {
+            if(!_video!.IsPlaying()) throw new System.InvalidOperationException("zero speed must not stop playback");
+            _resume=false;
+            _resumedAt=_elapsed;
+            _video.SpeedScale=2;
         }
     }
 }
