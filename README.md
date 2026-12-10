@@ -4,9 +4,15 @@
 
 目标是 Linux、Windows 和 macOS 的 Vulkan 桌面运行时，不是 Godot 的完整替代。支持范围和验证状态见[运行时与资源契约](docs/runtime.md#兼容范围)。
 
-## 快速开始
+## 开发 C# 主引擎
 
-安装 .NET SDK 10、CMake 3.24 或更新版本和本机 C/C++ 工具链；Linux 默认从源码编译 SDL，还需要 X11 开发库。默认样例含外置着色器，构建机需能加载 shaderc 动态库，也可用 `NETDOT2D_SHADERC` 指定路径。不需要 Godot、Python 或手动下载 SDL。[各平台所需软件](docs/native.md#平台工具链)
+日常修改场景、节点、资源等托管代码，只需 **.NET SDK 10**。用预编译的 `NetDot2D.Native` 编译源码、跑托管测试，不需要 CMake、C/C++ 工具链或 SDL 开发库。首个公开预发行版计划为 `0.2.0-preview.1`；包发布后可直接从 NuGet.org 还原，发布前也可使用已有本地源。[托管开发命令](docs/nuget.md#引擎贡献者直接改-c-源码)
+
+图形运行仍需可用的 Vulkan 驱动（已有驱动不用另装 Vulkan SDK）；只有导出或编译项目外置着色器才需要 shaderc。
+
+## 从源码构建完整样例
+
+这条路线会构建原生桥，适用于改原生代码或验证完整工具链。安装 .NET SDK 10、CMake 3.24 或更新版本和本机 C/C++ 工具链；Linux 默认从源码编译 SDL，还需要 X11 开发库。默认样例含外置着色器，构建机需能加载 shaderc 动态库，也可用 `NETDOT2D_SHADERC` 指定路径。不需要 Godot、Python 或手动下载 SDL。[各平台所需软件](docs/native.md#平台工具链)
 
 从仓库根目录运行：
 
@@ -27,7 +33,7 @@ dotnet run --project tools/NetDot2D.Cli -- build -o ./dist/sample
 | 导出自己的游戏、构建或跑定向测试 | [构建与测试](docs/development.md) |
 | 确认场景、界面、着色器和资源是否兼容 | [运行时与资源契约](docs/runtime.md) |
 | 配置原生依赖、SDL 链接、工具链与 LTO | [原生构建](docs/native.md) |
-| 用预编译原生库开发 C# 引擎（Linux x64 实验） | [NuGet 拆分](docs/nuget.md) |
+| 用预编译原生库开发 C# 引擎、安装或维护 NuGet 包 | [NuGet 拆分](docs/nuget.md) |
 | 查看取舍、历史对照和暂缓的路线 | [设计决策与实测](docs/design-notes.md) |
 
 `src/` 放运行时、兼容层、包契约和原生桥；`tools/` 放 CLI 与 CMake；`samples/` 和 `tests/` 分别放示例与模块化验证。

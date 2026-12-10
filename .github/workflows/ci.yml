@@ -1,0 +1,138 @@
+name: Build and publish NetDot2D NuGet
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/nuget/release-version.txt]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netdot2d-nuget-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native:
+    name: Native bridge (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            runner: ubuntu-24.04
+          - rid: win-x64
+            runner: windows-2025
+          - rid: osx-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Linux native prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libdbus-1-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxkbcommon-dev libvulkan-dev
+      - name: Build full Release bridge with SDL embedded
+        env:
+          NETDOT2D_DIALOG: 'ON'
+          NETDOT2D_NATIVE_DEPS: static
+          NETDOT2D_GCC_LTO_JOBS: '2'
+          JOBS: '3'
+        run: >
+          dotnet run --project tools/NetDot2D.Cli -- dev native bridge release-bridge
+          --embed-sdl --profile full mp3 jpeg webp svg xiph_vorbis ogv
+      - name: Check ABI, optional exports and embedded SDL
+        run: python tools/nuget/release_native.py stage ${{ matrix.rid }} release-bridge payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bridge-${{ matrix.rid }}
+          path: payload/
+          if-no-files-found: error
+
+  pack:
+    name: Pack and test both NuGets
+    runs-on: ubuntu-24.04
+    needs: native
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bridge-*
+          path: native-jobs
+      - name: Assemble and pack
+        shell: bash
+        run: |
+          version=$(tr -d '\r\n' < tools/nuget/release-version.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$ ]]
+          python tools/nuget/release_native.py assemble native-jobs native-assets
+          bash tools/nuget/pack.sh native-assets native-assets packages "$version"
+          bash tools/nuget/pack.sh managed packages "$version" "$version"
+          python tools/nuget/verify_release.py packages "$version"
+      - name: Prepare offscreen Linux smoke test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libvulkan1 mesa-vulkan-drivers
+          icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -n "$icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          mkdir smoke-bridge
+          cp native-assets/runtimes/linux-x64/native/libnetdot2d.so smoke-bridge/
+          cp -r native-assets/licenses smoke-bridge/
+      - name: Run managed-only consumer and source-build smoke
+        run: bash tests/packaging/check.sh smoke-bridge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: packages/*.nupkg
+          if-no-files-found: error
+
+  publish:
+    name: Publish to NuGet.org
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    needs: pack
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages
+          path: packages
+      - uses: NuGet/login@v1
+        id: nuget
+        with:
+          user: ${{ vars.NUGET_USER || secrets.NUGET_USER || 'cdd' }}
+      - name: Push native package first, then managed package
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+        run: |
+          shopt -s nullglob
+          native=(packages/NetDot2D.Native.*.nupkg)
+          managed=(packages/NetDot2D.[0-9]*.nupkg)
+          [[ ${#native[@]} == 1 && ${#managed[@]} == 1 ]]
+          for package in "${native[0]}" "${managed[0]}"; do
+            dotnet nuget push "$package" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done

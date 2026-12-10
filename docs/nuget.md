@@ -1,35 +1,22 @@
-# NuGet 拆分实验
+# NuGet 包与 C# 引擎开发
 
-两个包仍在同一仓库开发，暂不对外发布。当前验证范围为 Linux x64、.NET 10、JIT。
+- **NetDot2D.Native**：C# 互操作绑定和预编译原生桥。SDL3 静态编入桥，不另带 SDL3 动态库。首批预发行包计划覆盖 `linux-x64`、`win-x64`、`osx-arm64`，包含文件对话框、音频、文字，以及 MP3、JPEG、WebP、SVG、Xiph Vorbis 和 OGV。
+- **NetDot2D**：`NetDot2D.Compatibility.dll` 与 `NetDot2D.Runtime.dll`。包含 Godot 兼容 API、场景、资源包、渲染调度和混音逻辑。它依赖一个确切版本的 `NetDot2D.Native`，不包含第二份原生文件。
 
-- **NetDot2D.Native**：C# 互操作绑定、预编译 SDL3 和原生桥，包含 Vulkan、音频、文字和 OGV。原生文件在 `runtimes/linux-x64/native/`。不引用 Godot 兼容层。
-- **NetDot2D**：`NetDot2D.Compatibility.dll` 与 `NetDot2D.Runtime.dll`。包含 Godot 兼容 API、场景、资源包、渲染调度和混音逻辑。它依赖一个确切版本的原生包，不包含第二份原生文件。
-
-只改托管代码时可以继续引用同一个原生版本。原生 ABI 不兼容变更需要升 ABI 版本；引擎启动时会检查 ABI 和原生功能。NuGet 不提供系统 Vulkan 驱动。
-
-## 维护者：生成本地包
-
-```sh
-dotnet run --project tools/NetDot2D.Cli -- dev native bridge ./dist/bridge --profile full ogv
-tools/nuget/pack.sh native ./dist/bridge ./dist/feed 0.1.0-preview.1
-tools/nuget/pack.sh managed ./dist/feed 0.2.0-preview.1 0.1.0-preview.1
-```
-
-第一步使用 CMake 和 C/C++ 工具链；两个打包命令本身只用 .NET SDK。原生没有变化时只重跑最后一行，换一个新的托管包版本。不复用同一版本号覆盖本地源上的旧包，以免命中 NuGet 缓存。
+首个公开预发行版本为 `0.2.0-preview.1`，以下 NuGet.org 示例在两包发布后可用。官方包以 .NET 10 / JIT 为日常开发路径。系统 Vulkan 驱动不包含在 NuGet 包内。
 
 ## 引擎贡献者：直接改 C# 源码
 
-已有本地源或团队源的原生包时，只需要 .NET SDK 来编译和运行托管测试：
+从仓库根目录运行。只需 .NET SDK 10，不需要 CMake、C/C++ 编译器、SDL 开发库或 Vulkan SDK：
 
 ```sh
-dotnet build src/Runtime -p:NetDot2DNativeVersion=0.1.0-preview.1 \
-  -p:NetDot2DAudio=true -p:NetDot2DText=true -p:RestoreSources=/path/to/feed
-
-dotnet run --project tests/unit -p:NetDot2DNativeVersion=0.1.0-preview.1 \
-  -p:RestoreSources=/path/to/feed
+dotnet build src/Runtime -p:NetDot2DNativeVersion=0.2.0-preview.1 -p:NetDot2DAudio=true -p:NetDot2DText=true
+dotnet run --project tests/unit -p:NetDot2DNativeVersion=0.2.0-preview.1
 ```
 
-已有导出包时，可为运行器构建额外传入 `-p:NetDot2DPack=/path/to/export` 与 `-p:NetDot2DGameProject=/path/to/Game.csproj`，再运行编译得到的 `NetDot2D.Runtime.dll`。不传 `NetDot2DNativeVersion` 则保留仓库的源码引用方式；此时运行所需的原生文件仍由原有 CLI / CMake 工作流提供。
+`NetDot2DNativeVersion` 固定原生包版本。包在本地源或团队源时，在上述命令中加 `-p:RestoreSources=/path/to/feed`，并指定该源实际版本。只改托管代码时可以一直复用同一原生包；改 C/C++、SDL 或原生功能配置时才需要重建原生桥。原生 ABI 不兼容变更需要升 ABI 版本；引擎启动时会检查 ABI 和原生功能。
+
+已有导出包时，为运行器构建额外传入 `-p:NetDot2DPack=/path/to/export`；外部游戏源码还需 `-p:NetDot2DGameProject=/path/to/Game.csproj`。运行编译得到的 `NetDot2D.Runtime.dll` 时，图形运行需要可用的 Vulkan 驱动。内置着色器和已有导出包不需要 shaderc，只有构建阶段处理项目外置着色器才需要。若不传 `NetDot2DNativeVersion`，项目默认引用仓库里的互操作源码；原生二进制仍由 CLI/CMake 工作流或手动准备。
 
 ## 游戏项目：只引用托管包
 
@@ -42,12 +29,27 @@ return NetDot2D.Runtime.Player.Run(args, NetDot2D.Runtime.Bindings.Create);
 没有 C# 场景脚本时，可调用 `Player.Run(args)`。发布示例：
 
 ```sh
-dotnet publish -r linux-x64 --self-contained false -p:RestoreSources=/path/to/feed
+dotnet add package NetDot2D --version 0.2.0-preview.1
+dotnet publish -c Release -r linux-x64 --self-contained false
 dotnet bin/Release/net10.0/linux-x64/publish/Game.dll /path/to/game.ndpack
 ```
 
-发布目录会携带匹配的桥和 SDL3，不用手动拷贝。目录资源包同样可用。导出和着色器仍由 CLI 负责；外置着色器仍需要 shaderc。这条 NuGet 路线不替代原有最小原生配置、场景裁剪或 Native AOT 发布流程。
+发布目录会携带对应平台的原生桥（含 SDL3），无需手动拷贝。目录资源包同样可用。独立导出仍由 CLI 负责；从源码构建原生桥仍可用于最小功能配置、场景裁剪或 Native AOT 发布流程。
+
+## 维护者：发布或打包
+
+GitHub Actions 的 `.github/workflows/ci.yml` 负责构建各平台全功能原生桥、打包并发布。通过变更 `tools/nuget/release-version.txt` 推送到 `main`，或从 `main` 手动运行工作流发起发布。发布 job 使用 `nuget` 环境和 NuGet.org Trusted Publishing（包所有者 `cdd`），不需要在仓库里保存长期 NuGet API 密钥。
+
+本地只做 Linux x64 验证时，可以从源码构建一个全功能原生桥：
+
+```sh
+dotnet run --project tools/NetDot2D.Cli -- dev native bridge ./dist/bridge --embed-sdl --profile full mp3 jpeg webp svg xiph_vorbis ogv
+tools/nuget/pack.sh native ./dist/bridge ./dist/feed 0.2.0-local.1
+tools/nuget/pack.sh managed ./dist/feed 0.2.0-local.1 0.2.0-local.1
+```
+
+如果已有预编译产物，则用 `tools/nuget/pack.sh native-assets ASSET_ROOT LOCAL_FEED VERSION` 打包；`ASSET_ROOT` 中按 `runtimes/<RID>/native/` 放各平台原生桥，许可证放在 `licenses/`。从源码构建原生桥需要 CMake 和 C/C++ 工具链；打包和重打托管包只需 .NET SDK。原生不变时只需重跑 `managed`，提高托管包版本并继续引用原生包的原版本。不要复用同一版本号覆盖本地包，以免命中 NuGet 缓存。
 
 ## 回归
 
-Linux x64 上运行 `tests/packaging/check.sh /path/to/full-bridge`，需 .NET SDK、FFmpeg 和可用的 Vulkan 驱动。它从空 NuGet 缓存验证包依赖、包消费和引擎源码重建，并检查导出 C# 字段、OGV 画面、PCM 与播放结束。游戏发布和引擎源码构建阶段只在 PATH 提供 `dotnet`。
+Linux x64 上运行 `tests/packaging/check.sh /path/to/full-bridge`，使用 full + OGV 原生桥（SDL 内嵌或独立均可），需 .NET SDK、Python 3、FFmpeg 和可用的 Vulkan 驱动。它从空 NuGet 缓存验证包依赖、包消费和引擎源码重建，并检查导出 C# 字段、OGV 画面、PCM 与播放结束。游戏发布和引擎源码构建阶段只在 PATH 提供 `dotnet`。

@@ -14,15 +14,21 @@
     <InternalsVisibleTo Include="NetDot2D.Compatibility" />
     <InternalsVisibleTo Include="NetDot2D.Runtime" />
     <InternalsVisibleTo Include="NetDot2D.Cli" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(NetDot2DNativeAssets)' != ''">
     <None Include="$(NetDot2DNativeAssets)/runtimes/**/*" Pack="true"
-          PackagePath="runtimes/%(RecursiveDir)%(Filename)%(Extension)"
-          Condition="'$(NetDot2DNativeAssets)' != ''" />
-    <None Include="$(NetDot2DNativeAssets)/licenses/**/*" Pack="true"
-          PackagePath="licenses/%(RecursiveDir)%(Filename)%(Extension)"
-          Condition="'$(NetDot2DNativeAssets)' != ''" />
+          PackagePath="runtimes/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="$(NetDot2DNativeAssets)/licenses/*.txt" Pack="true"
+          PackagePath="licenses/%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="RequireRuntimeAssets" BeforeTargets="GenerateNuspec" Condition="'$(NetDot2DNativeAssets)' != ''">
-    <Error Condition="!Exists('$(NetDot2DNativeAssets)/runtimes/linux-x64/native/libnetdot2d.so') Or !Exists('$(NetDot2DNativeAssets)/runtimes/linux-x64/native/libSDL3.so.0') Or !Exists('$(NetDot2DNativeAssets)/licenses/SDL3.txt')"
-           Text="The prototype package requires libnetdot2d.so, libSDL3.so.0 and the SDL3 license under NetDot2DNativeAssets." />
+    <Error Condition="!Exists('$(NetDot2DNativeAssets)/licenses/SDL3.txt') Or
+                      (!Exists('$(NetDot2DNativeAssets)/runtimes/linux-x64/native/libnetdot2d.so') And
+                       !Exists('$(NetDot2DNativeAssets)/runtimes/linux-arm64/native/libnetdot2d.so') And
+                       !Exists('$(NetDot2DNativeAssets)/runtimes/win-x64/native/netdot2d.dll') And
+                       !Exists('$(NetDot2DNativeAssets)/runtimes/win-arm64/native/netdot2d.dll') And
+                       !Exists('$(NetDot2DNativeAssets)/runtimes/osx-x64/native/libnetdot2d.dylib') And
+                       !Exists('$(NetDot2DNativeAssets)/runtimes/osx-arm64/native/libnetdot2d.dylib'))"
+           Text="NetDot2DNativeAssets must contain at least one supported desktop bridge under runtimes/&lt;rid&gt;/native/ and licenses/SDL3.txt." />
   </Target>
 </Project>

@@ -14,13 +14,13 @@ engine=0.1.0-smoke.2
 "$root/tools/nuget/pack.sh" native "$bridge" "$w/feed" "$native"
 "$root/tools/nuget/pack.sh" managed "$w/feed" "$engine" "$native"
 
-python3 - "$w/feed" "$engine" "$native" <<'PYTEST'
+python3 - "$w/feed" "$engine" "$native" "$bridge" <<'PYTEST'
 from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
 import sys
 
-feed, engine, native = sys.argv[1:]
+feed, engine, native, bridge = sys.argv[1:]
 with ZipFile(Path(feed) / f'NetDot2D.{engine}.nupkg') as z:
     assert {n for n in z.namelist() if n.startswith('lib/')} == {
         'lib/net10.0/NetDot2D.Compatibility.dll', 'lib/net10.0/NetDot2D.Runtime.dll'
@@ -29,10 +29,12 @@ with ZipFile(Path(feed) / f'NetDot2D.{engine}.nupkg') as z:
     deps = ElementTree.fromstring(z.read('NetDot2D.nuspec')).findall('.//{*}dependency')
     assert [(d.attrib['id'], d.attrib['version']) for d in deps] == [('NetDot2D.Native', f'[{native}]')]
 with ZipFile(Path(feed) / f'NetDot2D.Native.{native}.nupkg') as z:
-    assert {
-        'lib/net10.0/NetDot2D.Native.dll', 'runtimes/linux-x64/native/libnetdot2d.so',
-        'runtimes/linux-x64/native/libSDL3.so.0'
-    } <= set(z.namelist())
+    assert 'lib/net10.0/NetDot2D.Native.dll' in z.namelist()
+    assert 'licenses/SDL3.txt' in z.namelist()
+    assets = {'runtimes/linux-x64/native/libnetdot2d.so'}
+    if (Path(bridge) / 'libSDL3.so.0').is_file():
+        assets.add('runtimes/linux-x64/native/libSDL3.so.0')
+    assert {n for n in z.namelist() if n.startswith('runtimes/')} == assets
 PYTEST
 
 cat >"$p/Probe.cs" <<'CS'
@@ -108,7 +110,11 @@ export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
         "-p:NetDot2DPack=$w/pack" "-p:NetDot2DProbeSources=$p" -p:NetDot2DIncludeSamples=false
 )
 test -f "$w/publish/libnetdot2d.so"
-test -f "$w/publish/libSDL3.so.0"
+if [[ -f "$bridge/libSDL3.so.0" ]]; then
+    test -f "$w/publish/libSDL3.so.0"
+else
+    test ! -e "$w/publish/libSDL3.so.0"
+fi
 test -f "$w/publish/licenses/netdot2d-native/SDL3.txt"
 timeout 15 dotnet "$w/publish/Consumer.dll" "$w/game.ndpack" | tee "$w/package.log"
 grep -Fxq 'PACKAGE VIDEO FINISHED' "$w/package.log"
