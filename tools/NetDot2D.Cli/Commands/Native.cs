@@ -4,7 +4,7 @@ namespace NetDot2D.Cli;
 
 internal sealed partial class Workspace
 {
-    private static readonly string[] OptionalCodecs = ["mp3", "jpeg", "webp", "svg"];
+    private static readonly string[] OptionalCodecs = ["mp3", "jpeg", "webp", "svg", "xiph_vorbis"];
     private static readonly string[] Features = ["audio", "text", ..OptionalCodecs];
     private sealed record NativeTarget(string Rid, string Preset, string BridgeFile, string ExeSuffix,
         string[] CMakeArchitecture);
@@ -57,8 +57,8 @@ internal sealed partial class Workspace
                         throw new UsageException("--profile replaces the positional audio and text options.");
                     flags.UnionWith(ProfileFeatures(ParseProfile(profile)));
                 }
-                if (flags.Contains("mp3") && !flags.Contains("audio"))
-                    throw new UsageException("The mp3 feature requires audio.");
+                if (!flags.Contains("audio") && flags.Any(RequiresAudio))
+                    throw new UsageException("The mp3 and xiph_vorbis features require audio.");
                 var path = Path.GetFullPath(destination);
                 var scratch = Directory.CreateTempSubdirectory("netdot2d-native-").FullName;
                 try
@@ -82,7 +82,7 @@ internal sealed partial class Workspace
         var features = new HashSet<string>(request.Features, StringComparer.Ordinal);
         bool audio = features.Contains("audio");
         foreach (string codec in OptionalCodecs)
-            if ((codec != "mp3" || audio) && !features.Contains(codec) && CodecEnabled(codec))
+            if ((!RequiresAudio(codec) || audio) && !features.Contains(codec) && CodecEnabled(codec))
                 features.Add(codec);
         var sdl = request.EmbedSdl ? null : request.PrebuiltSdl ??
             (audio ? Setting("SDL_BUILD_AUDIO") : Setting("SDL_BUILD_SILENT") ?? Setting("SDL_BUILD_AUDIO"));
@@ -107,6 +107,7 @@ internal sealed partial class Workspace
     }
 
     private static string? Absolute(string? path) => path is null ? null : Path.GetFullPath(path);
+    private static bool RequiresAudio(string feature) => feature is "mp3" or "xiph_vorbis";
     private static bool CodecEnabled(string codec)
     {
         string variable = $"NETDOT2D_{codec.ToUpperInvariant()}";

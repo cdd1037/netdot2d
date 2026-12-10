@@ -2,8 +2,10 @@
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef NETDOT2D_XIPH_VORBIS
 #define STB_VORBIS_NO_STDIO
 #include "vendor/stb_vorbis.c"
+#endif
 
 NETDOT2D_API const char *s2_audio_error(void){return SDL_GetError();}
 NETDOT2D_API const char *s2_audio_driver(void){return SDL_GetCurrentAudioDriver();}
@@ -30,6 +32,7 @@ NETDOT2D_API int s2_audio_put(SDL_AudioStream *s,const float *buffer,int frames)
 }
 NETDOT2D_API void s2_audio_close(SDL_AudioStream *s){SDL_DestroyAudioStream(s);SDL_QuitSubSystem(SDL_INIT_AUDIO);}
 
+#ifndef NETDOT2D_XIPH_VORBIS
 typedef struct {stb_vorbis *v; unsigned char *data;} Vorbis;
 NETDOT2D_API Vorbis *s2_vorbis_open(const unsigned char *src,int len,int* rate,int* channels,int* frames){
     Vorbis *x=calloc(1,sizeof *x); if(!x)return NULL;
@@ -47,6 +50,8 @@ NETDOT2D_API int s2_vorbis_read(Vorbis*x,float*out,int channels,int frames){
 }
 NETDOT2D_API int s2_vorbis_seek(Vorbis*x,unsigned frame){return stb_vorbis_seek(x->v,frame);}
 NETDOT2D_API void s2_vorbis_close(Vorbis*x){stb_vorbis_close(x->v);free(x->data);free(x);}
+
+#endif
 
 #ifdef NETDOT2D_MP3
 #define DR_MP3_IMPLEMENTATION

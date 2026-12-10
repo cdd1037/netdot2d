@@ -15,6 +15,10 @@ list(REMOVE_DUPLICATES files_jpeg)
 list(TRANSFORM files_jpeg PREPEND "src/")
 set(files_webp ${NETDOT2D_WEBP_SOURCES})
 set(files_thorvg ${NETDOT2D_THORVG_SOURCES})
+set(files_ogg ${NETDOT2D_OGG_SOURCES} include/ogg/ogg.h include/ogg/config_types.h.in COPYING)
+set(files_vorbis ${NETDOT2D_VORBIS_SOURCES})
+list(TRANSFORM files_vorbis PREPEND "lib/")
+list(APPEND files_vorbis include/vorbis/vorbisfile.h include/vorbis/codec.h COPYING)
 
 # Consume the same pins and source lists as the build; this script never downloads or compiles.
 macro(netdot2d_pin name repo commit digest)
