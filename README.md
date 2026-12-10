@@ -6,13 +6,13 @@
 
 ## 开发 C# 主引擎
 
-日常修改场景、节点、资源等托管代码，只需 **.NET SDK 10**。用预编译的 `NetDot2D.Native` 编译源码、跑托管测试，不需要 CMake、C/C++ 工具链或 SDL 开发库。首个公开预发行版计划为 `0.2.0-preview.1`；包发布后可直接从 NuGet.org 还原，发布前也可使用已有本地源。[托管开发命令](docs/nuget.md#引擎贡献者直接改-c-源码)
+日常修改场景、节点、资源等托管代码，只需 **.NET SDK 10**。默认用 NuGet.org 上的预编译 `NetDot2D.Native`，不用 CMake、C/C++ 工具链或 SDL 开发库。[托管开发命令](docs/nuget.md#引擎贡献者直接改-c-源码)
 
 图形运行仍需可用的 Vulkan 驱动（已有驱动不用另装 Vulkan SDK）；只有导出或编译项目外置着色器才需要 shaderc。
 
-## 从源码构建完整样例
+## 构建样例
 
-这条路线会构建原生桥，适用于改原生代码或验证完整工具链。安装 .NET SDK 10、CMake 3.24 或更新版本和本机 C/C++ 工具链；Linux 默认从源码编译 SDL，还需要 X11 开发库。默认样例含外置着色器，首次构建前安装预编译的 shaderc。不需要为 shaderc 编译 C/C++ 源码。不需要 Godot、Python 或手动下载 SDL。[各平台所需软件](docs/native.md#平台工具链)
+默认样例含外置着色器，首次构建前安装预编译的 shaderc。日常构建不编原生库；修改 C/C++ 时用 `build --build-native`。[原生构建所需软件](docs/native.md#平台工具链)
 
 从仓库根目录运行：
 
@@ -32,10 +32,10 @@ dotnet run --project tools/NetDot2D.Cli -- build -o ./dist/sample
 ## 发布给玩家
 
 ```sh
-dotnet run --project tools/NetDot2D.Cli -- build --player -o ./dist/MyGame
+dotnet run --project tools/NetDot2D.Cli -- build --player --rid win-x64 -o ./dist/MyGame
 ```
 
-`--player` 随包带 .NET，保留自动查找资源包：Windows 双击 `netdot2d.exe` 不开控制台；macOS 双击 `MyGame.app`；Linux 使用随包的 `NetDot2D.desktop` 启动器。普通 `build` 和开发命令不变。[平台前提与开发者启动方式](docs/development.md#玩家发布)
+`--player` 随包带 .NET。可从同一台机器分别指定 `win-x64`、`linux-x64` 或 `osx-arm64`；不传 `--rid` 就构建当前平台。普通 `build` 也支持 `--rid`，且默认不编原生库。[各平台产物与 macOS 发布要求](docs/development.md#玩家发布)
 
 ## 文档
 

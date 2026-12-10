@@ -8,7 +8,7 @@
  <PropertyGroup Condition="'$(NetDot2DAudio)' == 'true'"><DefineConstants>$(DefineConstants);NETDOT2D_AUDIO</DefineConstants></PropertyGroup>
  <PropertyGroup Condition="'$(NetDot2DText)' == 'true'"><DefineConstants>$(DefineConstants);NETDOT2D_TEXT</DefineConstants></PropertyGroup>
  <PropertyGroup>
-   <DefineConstants Condition="'$(NetDot2DNativeVersion)' != ''">$(DefineConstants);NETDOT2D_PREBUILT_NATIVE</DefineConstants>
+   <DefineConstants Condition="'$(NetDot2DNativeVersion)' != '' or '$(NetDot2DPrebuiltBridge)' == 'true'">$(DefineConstants);NETDOT2D_PREBUILT_NATIVE</DefineConstants>
    <NetDot2DIncludeSamples Condition="'$(NetDot2DIncludeSamples)' == '' and '$(NetDot2DPack)' != '' and '$(NetDot2DGameProject)' == ''">true</NetDot2DIncludeSamples>
    <DefineConstants Condition="'$(NetDot2DPack)' != ''">$(DefineConstants);NETDOT2D_BOUND_GAME</DefineConstants>
    <DefineConstants Condition="'$(NetDot2DIncludeSamples)' == 'true'">$(DefineConstants);NETDOT2D_SAMPLE</DefineConstants>

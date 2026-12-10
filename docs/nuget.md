@@ -1,9 +1,9 @@
 # NuGet 包与 C# 引擎开发
 
-- **NetDot2D.Native**：C# 互操作绑定和预编译原生桥。SDL3 静态编入桥，不另带 SDL3 动态库。首批预发行包计划覆盖 `linux-x64`、`win-x64`、`osx-arm64`，包含文件对话框、音频、文字，以及 MP3、JPEG、WebP、SVG、Xiph Vorbis 和 OGV。
+- **NetDot2D.Native**：C# 互操作绑定和预编译原生桥。SDL3 静态编入桥，不另带 SDL3 动态库。首批预发行包覆盖 `linux-x64`、`win-x64`、`osx-arm64`，包含文件对话框、音频、文字，以及 MP3、JPEG、WebP、SVG、Xiph Vorbis 和 OGV。
 - **NetDot2D**：`NetDot2D.Compatibility.dll` 与 `NetDot2D.Runtime.dll`。包含 Godot 兼容 API、场景、资源包、渲染调度和混音逻辑。它依赖一个确切版本的 `NetDot2D.Native`，不包含第二份原生文件。
 
-首个公开预发行版本为 `0.2.0-preview.1`，以下 NuGet.org 示例在两包发布后可用。官方包以 .NET 10 / JIT 为日常开发路径。系统 Vulkan 驱动不包含在 NuGet 包内。
+首个公开预发行版本为 `0.2.0-preview.1`。普通构建和玩家发布默认取预编译原生桥；CLI 只在 `tools/nuget/prebuilt-native-version.txt` 固定原生包版本，不要求跟随托管包版本。系统 Vulkan 驱动不包含在 NuGet 包内。
 
 ## 引擎贡献者：直接改 C# 源码
 
@@ -34,7 +34,7 @@ dotnet publish -c Release -r linux-x64 --self-contained false
 dotnet bin/Release/net10.0/linux-x64/publish/Game.dll /path/to/game.ndpack
 ```
 
-发布目录会携带对应平台的原生桥（含 SDL3），无需手动拷贝。目录资源包同样可用。独立导出仍由 CLI 负责；从源码构建原生桥仍可用于最小功能配置、场景裁剪或 Native AOT 发布流程。
+发布目录会携带对应平台的原生桥（含 SDL3），无需手动拷贝。目录资源包同样可用。独立导出仍由 CLI 负责；从源码构建原生桥只在修改桥或定制原生功能时需要，与托管编译方式无关。
 
 ## 维护者：发布或打包
 

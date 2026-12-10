@@ -26,6 +26,7 @@ usage_error() {
 
 usage_error build --player --without-game
 usage_error build --player --player
+usage_error build --rid invalid-rid
 usage_error build --moltenvk invalid
 usage_error build --include-notices --include-notices
 usage_error export fake res://fake.tscn --include-notices --include-notices

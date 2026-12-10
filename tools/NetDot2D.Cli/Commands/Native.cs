@@ -12,6 +12,27 @@ internal sealed partial class Workspace
     private sealed record BridgeRequest(NativeTarget Target, string BuildDirectory, string Output,
         IReadOnlySet<string> Features, string? PrebuiltSdl, bool EmbedSdl);
 
+    private static NativeTarget GetPrebuiltTarget(string rid) => rid switch
+    {
+        "win-x64" => new(rid, "", "netdot2d.dll", ".exe", []),
+        "linux-x64" => new(rid, "", "libnetdot2d.so", "", []),
+        "osx-arm64" => new(rid, "", "libnetdot2d.dylib", "", []),
+        _ => throw new UsageException($"No prebuilt bridge for {rid}. Supported: win-x64, linux-x64, osx-arm64. Use --build-native for a local source build.")
+    };
+
+    private async Task StagePrebuiltBridge(NativeTarget host, NativeTarget target, string? hostDir,
+        string destination, string stage, bool notices)
+    {
+        var version = File.ReadAllText(Repo("tools/nuget/prebuilt-native-version.txt")).Trim();
+        var work = Path.Combine(stage, ".native-restore");
+        await Run(Dotnet, ["msbuild", Repo("tools/nuget/PrebuiltBridge.csproj"), "-nologo", "-restore",
+            "-t:StageBridge", $"-p:ArtifactsPath={work}", $"-p:BridgeVersion={version}",
+            $"-p:BridgeHostRid={host.Rid}", $"-p:BridgeHostFile={host.BridgeFile}", $"-p:BridgeHostDir={hostDir}",
+            $"-p:BridgeTargetRid={target.Rid}", $"-p:BridgeTargetFile={target.BridgeFile}",
+            $"-p:BridgeTargetDir={destination}", $"-p:BridgeIncludeNotices={notices}"]);
+        if (Directory.Exists(work)) Directory.Delete(work, true);
+    }
+
     private static NativeTarget GetNativeTarget()
     {
         string architecture = RuntimeInformation.ProcessArchitecture switch

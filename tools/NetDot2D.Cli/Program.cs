@@ -13,11 +13,14 @@ internal static class Program
         """;
 
     internal const string BuildHelp = """
-        build [-o DIR] [--player] [--aot] [--embed-sdl] [--include-notices] [--profile full|silent|core]
+        build [-o DIR] [--rid RID] [--player] [--build-native | --embed-sdl] [--aot]
+              [--include-notices] [--profile full|silent|core]
               [--project DIR --scene SCENE | --pack DIR | --without-game]
               [--game-project FILE] [-- EXTRA ...]
         With no game inputs, builds the sample. --pack takes an existing export.
-        --player publishes a self-contained game. On macOS, --moltenvk FILE can select the library to bundle.
+        By default uses the prebuilt native package (win-x64, linux-x64, osx-arm64).
+        --build-native builds the bridge from source on the current host. --embed-sdl also builds from source.
+        --player publishes a self-contained game. Use --moltenvk FILE for a macOS player if MoltenVK is not installed locally.
         """;
 
     internal const string ExportHelp = """

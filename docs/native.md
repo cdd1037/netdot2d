@@ -1,6 +1,6 @@
 # 原生构建
 
-日常用 [CLI 的 build](development.md#构建与发布)。本页只在需要配置平台工具链、原生功能、SDL 来源或缓存时查阅。
+日常用 [CLI 的 build](development.md#构建与发布)，默认从 NuGet 取已内嵌 SDL 和启用可选模块的原生桥。本页说明 `build --build-native` 或 `dev native bridge` 从源码自建时的选项。
 
 ## 平台工具链
 
@@ -39,7 +39,7 @@ cmake --preset windows-msvc-release -B build/toolchain -DNETDOT2D_TOOLCHAIN_ONLY
 默认按锁定版本从源码构建 SDL 3.4.16，随发布包以独立动态库分发。共享 SDL 不参与桥的 LTO。要把 SDL 静态编入桥，CLI 加 `--embed-sdl`，CMake 加 `-DNETDOT2D_EMBED_SDL=ON`。内嵌构建只在构建目录的副本关 DynAPI，不改缓存源；不能与预编译 SDL 混用。
 
 - 覆盖 SDL 源码：CLI 用 `SDL_SRC`，CMake 用 `NETDOT2D_SDL_SRC`。
-- 使用预编译 SDL：`build` 和 `dev native bridge` 都读取 `SDL_BUILD_AUDIO`；无音频时优先用 `SDL_BUILD_SILENT`，未设时也可复用带音频的构建。`dev native bridge --sdl DIR` 可显式覆盖，`--embed-sdl` 不读取预编译目录。可用 `dev native sdl SDL_SOURCE BUILD_DIR [audio]` 生成；裸 CMake 用 `-DNETDOT2D_SDL_BUILD=...`。使用不同版本时同时指定匹配源码，保证头文件和许可一致。
+- 使用预编译 SDL：`build --build-native` 和 `dev native bridge` 都读取 `SDL_BUILD_AUDIO`；无音频时优先用 `SDL_BUILD_SILENT`，未设时也可复用带音频的构建。`dev native bridge --sdl DIR` 可显式覆盖，`--embed-sdl` 不读取预编译目录。可用 `dev native sdl SDL_SOURCE BUILD_DIR [audio]` 生成；裸 CMake 用 `-DNETDOT2D_SDL_BUILD=...`。使用不同版本时同时指定匹配源码，保证头文件和许可一致。
 
 ## 源码缓存与离线构建
 
@@ -59,7 +59,7 @@ CLI、CMake 和普通测试桥默认 `NETDOT2D_NATIVE_DEPS=static`。本地对�
 
 ### OGV 播放实验
 
-`dev native bridge OUTPUT --profile full ogv` 构建带 Ogg Theora / Vorbis 播放的桥；也可以在 `build` 前设置 `NETDOT2D_OGV=ON`。需要音频档（`full`），默认档位仍用原来的解码器。`NETDOT2D_XIPH_VORBIS=ON`（原生命令参数 `xiph_vorbis`）只把现有 Ogg 音频的解码器换成 Ogg + Vorbis，不接视频。启用 OGV 会自动启用 Xiph Vorbis；不会同时链接 `stb_vorbis`。默认静态构建将这些库编入原生桥，不要求玩家另装。
+预编译桥已支持 OGV。自建时用 `dev native bridge OUTPUT --profile full ogv`，或给 `build --build-native` 设置 `NETDOT2D_OGV=ON`；需要音频档（`full`）。`NETDOT2D_XIPH_VORBIS=ON`（原生命令参数 `xiph_vorbis`）只把现有 Ogg 音频的解码器换成 Ogg + Vorbis，不接视频。启用 OGV 会自动启用 Xiph Vorbis；不会同时链接 `stb_vorbis`。默认静态构建将这些库编入原生桥，不要求玩家另装。
 
 C# 脚本可创建播放器并加入场景：
 
@@ -71,7 +71,7 @@ video.Play("/path/to/intro.ogv"); // 可选：audio: false 强制静音
 
 实验版只打开和顺序读取一次 Ogg 文件，按流序列号把页分给 Theora 和首条 Vorbis 音轨；独立 `.ogg` 仍用 `vorbisfile`。视频直接将 RGBA 写入复用纹理的上传源缓冲，声音走现有混音器。4:2:0 / 4:2:2 转换在 x86-64 用 SSE2，在小端 ARM64 用 NEON；4:4:4 和其他架构用通用 C。可暂停、停止及监听 `Finished`。目前只支持单个 Theora 视频轨和首条单声道/立体声 Vorbis 轨，时钟按帧推进；尚未支持拖动进度、多音轨选择和长期 A/V 漂移校准。
 
-Godot 文本场景可以直接使用 `VideoStreamPlayer` 与 `VideoStreamTheora`（外部 `.ogv` 或引用 `.ogv` 的文本资源）。导出器将原始码流复制到 `videos/`，发布会保留该目录；脚本可按原 `res://` 路径加载已导出视频。支持自动播放、循环、暂停、尺寸缩放、混音缓冲、音量、简单总线路由、`SpeedScale` 和脚本订阅 `Finished`。总线只允许直连 Master，不支持效果链或 solo；场景序列化信号仍未支持。正常发布需启用 `NETDOT2D_OGV=ON`。旧包仍可由新运行时读取；含新视频字段的包需要更新运行时。视频画面与音轨使用 `Engine.TimeScale × VideoStreamPlayer.SpeedScale`；倍率为零时暂停推进，非 1 倍时音高随重采样变化。其他音频不跟随游戏时间缩放。
+Godot 文本场景可以直接使用 `VideoStreamPlayer` 与 `VideoStreamTheora`（外部 `.ogv` 或引用 `.ogv` 的文本资源）。导出器将原始码流复制到 `videos/`，发布会保留该目录；脚本可按原 `res://` 路径加载已导出视频。支持自动播放、循环、暂停、尺寸缩放、混音缓冲、音量、简单总线路由、`SpeedScale` 和脚本订阅 `Finished`。总线只允许直连 Master，不支持效果链或 solo；场景序列化信号仍未支持。预编译桥默认支持；只有源码构建才需要显式开启 `NETDOT2D_OGV=ON`。旧包仍可由新运行时读取；含新视频字段的包需要更新运行时。视频画面与音轨使用 `Engine.TimeScale × VideoStreamPlayer.SpeedScale`；倍率为零时暂停推进，非 1 倍时音高随重采样变化。其他音频不跟随游戏时间缩放。
 
 Linux 上可用 `check probe audio/Ogv` 复现三种 Release 桥的体积对照。回归用 FFmpeg 生成片源并核对解码结果，再由 Vulkan 离屏和 SDL Dummy 混音验证播放；FFmpeg 仅用于测试。
 

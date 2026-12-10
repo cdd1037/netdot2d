@@ -1,3 +1,5 @@
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml.Linq;
@@ -37,13 +39,47 @@ internal sealed class PlayerDistribution(string output, string title, string rid
                 CopyMoltenVkNotice(moltenVk!, nativeNotices);
             WritePlist(Path.Combine(contents,"Info.plist"), title);
         }
-        else if (rid.StartsWith("linux-",StringComparison.Ordinal) && !OperatingSystem.IsWindows())
+        else if (rid.StartsWith("linux-",StringComparison.Ordinal))
         {
             var path = Path.Combine(Payload, "NetDot2D.desktop");
             File.WriteAllText(path, DesktopEntry(title));
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            if (!OperatingSystem.IsWindows()) MakeExecutable(path);
         }
+    }
+
+    private const UnixFileMode ReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite |
+        UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+    private const UnixFileMode Execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+
+    public static void MakeExecutable(string path)
+    {
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, ReadWrite | Execute);
+    }
+
+    public static void ArchiveUnixPlayer(string stage, string title)
+    {
+        var top = Directory.GetFileSystemEntries(stage);
+        var entries = Directory.GetFileSystemEntries(stage, "*", SearchOption.AllDirectories);
+        using (var file = File.Create(Path.Combine(stage, title + ".tar.gz")))
+        using (var gzip = new GZipStream(file, CompressionLevel.Optimal))
+        using (var tar = new TarWriter(gzip, TarEntryFormat.Pax))
+        {
+            foreach (var path in entries.Order(StringComparer.Ordinal))
+            {
+                var name = Path.GetRelativePath(stage,path).Replace(Path.DirectorySeparatorChar,'/');
+                bool directory = Directory.Exists(path);
+                using var data = directory ? null : File.OpenRead(path);
+                var entry = new PaxTarEntry(directory ? TarEntryType.Directory : TarEntryType.RegularFile, name)
+                {
+                    Mode = ReadWrite | (directory || Path.GetFileName(path) is "netdot2d" or "NetDot2D.desktop" ? Execute : 0)
+                };
+                if (data is not null) entry.DataStream = data;
+                tar.WriteEntry(entry);
+            }
+        }
+        foreach (var path in top)
+            if (Directory.Exists(path)) Directory.Delete(path, true);
+            else File.Delete(path);
     }
 
     private static void CopyMoltenVkNotice(string library, string nativeNotices)
