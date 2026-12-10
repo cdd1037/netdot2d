@@ -25,11 +25,13 @@ internal static class Program
         """;
 
     internal const string CheckHelp = """
-        check [unit | smoke | list [MODULE] | probe NAME [ARG ...] | release]
+        check [unit | smoke | list [MODULE_OR_PATH] | probe NAME_OR_PATH [ARG ...] | release]
+        Examples: check list ui/input; check probe workflow/SourceEntry
         """;
 
     private const string DevHelp = """
-        dev native bridge OUTPUT [--sdl DIR | --embed-sdl] [audio|text|mp3|jpeg|webp|svg ...]
+        dev native bridge OUTPUT [--sdl DIR | --embed-sdl] [--profile full|silent|core | [audio] [text]]
+                          [mp3 jpeg webp svg ...]
         dev native sdl SOURCE OUTPUT [audio]
         dev shaders PACK
         dev shaders rebuild OUTPUT_ZIP
@@ -49,6 +51,11 @@ internal static class Program
             Console.WriteLine(help);
             return 0;
         }
+        if (args is ["dev", "native" or "shaders" or "pack", "-h" or "--help"]
+            or ["dev", "native", "bridge" or "sdl", "-h" or "--help"]
+            or ["dev", "shaders", "rebuild", "-h" or "--help"]
+            or ["dev", "pack", "inspect" or "encode", "-h" or "--help"])
+            return ShowDevHelp();
         using var cancel = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancel.Cancel(); };
         try

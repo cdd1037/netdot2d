@@ -4,7 +4,8 @@ namespace NetDot2D.Cli;
 
 internal sealed partial class Workspace
 {
-    private static readonly string[] Features = ["audio", "text", "mp3", "jpeg", "webp", "svg"];
+    private static readonly string[] OptionalCodecs = ["mp3", "jpeg", "webp", "svg"];
+    private static readonly string[] Features = ["audio", "text", ..OptionalCodecs];
     private sealed record NativeTarget(string Rid, string Preset, string BridgeFile, string ExeSuffix,
         string[] CMakeArchitecture);
 
@@ -37,7 +38,7 @@ internal sealed partial class Workspace
         {
             case ["bridge", var destination, ..var options] when !destination.StartsWith('-'):
                 var target = GetNativeTarget();
-                string? sdl = null;
+                string? sdl = null, profile = null;
                 bool embedSdl = false;
                 var flags = new HashSet<string>(StringComparer.Ordinal);
                 for (int i = 0; i < options.Length; i++)
@@ -45,10 +46,17 @@ internal sealed partial class Workspace
                     string value = options[i];
                     if (value == "--embed-sdl" && !embedSdl) embedSdl = true;
                     else if (value == "--sdl" && sdl is null) sdl = CommandArgs.Value(options, ref i);
+                    else if (value == "--profile" && profile is null) profile = CommandArgs.Value(options, ref i);
                     else if (!Features.Contains(value) || !flags.Add(value))
                         throw new UsageException($"Unknown or duplicate bridge option: {value}");
                 }
                 if (embedSdl && sdl is not null) throw new UsageException("--embed-sdl builds SDL from source and cannot be combined with --sdl.");
+                if (profile is not null)
+                {
+                    if (flags.Contains("audio") || flags.Contains("text"))
+                        throw new UsageException("--profile replaces the positional audio and text options.");
+                    flags.UnionWith(ProfileFeatures(ParseProfile(profile)));
+                }
                 if (flags.Contains("mp3") && !flags.Contains("audio"))
                     throw new UsageException("The mp3 feature requires audio.");
                 var path = Path.GetFullPath(destination);
@@ -71,10 +79,17 @@ internal sealed partial class Workspace
         var target = request.Target;
         var build = request.BuildDirectory;
         var native = Repo("tools/native");
+        var features = new HashSet<string>(request.Features, StringComparer.Ordinal);
+        bool audio = features.Contains("audio");
+        foreach (string codec in OptionalCodecs)
+            if ((codec != "mp3" || audio) && !features.Contains(codec) && CodecEnabled(codec))
+                features.Add(codec);
+        var sdl = request.EmbedSdl ? null : request.PrebuiltSdl ??
+            (audio ? Setting("SDL_BUILD_AUDIO") : Setting("SDL_BUILD_SILENT") ?? Setting("SDL_BUILD_AUDIO"));
         var options = new List<string>
         {
             CMakeValue("NETDOT2D_SDL_SRC", Absolute(Setting("SDL_SRC")) ?? ""),
-            CMakeValue("NETDOT2D_SDL_BUILD", Absolute(request.PrebuiltSdl) ?? ""),
+            CMakeValue("NETDOT2D_SDL_BUILD", Absolute(sdl) ?? ""),
             CMakeFlag("NETDOT2D_EMBED_SDL", request.EmbedSdl),
             CMakeValue("NETDOT2D_DIALOG", Setting("NETDOT2D_DIALOG") ?? "ON"),
             CMakeValue("NETDOT2D_NATIVE_DEPS", Setting("NETDOT2D_NATIVE_DEPS") ?? "static"),
@@ -83,7 +98,7 @@ internal sealed partial class Workspace
             CMakeOverride("NETDOT2D_GCC_LTO_JOBS", Setting("NETDOT2D_GCC_LTO_JOBS"))
         };
         foreach (var feature in Features)
-            options.Add(CMakeFlag($"NETDOT2D_{feature.ToUpperInvariant()}",request.Features.Contains(feature)));
+            options.Add(CMakeFlag($"NETDOT2D_{feature.ToUpperInvariant()}",features.Contains(feature)));
 
         await Run(CMake, ["--preset", target.Preset, "-B", build, ..target.CMakeArchitecture, ..options], native);
         await CompileNative(build,native);
@@ -92,6 +107,17 @@ internal sealed partial class Workspace
     }
 
     private static string? Absolute(string? path) => path is null ? null : Path.GetFullPath(path);
+    private static bool CodecEnabled(string codec)
+    {
+        string variable = $"NETDOT2D_{codec.ToUpperInvariant()}";
+        return Setting(variable) switch
+        {
+            null or "OFF" => false,
+            "ON" => true,
+            _ => throw new UsageException($"{variable} must be ON or OFF.")
+        };
+    }
+
     private static string CMakeValue(string option, string value) => $"-D{option}={value}";
     // The CLI owns these overrides, but CMake owns their defaults. Without -U an
     // unset environment variable silently keeps the last value in CMakeCache.txt.

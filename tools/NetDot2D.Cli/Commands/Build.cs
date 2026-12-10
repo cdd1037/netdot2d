@@ -26,6 +26,20 @@ internal sealed partial class Workspace
         _ => "ShaderMain"
     };
 
+    private static Profile ParseProfile(string value) => value switch
+    {
+        "full" => Profile.Full, "silent" => Profile.Silent, "core" => Profile.Core,
+        _ => throw new UsageException("The build profile must be full, silent or core.")
+    };
+
+    private static HashSet<string> ProfileFeatures(Profile profile)
+    {
+        var features = new HashSet<string>(StringComparer.Ordinal);
+        if (profile == Profile.Full) features.Add("audio");
+        if (profile != Profile.Core) features.Add("text");
+        return features;
+    }
+
     public async Task<int> BuildCommand(string[] args)
     {
         string? project = null, entry = null, game = null, exported = null, output = null, profile = null;
@@ -58,11 +72,7 @@ internal sealed partial class Workspace
             throw new UsageException("--pack needs the export directory with scene.ndb and Bindings.g.cs.");
         await Build(new BuildRequest
         {
-            Profile = profile switch
-            {
-                null or "full" => Profile.Full, "silent" => Profile.Silent, "core" => Profile.Core,
-                _ => throw new UsageException("The build profile must be full, silent or core.")
-            },
+            Profile = profile is null ? Profile.Full : ParseProfile(profile),
             Output = output, Aot = aot, EngineOnly = engineOnly, EmbedSdl = embedSdl,
             Project = project, Scene = entry, GameProject = game, Pack = exported, Extra = extra
         });
@@ -96,17 +106,9 @@ internal sealed partial class Workspace
             Directory.CreateDirectory(work);
             var pack = request.EngineOnly ? null : request.Pack ?? Path.Combine(work,"pack");
             var stagedPack = Path.Combine(stage,"pack");
-            bool audio = profile == Profile.Full, text = profile != Profile.Core;
-            var flags = new HashSet<string>(StringComparer.Ordinal);
-            if (audio)
-            {
-                flags.Add("audio");
-                if (Flag("mp3")) flags.Add("mp3");
-            }
-            if (text) flags.Add("text");
-            foreach (var kind in new[]{"jpeg","webp","svg"}) if (Flag(kind)) flags.Add(kind);
-            var sdl = request.EmbedSdl ? null : Setting(audio ? "SDL_BUILD_AUDIO" : "SDL_BUILD_SILENT");
-            await BuildBridge(new(target, Path.Combine(cache,"bridge"), stage, flags, sdl, request.EmbedSdl));
+            var flags = ProfileFeatures(profile);
+            bool audio = flags.Contains("audio"), text = flags.Contains("text");
+            await BuildBridge(new(target, Path.Combine(cache,"bridge"), stage, flags, null, request.EmbedSdl));
 
             bool copyPrograms = true;
             if (pack is not null && request.Pack is null)
@@ -193,11 +195,5 @@ internal sealed partial class Workspace
             foreach (var file in Directory.EnumerateFiles(source)) File.Copy(file,Path.Combine(directory,Path.GetFileName(file)));
         }
     }
-
-    private static bool Flag(string kind) => (Setting($"NETDOT2D_{kind.ToUpperInvariant()}") ?? "OFF") switch
-    {
-        "ON" => true, "OFF" => false,
-        _ => throw new UsageException($"NETDOT2D_{kind.ToUpperInvariant()} must be ON or OFF.")
-    };
 
 }

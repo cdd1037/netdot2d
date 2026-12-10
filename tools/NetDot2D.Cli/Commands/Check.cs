@@ -9,11 +9,22 @@ internal sealed partial class Workspace
     }
 
     private static readonly string[] Modules = ["audio", "platform", "rendering", "resources", "scene", "ui", "workflow"];
-    private IEnumerable<(string Name, string Path)> Probes(string? module = null)
+    private static bool IsModulePath(string module)
+    {
+        string[] parts = module.Split('/');
+        return Modules.Contains(parts[0]) &&
+            parts.All(part => part.Length > 0 && part.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'));
+    }
+
+    private IEnumerable<(string Name, string Module, string Script)> Probes(string? module = null)
     {
         foreach (var area in module is null ? Modules : [module])
-            foreach (var path in Directory.EnumerateFiles(Repo($"tests/{area}"), "check.sh", SearchOption.AllDirectories))
-                yield return (Path.GetFileName(Path.GetDirectoryName(path)!), path);
+            foreach (var script in Directory.EnumerateFiles(Repo($"tests/{area}"), "check.sh", SearchOption.AllDirectories))
+            {
+                string directory = Path.GetDirectoryName(script)!;
+                string selector = Path.GetRelativePath(Repo("tests"), directory).Replace(Path.DirectorySeparatorChar, '/');
+                yield return (Path.GetFileName(directory), selector, script);
+            }
     }
 
     internal async Task<int> Check(string[] args)
@@ -36,17 +47,18 @@ internal sealed partial class Workspace
             case ["list"]:
             case ["list", _]:
                 var module = args.Length == 2 ? args[1] : null;
-                if (module is not null && (!System.Text.RegularExpressions.Regex.IsMatch(module, @"\A[a-z]+(/[a-z]+)?\z") ||
-                    !Modules.Contains(module.Split('/')[0]) || !Directory.Exists(Repo($"tests/{module}"))))
+                if (module is not null && (!IsModulePath(module) || !Directory.Exists(Repo($"tests/{module}"))))
                     throw new UsageException($"Unknown test module: {module}");
                 foreach (var name in Probes(module).Select(p => p.Name).Order(StringComparer.Ordinal))
                     Console.WriteLine(name);
                 return 0;
             case ["probe", var name, ..var rest]:
-                var matches = Probes().Where(p => p.Name == name).ToArray();
-                if (matches.Length != 1) throw new UsageException(matches.Length == 0 ? $"Unknown probe: {name}" : $"Duplicate probe: {name}");
+                var matches = Probes().Where(p => p.Name == name || p.Module == name).ToArray();
+                if (matches.Length != 1)
+                    throw new UsageException(matches.Length == 0 ? $"Unknown probe: {name}" :
+                        $"Ambiguous probe: {name}. Use a module path: {string.Join(", ", matches.Select(p=>p.Module).Order(StringComparer.Ordinal))}");
                 RequireLinux("This native probe");
-                return await Run("bash", [matches[0].Path, ..rest]);
+                return await Run("bash", [matches[0].Script, ..rest]);
             default:
                 throw new UsageException(Program.CheckHelp);
         }
