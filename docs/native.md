@@ -30,7 +30,7 @@ cmake --preset windows-msvc-release -B build/toolchain -DNETDOT2D_TOOLCHAIN_ONLY
 
 默认把 libpng、zlib 及启用的编解码器编进一个桥；文字档带 FreeType、HarfBuzz、Brotli，音频档带 stb_vorbis。可分别设置 `NETDOT2D_MP3=ON`、`NETDOT2D_JPEG=ON`、`NETDOT2D_WEBP=ON`、`NETDOT2D_SVG=ON`；MP3 还要求启用音频。独立导出阶段需要相应源图解码器；已烘焙的像素不要求游戏运行时保留该解码器。[运行时格式限制](runtime.md#原生-io)
 
-只构建原生桥时，用 `dev native bridge OUTPUT --profile full` 等命令；和 `build` 共用上表的档位。省略档位时仍可单独传 `audio`、`text`；都省略就是无音频、无文字的桥。两个 CLI 入口都读相同的编解码器环境变量；在 `dev native bridge` 上显式传 `mp3`、`jpeg`、`webp` 或 `svg` 会开启相应编解码器。MP3 不会自动开启音频。
+只构建原生桥时，用 `dev native bridge OUTPUT --profile full` 等命令；和 `build` 共用上表的档位。省略档位时仍可单独传 `audio`、`text`；都省略就是无音频、无文字的桥。两个 CLI 入口都读相同的编解码器环境变量；在 `dev native bridge` 上显式传 `mp3`、`jpeg`、`webp` 或 `svg` 会开启相应编解码器。MP3 不会自动开启音频。另见下方 [OGV 播放实验](#ogv-播放实验)。
 
 直接用 CMake 时，平台预设只选工具链和 Release，不等同于 CLI 的 `full`。手动构建完整桥要在配置时传 `-DNETDOT2D_AUDIO=ON -DNETDOT2D_TEXT=ON`；编解码器也用相应 `-DNETDOT2D_*=ON`。以 `--config Release` 编译，并用 `cmake --install <build-dir> --config Release --prefix <output>` 安装。
 
@@ -56,3 +56,19 @@ CLI、CMake 和普通测试桥默认 `NETDOT2D_NATIVE_DEPS=static`。本地对�
 运行需要可用的 Vulkan 实现。Windows、Linux 若显卡驱动已提供 Vulkan，就不用另外安装 Vulkan SDK；精简 Linux 环境可能缺 loader 或驱动。macOS 无原生 Vulkan，可用同架构的 MoltenVK，必要时用 `SDL_VULKAN_LIBRARY` 指向其动态库。从终端启动 macOS 产物。shaderc 是编译外置着色器的构建工具，和目标机的 Vulkan 驱动是两回事。
 
 发布前在没有开发工具的目标机检查原生依赖和功能。Linux 用 `readelf -d` 可看直接依赖，但它不列出 SDL 按需加载的 Vulkan loader 或设备驱动。文字验证至少覆盖 CJK、缺字回退和测量，别只靠编译通过。
+
+### OGV 播放实验
+
+`dev native bridge OUTPUT --profile full ogv` 构建带 Ogg Theora / Vorbis 播放的桥；也可以在 `build` 前设置 `NETDOT2D_OGV=ON`。需要音频档（`full`），默认档位仍用原来的解码器。`NETDOT2D_XIPH_VORBIS=ON`（原生命令参数 `xiph_vorbis`）只把现有 Ogg 音频的解码器换成 Ogg + Vorbis，不接视频。启用 OGV 会自动启用 Xiph Vorbis；不会同时链接 `stb_vorbis`。默认静态构建将这些库编入原生桥，不要求玩家另装。
+
+C# 脚本可创建播放器并加入场景：
+
+```csharp
+var video = new NetDot2D.Experimental.OgvPlayer { Size = new Godot.Vector2(640, 360) };
+AddChild(video);
+video.Play("/path/to/intro.ogv"); // 可选：audio: false 强制静音
+```
+
+实验版只打开和顺序读取一次 Ogg 文件，按流序列号把页分给 Theora 和首条 Vorbis 音轨；独立 `.ogg` 仍用 `vorbisfile`。视频直接将 RGBA 写入复用纹理的上传源缓冲，声音走现有混音器。4:2:0 / 4:2:2 转换在 x86-64 用 SSE2，在小端 ARM64 用 NEON；4:4:4 和其他架构用通用 C。可暂停、停止及监听 `Finished`。目前只支持单个 Theora 视频轨和首条单声道/立体声 Vorbis 轨，时钟按帧推进；未接入 `VideoStreamPlayer` 场景导出、自动打包、拖动进度和长期 A/V 漂移校准。
+
+Linux 上可用 `check probe audio/Ogv` 复现三种 Release 桥的体积对照。回归用 FFmpeg 生成片源并核对解码结果，再由 Vulkan 离屏和 SDL Dummy 混音验证播放；FFmpeg 仅用于测试。

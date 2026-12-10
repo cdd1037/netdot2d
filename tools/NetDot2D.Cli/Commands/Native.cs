@@ -4,7 +4,7 @@ namespace NetDot2D.Cli;
 
 internal sealed partial class Workspace
 {
-    private static readonly string[] OptionalCodecs = ["mp3", "jpeg", "webp", "svg", "xiph_vorbis"];
+    private static readonly string[] OptionalCodecs = ["mp3", "jpeg", "webp", "svg", "xiph_vorbis", "ogv"];
     private static readonly string[] Features = ["audio", "text", ..OptionalCodecs];
     private sealed record NativeTarget(string Rid, string Preset, string BridgeFile, string ExeSuffix,
         string[] CMakeArchitecture);
@@ -58,7 +58,7 @@ internal sealed partial class Workspace
                     flags.UnionWith(ProfileFeatures(ParseProfile(profile)));
                 }
                 if (!flags.Contains("audio") && flags.Any(RequiresAudio))
-                    throw new UsageException("The mp3 and xiph_vorbis features require audio.");
+                    throw new UsageException("The mp3, xiph_vorbis and ogv features require audio.");
                 var path = Path.GetFullPath(destination);
                 var scratch = Directory.CreateTempSubdirectory("netdot2d-native-").FullName;
                 try
@@ -107,7 +107,7 @@ internal sealed partial class Workspace
     }
 
     private static string? Absolute(string? path) => path is null ? null : Path.GetFullPath(path);
-    private static bool RequiresAudio(string feature) => feature is "mp3" or "xiph_vorbis";
+    private static bool RequiresAudio(string feature) => feature is "mp3" or "xiph_vorbis" or "ogv";
     private static bool CodecEnabled(string codec)
     {
         string variable = $"NETDOT2D_{codec.ToUpperInvariant()}";

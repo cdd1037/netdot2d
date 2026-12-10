@@ -115,6 +115,20 @@ public sealed class ImageTexture:Texture2D
     public ImageTexture():base("",0,0)=>_rgba=[];
     private ImageTexture(Image image):base("",image.GetWidth(),image.GetHeight())
     {_rgba=image.CopyRgba();_format=image.GetFormat();}
+    private ImageTexture(int width,int height):base("",width,height)
+    {
+        if(width is <1 or >4096||height is <1 or >4096)
+            throw new ArgumentOutOfRangeException(nameof(width),"1–4096 pixels per axis");
+        _rgba=new byte[width*height*4];
+    }
+    // The producer fills the existing RGBA storage synchronously on the scene thread.
+    internal static ImageTexture CreateWritableRgba(int width,int height)=>new(width,height);
+    internal Span<byte> GetWritableRgba()
+    {
+        ObjectDisposedException.ThrowIf(Disposed,this);
+        return _rgba;
+    }
+    internal void PublishRgba()=>Revision++;
     public override Image.Format GetFormat()=>_format;
     public override Image? GetImage()
     {

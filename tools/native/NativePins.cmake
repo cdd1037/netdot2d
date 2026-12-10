@@ -10,3 +10,4 @@ netdot2d_pin(webp webmproject/libwebp 4fa21912338357f89e4fd51cf2368325b59e9bd9 9
 netdot2d_pin(thorvg thorvg/thorvg 589bc4120f2097fb1b135e552c2ef39f6581612b 2380c7f1c00ee189b0f28a78a00112c3b290305e6a321641dd527977e9ef6fa3)
 netdot2d_pin(ogg xiph/ogg refs/tags/v1.3.6 95b643da661155d79db9de2fca55daed3a8d491039829def246aacb3d9201c81)
 netdot2d_pin(vorbis xiph/vorbis refs/tags/v1.3.7 270c76933d0934e42c5ee0a54a36280e2d87af1de3cc3e584806357e237afd13)
+netdot2d_pin(theora xiph/theora refs/tags/v1.2.0 e0c35771b425c32a052ffb358a2aed14219340ab850b48dc85b01939c0513a31)

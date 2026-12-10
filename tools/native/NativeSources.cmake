@@ -386,8 +386,10 @@ set(NETDOT2D_JPEG_16_SOURCES
   jutils.c
 )
 
-# Playback only: omit encoders.
+# Playback only: omit encoders and architecture-specific Theora assembly.
 set(NETDOT2D_OGG_SOURCES src/bitwise.c src/framing.c)
 set(NETDOT2D_VORBIS_SOURCES bitrate.c block.c codebook.c envelope.c floor0.c floor1.c info.c
   lookup.c lpc.c lsp.c mapping0.c mdct.c psy.c registry.c res0.c sharedbook.c smallft.c
   synthesis.c vorbisfile.c window.c)
+set(NETDOT2D_THEORADEC_SOURCES bitpack.c decinfo.c decode.c dequant.c fragment.c huffdec.c idct.c
+  info.c internal.c quant.c state.c)

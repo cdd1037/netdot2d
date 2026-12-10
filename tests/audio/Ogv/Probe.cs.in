@@ -1,0 +1,35 @@
+using Godot;
+using NetDot2D.Experimental;
+
+public sealed class OgvProbe : Node2D
+{
+    public override void _Ready()
+    {
+        string[] args = OS.GetCmdlineUserArgs();
+        if (args is not [var mode, var path]) throw new ArgumentException("OGV probe args");
+        var player = new OgvPlayer { Size = new Vector2(96, 64) };
+        AddChild(player);
+        player.Finished += () =>
+        {
+            if (mode == "live")
+            {
+                if (player.IsPlaying || player.Texture is not ImageTexture { Revision: >= 18 })
+                    throw new InvalidOperationException("OGV finished before presenting frames");
+                Console.WriteLine("PASS OGV reached EOF in live player");
+                GetTree()!.Quit();
+            }
+        };
+        player.Play(path, audio: mode is "live" or "mix");
+        var texture = (ImageTexture)player.Texture!;
+        if (mode == "later")
+        {
+            player.Paused = true;
+            player._Process(.2);
+            if (texture.Revision != 0) throw new InvalidOperationException("OGV advanced while paused");
+            player.Paused = false;
+            player._Process(.8);
+            if (!ReferenceEquals(player.Texture, texture) || texture.Revision == 0)
+                throw new InvalidOperationException("OGV expected an in-place texture update");
+        }
+    }
+}

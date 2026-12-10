@@ -19,6 +19,9 @@ set(files_ogg ${NETDOT2D_OGG_SOURCES} include/ogg/ogg.h include/ogg/config_types
 set(files_vorbis ${NETDOT2D_VORBIS_SOURCES})
 list(TRANSFORM files_vorbis PREPEND "lib/")
 list(APPEND files_vorbis include/vorbis/vorbisfile.h include/vorbis/codec.h COPYING)
+set(files_theora ${NETDOT2D_THEORADEC_SOURCES})
+list(TRANSFORM files_theora PREPEND "lib/")
+list(APPEND files_theora include/theora/theoradec.h COPYING)
 
 # Consume the same pins and source lists as the build; this script never downloads or compiles.
 macro(netdot2d_pin name repo commit digest)

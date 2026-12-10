@@ -31,7 +31,7 @@ internal static class Program
 
     private const string DevHelp = """
         dev native bridge OUTPUT [--sdl DIR | --embed-sdl] [--profile full|silent|core | [audio] [text]]
-                          [mp3 jpeg webp svg xiph_vorbis ...]
+                          [mp3 jpeg webp svg xiph_vorbis ogv ...]
         dev native sdl SOURCE OUTPUT [audio]
         dev shaders PACK
         dev shaders rebuild OUTPUT_ZIP
