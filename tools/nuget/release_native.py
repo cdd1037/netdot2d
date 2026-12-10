@@ -61,9 +61,12 @@ def copy_notices(source, dest):
     dest.mkdir(parents=True, exist_ok=True)
     for name in sorted(names):
         before, after = source / name, dest / name
-        if after.exists() and before.read_bytes() != after.read_bytes():
+        # Windows checkout may materialize tracked notices with CRLF.
+        # Canonicalize line endings only; differing notice text still fails.
+        notice = before.read_bytes().replace(b"\r\n", b"\n")
+        if after.exists() and notice != after.read_bytes():
             raise RuntimeError(f"Conflicting license notices: {name}")
-        shutil.copyfile(before, after)
+        after.write_bytes(notice)
 
 
 def stage(rid, source, dest):

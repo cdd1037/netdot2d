@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [tools/nuget/release-version.txt]
+    paths: [tools/nuget/release-version.txt, tools/nuget/reuse-native-run.txt]
 
 permissions:
   contents: read
@@ -14,8 +14,63 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    name: Select native build or retry artifacts
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      reuse_run: ${{ steps.reuse.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate optional retry source
+        id: reuse
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          marker=tools/nuget/reuse-native-run.txt
+          if [[ "$GITHUB_REF" != refs/heads/main || ! -f "$marker" ]]; then exit 0; fi
+          run_id=$(tr -d '\r\n' < "$marker")
+          if [[ ! "$run_id" =~ ^[1-9][0-9]*$ || "$run_id" == "$GITHUB_RUN_ID" ]]; then exit 0; fi
+          base="repos/$GITHUB_REPOSITORY/actions/runs/$run_id"
+          if ! run=$(gh api "$base") || ! jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .head_repository.full_name == $repo and
+            .head_branch == "main" and .status == "completed" and
+            (.event == "push" or .event == "workflow_dispatch") and
+            .path == ".github/workflows/ci.yml"
+          ' <<< "$run" >/dev/null; then
+            echo 'Retry source unavailable; building native bridges.'
+            exit 0
+          fi
+          sha=$(jq -r '.head_sha' <<< "$run")
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]] ||
+            ! git merge-base --is-ancestor "$sha" HEAD ||
+            ! git diff --quiet "$sha" HEAD -- . \
+              ':(exclude).github/workflows/ci.yml' \
+              ':(exclude)tools/nuget/release_native.py' \
+              ':(exclude)tools/nuget/reuse-native-run.txt'; then
+            echo 'Retry source differs outside permitted packaging fixes; building native bridges.'
+            exit 0
+          fi
+          if ! gh api "$base/artifacts" | jq -e '
+            [.artifacts[] | select(.expired == false and (.name | startswith("bridge-"))) | .name] | sort ==
+            ["bridge-linux-x64", "bridge-osx-arm64", "bridge-win-x64"]
+          ' >/dev/null; then
+            echo 'Retry source does not have all current native artifacts; building native bridges.'
+            exit 0
+          fi
+          echo "Reusing checked native bridges from run $run_id."
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
   native:
     name: Native bridge (${{ matrix.rid }})
+    needs: plan
+    if: needs.plan.outputs.reuse_run == ''
     strategy:
       fail-fast: false
       matrix:
@@ -61,7 +116,11 @@ jobs:
   pack:
     name: Pack and test both NuGets
     runs-on: ubuntu-24.04
-    needs: native
+    needs: [plan, native]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.native.result == 'success' || (needs.native.result == 'skipped' && needs.plan.outputs.reuse_run != '')) }}
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -72,7 +131,15 @@ jobs:
         with:
           python-version: '3.13'
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse_run == ''
         with:
+          pattern: bridge-*
+          path: native-jobs
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse_run != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.plan.outputs.reuse_run }}
           pattern: bridge-*
           path: native-jobs
       - name: Assemble and pack
@@ -104,7 +171,7 @@ jobs:
 
   publish:
     name: Publish to NuGet.org
-    if: github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.pack.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     needs: pack
     environment: nuget
