@@ -10,6 +10,8 @@ internal sealed partial class Workspace
         public Profile Profile { get; init; } = Profile.Full;
         public string? Output { get; init; }
         public bool Aot { get; init; }
+        public bool Player { get; init; }
+        public string? MoltenVk { get; init; }
         public bool EngineOnly { get; init; }
         public bool EmbedSdl { get; init; }
         public bool IncludeNotices { get; init; }
@@ -43,8 +45,8 @@ internal sealed partial class Workspace
 
     public async Task<int> BuildCommand(string[] args)
     {
-        string? project = null, entry = null, game = null, exported = null, output = null, profile = null;
-        bool engineOnly = false, aot = false, embedSdl = false, includeNotices = false;
+        string? project = null, entry = null, game = null, exported = null, output = null, profile = null, moltenVk = null;
+        bool engineOnly = false, aot = false, embedSdl = false, includeNotices = false, player = false;
         var (options, extra) = CommandArgs.Split(args);
         for (int i = 0; i < options.Length; i++)
         {
@@ -52,6 +54,8 @@ internal sealed partial class Workspace
             switch (option)
             {
                 case "--without-game" when !engineOnly: engineOnly = true; break;
+                case "--player" when !player: player = true; break;
+                case "--moltenvk" when moltenVk is null: moltenVk = Path.GetFullPath(CommandArgs.Value(options, ref i)); break;
                 case "--aot" when !aot: aot = true; break;
                 case "--include-notices" when !includeNotices: includeNotices = true; break;
                 case "--embed-sdl" when !embedSdl: embedSdl = true; break;
@@ -64,6 +68,9 @@ internal sealed partial class Workspace
                 default: throw new UsageException($"Unknown or duplicate option: {option}. Use build --help.");
             }
         }
+        if (engineOnly && player) throw new UsageException("--player cannot be combined with --without-game.");
+        if (moltenVk is not null && (!player || !OperatingSystem.IsMacOS()))
+            throw new UsageException("--moltenvk is only available for macOS player builds.");
         if (engineOnly && (project is not null || entry is not null || game is not null || exported is not null || extra.Length != 0))
             throw new UsageException("--without-game cannot be combined with game inputs.");
         if (exported is not null && (project is not null || entry is not null || extra.Length != 0))
@@ -75,7 +82,7 @@ internal sealed partial class Workspace
         await Build(new BuildRequest
         {
             Profile = profile is null ? Profile.Full : ParseProfile(profile),
-            Output = output, Aot = aot, EngineOnly = engineOnly, EmbedSdl = embedSdl, IncludeNotices = includeNotices,
+            Output = output, Aot = aot, Player = player, MoltenVk = moltenVk, EngineOnly = engineOnly, EmbedSdl = embedSdl, IncludeNotices = includeNotices,
             Project = project, Scene = entry, GameProject = game, Pack = exported, Extra = extra
         });
         return 0;
@@ -86,6 +93,8 @@ internal sealed partial class Workspace
         var profile = request.Profile;
         var name = profile.ToString().ToLowerInvariant();
         bool aot = request.Aot;
+        bool player = request.Player;
+        string? moltenVk = player && OperatingSystem.IsMacOS() ? PlayerDistribution.FindMoltenVk(request.MoltenVk) : null;
         var target = GetNativeTarget();
         bool defaultOutput = request.Output is null;
         var variant = request.EmbedSdl ? $"{name}-embedded-sdl" : name;
@@ -93,8 +102,8 @@ internal sealed partial class Workspace
         var cache = Repo(OperatingSystem.IsLinux()
             ? $".netdot2d-cache/{flavor}"
             : $".netdot2d-cache/{target.Rid}/{flavor}");
-        bool replaceCache = !aot && defaultOutput;
-        var destination = defaultOutput ? (aot ? Repo($"dist/{flavor}") : Path.Combine(cache,"run"))
+        bool replaceCache = !player && !aot && defaultOutput;
+        var destination = defaultOutput ? (player ? Repo($"dist/player/{flavor}") : aot ? Repo($"dist/{flavor}") : Path.Combine(cache,"run"))
             : Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.Output!));
         if (!replaceCache) RequireEmpty(destination);
         var parent = Path.GetDirectoryName(destination) ?? throw new UsageException("Choose an output below a filesystem root.");
@@ -102,15 +111,17 @@ internal sealed partial class Workspace
         var owned = aot && external is null ? Directory.CreateTempSubdirectory("netdot2d-").FullName : null;
         var work = aot ? owned ?? Path.GetFullPath(external!) : cache;
         var stage = Path.Combine(parent,$".netdot2d-publish.{Guid.NewGuid():N}");
+        var distribution = player ? new PlayerDistribution(stage, defaultOutput ? "NetDot2D" : Path.GetFileName(destination), target.Rid) : null;
+        var payload = distribution?.Payload ?? stage;
         try
         {
             if (external is not null) RequireEmpty(work);
             Directory.CreateDirectory(work);
             var pack = request.EngineOnly ? null : request.Pack ?? Path.Combine(work,"pack");
-            var stagedPack = Path.Combine(stage,"pack");
+            var stagedPack = Path.Combine(payload,"pack");
             var flags = ProfileFeatures(profile);
             bool audio = flags.Contains("audio"), text = flags.Contains("text");
-            await BuildBridge(new(target, Path.Combine(cache,"bridge"), stage, flags, null, request.EmbedSdl));
+            await BuildBridge(new(target, Path.Combine(cache,"bridge"), payload, flags, null, request.EmbedSdl));
 
             bool copyPrograms = true;
             if (pack is not null && request.Pack is null)
@@ -121,7 +132,7 @@ internal sealed partial class Workspace
                     // The exporter exits before the staged libraries are moved (Windows locks loaded DLLs).
                     await Run(Dotnet,[typeof(Program).Assembly.Location,"export",
                         request.Project ?? Repo("samples"),request.Scene ?? $"res://scenes/{ProfileScene(profile)}.tscn","-o",export,
-                        "--bridge",Path.Combine(stage,target.BridgeFile),"--", ..request.Extra]);
+                        "--bridge",Path.Combine(payload,target.BridgeFile),"--", ..request.Extra]);
                     Shaders(export);
                     if (!aot)
                     {
@@ -143,25 +154,35 @@ internal sealed partial class Workspace
                 (!audio || !CodecEnabled("ogv")))
                 throw new UsageException("An exported video pack requires --profile full and NETDOT2D_OGV=ON.");
             var publish = Path.Combine(stage,".managed-publish");
+            var nativeNotices = Path.Combine(payload,"licenses");
             await Run(Dotnet,["publish",Repo("src/Runtime"),"-c","Release","-m:1","-p:UseSharedCompilation=false",
                 $"-p:NetDot2DText={text}",$"-p:NetDot2DAudio={audio}",
                 ..(pack is null?Array.Empty<string>():[$"-p:NetDot2DPack={pack}"]),
                 ..(request.GameProject is null?Array.Empty<string>():[$"-p:NetDot2DGameProject={request.GameProject}"]),
-                "-r",target.Rid,"--self-contained",aot?"true":"false",$"-p:PublishAot={aot}","-p:OptimizationPreference=Speed",
+                ..(player && request.IncludeNotices ? [$"-p:NetDot2DPlayerNoticeDir={nativeNotices}"] : Array.Empty<string>()),
+                "-r",target.Rid,"--self-contained",(aot || player)?"true":"false",$"-p:PublishAot={aot}",$"-p:NetDot2DPlayerBuild={player}","-p:OptimizationPreference=Speed",
                 "--artifacts-path",Path.Combine(work,"artifacts"),"-o",publish]);
-            if (!aot)
+            var appHost = "NetDot2D.Runtime"+target.ExeSuffix;
+            File.Move(Path.Combine(publish,appHost),Path.Combine(payload,"netdot2d"+target.ExeSuffix));
+            if (!aot && player)
+                foreach (var entry in Directory.GetFileSystemEntries(publish))
+                {
+                    var path = Path.Combine(payload,Path.GetFileName(entry));
+                    if (Directory.Exists(entry)) Directory.Move(entry,path);
+                    else File.Move(entry,path);
+                }
+            else if (!aot)
                 foreach (var file in Directory.EnumerateFiles(publish))
-                    if (Path.GetExtension(file) is ".dll" or ".json") File.Move(file,Path.Combine(stage,Path.GetFileName(file)));
-            File.Move(Path.Combine(publish,"NetDot2D.Runtime"+target.ExeSuffix),Path.Combine(stage,"netdot2d"+target.ExeSuffix));
+                    if (Path.GetExtension(file) is ".dll" or ".json") File.Move(file,Path.Combine(payload,Path.GetFileName(file)));
             Directory.Delete(publish,true);
             if (pack is not null) CopyRuntimePack(pack,stagedPack,copyPrograms);
-            var nativeNotices = Path.Combine(stage,"licenses");
+            distribution?.Finish(moltenVk, request.IncludeNotices, nativeNotices);
             if (request.IncludeNotices) PublishNotices.Write(stage, nativeNotices, pack is null ? null : stagedPack);
             if (Directory.Exists(nativeNotices)) Directory.Delete(nativeNotices, recursive:true);
             if (!replaceCache) RequireEmpty(destination);
             if (Directory.Exists(destination)) Directory.Delete(destination,replaceCache);
             Directory.Move(stage,destination);
-            Console.WriteLine($"Published {(request.EngineOnly?"engine ":"")}{variant} {(aot ? "aot" : "jit")}: {destination}");
+            Console.WriteLine($"Published {(player?"player ":request.EngineOnly?"engine ":"")}{variant} {(aot ? "aot" : "jit")}: {destination}");
             return destination;
         }
         finally

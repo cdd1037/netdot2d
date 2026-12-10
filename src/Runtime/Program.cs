@@ -5,7 +5,14 @@ namespace NetDot2D.Runtime;
 
 public static class Player
 {
-    private static int Main(string[] args)=>Run(args);
+    private static int Main(string[] args)
+    {
+#if NETDOT2D_PLAYER_BUILD
+        return PlayerStartup.Run(args);
+#else
+        return Run(args);
+#endif
+    }
 
     /// <summary>Runs a game from an exported resource pack using the given generated C# bindings.</summary>
     public static int Run(string[] args,Func<ScriptBinding,Node>? bindScript=null)

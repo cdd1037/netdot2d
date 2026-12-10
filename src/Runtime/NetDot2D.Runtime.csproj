@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+ <PropertyGroup Condition="'$(NetDot2DPlayerBuild)' == 'true'">
+   <DefineConstants>$(DefineConstants);NETDOT2D_PLAYER_BUILD</DefineConstants>
+   <OutputType Condition="$(RuntimeIdentifier.StartsWith('win-'))">WinExe</OutputType>
+ </PropertyGroup>
  <PropertyGroup Condition="'$(NetDot2DPackageEngine)' == 'true'"><OutputType>Library</OutputType></PropertyGroup>
  <PropertyGroup Condition="'$(NetDot2DAudio)' == 'true'"><DefineConstants>$(DefineConstants);NETDOT2D_AUDIO</DefineConstants></PropertyGroup>
  <PropertyGroup Condition="'$(NetDot2DText)' == 'true'"><DefineConstants>$(DefineConstants);NETDOT2D_TEXT</DefineConstants></PropertyGroup>
@@ -49,5 +53,16 @@
  <Target Name="CheckEnginePackage" BeforeTargets="GenerateNuspec">
    <Error Condition="'$(NetDot2DNativeVersion)' == '' or '$(NetDot2DAudio)' != 'true' or '$(NetDot2DText)' != 'true' or '$(NetDot2DPack)' != '' or '$(NetDot2DNodeProfile)' != 'full'"
           Text="The NetDot2D package must be a full audio/text engine build without an embedded game." />
+ </Target>
+ <Target Name="CollectPlayerRuntimeNotices" AfterTargets="Publish" Condition="'$(NetDot2DPlayerNoticeDir)' != ''">
+   <Copy SourceFiles="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT"
+         DestinationFiles="$(NetDot2DPlayerNoticeDir)/%(ResolvedRuntimePack.FrameworkName)-LICENSE.txt"
+         Condition="'%(ResolvedRuntimePack.PackageDirectory)' != '' and Exists('%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT')" />
+   <Copy SourceFiles="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.txt"
+         DestinationFiles="$(NetDot2DPlayerNoticeDir)/%(ResolvedRuntimePack.FrameworkName)-LICENSE.txt"
+         Condition="'%(ResolvedRuntimePack.PackageDirectory)' != '' and !Exists('%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT') and Exists('%(ResolvedRuntimePack.PackageDirectory)/LICENSE.txt')" />
+   <Copy SourceFiles="%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT"
+         DestinationFiles="$(NetDot2DPlayerNoticeDir)/%(ResolvedRuntimePack.FrameworkName)-THIRD-PARTY-NOTICES.txt"
+         Condition="'%(ResolvedRuntimePack.PackageDirectory)' != '' and Exists('%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" />
  </Target>
 </Project>

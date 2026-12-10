@@ -29,6 +29,14 @@ dotnet run --project tools/NetDot2D.Cli -- build -o ./dist/sample
 
 游戏发布默认不生成第三方声明文件。需要随包提供时，加 `build --include-notices` 生成 `THIRD-PARTY-NOTICES.txt`。仓库维护的声明见 [licenses/](licenses/README.md)。
 
+## 发布给玩家
+
+```sh
+dotnet run --project tools/NetDot2D.Cli -- build --player -o ./dist/MyGame
+```
+
+`--player` 随包带 .NET，保留自动查找资源包：Windows 双击 `netdot2d.exe` 不开控制台；macOS 双击 `MyGame.app`；Linux 使用随包的 `NetDot2D.desktop` 启动器。普通 `build` 和开发命令不变。[平台前提与开发者启动方式](docs/development.md#玩家发布)
+
 ## 文档
 
 | 要做什么 | 从这里开始 |

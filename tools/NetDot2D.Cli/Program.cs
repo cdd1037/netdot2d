@@ -13,10 +13,11 @@ internal static class Program
         """;
 
     internal const string BuildHelp = """
-        build [-o DIR] [--aot] [--embed-sdl] [--include-notices] [--profile full|silent|core]
+        build [-o DIR] [--player] [--aot] [--embed-sdl] [--include-notices] [--profile full|silent|core]
               [--project DIR --scene SCENE | --pack DIR | --without-game]
               [--game-project FILE] [-- EXTRA ...]
         With no game inputs, builds the sample. --pack takes an existing export.
+        --player publishes a self-contained game. On macOS, --moltenvk FILE can select the library to bundle.
         """;
 
     internal const string ExportHelp = """

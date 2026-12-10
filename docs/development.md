@@ -91,6 +91,20 @@ dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/ga
 要更换场景包时，可用 `-p:NetDot2DKeepNodes=/absolute/path/kinds.txt` 保留额外工厂（一行一个节点类型，支持 `#` 注释）。清单不替代脚本绑定；不能预知替换包类型时用 `full`。纯资源 MOD 不新增节点，无须清单。定向回归：`check probe NodeProfile`。
 
 
+## 玩家发布
+
+`build --player -o OUTPUT` 使用同一套游戏输入选项，但发布自包含的玩家产物，不要求玩家装 .NET。默认仍用 JIT，可加 `--aot`；默认输出为 `dist/player/<profile>`（内嵌 SDL 时仍有独立档名）。不能和 `--without-game` 一起用。仍需目标系统支持图形后端，且按平台分别构建。
+
+| 平台 | 玩家启动 | 开发者直接启动 |
+| --- | --- | --- |
+| Windows | 双击无控制台的 `netdot2d.exe` | 可从命令行传参；需要控制台输出或 `capture` 时用普通 `build` 的产物。 |
+| macOS | 双击输出目录内的 `OUTPUT.app` | 直接执行 `OUTPUT.app/Contents/MacOS/netdot2d`，照常读日志。 |
+| Linux | 用同目录的 `NetDot2D.desktop`，或在支持的文件管理器直接打开 `netdot2d` | 直接执行 `./netdot2d`，照常读日志。启动器应与程序同放，有些桌面需要先标记信任。 |
+
+macOS 构建机需有同架构的 `libMoltenVK.dylib`。构建器可从 Vulkan SDK 或常见 Homebrew 路径找到，也可显式传 `--moltenvk FILE`，然后放进 `Contents/Frameworks`，不要求玩家另设环境变量。若选 `--include-notices` 且未找到配套许可，按 CLI 提示把 `MoltenVK-LICENSE.txt` 放在库旁。`.app` 默认未签名和公证，正式分发时由作者处理签名与公证。Windows 和 Linux 的玩家机仍需可用的 Vulkan 驱动。
+
+玩家产物无参数启动时会自动读取程序旁边的 `pack.ndpack` 或 `pack/`。仍可从命令行显式指定路径。游戏输出和启动错误另存于用户应用数据目录的 `NetDot2D/logs/player-<pid>.log`。普通 `build` 不更改启动方式，不为开发程序额外写玩家日志。玩家模式开 `--include-notices` 时，也汇总随包的 .NET 运行时声明。
+
 ## 第三方声明
 
 游戏发布默认不生成声明文件。`build --include-notices` 将本次原生桥的声明及识别到的随包内置字体声明汇总为可执行文件旁的 `THIRD-PARTY-NOTICES.txt`；单独 `export … --include-notices` 只汇总资源包中的已知素材声明。`dev pack bundle` 不把这份文件藏进资源容器，请随游戏单独分发。使用外部依赖与自带素材时，作者需要补上相应声明；未选择生成文件并不免除发布时的声明要求。shaderc 只随构建工具分发，不进游戏。

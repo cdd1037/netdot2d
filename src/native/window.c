@@ -1,5 +1,9 @@
 #include "host.h"
 
+NETDOT2D_API int s2_show_startup_error(const char *message){
+    return SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"NetDot2D",message,NULL)?1:0;
+}
+
 NETDOT2D_API int s2_open_file_dialog(Host *h,SDL_DialogFileCallback callback,void *userdata,const char *title,
         const char *directory,int mode,int multiple,const SDL_DialogFileFilter *filters,int count){
     if(!h||!h->window||!callback)return 0;
