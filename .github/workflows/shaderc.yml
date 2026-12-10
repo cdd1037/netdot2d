@@ -1,0 +1,96 @@
+name: Publish shaderc tools
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/shaderc.yml
+      - tools/shaderc/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shaderc-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 tools/shaderc/package.py shaderc-assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shaderc-release-assets
+          path: shaderc-assets/*
+          if-no-files-found: error
+
+  smoke:
+    name: Install and compile on ${{ matrix.rid }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, runner: ubuntu-24.04 }
+          - { rid: win-x64, runner: windows-2025 }
+          - { rid: osx-arm64, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: shaderc-release-assets
+          path: shaderc-assets
+      - name: Install the pinned compiler and compile a canvas shader
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = Get-Item "shaderc-assets/shaderc-*-${{ matrix.rid }}.zip"
+          dotnet build tools/NetDot2D.Cli
+          $cli = 'tools/NetDot2D.Cli/bin/Debug/net10.0/NetDot2D.Cli.dll'
+          dotnet $cli dev shaders setup $zip.FullName
+          New-Item -ItemType Directory -Path smoke/shader-source | Out-Null
+          '{"Version":8,"Width":1,"Height":1,"Nodes":[]}' | Set-Content -Encoding utf8NoBOM fixture.json
+          Copy-Item samples/assets/tint.gdshader smoke/shader-source/tint.gdshader
+          'res://tint.gdshader' | Set-Content -NoNewline smoke/shader-source/tint.path
+          dotnet $cli dev pack encode fixture.json smoke/scene.ndb
+          dotnet $cli dev shaders smoke
+          if (!(Test-Path smoke/programs/tint.frag.spv)) { throw 'Missing compiled shader' }
+
+  publish:
+    runs-on: ubuntu-24.04
+    needs: smoke
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: shaderc-release-assets
+          path: shaderc-assets
+      - name: Publish immutable-version tool archives
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          (cd shaderc-assets && sha256sum -c SHA256SUMS.txt)
+          tag=$(basename shaderc-assets/shaderc-*-linux-x64.zip -linux-x64.zip)
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists; leaving the versioned binaries unchanged."
+          else
+            gh release create "$tag" shaderc-assets/* --target "$GITHUB_SHA" \
+              --title "$tag (CLI tool binaries)" --latest=false \
+              --notes "Platform-specific shaderc archives for NetDot2D CLI. Run dev shaders setup, or download the matching ZIP and pass it to dev shaders setup ZIP. See the bundled notices and SHA256SUMS.txt. No engine or NuGet release."
+          fi

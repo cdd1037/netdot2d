@@ -50,7 +50,7 @@ dotnet run --project tools/NetDot2D.Cli -- export samples res://scenes/Mainline.
 dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/game
 ```
 
-独立导出读取 `project.godot`、`.tscn`、`.tres` 和源素材，不启动 Godot、不使用 `.godot/imported`。生成 `scene.ndb`、资源和 `Bindings.g.cs`；`build --pack` 不改原导出目录。单独执行 `export` 时，读源图像需要带对应解码器的原生桥（`--bridge` 或 `NETDOT2D_EXPORT_BRIDGE`）；普通 `build` 自动准备。外置 `.gdshader` 仅在发布时需要 shaderc，可用 `NETDOT2D_SHADERC` 指定动态库；内置程序无需编译器。
+独立导出读取 `project.godot`、`.tscn`、`.tres` 和源素材，不启动 Godot、不使用 `.godot/imported`。生成 `scene.ndb`、资源和 `Bindings.g.cs`；`build --pack` 不改原导出目录。单独执行 `export` 时，读源图像需要带对应解码器的原生桥（`--bridge` 或 `NETDOT2D_EXPORT_BRIDGE`）；普通 `build` 自动准备。只有编译外置 `.gdshader` 时才需要 shaderc；内置程序和已编译资源包无需编译器。
 
 上面的 `--pack` 示例使用仓库样例源码。若包来自带 C# 脚本的外部工程，第二步仍须传入与导出时相同源码对应的 `--game-project`。
 
@@ -79,6 +79,8 @@ dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/ga
 离屏或软件 Vulkan 验证不覆盖实体显卡、声卡或 Windows 高 DPI。
 
 离屏截图用 `netdot2d capture PACK_DIR OUTPUT`，输出格式为 PPM。可用 `--size WxH[,WxH]` 指定尺寸；`--probe ui|text` 是样例专用入口，`--audio FILE` 需要音频构建和含音频的包。`--size` 不能与 `--probe` 或 `--audio` 同用。
+
+首次编译外置着色器前运行 `dotnet run --project tools/NetDot2D.Cli -- dev shaders setup`。它只从 [GitHub Release](https://github.com/cdd1037/netdot2d/releases/tag/shaderc-2.23.0) 下载当前平台的固定版本（Windows x64、Linux x64、macOS ARM64），校验后安装到用户数据目录。离线时也可在另一台机器下载对应 ZIP，再执行 `dev shaders setup ZIP`。正常编译只读本地，不自动联网，也不依赖系统已装的 shaderc。
 
 维护内置着色器时，修改模板后运行 `dev shaders rebuild tools/NetDot2D.Cli/Shaders/Builtins.zip` 并提交归档。用 `check probe BuiltinShaders` 验证。单独编译已有导出包的着色器用 `dev shaders PACK`。
 

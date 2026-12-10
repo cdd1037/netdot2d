@@ -24,6 +24,7 @@ usage_error() {
     fi
 }
 
+usage_error dev shaders setup one two
 usage_error check list workflow/../ui
 usage_error check probe workflow/../ui
 usage_error dev native bridge "$w/bridge" --profile full audio

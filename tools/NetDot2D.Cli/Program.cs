@@ -33,6 +33,7 @@ internal static class Program
         dev native bridge OUTPUT [--sdl DIR | --embed-sdl] [--profile full|silent|core | [audio] [text]]
                           [mp3 jpeg webp svg xiph_vorbis ogv ...]
         dev native sdl SOURCE OUTPUT [audio]
+        dev shaders setup [ZIP]
         dev shaders PACK
         dev shaders rebuild OUTPUT_ZIP
         dev pack inspect INPUT OUTPUT
@@ -54,13 +55,19 @@ internal static class Program
         }
         if (args is ["dev", "native" or "shaders" or "pack", "-h" or "--help"]
             or ["dev", "native", "bridge" or "sdl", "-h" or "--help"]
-            or ["dev", "shaders", "rebuild", "-h" or "--help"]
+            or ["dev", "shaders", "setup" or "rebuild", "-h" or "--help"]
             or ["dev", "pack", "inspect" or "encode", "-h" or "--help"])
             return ShowDevHelp();
         using var cancel = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancel.Cancel(); };
         try
         {
+            if (args is ["dev", "shaders", "setup", .. var source])
+            {
+                if (source.Length > 1) throw new UsageException("Usage: dev shaders setup [ZIP]");
+                await Shaders.ShadercTool.Setup(source.FirstOrDefault(), cancel.Token);
+                return 0;
+            }
             var tool = new Workspace(Workspace.FindRoot(), cancel.Token);
             var rest = args[1..];
             return args[0] switch

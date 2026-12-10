@@ -35,7 +35,8 @@ fi
 env -u GODOT -u NETDOT2D_GODOT_SRC dotnet run --project "$root/tools/NetDot2D.Cli" -- export \
     "$p" res://Entry.tscn -o "$w/pack" --bridge "$bridge" -- --texture res://tile.png res://Extra.tscn
 test ! -e "$p/.godot"
-NETDOT2D_SHADERC="$w/no-compiler" check_compile_pack "$w/pack"
+mkdir -p "$w/user-data"
+XDG_DATA_HOME="$w/user-data" check_compile_pack "$w/pack"
 check_jit "$w" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DNodeProfile=scene -p:NetDot2DText=true
 export LD_LIBRARY_PATH="$(dirname "$bridge")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/frame.ppm" -- "$w/pack" >"$w/run.log"

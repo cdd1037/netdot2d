@@ -6,7 +6,10 @@ namespace NetDot2D.Cli.Shaders;
 internal sealed unsafe class Shaderc : IDisposable
 {
     private const int Performance = 2; // shaderc_optimization_level_performance
-    private nint _library, _compiler, _performance;
+    // Keep the native module loaded for the CLI process. Some builds register
+    // thread-local cleanup that is unsafe after an explicit unload.
+    private static readonly Lazy<nint> Library = new(() => NativeLibrary.Load(ShadercTool.InstalledLibrary()));
+    private nint _compiler, _performance;
     private readonly delegate* unmanaged[Cdecl]<nint, void> _optionsRelease;
     private readonly delegate* unmanaged[Cdecl]<nint, void> _compilerRelease;
     private readonly delegate* unmanaged[Cdecl]<nint, byte*, nuint, int, byte*, byte*, nint, nint> _compile;
@@ -17,25 +20,14 @@ internal sealed unsafe class Shaderc : IDisposable
 
     public Shaderc()
     {
-        if (Environment.GetEnvironmentVariable("NETDOT2D_SHADERC") is { Length: > 0 } path)
-        {
-            try { _library = NativeLibrary.Load(Path.GetFullPath(path)); }
-            catch (Exception e) when (e is DllNotFoundException or BadImageFormatException)
-            { throw new ToolException($"Could not load shaderc from NETDOT2D_SHADERC: {e.Message}"); }
-        }
-        else
-        {
-            var names = OperatingSystem.IsWindows() ? new[] { "shaderc_shared.dll", "shaderc.dll" }
-                : OperatingSystem.IsMacOS() ? new[] { "libshaderc_shared.dylib", "libshaderc.dylib" }
-                : new[] { "libshaderc.so.1", "libshaderc_shared.so", "libshaderc.so" };
-            foreach (var name in names)
-                if (NativeLibrary.TryLoad(name, typeof(Shaderc).Assembly, null, out _library)) break;
-        }
-        if (_library == 0) throw new ToolException("Compiling shader source requires shaderc. Install its shared library or set NETDOT2D_SHADERC to its path.");
+        nint library;
+        try { library = Library.Value; }
+        catch (Exception e) when (e is DllNotFoundException or BadImageFormatException)
+        { throw new ToolException($"Could not load the installed shaderc: {e.Message}"); }
 
         try
         {
-            nint Find(string name) => NativeLibrary.GetExport(_library, "shaderc_" + name);
+            nint Find(string name) => NativeLibrary.GetExport(library, "shaderc_" + name);
             var init = (delegate* unmanaged[Cdecl]<nint>)Find("compiler_initialize");
             _compilerRelease = (delegate* unmanaged[Cdecl]<nint, void>)Find("compiler_release");
             _compile = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, int, byte*, byte*, nint, nint>)Find("compile_into_spv");
@@ -47,7 +39,7 @@ internal sealed unsafe class Shaderc : IDisposable
             _compiler = init();
             if (_compiler == 0) throw new ToolException("shaderc initialization failed.");
             // Older shaderc versions can still compile shaders in their original mode.
-            if (NativeLibrary.TryGetExport(_library, "shaderc_compile_options_set_preserve_bindings", out nint preserve))
+            if (NativeLibrary.TryGetExport(library, "shaderc_compile_options_set_preserve_bindings", out nint preserve))
             {
                 var makeOptions = (delegate* unmanaged[Cdecl]<nint>)Find("compile_options_initialize");
                 _optionsRelease = (delegate* unmanaged[Cdecl]<nint, void>)Find("compile_options_release");
@@ -109,6 +101,5 @@ internal sealed unsafe class Shaderc : IDisposable
     {
         if (_performance != 0) { _optionsRelease(_performance); _performance = 0; }
         if (_compiler != 0) { _compilerRelease(_compiler); _compiler = 0; }
-        if (_library != 0) { NativeLibrary.Free(_library); _library = 0; }
     }
 }
