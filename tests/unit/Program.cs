@@ -16,6 +16,9 @@ internal static partial class UnitChecks
         BuiltInThemeAndLabel();
         SourceDialogControls();
         ThemedControlMinimums();
+        CenterContainerLayout();
+        ContainerMinimumQueries();
+        FractionalGridTracks();
         SpinBoxThemeStates();
         ButtonStateMargins();
         InputEdges(state);

@@ -58,6 +58,7 @@ public class StyleBoxEmpty:StyleBox;
 
 public class PanelContainer:Container
 {
+    internal override Vector2 Intrinsic=>Layout2D.MeasureLargestChild(this)+Style.GetMinimumSize();
     private readonly StyleBox _defaultStyle=new StyleBoxFlat();
     internal StyleBox? ExportedFallback {get;set;}
     public StyleBox Style=>FindStyleBox("panel")??ExportedFallback??_defaultStyle;

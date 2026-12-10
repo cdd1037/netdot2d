@@ -119,7 +119,7 @@ public static partial class Layout2D
             return Max(node.Minimum,new(width,flow.MeasuredHeight));
         }
         if(node is not BoxContainer box)
-            return Max(node.Minimum,MeasureCommon(node));
+            return Max(node.Minimum,node.Intrinsic);
         float main=0,cross=0;int count=0;
         foreach(var child in ChildrenOf(box))
         {

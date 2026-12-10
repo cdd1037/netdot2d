@@ -4,26 +4,22 @@ public static partial class Layout2D
 {
     private static Vector2 Max(Vector2 a,Vector2 b)=>new(Math.Max(a.X,b.X),Math.Max(a.Y,b.Y));
     private static Control[] ChildrenOf(Control parent)=>parent.Children.OfType<Control>().Where(x=>x.Visible).ToArray();
-    private static Vector2 MeasureCommon(Control node)
+    internal static Vector2 MeasureGrid(GridContainer grid)
     {
-        if(node is CenterContainer {UseTopLeft:true})return default;
-        if(node is not (MarginContainer or CenterContainer or GridContainer or PanelContainer))return node.Intrinsic;
-        var children=ChildrenOf(node);
-        if(node is GridContainer g)
-        {
-            var (col,row,_,_)=Grid(g,children);
-            return new(col.Sum()+Math.Max(0,col.Length-1)*g.HSeparation,row.Sum()+Math.Max(0,row.Length-1)*g.VSeparation);
-        }
+        var (col,row,_,_)=Grid(grid,ChildrenOf(grid));
+        return new(col.Sum()+Math.Max(0,col.Length-1)*grid.HSeparation,row.Sum()+Math.Max(0,row.Length-1)*grid.VSeparation);
+    }
+    internal static Vector2 MeasureLargestChild(Control node)
+    {
         Vector2 max=default;
-        foreach(var child in children)max=Max(max,Measure(child));
-        if(node is MarginContainer m)max+=new Vector2(m.MarginLeft+m.MarginRight,m.MarginTop+m.MarginBottom);
-        if(node is PanelContainer panel)max+=panel.Style.GetMinimumSize();
+        foreach(var child in node.Children)
+            if(child is Control {Visible:true} control)max=Max(max,Measure(control));
         return max;
     }
-    private static (float[] Col,float[] Row,bool[] X,bool[] Y) Grid(GridContainer grid,Control[] children,bool full=false)
+    private static (float[] Col,float[] Row,bool[] X,bool[] Y) Grid(GridContainer grid,Control[] children,bool arrange=false)
     {
         int columns=Math.Min(children.Length,grid.Columns),rows=(children.Length+grid.Columns-1)/grid.Columns;
-        int slotColumns=full?grid.Columns:columns;
+        int slotColumns=arrange?grid.Columns:columns;
         var col=new float[slotColumns];var row=new float[rows];
         var x=new bool[slotColumns];var y=new bool[rows];
         for(int i=columns;i<slotColumns;i++)x[i]=true;
@@ -31,7 +27,10 @@ public static partial class Layout2D
         {
             int a=i%grid.Columns,b=i/grid.Columns;
             var child=children[i];var min=Measure(child);
-            col[a]=Math.Max(col[a],MathF.Ceiling(min.X));row[b]=Math.Max(row[b],MathF.Ceiling(min.Y));
+            // Godot reports integer track minima but rounds up when assigning child slots.
+            float width=arrange?MathF.Ceiling(min.X):MathF.Truncate(min.X);
+            float height=arrange?MathF.Ceiling(min.Y):MathF.Truncate(min.Y);
+            col[a]=Math.Max(col[a],width);row[b]=Math.Max(row[b],height);
             x[a]|=(child.HorizontalFlags&2)!=0;y[b]|=(child.VerticalFlags&2)!=0;
         }
         return (col,row,x,y);
@@ -66,7 +65,7 @@ public static partial class Layout2D
         var children=ChildrenOf(parent);
         if(parent is MarginContainer m)
         {
-            var room=parent.Size-new Vector2(m.MarginLeft+m.MarginRight,m.MarginTop+m.MarginBottom);
+            var room=parent.Size-m.MarginSize;
             foreach(var child in children)Place(child,new(m.MarginLeft,m.MarginTop),room);
         }
         else if(parent is PanelContainer panel)
@@ -86,7 +85,7 @@ public static partial class Layout2D
         }
         else if(parent is GridContainer g&&children.Length!=0)
         {
-            var (col,row,x,y)=Grid(g,children,true);
+            var (col,row,x,y)=Grid(g,children,arrange:true);
             FillGrid(col,x,MathF.Floor(parent.Size.X)-g.HSeparation*(Math.Min(children.Length,g.Columns)-1));
             FillGrid(row,y,MathF.Floor(parent.Size.Y)-g.VSeparation*(row.Length-1));
             float left=0,top=0;

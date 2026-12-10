@@ -2,6 +2,110 @@ using Godot;
 
 internal static partial class UnitChecks
 {
+    private static void ContainerMinimumQueries()
+    {
+        using var tree=new SceneTree(_=>null);
+        var parent=new Control();
+        tree.Start(parent);
+        static Control AddChild(Control container,float x,float y)
+        {
+            var child=new ColorRect{CustomMinimumSize=new(x,y)};
+            container.AddChild(child);
+            return child;
+        }
+
+        var margin=new MarginContainer{MarginLeft=2,MarginRight=3,MarginTop=4,MarginBottom=5,CustomMinimumSize=new(50,1)};
+        parent.AddChild(margin);
+        var inside=AddChild(margin,11,7);
+        Near(margin.GetMinimumSize(),new(16,16),"margin minimum includes child and all four margins");
+        Near(margin.GetCombinedMinimumSize(),new(50,16),"only the combined query includes the custom minimum");
+        parent.Hide();
+        Near(margin.GetMinimumSize(),new(16,16),"hidden ancestor does not change the raw minimum");
+        parent.Show();
+        inside.Hide();
+        Near(margin.GetMinimumSize(),new(5,9),"hidden child does not contribute to margin minimum");
+
+        var panel=new PanelContainer();
+        parent.AddChild(panel);
+        panel.AddThemeStyleboxOverride("panel",new StyleBoxFlat
+        {ContentMarginLeft=1,ContentMarginRight=4,ContentMarginTop=2,ContentMarginBottom=6});
+        AddChild(panel,11,7);
+        Near(panel.GetMinimumSize(),new(16,15),"panel minimum includes theme content margins");
+
+        var grid=new GridContainer{Columns=2,HSeparation=3,VSeparation=5};
+        parent.AddChild(grid);
+        AddChild(grid,11,7);
+        var middle=AddChild(grid,7,13);
+        var last=AddChild(grid,19,3);
+        Near(grid.GetMinimumSize(),new(29,21),"grid minimum measures tracks and separation");
+        Layout2D.Arrange(tree.Root,new(100,60));
+        Near(last.Position,new(0,18),"grid lays out the second row at its measured height");
+        middle.Hide();
+        Near(grid.GetMinimumSize(),new(33,7),"grid minimum tracks visible children after reflow");
+        Layout2D.Arrange(tree.Root,new(100,60));
+        Near(last.Position,new(14,0),"grid reflows after hiding a child");
+        Console.WriteLine("PASS direct container minima match layout and visibility");
+    }
+
+    private static void FractionalGridTracks()
+    {
+        using var tree=new SceneTree(_=>null);
+        var grid=new GridContainer{Columns=2,HSeparation=3,VSeparation=5};
+        var first=new ColorRect{CustomMinimumSize=new(11.75f,7.125f)};
+        var second=new ColorRect{CustomMinimumSize=new(7,13.9f)};
+        var third=new ColorRect{CustomMinimumSize=new(19.125f,3)};
+        var fourth=new ColorRect{CustomMinimumSize=new(7.125f,3.9f)};
+        Control[] cells=[first,second,third,fourth];
+        foreach(var child in cells)grid.AddChild(child);
+        tree.Start(grid);
+
+        Layout2D.Arrange(tree.Root,new(100,60));
+        Near(grid.GetMinimumSize(),new(29,21),"fractional grid reports truncated track minima");
+        Near(grid.Size,new(29,21),"minimum-sized grid uses the reported minimum");
+        Near(first.Size,new(20,14),"arranged grid rounds child tracks upward");
+        Near(fourth.Position,new(23,19),"arranged grid uses rounded tracks before applying separation");
+        Near(fourth.Size,new(8,4),"arrangement does not undersize a fractional child");
+
+        foreach(var child in cells)
+        {
+            child.SizeFlagsHorizontal=Control.SizeFlags.ExpandFill;
+            child.SizeFlagsVertical=Control.SizeFlags.ExpandFill;
+        }
+        grid.Size=new(50,40);
+        Layout2D.Arrange(tree.Root,new(100,60));
+        Near(first.Size,new(24,18),"arrangement still distributes expanded track space");
+        Near(fourth.Position,new(27,23),"expanded grid uses previous track and separator");
+        Near(fourth.Size,new(23,17),"last track receives remaining space");
+        Console.WriteLine("PASS fractional grid minima and rounded child tracks");
+    }
+
+    private static void CenterContainerLayout()
+    {
+        using var tree=new SceneTree(_=>null);
+        var center=new CenterContainer{Size=new(100,60)};
+        var child=new ColorRect{CustomMinimumSize=new(11,7)};
+        center.AddChild(child);
+        tree.Start(center);
+        Layout2D.Arrange(tree.Root,new(100,60));
+        Near(child.Position,new(44,26),"center container rounds child position down");
+
+        long revision=Control.LayoutRevision;
+        center.UseTopLeft=true;
+        Check(Control.LayoutRevision!=revision,"changing the center origin invalidates frame layout");
+        Check(center.GetMinimumSize()==Vector2.Zero,"top-left origin has no intrinsic minimum");
+        Layout2D.Arrange(tree.Root,new(100,60));
+        Near(child.Position,new(-6,-4),"odd-sized child centers about the origin");
+        revision=Control.LayoutRevision;
+        center.UseTopLeft=true;
+        Check(Control.LayoutRevision==revision,"unmodified origin leaves frame layout cached");
+
+        center.UseTopLeft=false;
+        Near(center.GetMinimumSize(),new(11,7),"center container reports child minimum");
+        Layout2D.Arrange(tree.Root,new(100,60));
+        Near(child.Position,new(44,26),"changing back restores the center position");
+        Console.WriteLine("PASS CenterContainer origin changes update layout and minimum size");
+    }
+
     private static void ThemeScopesAndSlider()
     {
         using(var tree=new SceneTree(_=>null))
