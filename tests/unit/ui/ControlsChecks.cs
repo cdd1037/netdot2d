@@ -2,6 +2,47 @@ using Godot;
 
 internal static partial class UnitChecks
 {
+    private static void PopupSeparatorRows()
+    {
+        using var tree=new SceneTree(_=>null){ViewportSize=new(240,120)};
+        var menu=new MenuButton{Text="File",Size=new(60,20)};
+        tree.Start(menu);
+        var popup=menu.GetPopup();
+        popup.AddThemeConstantOverride("v_separation",4);
+        popup.AddItem("Read",10);
+        popup.AddSeparator();
+        popup.AddItem("Save",20);
+        popup.AddSeparator("Section");
+        popup.AddItem("Exit",30);
+        menu.ShowPopup();
+
+        var first=popup.GetItemRect(0);
+        var separator=popup.GetItemRect(1);
+        var below=popup.GetItemRect(2);
+        Check(separator.Size.Y==5&&first.End.Y==separator.Position.Y&&separator.End.Y==below.Position.Y,
+            "empty popup separator occupies only a line and spacing");
+        Check(popup.GetItemRect(3).Size.Y==first.Size.Y,"labeled separators leave room for text");
+        Check(popup.GetItemAtPosition(below.GetCenter(),true)==2,"popup hit testing follows compact rows");
+        popup.SetFocusedItem(0);
+        popup._GuiInput(new InputEventKey {Keycode=Key.Down,Pressed=true});
+        Check(popup.IsSelected(2),"keyboard navigation skips the compact separator");
+        long activated=-1;
+        popup.IdPressed+=id=>activated=id;
+        popup._GuiInput(new InputEventMouseButton {Position=below.GetCenter(),ButtonIndex=MouseButton.Left,Pressed=true});
+        Check(activated==20&&!popup.IsPopupVisible,"click below compact separator activates the correct ID");
+        menu.ShowPopup();
+        popup.Size=new(popup.Size.X,34);
+        popup.SetFocusedItem(4);
+        float scroll=(float)popup.GetVScrollBar().Value;
+        var last=popup.GetItemRect(4);
+        Check(scroll>0&&popup.GetItemAtPosition(last.GetCenter()-new Vector2(0,scroll),true)==4,
+            "scroll and hit-test use the same row offsets with separators");
+        popup.Hide();
+        popup.RemoveItem(1);
+        Check(popup.GetItemRect(1).Position.Y==first.End.Y,"removing the separator updates row offsets");
+        Console.WriteLine("PASS PopupMenu compact separator rows, mouse and keyboard");
+    }
+
     private static void ContainerMinimumQueries()
     {
         using var tree=new SceneTree(_=>null);

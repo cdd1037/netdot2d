@@ -35,6 +35,13 @@ public class PopupMenu:ItemList
         }
     }
     public bool IsItemSeparator(int i)=>_separators.Contains(i);
+    protected override bool HasVariableRows=>_separators.Count!=0;
+    protected override float ItemRowHeight(int index,float standard)
+    {
+        if(!IsItemSeparator(index)||GetItemText(index).Length!=0)return standard;
+        float height=FindStyleBox("separator")?.GetMinimumSize().Y??1;
+        return MathF.Max(1,MathF.Ceiling(height)+(FindThemeConstant("v_separation")??4));
+    }
     public void SetItemChecked(int i,bool value)
     {
         if(!_checkable.Contains(i))return;
@@ -110,8 +117,9 @@ public class PopupMenu:ItemList
     }
     public void AddSeparator(string label="",int id=-1)
     {
+        _separators.Add(ItemCount);
         int index=base.AddItem(label,null,false);
-        _ids.Add(id<0?index:id);_separators.Add(index);
+        _ids.Add(id<0?index:id);
     }
     public new void Clear(){base.Clear();_ids.Clear();_separators.Clear();_checkable.Clear();_checked.Clear();_radio.Clear();_requestedFocus=-1;}
     internal override void DrawBuiltIn()
@@ -151,7 +159,9 @@ public class PopupMenu:ItemList
     public new void RemoveItem(int index)
     {
         if(index<0||index>=_ids.Count)return;
-        base.RemoveItem(index);_ids.RemoveAt(index);_separators.Remove(index);
+        _separators.Remove(index);
+        for(int i=0;i<_separators.Count;i++)if(_separators[i]>index)_separators[i]--;
+        base.RemoveItem(index);_ids.RemoveAt(index);
         static void Shift(HashSet<int> set,int index)
         {
             var old=set.Where(n=>n!=index).Select(n=>n>index?n-1:n).ToArray();
@@ -159,7 +169,6 @@ public class PopupMenu:ItemList
         }
         Shift(_checkable,index);Shift(_checked,index);Shift(_radio,index);
         if(_requestedFocus>=index)_requestedFocus=_requestedFocus==index?-1:_requestedFocus-1;
-        for(int i=0;i<_separators.Count;i++)if(_separators[i]>index)_separators[i]--;
     }
     public int GetItemId(int index)=>_ids[index];
     public void SetItemId(int index,int id)=>_ids[index]=id;

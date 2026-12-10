@@ -43,14 +43,35 @@ public class ItemList:Control
             return MathF.Ceiling(MathF.Max(height,FixedIconSize.Y))+(FindThemeConstant("v_separation")??4);
         }
     }
-    public float ContentHeight=>ItemCount*RowHeight+2*Padding;
+    protected virtual bool HasVariableRows=>false;
+    protected virtual float ItemRowHeight(int index,float standard)=>standard;
+    private float RowTop(int index,float standard)
+    {
+        if(!HasVariableRows)return index*standard;
+        float top=0;
+        for(int i=0;i<index;i++)top+=ItemRowHeight(i,standard);
+        return top;
+    }
+    private int RowAt(float offset,float standard)
+    {
+        if(!HasVariableRows)return (int)MathF.Floor(offset/standard);
+        if(offset<0)return -1;
+        float bottom=0;
+        for(int i=0;i<ItemCount;i++)
+        {
+            bottom+=ItemRowHeight(i,standard);
+            if(offset<bottom)return i;
+        }
+        return ItemCount;
+    }
+    public float ContentHeight=>RowTop(ItemCount,RowHeight)+2*Padding;
     private float RowWidth=>MathF.Max(0,Size.X-2*Padding-(_scroll.Visible?_scroll.Thickness:0));
     private void LayoutItems()
     {
         float width=Math.Min(Size.X,_scroll.Thickness);
         _scroll.Place(new(Size.X-width,0,width,Size.Y));
         _scroll.Page=Math.Max(0,Size.Y-2*Padding);
-        _scroll.MaxValue=_items.Count*RowHeight;
+        _scroll.MaxValue=RowTop(ItemCount,RowHeight);
         bool show=_scroll.Page>0&&_scroll.ScrollLimit>0;
         _scroll.Visible=show;
         if(!show)_scroll.Value=0;
@@ -74,7 +95,11 @@ public class ItemList:Control
     public void SetItemMetadata(int index,Variant metadata)=>_items[index].Metadata=metadata;
     public Variant GetItemMetadata(int index)=>_items[index].Metadata;
     public string GetItemText(int index)=>_items[index].Text;
-    public void SetItemText(int index,string text){_items[index].Text=text;QueueRedraw();}
+    public void SetItemText(int index,string text)
+    {
+        _items[index].Text=text;
+        if(HasVariableRows)LayoutItems();else QueueRedraw();
+    }
     public Texture2D? GetItemIcon(int index)=>_items[index].Icon;
     public void SetItemIcon(int index,Texture2D? icon){_items[index].Icon=icon;QueueRedraw();}
     protected virtual float LeadingItemInset(int index)=>0;
@@ -101,21 +126,26 @@ public class ItemList:Control
         _items[index].Selected=true;_current=_anchor=index;QueueRedraw();
     }
     public int[] GetSelectedItems()=>Enumerable.Range(0,ItemCount).Where(IsSelected).ToArray();
-    public Rect2 GetItemRect(int index,bool expand=true)=>Valid(index)?
-        new Rect2(Padding,Padding+index*RowHeight,RowWidth,RowHeight):default;
+    public Rect2 GetItemRect(int index,bool expand=true)
+    {
+        if(!Valid(index))return default;
+        float standard=RowHeight;
+        return new(Padding,Padding+RowTop(index,standard),RowWidth,ItemRowHeight(index,standard));
+    }
     public int GetItemAtPosition(Vector2 atPosition,bool exact=false)
     {
         if(ItemCount==0)return -1;
         if(exact&&!new Rect2(Padding,Padding,RowWidth,Math.Max(0,Size.Y-2*Padding)).HasPoint(atPosition))return -1;
-        int index=(int)MathF.Floor((atPosition.Y-Padding+(float)_scroll.Value)/RowHeight);
+        int index=RowAt(atPosition.Y-Padding+(float)_scroll.Value,RowHeight);
         return exact?(Valid(index)?index:-1):Math.Clamp(index,0,ItemCount-1);
     }
     public void EnsureCurrentIsVisible()
     {
         if(!Valid(_current))return;
-        double top=_current*RowHeight;
+        float standard=RowHeight;
+        double top=RowTop(_current,standard),bottom=top+ItemRowHeight(_current,standard);
         if(top<_scroll.Value)_scroll.Value=top;
-        if(top+RowHeight>_scroll.Value+_scroll.Page)_scroll.Value=top+RowHeight-_scroll.Page;
+        if(bottom>_scroll.Value+_scroll.Page)_scroll.Value=bottom-_scroll.Page;
     }
     public override void _GuiInput(InputEvent input)
     {
@@ -143,9 +173,15 @@ public class ItemList:Control
         {AcceptEvent();ItemActivated?.Invoke(_current);return;}
         if(key.Keycode is not (Key.Up or Key.Down or Key.Home or Key.End or Key.Pageup or Key.Pagedown)||ItemCount==0)return;
         int step=key.Keycode is Key.Up or Key.End or Key.Pageup?-1:1;
-        int page=Math.Max(1,(int)(_scroll.Page/RowHeight));
+        float standard=RowHeight;
+        int page=Math.Max(1,(int)(_scroll.Page/standard));
         int target=key.Keycode switch
-        {Key.Home=>0,Key.End=>ItemCount-1,Key.Pageup=>_current-page,Key.Pagedown=>_current+page,_=>_current+step};
+        {
+            Key.Home=>0,Key.End=>ItemCount-1,
+            Key.Pageup or Key.Pagedown=>HasVariableRows&&_current>=0?
+                RowAt(RowTop(_current,standard)+step*(float)_scroll.Page,standard):_current+step*page,
+            _=>_current+step
+        };
         target=Math.Clamp(target,0,ItemCount-1);
         while(Valid(target)&&!CanSelect(target))target+=step;
         if(CanSelect(target))
@@ -191,16 +227,19 @@ public class ItemList:Control
         var bounds=new Rect2(Vector2.Zero,Size);
         if(FindStyleBox("panel") is {} panel)DrawStyleBox(panel,bounds);
         else DrawRect(bounds,new Color(.105f,.13f,.16f));
-        float offset=(float)_scroll.Value,row=RowHeight;
+        float offset=(float)_scroll.Value,standard=RowHeight;
         var font=FindThemeFont();
         var (start,end)=ItemHorizontalInsets;
         float right=Size.X-end-(_scroll.Visible?_scroll.Thickness:0);
         float iconGap=ItemIconGap;
-        int first=Math.Max(0,(int)MathF.Floor(offset/row));
+        int first=Math.Max(0,RowAt(offset,standard));
+        float top=Padding+RowTop(first,standard)-offset;
         for(int i=first;i<ItemCount;i++)
         {
-            float y=Padding+i*row-offset;
+            float y=HasVariableRows?top:Padding+i*standard-offset;
             if(y>=Size.Y-Padding)break;
+            float row=ItemRowHeight(i,standard);
+            top+=row;
             var item=_items[i];float x=start+LeadingItemInset(i);
             if(item.Selected)
             {

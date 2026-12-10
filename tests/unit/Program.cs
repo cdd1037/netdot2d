@@ -19,6 +19,7 @@ internal static partial class UnitChecks
         CenterContainerLayout();
         ContainerMinimumQueries();
         FractionalGridTracks();
+        PopupSeparatorRows();
         SpinBoxThemeStates();
         ButtonStateMargins();
         InputEdges(state);
