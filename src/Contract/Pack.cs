@@ -1,10 +1,11 @@
 namespace NetDot2D.Pack;
-public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null,Dictionary<string,string>? Shaders=null,ThemeRecord? ProjectTheme=null,string? ApplicationVersion=null,Dictionary<string,AnimationLibraryRecord>? AnimationLibraries=null,AudioBusRecord[]? AudioBuses=null,double TooltipDelay=.5,bool EmbedSubwindows=true,float[]? ClearColor=null)
+public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null,Dictionary<string,string>? Shaders=null,ThemeRecord? ProjectTheme=null,string? ApplicationVersion=null,Dictionary<string,AnimationLibraryRecord>? AnimationLibraries=null,AudioBusRecord[]? AudioBuses=null,double TooltipDelay=.5,bool EmbedSubwindows=true,float[]? ClearColor=null,Dictionary<string,string>? Videos=null)
 {
     public const int CurrentVersion=8;
 }
 public static class PackResourcePath
 {
+    public static bool IsVideo(string path)=>Canonical(path)&&path.EndsWith(".ogv",StringComparison.OrdinalIgnoreCase);
     public static bool IsTexture(string path)=>Canonical(path)&&IsTextureExtension(Path.GetExtension(path));
     public static bool IsTextureExtension(string extension)=>extension.ToLowerInvariant() is ".png" or ".svg" or ".jpg" or ".jpeg" or ".webp";
     public static bool IsAnimationLibrary(string path)=>Canonical(path)&&!path.Contains("::",StringComparison.Ordinal)&&
@@ -47,7 +48,8 @@ public sealed record AudioRecord(string? Asset,string? Codec,int Rate,int Channe
 public sealed record AudioBusRecord(string Name,float VolumeDb,bool Muted);
 
 public sealed record UiRecord(float[] Anchors,float[] Offsets,float MinWidth,float MinHeight,int Horizontal,int Vertical,float Stretch,int FocusMode,int Separation,
-    bool Visible=true,int Mouse=0,CommonUiRecord? Common=null,bool Clip=false,bool PassScroll=true,int GrowX=1,int GrowY=1,int BoxAlignment=0,float Rotation=0,float ScaleX=1,float ScaleY=1,float PivotX=0,float PivotY=0,string? ThemeType=null,string? Tooltip=null,int Cursor=0,int ClipChildren=0);
+    bool Visible=true,int Mouse=0,CommonUiRecord? Common=null,bool Clip=false,bool PassScroll=true,int GrowX=1,int GrowY=1,int BoxAlignment=0,float Rotation=0,float ScaleX=1,float ScaleY=1,float PivotX=0,float PivotY=0,string? ThemeType=null,string? Tooltip=null,int Cursor=0,int ClipChildren=0,VideoRecord? Video=null);
+public sealed record VideoRecord(string? Stream,bool Autoplay,bool Loop,bool Paused,bool Expand,float VolumeDb,string Bus,int BufferingMsec=500);
 public sealed record CommonUiRecord(float[]? Color=null,ImageUiRecord? Image=null,
     ContainerUiRecord? Container=null,ButtonUiRecord? Button=null,RangeUiRecord? Range=null,LabelRecord? Caption=null,ScrollUiRecord? Scroll=null,PanelUiRecord? Panel=null,
     TextureButtonRecord? TextureButton=null,RichTextRecord? RichText=null,ThemeRecord? Theme=null,ThemeItem[]? Overrides=null,LineEditRecord? LineEdit=null,TabRecord? Tab=null,OptionRecord? Option=null,SpinRecord? Spin=null,int? FlowAlignment=null,TreeRecord? Tree=null);

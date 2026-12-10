@@ -20,7 +20,7 @@ public sealed class PackedNodeGenerator : IIncrementalGenerator
         "ColorRect", "Panel", "PanelContainer", "MarginContainer", "CenterContainer", "GridContainer", "ScrollContainer",
         "FileDialog", "OptionButton", "TabContainer", "Tree", "HFlowContainer", "LineEdit", "SpinBox", "TextureButton",
         "CheckButton", "CheckBox", "HSlider", "VSlider", "ProgressBar", "HSeparator", "Label", "RichTextLabel",
-        "AudioStreamPlayer", "Window", "SubViewport", "SubViewportContainer", "BackBufferCopy"
+        "AudioStreamPlayer", "VideoStreamPlayer", "Window", "SubViewport", "SubViewportContainer", "BackBufferCopy"
     ];
 
     private static readonly HashSet<string> SpecializedBinders =
@@ -113,7 +113,7 @@ public sealed class PackedNodeGenerator : IIncrementalGenerator
             """).AppendLine();
         foreach (var kind in Kinds.Where(kinds.Contains))
         {
-            var feature = kind is "Label" or "RichTextLabel" or "Tree" ? "NETDOT2D_TEXT" : kind == "AudioStreamPlayer" ? "NETDOT2D_AUDIO" : null;
+            var feature = kind is "Label" or "RichTextLabel" or "Tree" ? "NETDOT2D_TEXT" : kind is "AudioStreamPlayer" or "VideoStreamPlayer" ? "NETDOT2D_AUDIO" : null;
             if (feature is not null) code.AppendLine("#if " + feature);
             code.AppendLine($"        \"{kind}\" => new global::Godot.{kind}(),");
             if (feature is not null) code.AppendLine("#endif");

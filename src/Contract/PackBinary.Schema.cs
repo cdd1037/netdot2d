@@ -7,7 +7,7 @@ public static partial class PackBinary
 {
     private static ScenePack ReadScenePack(Reader r)
     {
-        uint mask = r.Mask(16);
+        uint mask = r.Mask(17);
         return new(
             ScenePack.CurrentVersion,
             r.Int(),
@@ -28,7 +28,8 @@ public static partial class PackBinary
             (mask & (1u << 12)) != 0 ? r.Array(ReadAudioBusRecord) : null,
             (mask & (1u << 13)) != 0 ? r.Double() : .5,
             (mask & (1u << 14)) == 0,
-            (mask & (1u << 15)) != 0 ? r.Array(static x => x.Float()) : null);
+            (mask & (1u << 15)) != 0 ? r.Array(static x => x.Float()) : null,
+            (mask & (1u << 16)) != 0 ? r.Map(static x => x.String()) : null);
     }
 
     private static void WriteScenePack(Writer w, ScenePack v)
@@ -50,6 +51,7 @@ public static partial class PackBinary
         if (BitConverter.DoubleToInt64Bits(v.TooltipDelay) != BitConverter.DoubleToInt64Bits(.5)) mask |= 1u << 13;
         if (v.EmbedSubwindows != true) mask |= 1u << 14;
         if (v.ClearColor is not null) mask |= 1u << 15;
+        if (v.Videos is not null) mask |= 1u << 16;
         w.UInt(mask);
         w.Int(v.Width);
         w.Int(v.Height);
@@ -69,6 +71,7 @@ public static partial class PackBinary
         if ((mask & (1u << 12)) != 0) w.Array(v.AudioBuses!, WriteAudioBusRecord);
         if ((mask & (1u << 13)) != 0) w.Double(v.TooltipDelay);
         if ((mask & (1u << 15)) != 0) w.Array(v.ClearColor!, static (x, item) => x.Float(item));
+        if ((mask & (1u << 16)) != 0) w.Map(v.Videos!, static (x,item)=>x.String(item));
     }
 
     private static ProjectFontRecord ReadProjectFontRecord(Reader r)
@@ -790,7 +793,7 @@ public static partial class PackBinary
 
     private static UiRecord ReadUiRecord(Reader r)
     {
-        uint mask = r.Mask(17);
+        uint mask = r.Mask(18);
         return new(
             r.Array(static x => x.Float()),
             r.Array(static x => x.Float()),
@@ -817,7 +820,8 @@ public static partial class PackBinary
             (mask & (1u << 13)) != 0 ? r.String() : null,
             (mask & (1u << 14)) != 0 ? r.String() : null,
             (mask & (1u << 15)) != 0 ? r.Int() : 0,
-            (mask & (1u << 16)) != 0 ? r.Int() : 0);
+            (mask & (1u << 16)) != 0 ? r.Int() : 0,
+            (mask & (1u << 17)) != 0 ? new VideoRecord(r.NullableString(),r.Bool(),r.Bool(),r.Bool(),r.Bool(),r.Float(),r.String(),r.Int()) : null);
     }
 
     private static void WriteUiRecord(Writer w, UiRecord v)
@@ -840,6 +844,7 @@ public static partial class PackBinary
         if (v.Tooltip is not null) mask |= 1u << 14;
         if (v.Cursor != 0) mask |= 1u << 15;
         if (v.ClipChildren != 0) mask |= 1u << 16;
+        if (v.Video is not null) mask |= 1u << 17;
         w.UInt(mask);
         w.Array(v.Anchors, static (x, item) => x.Float(item));
         w.Array(v.Offsets, static (x, item) => x.Float(item));
@@ -864,6 +869,11 @@ public static partial class PackBinary
         if ((mask & (1u << 14)) != 0) w.String(v.Tooltip!);
         if ((mask & (1u << 15)) != 0) w.Int(v.Cursor);
         if ((mask & (1u << 16)) != 0) w.Int(v.ClipChildren);
+        if (v.Video is {} video)
+        {
+            w.NullableString(video.Stream);w.Bool(video.Autoplay);w.Bool(video.Loop);w.Bool(video.Paused);
+            w.Bool(video.Expand);w.Float(video.VolumeDb);w.String(video.Bus);w.Int(video.BufferingMsec);
+        }
     }
 
     private static CommonUiRecord ReadCommonUiRecord(Reader r)

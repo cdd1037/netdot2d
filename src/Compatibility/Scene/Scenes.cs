@@ -337,6 +337,7 @@ public sealed class SceneTree : GodotObject,IDisposable
         }
         _namedResources[path]=new(item);
     }
+    internal Func<string,VideoStream?>? ResolveVideoStream {get;set;}
     public Func<string,AnimationLibrary?>? ResolveAnimationLibrary {get;set;}
     internal Func<string,bool,bool>? MountAssetPack {get;set;}
     public Func<string,bool>? IsPackResource {get;set;}
@@ -357,7 +358,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     {
         if(_projectFontResource is { } font&&font.ResourcePath==path)return font;
         if(_projectFontBase is {} baseFont&&baseFont.ResourcePath==path)return baseFont;
-        return (Resource?)GetScene(path)??(Resource?)_loadTexture?.Invoke(path)??(Resource?)_loadShader?.Invoke(path)??ResolveAnimationLibrary?.Invoke(path);
+        return (Resource?)GetScene(path)??(Resource?)_loadTexture?.Invoke(path)??(Resource?)_loadShader?.Invoke(path)??(Resource?)ResolveAnimationLibrary?.Invoke(path)??ResolveVideoStream?.Invoke(path);
     }
     internal void Defer(Action a)=>_deferred.Enqueue(a);
     internal void Queue(Node n)=>_free.Enqueue(n);

@@ -38,7 +38,7 @@ internal sealed partial class SceneBinder
     internal SceneTree CreateTree(Vector2 viewportSize)=>new(LoadScene,LoadTexture,LoadShader)
     {
         ViewportSize=viewportSize,
-        ResolveAnimationLibrary=LoadAnimation,
+        ResolveAnimationLibrary=LoadAnimation,ResolveVideoStream=LoadVideo,
         MountAssetPack=Mount,
         IsPackResource=ContainsResource,
     };
@@ -52,10 +52,21 @@ internal sealed partial class SceneBinder
     private Texture2D? LoadTexture(string path)=>_assets.LoadNamed(_pack.Textures,path);
     private Shader? LoadShader(string path)=>_assets.LoadNamedShader(_pack.Shaders,path);
     private AnimationLibrary? LoadAnimation(string path)=>_assets.LoadNamedAnimation(_pack.AnimationLibraries,path);
+    private readonly Dictionary<string,VideoStreamTheora> _videos=new(StringComparer.Ordinal);
+    private VideoStreamTheora? LoadVideo(string path)
+    {
+        if(_pack.Videos is not {} index||!index.TryGetValue(path,out var key))return null;
+        if(!PackResourcePath.IsVideo(path)||key.Length!=68||!key.EndsWith(".ogv",StringComparison.Ordinal)||
+            key[..64].Any(c=>!char.IsAsciiHexDigitLower(c)))
+            throw new InvalidDataException("invalid packed video reference");
+        if(!_videos.TryGetValue(path,out var video)||video.Disposed)
+            _videos[path]=video=new(){File=path,ResourcePath=path,PackedFile="res://videos/"+key};
+        return video;
+    }
     private bool Mount(string path,bool replace)=>_assets.MountModAssetPack(path,replace,_pack.Textures,_pack.AnimationLibraries);
     private bool ContainsResource(string path)=>
         path==_pack.EntryScene||_pack.Scenes?.ContainsKey(path)==true||_pack.Textures?.ContainsKey(path)==true||
-        _pack.Shaders?.ContainsKey(path)==true||_pack.AnimationLibraries?.ContainsKey(path)==true||_assets.HasModAsset(path);
+        _pack.Shaders?.ContainsKey(path)==true||_pack.Videos?.ContainsKey(path)==true||_pack.AnimationLibraries?.ContainsKey(path)==true||_assets.HasModAsset(path);
 
     private Node CreateScriptedNode(NodeRecord record)
     {
@@ -170,6 +181,12 @@ internal sealed partial class SceneBinder
         }
 #if NETDOT2D_AUDIO
         if(n is AudioStreamPlayer a&&r.Audio is {} info)_audio!.Bind(a,info);
+        if(n is VideoStreamPlayer video&&r.Ui?.Video is {} settings)
+        {
+            video.Stream=settings.Stream is {} path?LoadVideo(path)??throw new InvalidDataException("video was not exported: "+path):null;
+            video.Autoplay=settings.Autoplay;video.Loop=settings.Loop;video.Paused=settings.Paused;
+            video.Expand=settings.Expand;video.VolumeDb=settings.VolumeDb;video.Bus=settings.Bus;video.BufferingMsec=settings.BufferingMsec;
+        }
 #endif
 #if NETDOT2D_TEXT
         if(n is Label label&&r.Label is {} layout)_text!.Bind(label,layout);

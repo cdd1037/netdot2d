@@ -7,15 +7,45 @@ internal sealed partial class SourceExporter(string project, string output)
     private readonly SortedDictionary<string,NodeRecord[]> _scenes = new(StringComparer.Ordinal);
     private readonly SortedSet<string> _references = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string,string> _shaders = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string,string> _videos = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string,string> _textures = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string,SortedDictionary<string,string>> _scripts = new(StringComparer.Ordinal);
     private ProjectFontRecord? _font;
+    private string _busLayoutPath="res://default_bus_layout.tres";
+    private AudioBusRecord[]? _videoBuses;
+
+    private AudioBusRecord[] VideoBuses()
+    {
+        if (_videoBuses is not null) return _videoBuses;
+        string path=FilePath(_busLayoutPath);
+        if (!File.Exists(path)) return _videoBuses=[new("Master",0,false)];
+        var doc=GodotText.Read(path,_busLayoutPath);
+        var body=doc.SingleOrDefault(section=>section.Kind=="resource")
+            ??throw new InvalidDataException("invalid video audio bus layout");
+        var properties=body.Properties;
+        var result=new List<AudioBusRecord>();
+        for(int i=0;i<64;i++)
+        {
+            string key=$"bus/{i}/";
+            if(!properties.TryGetValue(key+"name",out var name))break;
+            if((properties.GetValueOrDefault(key+"solo")?.Bool()??false)||
+               properties.Keys.Any(x=>x.StartsWith(key+"effect/",StringComparison.Ordinal))||
+               (i!=0&&(properties.GetValueOrDefault(key+"send")?.Text()??"Master")!="Master"))
+                throw new InvalidDataException("video audio buses support direct Master routing without effects or solo");
+            result.Add(new(name.Text(),properties.GetValueOrDefault(key+"volume_db")?.Float()??0,
+                properties.GetValueOrDefault(key+"mute")?.Bool()??false));
+        }
+        if(result.Count==0||result[0].Name!="Master"||result.Select(x=>x.Name).Distinct(StringComparer.Ordinal).Count()!=result.Count)
+            throw new InvalidDataException("invalid video audio bus names");
+        return _videoBuses=result.ToArray();
+    }
 
     public void Export(string entry, string[] extras)
     {
         var settings = GodotText.Read(Path.Combine(project, "project.godot"), "project.godot");
         Value? Setting(string section, string property) =>
             settings.FirstOrDefault(s => s.Kind == section)?.Properties.GetValueOrDefault(property);
+        _busLayoutPath = Setting("audio","default_bus_layout")?.Text() ?? _busLayoutPath;
         int width = Setting("display", "window/size/viewport_width")?.Int() ?? 1152;
         int height = Setting("display", "window/size/viewport_height")?.Int() ?? 648;
         if (width is < 1 or > 4096 || height is < 1 or > 4096)
@@ -76,6 +106,8 @@ internal sealed partial class SourceExporter(string project, string output)
             ApplicationVersion: Setting("application", "config/version")?.Text() ?? "",
             TooltipDelay: Setting("gui", "timers/tooltip_delay_sec")?.Number() ?? .5,
             EmbedSubwindows: Setting("display", "window/subwindows/embed_subwindows")?.Bool() ?? true,
+            AudioBuses: _videoBuses,
+            Videos: _videos.Count==0?null:_videos.ToDictionary(),
             ClearColor: Setting("rendering", "environment/defaults/default_clear_color") is { } clear ? Color(clear) : null);
         WriteBindings();
         using (var stream = File.Create(Path.Combine(output, PackBinary.SceneFileName)))

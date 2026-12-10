@@ -11,14 +11,14 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 | 渲染 | Vulkan 2D、仿射变换、相机、CanvasLayer、贴图、图集、自绘、裁切和部分混合模式。 | 无 2D 灯光；相机暂无旋转平滑和拖拽边界。Metal、D3D12 与 Web 暂不纳入正式支持。 |
 | UI | 常用布局容器、按钮、滚动、列表、页签、分栏、弹窗与树形表格，可由 C# 创建径向进度条。 | Tree 单元格不可编辑，径向进度条不支持序列化、九宫格及自定义径向着色器；无完整默认皮肤或 RTL 布局。 |
 | 输入与文字 | 键盘、鼠标、焦点、GUI 输入处理、部分 `ui_*` 动作；CJK 基础折行、常用 BBCode、行内图、剪贴板、字素编辑和输入法预编辑。 | 不支持手柄、触屏、完整 Unicode 分行和双向文本。TextEdit 的预编辑不临时折行，实体桌面输入法仍需验收。 |
-| 音频 | WAV、Ogg Vorbis、可选 MP3；48 kHz 混音、完成／停止／循环、音量、静音、位置衰减、有限多声部和直连 Master 的子总线。 | 无立体声声像、链式总线、总线效果或视频播放器。 |
+| 音频 | WAV、Ogg Vorbis、可选 MP3；48 kHz 混音、完成／停止／循环、音量、静音、位置衰减、有限多声部和直连 Master 的子总线；可选 OGV 视频播放。 | 无立体声声像、链式总线或总线效果；OGV 不支持拖动跳转或变速。 |
 | 资源 | 带版本的 NetDot2D 包、命名素材和部分本地文件 API。 | 不加载官方 GodotSharp 二进制、任意 Godot PCK 或 GDExtension；不支持 GDScript、3D 或 XR。 |
 
 日常图形和交互对照以 Linux x64／X11 为主。Windows MSVC 已实测全功能原生桥构建和 SVG 解码；这不等于每种 Windows DPI、设备或游戏组合已验收。桌面部署条件见[原生构建](native.md#运行与部署)。
 
 ## 独立导出的范围
 
-- 读取 Godot 4 文本场景的继承、实例和属性覆盖。支持基础 Node／Node2D、Sprite2D、Camera2D、部分 Control 和布局容器，以及 Timer、AudioStreamPlayer、FileDialog 等。支持识别同名 C# 类和若干公开 `[Export]` 字段，不运行 C# 取默认值。
+- 读取 Godot 4 文本场景的继承、实例和属性覆盖。支持基础 Node／Node2D、Sprite2D、Camera2D、部分 Control 和布局容器，以及 Timer、AudioStreamPlayer、VideoStreamPlayer（OGV）和 FileDialog 等。支持识别同名 C# 类和若干公开 `[Export]` 字段，不运行 C# 取默认值。
 - 读取普通源贴图、显式 TTF／OTF、PCM8／PCM16 WAV、Ogg Vorbis、MP3、外置 `.gdshader` 的 ShaderMaterial。保留普通纹理的 SVG 缩放与透明边修正；不支持特殊压缩、通道转换、DPITexture 或把 AtlasTexture 子资源直接作为场景贴图。
 - 项目和控件 Theme 可导出颜色、常量、字体、字号、源图标与本地覆盖；支持 StyleBoxFlat（含圆角细分、抗锯齿）、StyleBoxTexture、StyleBoxEmpty，以及只包装基础字体的 FontVariation。无字体设置时可带固定版 Godot 默认 Open Sans（附 OFL）；项目和控件字体优先。
 - 不读二进制场景／资源，不运行编辑器导入插件；不支持场景序列化信号连接、任意 C# 导出类型、自定义样式、StyleBoxLine、样式盒斜切和边框混色。TileMap、动画树、Tree、Window、SubViewport 等运行时能力不等同于独立文本导出支持。超出范围时报告文件和节点位置。

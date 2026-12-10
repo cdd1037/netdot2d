@@ -69,7 +69,9 @@ AddChild(video);
 video.Play("/path/to/intro.ogv"); // 可选：audio: false 强制静音
 ```
 
-实验版只打开和顺序读取一次 Ogg 文件，按流序列号把页分给 Theora 和首条 Vorbis 音轨；独立 `.ogg` 仍用 `vorbisfile`。视频直接将 RGBA 写入复用纹理的上传源缓冲，声音走现有混音器。4:2:0 / 4:2:2 转换在 x86-64 用 SSE2，在小端 ARM64 用 NEON；4:4:4 和其他架构用通用 C。可暂停、停止及监听 `Finished`。目前只支持单个 Theora 视频轨和首条单声道/立体声 Vorbis 轨，时钟按帧推进；未接入 `VideoStreamPlayer` 场景导出、自动打包、拖动进度和长期 A/V 漂移校准。
+实验版只打开和顺序读取一次 Ogg 文件，按流序列号把页分给 Theora 和首条 Vorbis 音轨；独立 `.ogg` 仍用 `vorbisfile`。视频直接将 RGBA 写入复用纹理的上传源缓冲，声音走现有混音器。4:2:0 / 4:2:2 转换在 x86-64 用 SSE2，在小端 ARM64 用 NEON；4:4:4 和其他架构用通用 C。可暂停、停止及监听 `Finished`。目前只支持单个 Theora 视频轨和首条单声道/立体声 Vorbis 轨，时钟按帧推进；尚未支持拖动进度、变速、多音轨选择和长期 A/V 漂移校准。
+
+Godot 文本场景可以直接使用 `VideoStreamPlayer` 与 `VideoStreamTheora`（外部 `.ogv` 或引用 `.ogv` 的文本资源）。导出器将原始码流复制到 `videos/`，发布会保留该目录；脚本可按原 `res://` 路径加载已导出视频。支持自动播放、循环、暂停、尺寸缩放、混音缓冲、音量、简单总线路由和脚本订阅 `Finished`。总线只允许直连 Master，不支持效果链或 solo；场景序列化信号仍未支持。正常发布需启用 `NETDOT2D_OGV=ON`。旧包仍可由新运行时读取；含视频的新包需要新运行时。
 
 Linux 上可用 `check probe audio/Ogv` 复现三种 Release 桥的体积对照。回归用 FFmpeg 生成片源并核对解码结果，再由 Vulkan 离屏和 SDL Dummy 混音验证播放；FFmpeg 仅用于测试。
 

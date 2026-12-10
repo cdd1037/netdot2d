@@ -137,6 +137,9 @@ internal sealed partial class Workspace
                 Shaders(pack,Path.Combine(stagedPack,"programs"));
                 copyPrograms = false;
             }
+            if (pack is not null && Directory.Exists(Path.Combine(pack,"videos")) &&
+                (!audio || !CodecEnabled("ogv")))
+                throw new UsageException("An exported video pack requires --profile full and NETDOT2D_OGV=ON.");
             var publish = Path.Combine(stage,".managed-publish");
             await Run(Dotnet,["publish",Repo("src/Runtime"),"-c","Release","-m:1","-p:UseSharedCompilation=false",
                 $"-p:NetDot2DText={text}",$"-p:NetDot2DAudio={audio}",
@@ -187,7 +190,7 @@ internal sealed partial class Workspace
     {
         Directory.CreateDirectory(target);
         File.Copy(Path.Combine(pack,PackBinary.SceneFileName),Path.Combine(target,PackBinary.SceneFileName));
-        foreach (var group in copyPrograms ? new[]{"programs","textures","audio","fonts"} : ["textures","audio","fonts"])
+        foreach (var group in copyPrograms ? new[]{"programs","textures","audio","fonts","videos"} : ["textures","audio","fonts","videos"])
         {
             var source = Path.Combine(pack,group);
             if (!Directory.Exists(source)) continue;

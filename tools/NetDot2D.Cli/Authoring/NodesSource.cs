@@ -28,7 +28,7 @@ internal sealed partial class SourceExporter
         string location = $"{node.At} ({node.Name})";
         bool asNode = kind is "Node2D" or "Sprite2D" or "Camera2D" or "BackBufferCopy";
         bool asUi = kind is "Control" or "Label" or "Button" or "CheckBox" or "ColorRect" or "TextureRect" or
-            "HBoxContainer" or "VBoxContainer" or "Panel" or "PanelContainer" or "MarginContainer" or "GridContainer" or "CenterContainer" or "ScrollContainer";
+            "HBoxContainer" or "VBoxContainer" or "Panel" or "PanelContainer" or "VideoStreamPlayer" or "MarginContainer" or "GridContainer" or "CenterContainer" or "ScrollContainer";
         if (!asNode && !asUi && kind is not ("Node" or "CanvasLayer" or "Timer" or "AudioStreamPlayer" or "FileDialog"))
             throw new InvalidDataException($"{location}: unsupported node type {kind}");
         var properties = new Dictionary<string,AuthoredValue>(node.Properties, StringComparer.Ordinal);
@@ -133,11 +133,25 @@ internal sealed partial class SourceExporter
                 else common = common with { Button=new(text,alignment,B("flat"),B("disabled"),B("toggle_mode",kind=="CheckBox"),
                     B("button_pressed"),I("action_mode")),Caption=caption };
             }
+            VideoRecord? video = null;
+            if (kind == "VideoStreamPlayer")
+            {
+                var stream = Pop("stream");
+                string? path = stream is {Value.Data:not null}?VideoReference(stream):null;
+                if (I("audio_track") != 0) throw new InvalidDataException($"{location}: only the first video audio track is supported");
+                string bus = S("bus","Master");
+                if (!VideoBuses().Any(item=>item.Name==bus))
+                    throw new InvalidDataException($"{location}: video audio bus is not defined: {bus}");
+                if (F("speed_scale",1)!=1) throw new InvalidDataException($"{location}: video speed other than 1 is not supported");
+                int buffering=I("buffering_msec",500);
+                if (buffering is <1 or >2000) throw new InvalidDataException($"{location}: video buffering must be 1–2000 ms");
+                video = new(path,B("autoplay"),B("loop"),B("paused"),B("expand"),F("volume_db"),bus,buffering);
+            }
             ui = new(anchors,offsets,minimum[0],minimum[1],I("size_flags_horizontal",1),
                 I("size_flags_vertical",kind=="Label"?4:1),F("size_flags_stretch_ratio",1),focus,4,visible,
-                I("mouse_filter",kind=="Label"?2:0),common,B("clip_contents"),B("mouse_force_pass_scroll_events",true),
+                I("mouse_filter",kind is "Label" or "VideoStreamPlayer"?2:0),common,B("clip_contents"),B("mouse_force_pass_scroll_events",true),
                 I("grow_horizontal",1),I("grow_vertical",1),kind is "HBoxContainer" or "VBoxContainer"?I("alignment"):0,
-                rotation,scale[0],scale[1],pivot[0],pivot[1],ThemeType:themeType,Tooltip:S("tooltip_text"),Cursor:I("mouse_default_cursor_shape"),ClipChildren:I("clip_children"));
+                rotation,scale[0],scale[1],pivot[0],pivot[1],ThemeType:themeType,Tooltip:S("tooltip_text"),Cursor:I("mouse_default_cursor_shape"),ClipChildren:I("clip_children"),Video:video);
         }
         FileDialogRecord? dialog = kind=="FileDialog" ? new(S("title"),I("file_mode",4),I("access"),
             B("use_native_dialog"),Get("filters") is { } filters

@@ -33,6 +33,15 @@ public sealed partial class OgvPlayer : TextureRect
         set { _paused = value; _speaker.StreamPaused = value; }
     }
     public event Action? Finished;
+    internal StringName Bus { get => _speaker.Bus; set => _speaker.Bus = value; }
+    internal float VolumeDb { get => _speaker.VolumeDb; set => _speaker.VolumeDb = value; }
+    internal event Action? FrameSizeChanged;
+    private int _bufferingMsec = 160;
+    internal int BufferingMsec
+    {
+        get => _bufferingMsec;
+        set => _bufferingMsec = value is >= 1 and <= 2000 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+    }
 
     /// <summary>Play an external .ogv file; pass false to ignore its audio track.</summary>
     public void Play(string path, bool audio = true)
@@ -63,7 +72,7 @@ public sealed partial class OgvPlayer : TextureRect
             _audioDone = _channels == 0;
             if (!_audioDone)
             {
-                _audioStream = new AudioStreamGenerator { MixRate = rate, BufferLength = .16f };
+                _audioStream = new AudioStreamGenerator { MixRate = rate, BufferLength = BufferingMsec / 1000f };
                 _speaker.Stream = _audioStream;
                 _speaker.Play();
                 _pcm = (AudioStreamGeneratorPlayback)_speaker.GetStreamPlayback()!;
@@ -77,7 +86,7 @@ public sealed partial class OgvPlayer : TextureRect
     public void Stop()
     {
         ClosePlayback();
-        Texture = null;
+        if (Texture is not null) { Texture = null; FrameSizeChanged?.Invoke(); }
         _texture?.Dispose();
         _texture = null;
     }
@@ -117,7 +126,7 @@ public sealed partial class OgvPlayer : TextureRect
         fixed (byte* pixels = rgba)
             if (Native.s2_ogv_rgba(_decoder, pixels, rgba.Length) == 0)
                 throw new InvalidDataException("Could not convert Theora frame.");
-        if (first) Texture = texture;
+        if (first) { Texture = texture; FrameSizeChanged?.Invoke(); }
         else texture.PublishRgba();
     }
 

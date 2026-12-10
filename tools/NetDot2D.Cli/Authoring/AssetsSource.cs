@@ -72,6 +72,37 @@ internal sealed partial class SourceExporter
         return _imageAssets[path] = Store("textures", PackTexture.Suffix, rgba);
     }
 
+    private string VideoReference(AuthoredValue value)
+    {
+        if (value.Value.Data is Call {Name:"ExtResource"} && External(value) is {} path && PackResourcePath.IsVideo(path))
+            return Video(path);
+        var (resource,_) = Resource(value,"VideoStreamTheora");
+        return Video(resource.Properties.TryGetValue("file",out var file)
+            ? file.Text() : throw value.Value.Error("VideoStreamTheora is missing its file"));
+    }
+
+    private string Video(string path)
+    {
+        if (!PackResourcePath.IsVideo(path)) throw new InvalidDataException($"Expected a res:// OGV stream: {path}");
+        if (_videos.ContainsKey(path)) return path;
+        using var source=File.OpenRead(FilePath(path));
+        if (source.Length<4) throw new InvalidDataException($"Empty OGV stream: {path}");
+        Span<byte> magic=stackalloc byte[4];
+        source.ReadExactly(magic);
+        if (!magic.SequenceEqual("OggS"u8)) throw new InvalidDataException($"Invalid Ogg container: {path}");
+        source.Position=0;
+        string key=Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant()+".ogv";
+        string target=Path.Combine(Directory.CreateDirectory(Path.Combine(output,"videos")).FullName,key);
+        if (!File.Exists(target))
+        {
+            source.Position=0;
+            using var file=File.Create(target);
+            source.CopyTo(file);
+        }
+        _videos.Add(path,key);
+        return path;
+    }
+
     private string StoreFont(string path)
     {
         if (_fonts.TryGetValue(path, out var existing)) return existing;

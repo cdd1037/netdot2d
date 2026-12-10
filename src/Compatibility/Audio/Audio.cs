@@ -11,7 +11,7 @@ public abstract class AudioStream(string asset):Resource()
     private protected const int MaxRuntimeAudioBytes=64*1024*1024;
     internal static byte[] ReadBounded(string path)
     {
-        using var file=File.OpenRead(ProjectSettings.GlobalizePath(path));
+        using var file=ProjectSettings.OpenPackedResource(path)??File.OpenRead(ProjectSettings.GlobalizePath(path));
         if(file.Length is <1 or >MaxRuntimeAudioBytes)throw new InvalidDataException("audio file exceeds 64 MiB or is empty");
         var data=new byte[(int)file.Length];file.ReadExactly(data);return data;
     }

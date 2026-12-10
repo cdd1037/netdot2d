@@ -1,0 +1,24 @@
+using Godot;
+
+public sealed partial class VideoSceneProbe : Node2D
+{
+    public override void _Ready()
+    {
+        var video=GetNode<VideoStreamPlayer>("Movie");
+        var stream=ResourceLoader.Load<VideoStreamTheora>("res://clip.ogv");
+        int bus=AudioServer.GetBusIndex("Bgm");
+        if(stream is null || !ReferenceEquals(stream,video.Stream) || !video.Autoplay ||
+           !video.IsPlaying() || video.GetVideoTexture()?.GetWidth()!=96 ||
+           video.BufferingMsec!=250 || video.Bus.ToString()!="Bgm" || bus<1 || AudioServer.GetBusVolumeDb(bus)!=-3)
+            throw new System.InvalidOperationException("scene video or named stream is not bound");
+        if(System.Array.IndexOf(OS.GetCmdlineUserArgs(),"live")>=0)
+        {
+            video.Finished+=()=>
+            {
+                if(video.IsPlaying()) throw new System.InvalidOperationException("video must be stopped before Finished");
+                System.Console.WriteLine("VIDEO Finished");
+                GetTree()!.Quit();
+            };
+        }
+    }
+}
