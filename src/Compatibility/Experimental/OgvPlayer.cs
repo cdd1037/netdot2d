@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using NetDot2D.Native;
 using Godot;
 
 namespace NetDot2D.Experimental;
@@ -56,8 +56,8 @@ public sealed partial class OgvPlayer : TextureRect
             try
             {
                 _decoder = region is {} entry
-                    ? Native.s2_ogv_open_slice(file, entry.Offset, entry.Length, audio ? 1 : 0, out _width, out _height, out rate, out _channels)
-                    : Native.s2_ogv_open_v2(file, audio ? 1 : 0, out _width, out _height, out rate, out _channels);
+                    ? OgvNative.s2_ogv_open_slice(file, entry.Offset, entry.Length, audio ? 1 : 0, out _width, out _height, out rate, out _channels)
+                    : OgvNative.s2_ogv_open_v2(file, audio ? 1 : 0, out _width, out _height, out rate, out _channels);
             }
             catch (EntryPointNotFoundException error)
             { throw new NotSupportedException("Rebuild the native bridge with NETDOT2D_OGV=ON for this OGV player.", error); }
@@ -124,7 +124,7 @@ public sealed partial class OgvPlayer : TextureRect
         var texture = _texture ??= ImageTexture.CreateWritableRgba(_width, _height);
         Span<byte> rgba = texture.GetWritableRgba();
         fixed (byte* pixels = rgba)
-            if (Native.s2_ogv_rgba(_decoder, pixels, rgba.Length) == 0)
+            if (OgvNative.s2_ogv_rgba(_decoder, pixels, rgba.Length) == 0)
                 throw new InvalidDataException("Could not convert Theora frame.");
         if (first) { Texture = texture; FrameSizeChanged?.Invoke(); }
         else texture.PublishRgba();
@@ -132,7 +132,7 @@ public sealed partial class OgvPlayer : TextureRect
 
     private void ReadNextFrame()
     {
-        int status = Native.s2_ogv_next(_decoder, out _nextTime, out double duration);
+        int status = OgvNative.s2_ogv_next(_decoder, out _nextTime, out double duration);
         _hasNextFrame = status > 0;
         if (status == ReadBlocked) return;
         if (status < 0) throw new InvalidDataException("Truncated or invalid Theora packet stream.");
@@ -149,7 +149,7 @@ public sealed partial class OgvPlayer : TextureRect
         {
             int count;
             fixed (float* samples = _samples)
-                count = Native.s2_ogv_read_audio(_decoder, samples, Math.Min(free, _stereo.Length));
+                count = OgvNative.s2_ogv_read_audio(_decoder, samples, Math.Min(free, _stereo.Length));
             if (count == ReadBlocked) return true;
             if (count < 0) throw new InvalidDataException("Truncated or invalid OGV Vorbis audio.");
             if (count == 0) { _audioDone = true; break; }
@@ -169,22 +169,9 @@ public sealed partial class OgvPlayer : TextureRect
         _audioStream?.Dispose();
         _audioStream = null;
         _pcm = null;
-        if (_decoder != 0) Native.s2_ogv_close(_decoder);
+        if (_decoder != 0) OgvNative.s2_ogv_close(_decoder);
         _decoder = 0;
         _hasNextFrame = _videoDone = _audioDone = false;
         _time = _nextTime = _lastEnd = 0;
-    }
-
-    private static unsafe partial class Native
-    {
-        private const string Lib = "netdot2d";
-        [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-        internal static partial nint s2_ogv_open_v2(string path, int audio, out int width, out int height, out int rate, out int channels);
-        [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-        internal static partial nint s2_ogv_open_slice(string path, long offset, long length, int audio, out int width, out int height, out int rate, out int channels);
-        [LibraryImport(Lib)] internal static partial int s2_ogv_next(nint decoder, out double start, out double duration);
-        [LibraryImport(Lib)] internal static partial int s2_ogv_rgba(nint decoder, byte* output, int length);
-        [LibraryImport(Lib)] internal static partial void s2_ogv_close(nint decoder);
-        [LibraryImport(Lib)] internal static partial int s2_ogv_read_audio(nint decoder, float* output, int frames);
     }
 }

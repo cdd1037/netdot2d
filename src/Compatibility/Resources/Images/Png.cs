@@ -1,3 +1,4 @@
+using NetDot2D.Native;
 using System.Runtime.InteropServices;
 
 namespace Godot;
@@ -96,20 +97,5 @@ public sealed partial class Image
         catch(DllNotFoundException){return Error.Unavailable;}
         catch(EntryPointNotFoundException){return Error.Unavailable;}
         catch(BadImageFormatException){return Error.Unavailable;}
-    }
-
-    private static class NativePng
-    {
-        private const string Bridge="netdot2d";
-        [DllImport(Bridge,EntryPoint="s2_png_open",CallingConvention=CallingConvention.Cdecl)]
-        internal static extern unsafe nint Open(byte* source,int length,out int width,out int height,out int channels);
-        [DllImport(Bridge,EntryPoint="s2_png_read",CallingConvention=CallingConvention.Cdecl)]
-        internal static extern unsafe int Read(nint reader,byte* pixels,int length);
-        [DllImport(Bridge,EntryPoint="s2_png_close",CallingConvention=CallingConvention.Cdecl)]
-        internal static extern void Close(nint reader);
-        [DllImport(Bridge,EntryPoint="s2_png_encode",CallingConvention=CallingConvention.Cdecl)]
-        internal static extern unsafe nint Encode(byte* pixels,int width,int height,int channels,out int length);
-        [DllImport(Bridge,EntryPoint="s2_png_release",CallingConvention=CallingConvention.Cdecl)]
-        internal static extern void Release(nint data);
     }
 }

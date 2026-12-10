@@ -7,6 +7,7 @@ internal sealed partial class SceneBinder
 {
     private readonly ScenePack _pack;
     private readonly Assets _assets;
+    private readonly Func<ScriptBinding,Node>? _bindScript;
     private readonly Action<TileMapLayer,TileAtlas> _registerTiles;
 #if NETDOT2D_AUDIO
     private readonly AudioHost? _audio;
@@ -15,7 +16,7 @@ internal sealed partial class SceneBinder
     private readonly TextHost? _text;
 #endif
 
-    internal SceneBinder(ScenePack pack,Assets assets,Action<TileMapLayer,TileAtlas> registerTiles
+    internal SceneBinder(ScenePack pack,Assets assets,Action<TileMapLayer,TileAtlas> registerTiles,Func<ScriptBinding,Node>? bindScript
 #if NETDOT2D_AUDIO
         ,AudioHost? audio
 #endif
@@ -26,6 +27,7 @@ internal sealed partial class SceneBinder
     {
         _pack=pack;
         _assets=assets;
+        _bindScript=bindScript;
         _registerTiles=registerTiles;
 #if NETDOT2D_AUDIO
         _audio=audio;
@@ -70,6 +72,7 @@ internal sealed partial class SceneBinder
 
     private Node CreateScriptedNode(NodeRecord record)
     {
+        if(_bindScript is {} bind)return bind(new(record,_assets));
 #if NETDOT2D_BOUND_GAME
         return Bindings.Create(record,_assets);
 #else

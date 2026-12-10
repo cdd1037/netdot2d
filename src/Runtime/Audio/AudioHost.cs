@@ -7,23 +7,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace NetDot2D.Runtime;
-internal static unsafe partial class AudioNative
-{
-    private const string Lib="netdot2d";
-    [LibraryImport(Lib)] internal static partial nint s2_audio_open();
-    [LibraryImport(Lib)] internal static partial nint s2_audio_error();
-    [LibraryImport(Lib)] internal static partial nint s2_audio_driver();
-    [LibraryImport(Lib)] internal static partial int s2_audio_queued(nint stream);
-    [LibraryImport(Lib)] internal static partial double s2_audio_device_buffer_time(nint stream);
-    [LibraryImport(Lib)] internal static partial int s2_audio_put(nint stream,float* data,int frames);
-    [LibraryImport(Lib)] internal static partial void s2_audio_close(nint stream);
-    [LibraryImport(Lib)] internal static partial nint s2_vorbis_open(byte* src,int size,out int rate,out int channels,out int frames);
-    [LibraryImport(Lib)] internal static partial int s2_vorbis_read(nint decoder,float* output,int channels,int frames);
-    [LibraryImport(Lib)] internal static partial int s2_vorbis_seek(nint decoder,uint frame);
-    [LibraryImport(Lib)] internal static partial void s2_vorbis_close(nint decoder);
-    internal static IOException Error(string step)=>new($"SDL audio {step}: {Gpu.String(s2_audio_error())}");
-}
-
 internal sealed unsafe class AudioHost : IAudioHost,IDisposable
 {
     private const int Rate=48000, Frames=480, RefillBlocks=3;

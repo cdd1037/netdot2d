@@ -3,6 +3,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Bump when changing the ABI incompatibly; adding exports doesn't require a bump.
+NETDOT2D_API uint32_t s2_abi_version(void){return 1;}
+NETDOT2D_API uint32_t s2_capabilities(void){
+    uint32_t features=0;
+#if NETDOT2D_AUDIO
+    features|=1;
+#endif
+#if NETDOT2D_TEXT
+    features|=2;
+#endif
+#if NETDOT2D_OGV
+    features|=4;
+#endif
+    return features;
+}
+
 static void restore_canvas_dimensions(Host *a){
     if(!a->in_clip_group)return;
     a->width=a->canvas_width;a->height=a->canvas_height;

@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using NetDot2D.Native;
 using System.Security.Cryptography;
 using Godot;
 using NetDot2D.Pack;
@@ -15,8 +15,7 @@ internal sealed partial class SourceExporter
         if (path is null) return;
         var full = Path.GetFullPath(path);
         if (!File.Exists(full)) throw new UsageException($"Image codec bridge not found: {full}");
-        var library = new Lazy<nint>(() => NativeLibrary.Load(full));
-        NativeLibrary.SetDllImportResolver(typeof(Image).Assembly, (name,_,_) => name == "netdot2d" ? library.Value : 0);
+        BridgeContract.OverridePath(full);
     }
 
     private string Texture(string path)

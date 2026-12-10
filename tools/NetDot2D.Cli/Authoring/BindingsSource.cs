@@ -84,13 +84,15 @@ internal sealed partial class SourceExporter
             #nullable enable
             using System.IO;
             using Godot;
-            using NetDot2D.Pack;
             namespace NetDot2D.Runtime;
             internal static class Bindings
             {
-                public static Node Create(NodeRecord r, Assets a)
+            #if NETDOT2D_BOUND_GAME
+                public static Node Create(NetDot2D.Pack.NodeRecord r, Assets a) => Create(new ScriptBinding(r,a));
+            #endif
+                public static Node Create(ScriptBinding binding)
                 {
-                    switch (r.Script)
+                    switch (binding.Script)
                     {
             """);
         foreach (var (script,fields) in _scripts)
@@ -99,20 +101,12 @@ internal sealed partial class SourceExporter
             w.WriteLine($"                var n = new global::{string.Join('.',script.Split('.').Select(p=>"@"+p))}();");
             foreach (var (name,kind) in fields)
             {
-                string expression = kind switch
-                {
-                    "Number" => "field.Number",
-                    "String" => "field.Text ?? string.Empty",
-                    "NodePath" => "new NodePath(field.Text ?? string.Empty)",
-                    "Scene" => "field.Text is { } path ? GD.Load<PackedScene>(path)! : null!",
-                    _ => "a.Load(field.Asset)"
-                };
-                w.WriteLine($"                {{ if (r.Fields.TryGetValue({Literal(name)}, out var field)) n.@{name} = {expression}; }}");
+                w.WriteLine($"                {{ if (binding.TryGet{kind}({Literal(name)}, out var value)) n.@{name} = value!; }}");
             }
             w.WriteLine("                return n; }");
         }
         w.WriteLine("""
-                        default: throw new InvalidDataException(r.Name + ": unknown script " + r.Script);
+                        default: throw new InvalidDataException(binding.NodeName + ": unknown script " + binding.Script);
                     }
                 }
             }

@@ -4,9 +4,8 @@ using System.Runtime.InteropServices;
 namespace NetDot2D.Runtime;
 
 /// <summary>Each voice borrows the compressed MP3 and decodes small float blocks.</summary>
-internal sealed unsafe partial class Mp3Decoder : IDisposable
+internal sealed unsafe class Mp3Decoder : IDisposable
 {
-    private const string Library="netdot2d";
     private GCHandle _source;
     private nint _handle;
 
@@ -15,7 +14,7 @@ internal sealed unsafe partial class Mp3Decoder : IDisposable
         _source=GCHandle.Alloc(source,GCHandleType.Pinned);
         try
         {
-            _handle=s2_mp3_open(_source.AddrOfPinnedObject(),source.Length,out rate,out channels,out frames);
+            _handle=Mp3Native.s2_mp3_open(_source.AddrOfPinnedObject(),source.Length,out rate,out channels,out frames);
             if(_handle==0)throw new InvalidDataException("invalid or unsupported MPEG audio stream");
         }
         catch(EntryPointNotFoundException error)
@@ -30,26 +29,21 @@ internal sealed unsafe partial class Mp3Decoder : IDisposable
         }
     }
 
-    public int Read(float* samples,int frames)=>s2_mp3_read(_handle,samples,frames);
+    public int Read(float* samples,int frames)=>Mp3Native.s2_mp3_read(_handle,samples,frames);
     public void Seek(int frame)
     {
-        if(s2_mp3_seek(_handle,frame)==0)throw new InvalidDataException("MP3 seek failed");
+        if(Mp3Native.s2_mp3_seek(_handle,frame)==0)throw new InvalidDataException("MP3 seek failed");
     }
     public void Dispose()
     {
         try
         {
-            if(_handle!=0){s2_mp3_close(_handle);_handle=0;}
+            if(_handle!=0){Mp3Native.s2_mp3_close(_handle);_handle=0;}
         }
         finally
         {
             if(_source.IsAllocated)_source.Free();
         }
     }
-
-    [LibraryImport(Library)] private static partial nint s2_mp3_open(nint source,int length,out int rate,out int channels,out int frames);
-    [LibraryImport(Library)] private static partial int s2_mp3_read(nint handle,float* output,int frames);
-    [LibraryImport(Library)] private static partial int s2_mp3_seek(nint handle,int frame);
-    [LibraryImport(Library)] private static partial void s2_mp3_close(nint handle);
 }
 #endif

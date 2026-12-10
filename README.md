@@ -27,6 +27,7 @@ dotnet run --project tools/NetDot2D.Cli -- build -o ./dist/sample
 | 导出自己的游戏、构建或跑定向测试 | [构建与测试](docs/development.md) |
 | 确认场景、界面、着色器和资源是否兼容 | [运行时与资源契约](docs/runtime.md) |
 | 配置原生依赖、SDL 链接、工具链与 LTO | [原生构建](docs/native.md) |
+| 用预编译原生库开发 C# 引擎（Linux x64 实验） | [NuGet 拆分](docs/nuget.md) |
 | 查看取舍、历史对照和暂缓的路线 | [设计决策与实测](docs/design-notes.md) |
 
 `src/` 放运行时、兼容层、包契约和原生桥；`tools/` 放 CLI 与 CMake；`samples/` 和 `tests/` 分别放示例与模块化验证。

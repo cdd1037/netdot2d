@@ -1,3 +1,4 @@
+using NetDot2D.Native;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -64,17 +65,5 @@ public sealed partial class Image
         catch(DllNotFoundException){return Error.Unavailable;}
         catch(EntryPointNotFoundException){return Error.Unavailable;}
         catch(BadImageFormatException){return Error.Unavailable;}
-    }
-
-    private static class NativeStillImage
-    {
-        [DllImport("netdot2d",EntryPoint="s2_jpeg_decode",CallingConvention=CallingConvention.Cdecl)]
-        internal static extern nint DecodeJpeg([In] byte[] data,int length,out int width,out int height,out int channels);
-        [DllImport("netdot2d",EntryPoint="s2_webp_decode",CallingConvention=CallingConvention.Cdecl)]
-        internal static extern nint DecodeWebp([In] byte[] data,int length,out int width,out int height,out int channels);
-        [DllImport("netdot2d",EntryPoint="s2_svg_decode",CallingConvention=CallingConvention.Cdecl)]
-        internal static extern nint DecodeSvg([In] byte[] data,int length,float scale,out int width,out int height,out int channels);
-        [DllImport("netdot2d",EntryPoint="s2_image_release",CallingConvention=CallingConvention.Cdecl)]
-        internal static extern void Release(nint pixels);
     }
 }

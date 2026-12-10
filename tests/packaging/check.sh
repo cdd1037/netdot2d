@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+if [[ $# != 1 ]]; then echo "Usage: $0 FULL_LINUX_X64_BRIDGE_DIR" >&2; exit 2; fi
+bridge=$(cd "$1" && pwd)
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+p="$w/project"
+mkdir -p "$p" "$w/sdk-only"
+ln -s "$(command -v dotnet)" "$w/sdk-only/dotnet"
+export NUGET_PACKAGES="$w/nuget"
+native=0.1.0-smoke.1
+engine=0.1.0-smoke.2
+"$root/tools/nuget/pack.sh" native "$bridge" "$w/feed" "$native"
+"$root/tools/nuget/pack.sh" managed "$w/feed" "$engine" "$native"
+
+python3 - "$w/feed" "$engine" "$native" <<'PYTEST'
+from pathlib import Path
+from xml.etree import ElementTree
+from zipfile import ZipFile
+import sys
+
+feed, engine, native = sys.argv[1:]
+with ZipFile(Path(feed) / f'NetDot2D.{engine}.nupkg') as z:
+    assert {n for n in z.namelist() if n.startswith('lib/')} == {
+        'lib/net10.0/NetDot2D.Compatibility.dll', 'lib/net10.0/NetDot2D.Runtime.dll'
+    }
+    assert not any(n.startswith('runtimes/') for n in z.namelist())
+    deps = ElementTree.fromstring(z.read('NetDot2D.nuspec')).findall('.//{*}dependency')
+    assert [(d.attrib['id'], d.attrib['version']) for d in deps] == [('NetDot2D.Native', f'[{native}]')]
+with ZipFile(Path(feed) / f'NetDot2D.Native.{native}.nupkg') as z:
+    assert {
+        'lib/net10.0/NetDot2D.Native.dll', 'runtimes/linux-x64/native/libnetdot2d.so',
+        'runtimes/linux-x64/native/libSDL3.so.0'
+    } <= set(z.namelist())
+PYTEST
+
+cat >"$p/Probe.cs" <<'CS'
+using System;
+using Godot;
+
+public sealed class Probe : Node2D
+{
+    [Export] public int Marker = -1;
+    [Export] public Texture2D? Icon;
+    public override void _Ready()
+    {
+        if(Marker!=42||Icon?.GetWidth()!=96)throw new InvalidOperationException("Exported fields were not bound");
+        var video=GetNode<VideoStreamPlayer>("Movie");
+        if(!video.IsPlaying())throw new InvalidOperationException("Autoplay did not start");
+        video.Finished+=()=>{Console.WriteLine("PACKAGE VIDEO FINISHED");GetTree()!.Quit();};
+    }
+}
+CS
+cat >"$p/project.godot" <<'GODOT'
+config_version=5
+[display]
+window/size/viewport_width=96
+window/size/viewport_height=64
+GODOT
+ffmpeg -v error -f lavfi -i 'testsrc2=s=96x64:r=12:d=1' -f lavfi -i 'sine=f=997:r=44100:d=1' -c:v libtheora -c:a libvorbis "$p/clip.ogv"
+ffmpeg -v error -i "$p/clip.ogv" -frames:v 1 -threads 1 "$p/icon.png"
+cat >"$p/Entry.tscn" <<'SCENE'
+[gd_scene format=3]
+[ext_resource type="Script" path="res://Probe.cs" id="1"]
+[ext_resource type="VideoStreamTheora" path="res://clip.ogv" id="2"]
+[ext_resource type="Texture2D" path="res://icon.png" id="3"]
+[node name="Entry" type="Node2D"]
+script = ExtResource("1")
+Marker = 42
+Icon = ExtResource("3")
+[node name="Movie" type="VideoStreamPlayer" parent="."]
+offset_right = 96.0
+offset_bottom = 64.0
+stream = ExtResource("2")
+autoplay = true
+expand = true
+SCENE
+dotnet build "$root/tools/NetDot2D.Cli" --artifacts-path "$w/tool" -m:1 -p:UseSharedCompilation=false
+cli="$w/tool/bin/NetDot2D.Cli/debug/NetDot2D.Cli.dll"
+dotnet "$cli" export "$p" res://Entry.tscn -o "$w/pack" --bridge "$bridge/libnetdot2d.so"
+dotnet "$cli" dev shaders "$w/pack"
+dotnet "$cli" dev pack bundle "$w/pack" "$w/game.ndpack"
+
+mkdir "$w/consumer"
+cp "$p/Probe.cs" "$w/pack/Bindings.g.cs" "$w/consumer/"
+cat >"$w/consumer/Consumer.csproj" <<XML
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup><PackageReference Include="NetDot2D" Version="[$engine]" /></ItemGroup>
+</Project>
+XML
+cat >"$w/consumer/Program.cs" <<'CS'
+return NetDot2D.Runtime.Player.Run(args, NetDot2D.Runtime.Bindings.Create);
+CS
+
+export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
+# The build/run phase can see dotnet but not cmake, cc, c++, ninja or ffmpeg.
+# The app has no source project references or manual native DLL copies.
+(
+    export PATH="$w/sdk-only"
+    dotnet publish "$w/consumer" -r linux-x64 --self-contained false -o "$w/publish" -m:1 \
+        -p:UseSharedCompilation=false "-p:RestoreSources=$w/feed"
+    dotnet "$w/publish/Consumer.dll" capture "$w/game.ndpack" "$w/frame.ppm" --audio "$w/mix.f32"
+    # Contributors can rebuild the managed engine against the same native package.
+    dotnet build "$root/src/Runtime" --artifacts-path "$w/contributor" -m:1 -p:UseSharedCompilation=false \
+        "-p:RestoreSources=$w/feed" "-p:NetDot2DNativeVersion=$native" -p:NetDot2DAudio=true -p:NetDot2DText=true \
+        "-p:NetDot2DPack=$w/pack" "-p:NetDot2DProbeSources=$p" -p:NetDot2DIncludeSamples=false
+)
+test -f "$w/publish/libnetdot2d.so"
+test -f "$w/publish/libSDL3.so.0"
+test -f "$w/publish/licenses/netdot2d-native/SDL3.txt"
+timeout 15 dotnet "$w/publish/Consumer.dll" "$w/game.ndpack" | tee "$w/package.log"
+grep -Fxq 'PACKAGE VIDEO FINISHED' "$w/package.log"
+timeout 15 dotnet "$w/contributor/bin/NetDot2D.Runtime/debug/NetDot2D.Runtime.dll" "$w/game.ndpack" | tee "$w/source.log"
+grep -Fxq 'PACKAGE VIDEO FINISHED' "$w/source.log"
+python3 - "$w" <<'PY'
+from array import array
+from pathlib import Path
+import sys
+
+w = Path(sys.argv[1])
+assert len(set((w / 'frame.ppm').read_bytes()[-96*64*3:])) > 16
+assert max(array('f', (w / 'mix.f32').read_bytes())) > .05
+PY
+mv "$w/publish/libnetdot2d.so" "$w/libnetdot2d.so"
+if dotnet "$w/publish/Consumer.dll" capture "$w/game.ndpack" "$w/missing.ppm" 2>"$w/missing.log"; then
+    echo 'Package unexpectedly launched without the native bridge' >&2
+    exit 1
+fi
+grep -q 'Cannot load the NetDot2D.Native ABI' "$w/missing.log"
+echo 'PASS two NuGet packages: package-only consumer and managed source build with the same prebuilt bridge'

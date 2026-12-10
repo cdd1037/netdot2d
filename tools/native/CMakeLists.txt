@@ -64,6 +64,10 @@ include(NativeSourcesResolver.cmake)
 include(NativeSdl.cmake)
 find_package(Threads REQUIRED)
 add_library(netdot2d SHARED "${native}/gpu.c" "${native}/window.c")
+target_compile_definitions(netdot2d PRIVATE
+  NETDOT2D_AUDIO=$<BOOL:${NETDOT2D_AUDIO}>
+  NETDOT2D_TEXT=$<BOOL:${NETDOT2D_TEXT}>
+  NETDOT2D_OGV=$<BOOL:${NETDOT2D_OGV}>)
 if(MSVC)
   set_target_properties(netdot2d PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED TRUE)
 endif()

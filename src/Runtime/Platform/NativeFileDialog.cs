@@ -4,12 +4,8 @@ using Godot;
 
 namespace NetDot2D.Runtime;
 
-internal sealed unsafe partial class NativeFileDialog(nint host,FrameContext frames)
+internal sealed unsafe class NativeFileDialog(nint host,FrameContext frames)
 {
-    [LibraryImport("netdot2d",StringMarshalling=StringMarshalling.Utf8)]
-    private static partial int s2_open_file_dialog(nint host,delegate* unmanaged[Cdecl]<nint,nint*,int,void> callback,
-        nint userdata,string title,string directory,int mode,int multiple,nint filters,int count);
-
     private bool _pending;
     private sealed class Pending(NativeFileDialog owner,Action<FileDialogResult> result)
     {
@@ -46,7 +42,7 @@ internal sealed unsafe partial class NativeFileDialog(nint host,FrameContext fra
         {
             pending.Allocate(request.Filters);
             pin=GCHandle.Alloc(pending);
-            submitted=s2_open_file_dialog(host,&Completed,GCHandle.ToIntPtr(pin),request.Title,request.InitialDirectory,
+            submitted=DialogNative.s2_open_file_dialog(host,&Completed,GCHandle.ToIntPtr(pin),request.Title,request.InitialDirectory,
                 request.Save?2:request.ChooseDirectory?1:0,request.Multiple?1:0,pending.Filters,request.Filters.Count)!=0;
             return submitted;
         }

@@ -33,7 +33,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private AudioHost? _audio;
 #endif
     private readonly FrameContext _frames;
-    public PlayerHost(ScenePack pack,PackFiles files,bool live,FrameContext frames)
+    public PlayerHost(ScenePack pack,PackFiles files,bool live,FrameContext frames,Func<ScriptBinding,Node>? bindScript)
     {
         _frames=frames;
         ProjectSettings.ConfigurePaths(files.Directory,pack.UserData);
@@ -73,14 +73,14 @@ internal sealed unsafe partial class PlayerHost : IDisposable
 #if NETDOT2D_TEXT
             if(UsesText(pack,records,includeEmptyButtonCaptions:true))
             {
-                _text=new TextHost(_gpu,_assets,files){RasterScale=_surface.TextScale};
+                _text=new TextHost(_assets,files){RasterScale=_surface.TextScale};
                 _text.EnableSystemFontResolution();
             }
 #else
             if(UsesText(pack,records,includeEmptyButtonCaptions:false))
                 throw new InvalidDataException("Label pack requires the text build");
 #endif
-            var scenes=new SceneBinder(pack,_assets,(map,atlas)=>_tiles.Add(map,new(atlas))
+            var scenes=new SceneBinder(pack,_assets,(map,atlas)=>_tiles.Add(map,new(atlas)),bindScript
 #if NETDOT2D_AUDIO
                 ,_audio
 #endif

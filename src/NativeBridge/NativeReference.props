@@ -1,0 +1,8 @@
+<Project>
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)NetDot2D.Native.csproj"
+                      Condition="'$(NetDot2DNativeVersion)' == ''" />
+    <PackageReference Include="NetDot2D.Native" Version="[$(NetDot2DNativeVersion)]"
+                      Condition="'$(NetDot2DNativeVersion)' != ''" />
+  </ItemGroup>
+</Project>

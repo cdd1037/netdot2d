@@ -2,23 +2,11 @@
 using Godot;
 using NetDot2D.Pack;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text;
 
 namespace NetDot2D.Runtime;
-internal static unsafe partial class FontNative
-{
-    private const string Lib="netdot2d";
-    [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial nint s2_font_open_file(string path,int point,int index,int limit,out int bytes);
-    [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial nint s2_font_open_slice(string path,long offset,long length,int point,int index,int limit,out int bytes);
-    [LibraryImport(Lib)] internal static partial void s2_font_close(nint font);
-    [LibraryImport(Lib)] internal static partial int s2_font_size(nint font,int point);
-    [LibraryImport(Lib)] internal static partial void s2_font_metrics(nint font,out int asc,out int desc);
-    [LibraryImport(Lib)] internal static partial int s2_font_measure(nint font,byte* text,int bytes);
-    [LibraryImport(Lib)] internal static partial int s2_font_paint(nint font,byte* text,int bytes,int x,int y,int w,int h,byte* rgba);
-}
 
-internal sealed unsafe partial class TextHost(nint gpu,Assets assets,PackFiles files):IDisposable
+internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDisposable
 {
     private readonly Dictionary<string,nint> _fonts=[];
     private readonly Dictionary<(string Key,string Path),FontFile> _faces=[];

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>NetDot2D native ABI bindings and prebuilt desktop runtimes.</Description>
+    <PackageReadmeFile>nuget.md</PackageReadmeFile>
+    <IsPackable Condition="'$(NetDot2DNativeAssets)' == ''">false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="NetDot2D.Native.targets" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="../../docs/nuget.md" Pack="true" PackagePath="/" />
+    <InternalsVisibleTo Include="NetDot2D.Compatibility" />
+    <InternalsVisibleTo Include="NetDot2D.Runtime" />
+    <InternalsVisibleTo Include="NetDot2D.Cli" />
+    <None Include="$(NetDot2DNativeAssets)/runtimes/**/*" Pack="true"
+          PackagePath="runtimes/%(RecursiveDir)%(Filename)%(Extension)"
+          Condition="'$(NetDot2DNativeAssets)' != ''" />
+    <None Include="$(NetDot2DNativeAssets)/licenses/**/*" Pack="true"
+          PackagePath="licenses/%(RecursiveDir)%(Filename)%(Extension)"
+          Condition="'$(NetDot2DNativeAssets)' != ''" />
+  </ItemGroup>
+  <Target Name="RequireRuntimeAssets" BeforeTargets="GenerateNuspec" Condition="'$(NetDot2DNativeAssets)' != ''">
+    <Error Condition="!Exists('$(NetDot2DNativeAssets)/runtimes/linux-x64/native/libnetdot2d.so') Or !Exists('$(NetDot2DNativeAssets)/runtimes/linux-x64/native/libSDL3.so.0') Or !Exists('$(NetDot2DNativeAssets)/licenses/SDL3.txt')"
+           Text="The prototype package requires libnetdot2d.so, libSDL3.so.0 and the SDL3 license under NetDot2DNativeAssets." />
+  </Target>
+</Project>

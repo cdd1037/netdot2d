@@ -1,17 +1,9 @@
 #if NETDOT2D_TEXT
 using Godot;
-using System.Runtime.InteropServices;
 using System.Text;
 
 namespace NetDot2D.Runtime;
 
-internal static unsafe partial class FontNative
-{
-    [LibraryImport(Lib)] internal static partial int s2_font_measure_fit_bold(nint face,byte* text,int length,int limit,int strength);
-    [LibraryImport(Lib)] internal static partial int s2_font_measure_fit(nint font,byte* text,int bytes,int limit);
-    [LibraryImport(Lib)] internal static partial int s2_font_canvas_paint_26_6(nint font,byte* text,int bytes,int x26_6,int y,
-        int w,int h,byte* rgba,int limit,int radius,int embolden);
-}
 internal sealed unsafe partial class TextHost
 {
     private readonly Dictionary<FontFile,nint> _nativeFaces=[];
