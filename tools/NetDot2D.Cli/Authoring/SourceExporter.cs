@@ -11,14 +11,17 @@ internal sealed partial class SourceExporter(string project, string output)
     private readonly SortedDictionary<string,string> _textures = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string,SortedDictionary<string,string>> _scripts = new(StringComparer.Ordinal);
     private ProjectFontRecord? _font;
-    private string _busLayoutPath="res://default_bus_layout.tres";
+    private const string DefaultBusLayout="res://default_bus_layout.tres";
+    private string _busLayoutPath=DefaultBusLayout;
     private AudioBusRecord[]? _videoBuses;
 
     private AudioBusRecord[] VideoBuses()
     {
         if (_videoBuses is not null) return _videoBuses;
-        string path=FilePath(_busLayoutPath);
-        if (!File.Exists(path)) return _videoBuses=[new("Master",0,false)];
+        string path;
+        try { path=FilePath(_busLayoutPath); }
+        catch(FileNotFoundException) when (_busLayoutPath==DefaultBusLayout)
+        { return _videoBuses=[new("Master",0,false)]; }
         var doc=GodotText.Read(path,_busLayoutPath);
         var body=doc.SingleOrDefault(section=>section.Kind=="resource")
             ??throw new InvalidDataException("invalid video audio bus layout");
