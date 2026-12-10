@@ -12,11 +12,9 @@ Linux 单核 .NET 10 Release JIT，4,096 个节点的一次完整 Tick（含固�
 
 ## 圆角遮罩与透明子窗
 
-**验收与取舍。** Linux x64 软件 Vulkan，对照 Godot 4.8 RC2。两个遮罩模式在 1×、1.25×、2× 的[专项用例](../tests/rendering/RoundedClip/check.sh)中，各 RGB 通道最多相差 1 级；重叠子节点先合成，再统一乘遮罩 Alpha。瓦岗标题嵌入弹窗（640×460）启用遮罩后，差异由 50 降至 44 个像素（约 0.015%），最大单通道色差由 255 降至 85，残差集中在四角。该差异在此样本中接受：保留透明分组方案，不为逐像素一致引入背景复制。该对照未覆盖原生子窗或主窗口交换链直绘。
+Linux x64 软件 Vulkan，Godot 4.8 RC2 对照：[圆角专项](../tests/rendering/RoundedClip/check.sh)在 1×、1.25×、2× 的各 RGB 通道最多差 1 级。瓦岗 640×460 嵌入弹窗的残差集中在四角（44 像素，约 0.015%），不代表原生子窗已验收。
 
-**四角残差的定位。** 用同一个瓦岗嵌入弹窗抓取 Godot 的子窗 RGBA、黑底、白底和原背景。黑白底反推的 NetDot2D 预乘 RGB 与 Godot 子窗纹理的 RGB 最多差 1 级。Godot 上屏时把子窗纹理按直通 Alpha 混到主窗口，已经乘过覆盖率的 RGB 又被乘了一次；两边最终用于压住背景的 Alpha 也不同。例如一个边缘像素，Godot 子窗存储 RGB=(50, 50, 50)、Alpha=143，贴到黑底时变成 (28, 28, 28)；NetDot2D 在该像素用预乘 RGB=(50, 50, 50)、有效 Alpha=80，混到黑底仍是 (50, 50, 50)。只在诊断中复现 Godot 的最终混合，原背景、黑底、白底各剩 8 个像素，最大色差均为 1 级。
-
-**上游历史。** 2020 年 3 月，[嵌入子窗提交](https://github.com/godotengine/godot/commit/c7b4dcae2f3b75ad7146e36f196893731f403144)为了让不支持原生子窗的平台也能运行同样的 UI，以普通 Canvas 贴图绘制子窗视口；该提交没有为透明视口单设混合路径。2020 年 10 月，[CanvasGroup 与裁切提交](https://github.com/godotengine/godot/commit/8ab9b397070174aab7b20cdcd97506db25fb919d)复用后台缓冲做分组合成，分组着色器在回到普通混合前会反预乘。2022 年 [#67043](https://github.com/godotengine/godot/pull/67043)明确区分仅裁切和裁切并绘制；父节点 Alpha 用于软边是有意设计。曾试图去掉父 Alpha 的 [#69256](https://github.com/godotengine/godot/pull/69256)会破坏软边，未合并。这里观测到的额外乘法发生在更外层的透明子窗上屏，判断为混合约定没有对齐。NetDot2D 不复刻该行为。
+黑白底反推显示，主要差异来自 Godot 将已经预乘的子窗颜色按直通 Alpha 上屏。NetDot2D 保留透明分组合成，不为逐像素一致引入背景复制。历史参考：[Godot 嵌入子窗](https://github.com/godotengine/godot/commit/c7b4dcae2f3b75ad7146e36f196893731f403144)、[CanvasGroup](https://github.com/godotengine/godot/commit/8ab9b397070174aab7b20cdcd97506db25fb919d)、[区分两种裁切模式](https://github.com/godotengine/godot/pull/67043)。
 
 ## 着色器选型
 
@@ -40,7 +38,18 @@ libpng 的 SSE2 只改读侧的行过滤，Paeth 输入可受益，None 不触�
 
 同源重测 Native AOT（Speed）：手写 SSE2 的 Paeth 解码 **12.68 → 11.80 ms**，地图块编码 **21.95 → 21.68 ms**，细节纹理编码 **131.28 → 139.37 ms**（预热 JIT → AOT）。编码字节一致，未见 AOT 带来稳定编码优势。
 
-**决策**：保留 libpng 统一读写。手写 C# 版只验证了 Linux x64 RGBA8，编码快约 2.4–2.5 倍，解码接近但未稳定领先。当前静态集成使剥离符号后的原生桥从 39,752 B 增至 166,960 B（约 +124 KiB），不另分发 libpng，Linux 复用系统 zlib；这是原生桥增量，未测换回 C# 的整包净差。只有实测批量 PNG 写入成为瓶颈时，再考虑仅为 RGBA8 编码增加快路径，解码仍保留 libpng。
+**决策**：保留 libpng 统一读写。手写 C# 版只验证了 Linux x64 RGBA8，编码快约 2.4–2.5 倍，解码接近但未稳定领先。早期 Linux 系统 zlib 对照中，接入 libpng 后的桥增大约 124 KiB（剥离符号）；此数据不是当前默认静态包体积。只有实测批量 PNG 写入成为瓶颈时，再考虑仅为 RGBA8 编码增加快路径，解码仍保留 libpng。
+
+## 原生 LTO
+
+仅改变 HarfBuzz 和 ThorVG 的 Release LTO，其他库保持不变。这里的构建目录不含源码缓存，动态库体积单列。
+
+| 环境 | 全开 → 只关两库 | 取舍 |
+| --- | --- | --- |
+| [Windows x64 / MSVC 19.44](https://github.com/cdd1037/netdot2d/actions/runs/48443834795) | 构建目录 1,031.4 → 142.5 MiB；桥 DLL 3.33 → 3.39 MiB。 | MSVC 默认关闭这两库。HarfBuzz 的大头是保留的对象和静态归档，不是 PDB。 |
+| Linux x64 / GCC 14.2 | 对象和静态归档 78.6 → 35.4 MiB；全冷编约 89 → 90 秒，重链接中位 37.0 → 13.1 秒；桥增加 44 KiB。 | Linux 保留 LTO；本地小样本的拉丁测宽和 SVG 处理关闭后约慢 9%。 |
+
+[Windows 同核九组运行对照](https://github.com/cdd1037/netdot2d/actions/runs/48444097998)中，只关两库后，拉丁文／阿拉伯文测宽耗时少约 4.5%／5%，两个 SVG 样本栅格化耗时多约 2.1%／0.9%；测宽和像素一致。不是整游戏帧率。各平台配置见[平台工具链](native.md#平台工具链)。
 
 ## Web 可行性实验
 

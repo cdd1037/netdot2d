@@ -21,7 +21,7 @@ internal static class Program
 
     internal const string ExportHelp = """
         export PROJECT SCENE -o DIR [--bridge FILE] [-- EXTRA ...]
-        EXTRA: extra scene paths, --texture, --shader or --animation-library with a res:// path.
+        EXTRA: extra scene paths, --texture or --shader with a res:// path.
         """;
 
     internal const string CheckHelp = """

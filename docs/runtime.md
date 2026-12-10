@@ -1,162 +1,105 @@
 # 运行时与资源契约
 
-NetDot2D 可用官方 Godot 编辑和预览。发布工具把场景、资源及静态 C# 绑定交给独立运行器；发布直接从支持的文本工程导出，不依赖 Godot。它不是 Godot 编辑器，也不是能直接打开任意 `.tscn`、`.pck` 或官方程序集的通用播放器。
-
-## 代码分层
-
-| 层 | 职责 |
-| --- | --- |
-| [samples](../samples) | 可在官方 Godot 打开和运行的示例工程。 |
-| [tools/NetDot2D.Cli/Authoring](../tools/NetDot2D.Cli/Authoring) | 独立解析 Godot 文本场景，转换源素材并生成包和 C# 绑定。 |
-| [src/Contract](../src/Contract) | 场景、纹理、文字、音频、动画和着色器的数据契约；运行器读取 v8 二进制包。 |
-| [src/Compatibility](../src/Compatibility) | 不依赖 SDL 的 Godot C# API 子集。基础类型放在 `Core/`；场景、画布、控件、输入、资源、动画和音频分组，公开命名空间仍是 `Godot`。 |
-| [src/Runtime](../src/Runtime) | 宿主在 `Host/`；场景绑定、渲染、输入、平台和音频分组。渲染按画布、表面和 UI 分开；离屏截图与探针在 `Diagnostics/`。 |
-| [src/native](../src/native) | SDL3 GPU/Vulkan、窗口／输入、音频、字体与图片接口。GPU 和窗口各有实现文件，共用私有宿主状态并编入一个桥。 |
-| [src/SourceGenerators](../src/SourceGenerators) | 游戏 C# 的 `[Signal]` 编译期绑定和场景节点工厂；官方工程仍使用自己的生成器。 |
-| [tools](../tools) | 构建、原生依赖与离线着色器编译。 |
-
-`Contract` 是导出器和运行器共享的数据定义；两端使用同一个包版本。`Compatibility` 只定义游戏可见的行为，实际设备资源由运行器管理。主窗口、原生子窗和离屏画布共享 GPU 设备；绘制或处理子窗事件时切换当前画布，退出时恢复。
+NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D 兼容层的游戏 C# 代码。下面区分**运行时能做什么**与**独立导出器能读取什么**；支持 C# 创建某个节点，不代表能把该节点直接序列化进场景。
 
 ## 兼容范围
 
-下表描述已有的子集。运行时可由 C# 创建的对象，不一定可从场景序列化；导出器会报出不支持的场景属性。运行时渲染和控件主题也不以逐像素复刻官方实现为目标。
-
-| 模块 | 支持 | 边界 |
+| 模块 | 支持 | 主要边界 |
 | --- | --- | --- |
-| 场景与帧循环 | 节点生命周期、路径与唯一节点名（`%Name`）、延迟调用、暂停、切换／重开已打包场景、帧／固定帧信号。主线程发起的异步续体回到场景线程。 | 不解析任意 Godot 源资源，不保证后台线程直接修改场景树安全。固定步长可运行 `_PhysicsProcess`，不提供物理引擎。 |
-| 时间与动画 | `Engine.TimeScale`、定时器、Tween、`AnimatedSprite2D`、常用变换和贴图／可见性动画轨。支持编辑器动画库与扁平的 `AnimationTree` 状态机。 | 不支持任意混合树、脚本动画轨和完整动画系统。 |
-| 输入与窗口 | 逻辑键／物理键、鼠标、滚轮、焦点、快捷键、拖放和 GUI 事件拦截。支持项目动作、部分 `ui_*` 动作及失焦清理。 | 仅验证 Linux X11。无手柄或触屏事件分发。 |
-| 2D 渲染 | 父子仿射变换、相机、独立于相机的 CanvasLayer、精灵、图集、裁切、自绘命令及部分混合模式。 | 相机支持边界、位置平滑和固定帧／普通帧更新；无拖拽边距、旋转平滑或 2D 灯光。 |
-| 瓦片 | 正交方格、多个图集、横纵翻转、负格子坐标和多层。已导出图集可用 `SetCell`、`EraseCell`、`Clear` 修改；支持图集同步动画（逐帧时长与速度）；编辑或动画换帧仅重建受影响的 16×16 分块。 | 不支持运行时新建图集、随机动画起始、转置、非正交图、碰撞和导航。 |
-| UI | 锚点与常用布局容器、按钮、滑条、进度条、滚动容器、列表、页签、分栏、弹窗、树形表格和同窗口模态。支持导出 Tree 节点、主题和选择设置、Ctrl／Shift 多选，以及 C# 创建的径向 `TextureProgressBar`。 | 树项由 C# 创建，支持可变行高、单元格图标和字体、列头事件、自定义绘制与行重排，暂不支持可编辑单元格；径向进度条不支持九宫格、自定义径向着色器或场景序列化。无跨窗口拖放、完整官方默认皮肤或 RTL 布局。 |
-| 文字与编辑 | FreeType/HarfBuzz 字形处理；Label、字体主题与常用 LabelSettings、CJK 基础折行、描边，富文本含常用 BBCode 与行内图。LineEdit／TextEdit 支持剪贴板、字素编辑、撤销和 SDL 输入法预编辑；单行和多行输入的文字、点击和光标共用主题内容边距。 | 不提供完整 BBCode、Unicode 分行或双向文本。TextEdit 的预编辑不触发临时文本重新折行；实际桌面输入法候选窗仍需验收。 |
-| 音频 | PCM8／PCM16 WAV、Ogg Vorbis、48 kHz 混音、停止／完成／循环、音量和静音。支持运行时文件、位置衰减、直连 Master 的子总线与有限多声部。 | 无立体声声像、链式总线或总线效应。MP3 默认关闭；`NETDOT2D_MP3=ON` 将 dr_mp3 编入音频桥，不依赖系统 MP3 库。 |
-| 资源 | 已导出场景、命名贴图、命名着色器、命名动画库、PNG、原始像素及本地文件 I/O 子集。 | 不接受任意 Godot PCK、原生扩展或官方 GodotSharp 二进制；不支持 GDScript、3D、XR、2D 物理或影片。 |
+| 场景与更新 | 生命周期、相对路径和 `%Name`、延迟调用、暂停、场景切换、信号、计时器和 Tween。支持 `_PhysicsProcess` 固定步长。 | 不提供物理引擎；后台线程不可直接修改场景树。 |
+| 动画与瓦片 | 可播放包内动画，含精灵动画、常用属性轨和扁平 AnimationTree 状态机；正交图集、翻转、负坐标、逐帧动画和改格。 | 不支持任意混合树、非正交图集、碰撞或导航，也不支持独立导出 TileMap／TileMapLayer。 |
+| 渲染 | Vulkan 2D、仿射变换、相机、CanvasLayer、贴图、图集、自绘、裁切和部分混合模式。 | 无 2D 灯光；相机暂无旋转平滑和拖拽边界。Metal、D3D12 与 Web 暂不纳入正式支持。 |
+| UI | 常用布局容器、按钮、滚动、列表、页签、分栏、弹窗与树形表格，可由 C# 创建径向进度条。 | Tree 单元格不可编辑，径向进度条不支持序列化、九宫格及自定义径向着色器；无完整默认皮肤或 RTL 布局。 |
+| 输入与文字 | 键盘、鼠标、焦点、GUI 输入处理、部分 `ui_*` 动作；CJK 基础折行、常用 BBCode、行内图、剪贴板、字素编辑和输入法预编辑。 | 不支持手柄、触屏、完整 Unicode 分行和双向文本。TextEdit 的预编辑不临时折行，实体桌面输入法仍需验收。 |
+| 音频 | WAV、Ogg Vorbis、可选 MP3；48 kHz 混音、完成／停止／循环、音量、静音、位置衰减、有限多声部和直连 Master 的子总线。 | 无立体声声像、链式总线、总线效果或视频播放器。 |
+| 资源 | 带版本的 NetDot2D 包、命名素材和部分本地文件 API。 | 不加载官方 GodotSharp 二进制、任意 Godot PCK 或 GDExtension；不支持 GDScript、3D 或 XR。 |
+
+日常图形和交互对照以 Linux x64／X11 为主。Windows MSVC 已实测全功能原生桥构建和 SVG 解码；这不等于每种 Windows DPI、设备或游戏组合已验收。桌面部署条件见[原生构建](native.md#运行与部署)。
+
+## 独立导出的范围
+
+- 读取 Godot 4 文本场景的继承、实例和属性覆盖。支持基础 Node／Node2D、Sprite2D、Camera2D、部分 Control 和布局容器，以及 Timer、AudioStreamPlayer、FileDialog 等。支持识别同名 C# 类和若干公开 `[Export]` 字段，不运行 C# 取默认值。
+- 读取普通源贴图、显式 TTF／OTF、PCM8／PCM16 WAV、Ogg Vorbis、MP3、外置 `.gdshader` 的 ShaderMaterial。保留普通纹理的 SVG 缩放与透明边修正；不支持特殊压缩、通道转换、DPITexture 或把 AtlasTexture 子资源直接作为场景贴图。
+- 项目和控件 Theme 可导出颜色、常量、字体、字号、源图标与本地覆盖；支持 StyleBoxFlat（含圆角细分、抗锯齿）、StyleBoxTexture、StyleBoxEmpty，以及只包装基础字体的 FontVariation。无字体设置时可带固定版 Godot 默认 Open Sans（附 OFL）；项目和控件字体优先。
+- 不读二进制场景／资源，不运行编辑器导入插件；不支持场景序列化信号连接、任意 C# 导出类型、自定义样式、StyleBoxLine、样式盒斜切和边框混色。TileMap、动画树、Tree、Window、SubViewport 等运行时能力不等同于独立文本导出支持。超出范围时报告文件和节点位置。
+
+[导出与打包命令](development.md#独立文本导出)。
+
+## 场景、窗口与界面
 
 ### 帧更新调度
 
-NetDot2D 分别登记普通更新与固定步更新。节点进出树、回调开关或内置更新状态变化时更新条目，稳定帧只遍历活跃名单。相机平滑、运行中的计时器和动画等内置更新独立于用户脚本回调。普通更新按优先级、再按场景树顺序执行，固定步保留场景树顺序。Godot 4.8 RC2 也使用分开的活跃名单，另支持更新分组和固定步优先级；NetDot2D 不提供这两项。[Godot 帧循环源码](https://github.com/godotengine/godot/blob/5ba7e0ac415f3c73859c42241a0c4c174f7d29a1/scene/main/scene_tree.cpp#L1111-L1166)
+普通帧与固定步各维护活跃节点名单。普通更新按优先级、再按树顺序；固定步按树顺序。先发帧信号，再更新名单。回调中启用的同类回调下一轮生效，中途停用或移除则跳过；内置相机、计时器和动画可独立更新。主线程发起的异步续体回场景线程。不提供更新分组或固定步优先级。[调度测量](design-notes.md#帧回调调度)
 
-每轮先发对应的帧信号，再更新名单。回调执行期间启用的同类回调从下一轮生效；中途停用或移除的节点，本轮尚未执行就跳过。旧版 NetDot2D 可能让新开启的回调在同轮执行，取决于树遍历顺序，不保留该行为。
-
-[帧调度实测与待查项](design-notes.md#帧回调调度)记录了单核对照。
-
-节点进树时登记窗口祖先和继承的 `ProcessMode` 所属节点；换父节点时随场景生命周期重新登记。改变处理模式时只沿继承该模式的子树更新所属节点，暂停和窗口显隐仍实时读取。普通节点不用扫描父链，窗口子树只查窗口祖先；同一窗口关系也用于窗口归属查询。渲染统一通过一次画布可见性查询筛选节点，隐藏弹窗仍不会绘制、收输入或执行帧回调。
-
-### 本地配置与像素
-
-`ConfigFile` 读写 Godot 文本配置，包括字符串、布尔、整数、浮点数、Vector2 和 Vector2I。支持本地路径与 `user://`，`res://` 只读。出错不会半写文件或部分更新当前配置；暂不支持加密或复杂 Variant 值。
-
-`Image` 可读写单像素、复制、裁剪和垂直翻转。`GetImage()` 返回独立 CPU 副本；`AtlasTexture.GetImage()` 只裁取图集区域，不把绘制边距算入图片。基础包贴图按需从不可变的包文件读取；已加载的 MOD 贴图和基于它的光标按需从 GPU 回读，不常驻 CPU 副本，也不会因为原地覆盖源文件而改变。回读会等待复制完成，不宜在每帧调用。TextureRect 支持按原像素平铺并裁切末尾。
+`ChangeSceneToFile()` 和普通资源加载共用场景树的资源缓存；持有的 `TakeOverPath()` 替换或别名可用于切换。找不到场景或类型不符时，不卸载当前场景。成功切换仍延迟挂载新场景。
 
 ### 窗口
 
-主窗口支持普通全屏与 `Window.ModeEnum.ExclusiveFullscreen`。独占模式使用 SDL 在主窗口所在显示器上选择最接近桌面分辨率与刷新率的独占模式；设备不提供模式时直接报错，不切换成无边框全屏。
+- 主窗口支持普通全屏和 SDL 独占全屏。无可用独占模式时明确报错，不静默切换成无边框。
+- 默认嵌入普通子窗：标题、边框、焦点、拖动、置顶和关闭按钮可用；标题栏可用嵌入窗口 Theme。收到 `CloseRequested` 后由游戏决定隐藏或释放。
+- `display/window/subwindows/embed_subwindows=false` 可用独立原生子窗。支持嵌套的 UI 子窗，SDL 边框由系统绘制，客户区使用主题；多窗口共享 Vulkan 设备和资源，各有交换链、尺寸和焦点。启用 CanvasItems 时，客户区布局、弹窗边界和命中按逻辑尺寸，而 `Window.Size` 仍为系统窗口单位。
+- 原生子窗不支持逐像素透明、独立地图／相机、内嵌 SubViewport 或跨窗拖放。离屏截图只包含主窗口。
 
-场景可导出带 Control 子树的普通 `Window`，显示在主窗口内部。支持位置、大小、标题、可见性、无边框、标题栏拖动、点击置顶和 `CloseRequested`。由游戏决定收到关闭事件后是否隐藏或释放子窗口。多个嵌入窗口共用主窗口的渲染与输入；嵌入模式不提供独立系统窗口或操作系统级 resize。
+桌面 FileDialog 使用 SDL 原生后端（`NETDOT2D_DIALOG=ON` 默认）。文件系统模式返回本地绝对路径；用户目录模式将结果映射回 `user://` 并检查路径是否在根目录内。此限制不是安全沙箱。
 
-嵌入窗口支持 `Theme` 和 `ThemeTypeVariation`，可回退到父级及项目主题。使用 Godot 的 `embedded_border`／`embedded_unfocused_border`、标题高度／字体／颜色／描边，以及 `close`、`close_pressed` 图标和偏移。主题和变体可在运行时修改；没有明确配置时保留简洁外观。标题字体使用文本构建。无边框时隐藏装饰，不影响客户区。
+### 控件主题与缩放
 
-项目设置 `display/window/subwindows/embed_subwindows=false` 时，普通 `Window` 在桌面以独立 SDL 子窗打开；默认仍使用嵌入窗口。可同时打开多个 UI 子窗，也可在原生 UI 子窗下打开另一个原生 UI 子窗，每窗有独立交换链、尺寸和焦点，SDL 事件按窗口 ID 分发；所有窗口共享 Vulkan 设备和资源。原生 `Window.Size` 仍是系统窗口单位；启用 `CanvasItems` 缩放后，控件锚点、弹窗边界和命中检测统一使用子窗的逻辑画布尺寸。客户区继续使用 `Theme`，原生边框由系统绘制。关闭子窗发出自己的 `CloseRequested`，游戏可以隐藏或释放该窗，不会退出主循环。首版仅支持 Control 子树，不支持独立地图／相机或跨窗拖放。嵌套窗口以最近的原生父窗为 SDL owner，父窗隐藏时暂时隐藏其子窗。原生子窗内嵌套 SubViewport 暂未支持。离屏截图仍只包含主窗口。
+主题按本地覆盖、最近父级、项目和内置回退查找，支持多级 ThemeTypeVariation。普通 Node／Node2D 会断开继承链；弹出菜单保留自己的主题，并回退到触发者。滚动轨道和滑块共用主题，暂不绘制自定义箭头。无标签菜单分隔线按样式高度和间距占位，而不是普通文字行高。
+
+设置 `Control.Size` 时，引擎保存请求尺寸，布局再按当前最小尺寸计算；Godot 会立即按当时的最小尺寸限制。两边共用的手工布局应先让最终主题生效，再设尺寸。
+
+支持 `disabled` 与 `canvas_items` 的 `keep`／`ignore`／`expand` 分数缩放（项目 scale 为 1），不支持 viewport stretch 或整数缩放。布局、相机和输入使用逻辑坐标；DPI 变化后重新计算鼠标命中。字体按输出像素密度栅格化，换行仍按逻辑字号；可用 `OversamplingWithScale` 控制是否随节点变换缩放。
+
+游戏应分发自己的字体。Linux 可通过 Fontconfig 查找系统字体和字重；缺字可按区段回退到包内字体，`--bundled-font-only` 可关闭系统字体查找。支持合成加粗与子像素字形推进。
+
+## 2D 绘制
 
 ### 绘制与上屏
 
-普通主窗口在交换链像素格式为 RGBA8／BGRA8 UNORM 且尺寸匹配时直接绘制，省掉最后一次全屏 blit。读屏着色器、BackBufferCopy、截图和子窗口继续走离屏路径；绘制时新出现读屏命令会在同一帧重走离屏。NETDOT2D_FORCE_OFFSCREEN_CANVAS=1 可关闭直绘用于诊断。
+兼容的主窗口交换链可直接绘制，省去最终全屏复制；读屏、截图和原生子窗走离屏路径。可用 `NETDOT2D_FORCE_OFFSCREEN_CANVAS=1` 诊断。相邻且混合、采样和裁切状态一致的矩形合批，不改变绘制顺序；完全在裁剪区域外的普通精灵不提交。普通重复贴图和九宫格可用一次绘制，特殊材质或兼容采样边界时保留原路径。
 
-普通贴图的平铺用一个矩形和重复采样。平铺按钮的焦点图作为独立覆盖层，只拉伸绘制一次。拉伸、Tile 和 TileFit 九宫格在着色器里计算各区 UV，单次绘制，支持独立横纵模式、图集子区域和隐藏中心。旧资源包、特殊材质及可能改变最近邻取样结果的情况仍可拆块。
-
-普通精灵完全落在视口或当前裁剪区域之外时不提交绘制，节点回调照常执行；自定义顶点着色器和视口纹理保留原路径。相邻且使用同一纹理、采样器、混合状态和裁剪区域的普通矩形合批，包括同图集精灵和矩形描边。合批不改变顺序；切换裁剪、读屏、自定义绘制管线或替换正在绘制的纹理前先提交已有批次。旧资源包没有合批着色器时仍可运行。
+支持相机边界和位置平滑。查询坐标／`ForceUpdateScroll()` 不推进平滑，瞬移用 `ResetSmoothing()`。负线宽保持一个输出像素。
 
 ### 矩形裁切与圆角遮罩
 
-`ClipContents` 始终用矩形硬件裁切。圆角 `Panel`／`PanelContainer` 的 `ClipChildren`（仅裁切、裁切并绘制）使用同一套 `StyleBoxFlat` 网格来计算遮罩 Alpha；场景和 C# 设置均可生效。先把子节点整组画到按需复用的透明 GPU 纹理，再乘一次遮罩、混回目标。Godot Vulkan 会先复制该区域已画的背景，NetDot2D 的普通组不读屏、不做 GPU 回读，也不要求主窗口退出直绘。鼠标命中仍按矩形。
-
-适用于单个连续绘制组和普通 Alpha 混合。自定义材质、读屏、阴影遮罩、嵌套或绘制顺序与其他节点交错的组保留原有矩形裁切；暂不支持任意纹理遮罩。旧包继续使用矩形路径；重新导出即可带上圆角遮罩程序。
-
-[圆角遮罩对照与 Godot 上游历史](design-notes.md#圆角遮罩与透明子窗)。
+`ClipContents` 总是矩形；圆角 Panel／PanelContainer 的 `ClipChildren` 在连续普通混合组中先合成子节点，再乘一次遮罩 Alpha。复杂材质、读屏、阴影、嵌套或交错组回退到矩形；命中仍为矩形。重新导出旧包可带上圆角程序。[对照与取舍](design-notes.md#圆角遮罩与透明子窗)
 
 ### SubViewport 离屏画布
 
-支持普通 2D 场景内的 `SubViewport`、`SubViewportContainer`、`SubViewport.GetTexture()`。离屏画布有独立像素尺寸和 Camera2D，与主视口共享 GPU 设备；渲染结果直接作为 GPU 纹理使用。容器能固定尺寸或随布局拉伸，支持 `StretchShrink`。编辑器所设的 `ViewportTexture` 可在 `Sprite2D.Texture` 或 `TextureRect.Texture` 导出；C# 可将 `GetTexture()` 返回的纹理赋给这些节点。支持透明背景和保留上一帧的 `Once`／`Disabled`，`WhenVisible` 检查实际用纹理的可见节点；通过自绘第一次请求更新时，最迟下一帧可见。
+对兼容 2D 节点，运行时支持独立相机、透明离屏纹理、固定尺寸或随容器拉伸（含 StretchShrink），以及帧保留。容器按显示尺寸转发点位、拖动和键盘焦点；纯纹理副本不转发。无嵌套／循环采样、跨视口拖放、临时通过 ViewportPath 绑定或额外着色器 sampler 支持。直接读取编辑器序列化的此类节点不在当前独立导出范围内。
 
-容器按自身变换和实际显示比例转发鼠标坐标（含 `StretchShrink` 和控件缩放）；按在子控件上后拖出容器，释放仍交回原子视口。点击容器后，键盘、Tab 和文本输入交给它的子视口。设置 `GuiDisableInput` 可关闭转发，`TextureRect`／`Sprite2D` 上的纯纹理副本不会转发。暂不支持跨视口拖放与焦点导航。
-
-每个容器只挂一个离屏视口；不支持嵌套／循环采样、运行时通过 `ViewportPath` 新绑定、`size_2d_override`、ViewportTexture 作为额外着色器采样器或透明纹理自定义混合。用默认画布材质显示透明离屏结果。
-
-### 控件主题
-
-支持控件本地覆盖、从最近的父控件向上查找 Theme、项目主题回退和多级 ThemeTypeVariation。普通 Node／Node2D 会断开父控件的继承链。PanelContainer 在主题变更后使用当前样式和内容边距；MarginContainer、GridContainer、BoxContainer 使用当前主题边距和间距，移除覆盖后恢复默认值；ScrollContainer 支持主题滚动条间距、轨道和滑块；内置滚动条暂不绘制自定义箭头；ProgressBar 的确定进度填充使用主题样式。TabContainer 使用页签栏背景、内容边距与页签间距；悬停不会改变未选中页签的宽度。OptionButton 支持主题箭头、边距和按状态着色；弹出菜单保留自己的主题，缺少的条目从触发按钮的祖先查找。下拉选项可携带图标；弹出菜单支持主题勾选图标和无标签分隔线。滑条支持自定义滑轨、填充、滑块和刻度；复选与开关支持普通、禁用和选中图标。自定义样式和控件状态按已支持的子集渲染。
-
-集中默认主题为 LineEdit、SpinBox、TabContainer 和 Tree 提供已支持的默认样式、图标和布局常量。控件、父级和项目主题优先，显式设为零或空样式可覆盖默认值。Label 默认垂直居中收缩；显式布局标志保持不变。Tree 表头与 TabContainer 页签绘制在自身脚本绘制之上，Tree 居中标题保留半像素定位。
-
-控件尚未挂入最终主题所在的节点树时，手动设置 `Control.Size` 的行为与 Godot 有差异。Godot 会立即按当时的最小尺寸限制赋值；随后继承项目主题，即使最小尺寸变小，先前写入的尺寸也不会自动缩回。NetDot2D 将请求尺寸保留在布局偏移中，布局时按当前最小尺寸计算实际大小，不覆写请求。两边共用的手工布局模板应在最终主题生效后再设置尺寸。
-
-### 画布缩放与字体
-
-Camera2D 的位置平滑只在选定的回调中推进一次，查询画布坐标或调用 `ForceUpdateScroll()` 不额外推进；瞬移可用 `ResetSmoothing()`。相机 Offset 在边界限制之后应用，可以让画面超出边界。
-
-`disabled` 和 `canvas_items` 的 `keep`、`ignore`、`expand` 分数缩放受支持（项目 scale 为 1）。布局、相机和输入用逻辑坐标。负线宽的画布细线、折线和矩形轮廓保持一个屏幕像素宽；正线宽随画布变换缩放。鼠标保留窗口坐标，DPI 或像素尺寸变化后会按新比例重新计算命中与悬停。文字按实际输出密度重新栅格化，换行仍按逻辑字号计算。可通过 `OversamplingWithScale` 控制是否随节点变换缩放。不提供 viewport stretch 或整数缩放策略。
-
-独立导出保留项目的 `rendering/environment/defaults/default_clear_color`，作为主画布的清屏色；未指定时沿用运行时默认黑色。默认滚动条使用半透明轨道和滑块，随画布背景混色。ScrollContainer、Tree、ItemList、RichTextLabel 和滚动菜单都使用滚动条主题；圆角 StyleBoxFlat 使用可缓存的网格和透明羽化，直角保留矩形快路径。大量同样式、像素对齐的圆角重复绘制会缓存网格的栅格结果，通过普通矩形合批重用。支持样式的圆角细分与抗锯齿配置；启用阴影、自定义材质或旧包缺少圆角着色器时沿用原路径。
-
-打包字体可以是项目 TTF／OTF、仅包装基础字体的 FontVariation，或配套 OFL 的固定版本 Godot 默认字体。示例字体只含示例字形，游戏应带自己的字体。Linux 可通过 Fontconfig 选择 TTF、OTF 或字体集合并指定字重，支持关闭字体内嵌位图。SystemFont 可在字形之间保留半像素或四分之一像素的水平推进；起笔坐标仍由画布定位。FontVariation 的合成加粗会同步调整字形前进距离。缺字时可按区段退回包内字体，可用 `--bundled-font-only` 关闭系统字体查找。
-
-桌面文件对话框使用 SDL 原生打开／保存对话框，保存可建议文件名。文件系统模式返回绝对路径；用户目录模式用本地绝对路径打开选择器，再以 `user://` 返回结果。根目录限制校验返回路径，不作为安全沙箱。独立 SDL GPU 子窗口不支持桌面逐像素透明。
+## 资源与本地 I/O
 
 ### 外置着色器与素材
 
-现阶段桌面渲染只推荐 Vulkan，已验证目标为 Linux x64／X11。Metal 和 D3D12 暂不接入，后续按平台需求再评估。
+外置 `canvas_item` 由 CLI 转成 GLSL，再用 shaderc 离线编译为 Vulkan SPIR-V；只有自定义源码需要编译器，发布包不带它。同内容的不同源路径共享编译结果，保留各自的资源身份。离线优化保留描述符绑定；优化失败或改变接口时用原版本。
 
-外置 `canvas_item` 着色器由 .NET CLI 转成 GLSL，再调用 shaderc 离线编译为 Vulkan SPIR-V。运行时加载已编译的着色器、创建管线并绑定参数；默认发布包不携带编译工具。支持顶点变换、片元、UV／COLOR／TIME、向量与标量 uniform、额外片元采样器，以及同一帧中共享的第一次屏幕拷贝。支持节点上序列化的外置 ShaderMaterial 和 C# 中参数更新。着色器语言仍为子集，不支持灯光或顶点纹理采样。
+支持顶点／片元、UV／COLOR／TIME、标量和向量 uniform、额外片元采样器。视口内的读屏材质默认共享首个快照；BackBufferCopy 按绘制顺序刷新整幅或矩形，后续材质读取新的内容。可按需生成读屏 mip，但模糊不复刻 Godot 权重。暂不支持运行时编译原始 `.gdshader`、C# 内联 `Shader.Code` 或灯光。[选型与历史测量](design-notes.md#着色器选型)
 
-离线编译优先使用 shaderc 的性能优化，并保留描述符绑定。工具会与未优化版本核对两个阶段的采样器、uniform 布局和跨阶段接口；接口不一致或优化失败时整组回退。旧版 shaderc 若无法保留绑定，也沿用未优化版本。
+v8 包将场景和着色器参数写入 `scene.ndb` 和 `programs/*.ndb`，SPIR-V 独立保存。旧版本须重新导出；`dev pack inspect INPUT OUTPUT` 可把元数据读成 JSON。命名贴图保存烘焙像素，不需要运行时再解码，也不携带 Godot 导入缓存。
 
-[着色器选型与体积记录](design-notes.md#着色器选型)。
-
-同一视口内，默认所有读屏效果共享首个 `hint_screen_texture` 的快照。`BackBufferCopy` 可在节点绘制顺序中刷新整幅画面或指定矩形，后续效果读取更新后的画面。矩形按画布变换后的像素外接矩形裁到视口；读取复制范围外的像素不保证结果。读屏 sampler 支持 `filter_nearest_mipmap`、`filter_linear_mipmap` 和片元阶段的 `textureLod`；GPU 在需要时才生成屏幕 mip 链，每次显式刷新后重新生成。模糊使用 SDL GPU 标准降采样，不复刻 Godot 的模糊权重；普通素材贴图仍不生成 mipmap。
-
-暂不支持运行时从源码编译着色器，包括动态加载原始 `.gdshader` 或在 C# 中设置内联 `Shader.Code`。如果后续需要，可评估随可选组件分发精简版 glslang 做 GLSL → SPIR-V；`.gdshader` 仍需先由 NetDot2D 转成 GLSL。Metal／D3D12 若纳入支持，再按目标后端选择转换工具。
-
-导出时在 `--` 后加入 `--texture res://assets/icon.svg`、`--shader res://shaders/effect.gdshader` 或 `--animation-library res://assets/animations.tres`，即可在运行时用 `GD.Load<T>()` 按原路径读取。`--texture` 支持 PNG、SVG、JPEG 和静态 WebP；导出时按需开启解码模块，运行时读取的是打包后的像素。SVG 按导入配置栅格化，只保存基础层 RGBA，不分发源 SVG 或 mipmap。资源清单与运行时代码配套发布，不把 Godot 的编辑器导入缓存当作运行时资源。
-
-NetDot2D 将场景记录写入 `scene.ndb`，将着色器的绑定和参数描述写入 `programs/*.ndb`；GPU 程序本身仍是独立的 SPIR-V。运行器直接读取带版本的二进制字段，资源包加载不再走 JSON。它不是 Godot 的 PCK/.scn 格式。已有旧包需要重新导出；排查时可用 开发 CLI 的 `dev pack inspect INPUT OUTPUT` 将元数据读成 JSON。
-
-`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v8 目录。若传入现有 `base.pck`，运行器读取旁边的 `base.pck.netdot2d/`；它识别该目录里的命名贴图和动画库，不解析 PCK 本身，也不运行目录中的脚本或场景。调用方可选择是否覆盖同名资源，损坏文件必须整包拒绝。
+`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v8 目录；传入现有 `base.pck` 时读取旁边的 `base.pck.netdot2d/`，不解析官方 PCK。支持命名贴图和动画库覆盖，不执行包中脚本或场景；损坏的包整包拒绝。
 
 ### 原生 I/O
 
-PNG 读写统一走编入原生桥的 libpng。发布默认把 zlib 静态编入同一桥；本地系统依赖模式复用系统 zlib。x86-64 显式启用 SSE2 行过滤，ARM64 构建预设启用 NEON（尚未验证）。解码可处理调色板、透明色、灰度、16 位和 Adam7，输出 8 位通道，不做 ICC 或伽马转换，单边最多 4096 像素。
+| 格式 | 运行时行为 |
+| --- | --- |
+| PNG | 桥内 libpng，支持灰度、调色板、透明色、16 位输入与 Adam7；输出 8 位，不做 ICC／伽马转换。SavePng 和 SavePngToBuffer 保留 8 位原通道布局。 |
+| JPEG／WebP | 可选 8 位灰度或 RGB JPEG、静态 WebP（可含透明度）；不支持 CMYK 或动图。 |
+| SVG | 可选 ThorVG CPU 栅格化，输出直通 Alpha 的 RGBA8；支持路径、描边、渐变、裁切，无外链、内嵌位图、文本、滤镜或动画。 |
 
-`Image.SavePng(path)` 和 `SavePngToBuffer()` 编码时保留 L8、LA8、RGB8 或 RGBA8；文件保存沿用本地路径与 `user://` 写入规则。
+图片单边上限 4096；关闭可选解码器时运行时返回 `Error.Unavailable`，不影响已烘焙贴图。构建开关见[原生构建](native.md#原生桥与构建配置)。PNG 实测见[方案记录](design-notes.md#png-选型)。
 
-运行时 `ImageTexture.Update()` 更新同尺寸像素时复用 GPU 纹理句柄，只上传新的像素。已经录制的绘制仍采样更新前的像素；SDL 在纹理仍被 GPU 引用时会轮换底层存储。此路径不提供视频解码，也不省去 CPU 到 GPU 的上传。
+`Image` 支持编辑像素、裁剪、翻转；`GetImage()` 返回独立 CPU 副本，图集只裁取区域、不包含绘制边距。需要 GPU 回读时会等待复制，不适合每帧调用。同尺寸 `ImageTexture.Update()` 可复用句柄，但仍上传像素。
 
-[PNG 的对照数据和选型结论](design-notes.md#png-选型)。
+`res://` 只读，`user://` 根据项目的用户目录配置定位。ConfigFile 支持 Godot 文本格式的标量、Vector2／Vector2I，无加密或复杂 Variant；读取或写入出错不会只更新一部分。
 
-#### 其他图片和平台 I/O
+### 音频
 
-JPEG 和静态 WebP 是同一原生桥里的独立功能，分别用 `NETDOT2D_JPEG=ON` 和 `NETDOT2D_WEBP=ON` 打开。支持 8 位灰度／RGB JPEG 和带透明度的 WebP；不支持 CMYK、动图或单边超过 4096 像素的图片。关闭某个编解码器时，其运行时 API 返回不可用；已导入成像素的贴图不受影响。
+WAV 支持单／双声道 PCM8 和 PCM16。PCM8 在加载时无损转成 PCM16，混音与循环点按样本帧，缓存每样本占 2 字节。MP3 可选，使用 dr_mp3；压缩数据留在内存，播放按块解码，不从磁盘流式解码。
 
-`NETDOT2D_SVG=ON` 将锁定上游版本的 ThorVG CPU 光栅化器编入同一个原生桥，不单发动态库。运行时支持 `Image.Load("path.svg")`、`LoadSvgFromBuffer` 和 `LoadSvgFromString`，输出直通 alpha 的 RGBA8。支持基本路径、描边、渐变和裁切；不加载外链或内嵌位图，不支持 SVG 文本、动画或滤镜；缩放后单边上限 4096 像素。关闭时返回 `Error.Unavailable`，不影响编辑器预烘焙的 SVG 贴图。
+音视频同步可在启动时读一次 `AudioServer.GetOutputLatency()`，随后用混音位置加 `GetTimeSinceLastMix()`，再扣掉缓存延迟。引擎以 SDL 队列深度校正混音时钟，两项查询不会启动音频设备；驱动延迟是估计值。
 
-根窗口和文件选择器由 SDL 提供。使用文件选择器需在 SDL 构建中保持 `NETDOT2D_DIALOG=ON`（默认），并有宿主系统的对话框后端。运行器的 `PACK_DIR -- GAME_ARGS` 把参数传给游戏；`res://` 映射到包目录，`user://` 按导出的项目用户目录设置定位，不解包或还原源资源。
+## 代码分层
 
-### WAV 读取
-
-外部 WAV 支持单声道和双声道的 8 位、16 位整数 PCM。8 位源在加载时无损转成有符号 PCM16，长度和循环点仍按样本帧计算，混音和重采样继续使用原来的 PCM16 路径。Godot 可以保留 PCM8；本引擎统一缓存 PCM16，因此 8 位源解码后每样本占 2 字节。暂不支持其他位深、浮点或压缩 WAV。
-
-### 音频同步
-
-播放启动后可以缓存一次 `AudioServer.GetOutputLatency()`，后续用混音位置加 `GetTimeSinceLastMix()` 再减去该延迟。NetDot2D 在提交混音块时用 SDL 队列深度校正混音时钟，应用不需要逐帧刷新延迟。两项查询不会打开音频设备，音频宿主尚未初始化时返回 0。设备延迟仍是缓冲估计，和扬声器的实测延迟可能不同。
-
-### MP3 构建选项
-
-MP3 开启时使用 Godot 4.8 RC2 随附的 dr_mp3 0.7.4，保留其许可证；解码器只编入支持 MP3 的音频桥，不要求另装库。压缩数据留在内存中，PCM 按块送入已有混音器，长音轨在播放前建立跳转索引。目前仅验证 Linux x64，尚未验证其他平台或从磁盘分块读取压缩 MP3。
-
-### 正式跨平台发布前：原生依赖改造
-
-图形、文字、音频和图片使用一个 `libnetdot2d.so`。SDL3 维持独立的 `libSDL3.so.0`。Linux 发布默认使用 `NETDOT2D_NATIVE_DEPS=static`，把选用的 FreeType、HarfBuzz、Brotli、libpng、zlib 及可选 JPEG、WebP、ThorVG 编到桥里；音频编解码器也随功能编入。CMake 编译固定上游提交的依赖，不需要 Godot 源码树或 Python。上述源文件均启用 full LTO，在单次 native 链接中优化，不跨 SDL 或托管边界。保留 `NETDOT2D_NATIVE_DEPS=system` 是为了本地构建和定向对照；仅改 C# 时复用已编译的桥。SDL、系统 C 运行库和 Vulkan 驱动的部署条件不变。
-
-SDL3、JPEG／WebP、可选 dr_mp3 等其他原生依赖也按目标系统和 CPU 架构逐项核对：只依赖系统公开、稳定的接口；其余明确由包管理器安装、随包提供或静态纳入桥接层。锁定依赖版本和构建选项，保留分发所需的许可文件。发布前在未安装开发工具和第三方库的目标系统上检查实际动态依赖，运行对应功能的用例（文字至少覆盖 CJK、字体回退和测量），并实测发布体积，不把静态链接预设为一定更小。
-
-[Web 可行性实验](design-notes.md#web-可行性实验)暂缓，未合入正式支持。
+[CLI 导出器](../tools/NetDot2D.Cli/Authoring) 和[运行器](../src/Runtime) 共享[包契约](../src/Contract)。[兼容 API](../src/Compatibility) 不依赖 SDL，实际设备由运行器与[原生桥](../src/native)管理；[源生成器](../src/SourceGenerators) 提供静态 C# 绑定。

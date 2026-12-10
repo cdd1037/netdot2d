@@ -1,62 +1,31 @@
 # NetDot2D
 
-兼容 Godot 场景的 .NET 2D 运行时。
+将受支持的 Godot 2D C# 工程发布为独立的 .NET 运行器。可以继续用官方 Godot .NET 编辑和调试；发布时 NetDot2D 直接导出文本场景和源素材，再编译同一份游戏 C# 源码，不加载 Godot C++、官方 GodotSharp 或 MonoGame。
 
-NetDot2D 用于发布一部分 Godot 2D C# 工程。开发和调试仍在官方 Godot .NET 编辑器中完成；发布时导出场景资源，再把同一份游戏 C# 源码编入独立运行器。运行器不加载 Godot C++、官方 GodotSharp、MonoGame 或 OpenAL，也不在启动时自解包。
-
-独立发布面向 **Linux、Windows 和 macOS**，使用 Vulkan 和 .NET 10。NetDot2D 提供按项目验证的 API 子集，不支持 GDScript、3D、2D 物理或直接替换官方 GodotSharp 二进制。
-
-## 编译引擎
-
-`dotnet build src/Runtime` 只编托管引擎，不需要 Godot 或游戏绑定。用 `build --profile core --without-game -o OUTPUT` 生成不附带游戏的运行器和原生桥。
+目标是 Linux、Windows 和 macOS 的 Vulkan 桌面运行时，不是 Godot 的完整替代。支持范围和验证状态见[运行时与资源契约](docs/runtime.md#兼容范围)。
 
 ## 快速开始
 
-用 **Godot 4.8 RC 2 .NET** 打开 [samples/project.godot](samples/project.godot)，按 F5 运行集成样例。也可打开 `res://Expedition/Title.tscn`，体验 Signal Trail 的探索、暂停、设置和存读档。
+安装 .NET SDK 10、CMake 和本机 C/C++ 工具链。[各平台所需软件](docs/native.md#平台工具链)有详细说明。普通构建不需要 Godot、Python，也不用手动下载 SDL。
 
-开发使用 .NET SDK 10，原生构建还需要 CMake 和 C/C++ 工具链，SDL 源码会按锁定版本自动下载。Windows 使用 Visual Studio 和 Windows SDK，macOS 使用 AppleClang，Linux 构建 SDL 需要 X11 开发库。运行需 Vulkan 驱动，macOS 可使用 MoltenVK。[构建环境](docs/development.md#构建环境)
+从仓库根目录运行：
 
 ```sh
 dotnet run --project tools/NetDot2D.Cli -- check smoke
+dotnet run --project tools/NetDot2D.Cli -- build -o ./dist/sample
 ```
 
-`build` 默认构建可快速迭代的 JIT 版，发布时加 `--aot`，显式指定的输出目录须为空。生成的程序会自动读取旁边的 `pack/`：
+在输出目录启动 `netdot2d`（Windows 为 `netdot2d.exe`），程序自动读取相邻的 `pack/`。默认构建 JIT；发布 Native AOT 时加 `--aot`。显式指定的输出目录须为空。
 
-```sh
-dotnet run --project tools/NetDot2D.Cli -- build --aot -o ./dist/game
-./dist/game/netdot2d
-```
-
-默认 `full` 带文字、WAV 和 Ogg 音频。精简档和可选编解码器见[原生桥与构建配置](docs/development.md#原生桥与构建配置)。
-
-Windows 上也无需单独准备 SDL，可用 PowerShell 构建和运行：
-
-```powershell
-dotnet run --project tools/NetDot2D.Cli -- check smoke
-dotnet run --project tools/NetDot2D.Cli -- build --aot -o ./dist/game
-./dist/game/netdot2d.exe
-```
-
-macOS 使用上面的 Shell 命令。若 SDL 未自动找到 Vulkan 库，设置 `SDL_VULKAN_LIBRARY` 为同架构的 MoltenVK 动态库路径。需要 X11 的窗口和官方对照测试继续在 Linux 上运行。
-
-常用命令只有 `build`、`export`、`check`。运行 `<命令> --help` 查看参数；原生桥、着色器和包检查在 `dev` 下。
-
-## 独立导出
-
-`export` 直接解析文本场景，不启动 Godot。首版支持常见 2D 节点和源素材，不支持的写法会报文件和位置。见[构建与测试](docs/development.md#独立文本导出)。
-
-## 仓库结构
-
-```text
-src/      .NET 运行时、Godot 兼容层、包契约、代码生成器和 C 原生桥
-samples/  可直接打开的 Godot 工程，场景、脚本和素材分开
-tools/    .NET 开发入口、CMake 原生构建和离线着色器工具
-tests/    按模块组织的验证用例
-docs/     引擎文档
-```
+若要在官方编辑器中预览，用 Godot 4.8 RC 2 .NET 打开 [samples/project.godot](samples/project.godot)，按 F5。
 
 ## 文档
 
-- [运行时与资源契约](docs/runtime.md)：架构、兼容边界、外置素材、平台依赖。
-- [构建与测试](docs/development.md)：发布流程和定向回归入口。
-- [设计决策与实测](docs/design-notes.md)：保留性能对照、技术取舍和暂缓的路线。
+| 要做什么 | 从这里开始 |
+| --- | --- |
+| 导出自己的游戏、构建或跑定向测试 | [构建与测试](docs/development.md) |
+| 确认场景、界面、着色器和资源是否兼容 | [运行时与资源契约](docs/runtime.md) |
+| 配置原生依赖、SDL 链接、工具链与 LTO | [原生构建](docs/native.md) |
+| 查看取舍、历史对照和暂缓的路线 | [设计决策与实测](docs/design-notes.md) |
+
+`src/` 放运行时、兼容层、包契约和原生桥；`tools/` 放 CLI 与 CMake；`samples/` 和 `tests/` 分别放示例与模块化验证。
