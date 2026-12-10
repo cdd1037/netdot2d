@@ -1,0 +1,99 @@
+using Godot;
+using NetDot2D.Pack;
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+
+namespace NetDot2D.Runtime;
+
+internal static class AudioAssetLifetimeProbe
+{
+    private static void Check(bool condition,string message)
+    {
+        if(!condition)throw new InvalidOperationException(message);
+    }
+
+    public static int Main(string[] args)
+    {
+        string pack=args[0];
+        string audio=Directory.CreateDirectory(Path.Combine(pack,"audio")).FullName;
+        using var host=new AudioHost(new PackFiles(pack));
+
+        foreach(string codec in new[]{"pcm16","ogg","mp3"})
+        {
+            string key=new string('a',64)+"."+codec;
+            string path=Path.Combine(audio,key);
+            var record=new AudioRecord(key,codec,48000,1,false,0,0,0,0);
+            File.WriteAllBytes(path,[1,2,3,4]);
+            var weak=CheckSharing(host,record,path);
+            Sweep();
+            Check(!IsAlive(weak),codec+" was kept alive by the asset index");
+            File.WriteAllBytes(path,[9,8,7,6]);
+            var reloaded=new AudioStreamPlayer();
+            host.Bind(reloaded,record);
+            Check(reloaded.Stream!.PlaybackPayload!.AsSpan().SequenceEqual(new byte[]{9,8,7,6}),codec+" did not reload");
+            reloaded.Stream.Dispose();
+        }
+
+        string pcmKey=new string('b',64)+".pcm16";
+        string pcmPath=Path.Combine(audio,pcmKey);
+        WriteTone(pcmPath);
+        var player=new AudioStreamPlayer { Host=host };
+        var retained=StartVoice(player,pcmKey);
+        Sweep();
+        Check(IsAlive(retained),"a live voice lost its payload after the stream was disposed");
+        string capture=Path.Combine(pack,"mix.f32");
+        host.Capture(capture);
+        Check(BinaryPrimitives.ReadSingleLittleEndian(File.ReadAllBytes(capture))==.125f,
+            "the live voice was not able to read its original PCM");
+        player.Stop();
+        Sweep();
+        Check(!IsAlive(retained),"the payload outlived its last voice");
+        Console.WriteLine("PASS packed PCM, Ogg and MP3 share a weak cache; an active voice owns its bytes");
+        return 0;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<byte[]> CheckSharing(AudioHost host,AudioRecord record,string path)
+    {
+        var first=new AudioStreamPlayer();
+        var second=new AudioStreamPlayer();
+        host.Bind(first,record);
+        File.Delete(path);
+        host.Bind(second,record); // Would fail if the same content were read again.
+        var buffer=first.Stream!.PlaybackPayload!;
+        Check(first.Stream.GetRuntimePayload() is null,"packed bytes must not escape through the file-import helper");
+        if(first.Stream is AudioStreamWav wav)
+        {
+            using var duplicate=wav.Duplicate();
+            Check(ReferenceEquals(duplicate.PlaybackPayload,buffer)&&duplicate.GetLength()==wav.GetLength(),
+                "duplicating a packed WAV must retain and share the media payload");
+        }
+        Check(ReferenceEquals(second.Stream!.PlaybackPayload,buffer),"streams did not share one packed payload");
+        first.Stream.Dispose();
+        Check(ReferenceEquals(second.Stream.PlaybackPayload,buffer),"disposing one stream invalidated another");
+        second.Stream.Dispose();
+        return new(buffer);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<byte[]> StartVoice(AudioStreamPlayer node,string key)
+    {
+        var stream=new AudioStreamWav(key,48000,1,0,0);
+        node.Stream=stream;
+        node.Play();
+        var weak=new WeakReference<byte[]>(stream.PlaybackPayload!);
+        stream.Dispose();
+        return weak;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool IsAlive(WeakReference<byte[]> weak)=>weak.TryGetTarget(out _);
+    private static void Sweep()=>GC.Collect(2,GCCollectionMode.Forced,blocking:true,compacting:true);
+    private static void WriteTone(string path)
+    {
+        // More than the capture consumes, so only Stop() removes the last voice.
+        byte[] samples=new byte[48000*2];
+        for(int i=0;i<samples.Length;i+=2)BinaryPrimitives.WriteInt16LittleEndian(samples.AsSpan(i),4096);
+        File.WriteAllBytes(path,samples);
+    }
+}

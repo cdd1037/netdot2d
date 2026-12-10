@@ -1,0 +1,36 @@
+using Godot;
+
+public sealed class AudioExitProbe : Node2D
+{
+    public override void _Ready()
+    {
+        string home=OS.GetCmdlineUserArgs()[0];
+        var held=new AudioStreamPlayer {Stream=AudioStreamWav.LoadFromFile(Path.Combine(home,"steps.wav"))};
+        var clock=new AudioStreamPlayer {Stream=AudioStreamWav.LoadFromFile(Path.Combine(home,"clock.wav"))};
+        AddChild(held);AddChild(clock);
+        held.Finished+=()=>throw new InvalidOperationException("pausing or freeing a voice must not finish it");
+        int block=0;
+        clock.Finished+=()=>
+        {
+            switch(++block)
+            {
+                case 1:
+                    RemoveChild(held);
+                    if(!held.Playing||!held.StreamPaused)throw new InvalidOperationException("detached voice was lost");
+                    clock.Play();
+                    break;
+                case 2:
+                    AddChild(held);
+                    if(!held.Playing||held.StreamPaused)throw new InvalidOperationException("reattachment did not resume the voice");
+                    clock.Play();
+                    break;
+                case 3:
+                    held.Free();
+                    if(held.Playing)throw new InvalidOperationException("freed node still plays");
+                    Console.WriteLine("AUDIO EXIT PASS");
+                    break;
+            }
+        };
+        held.Play();clock.Play();
+    }
+}

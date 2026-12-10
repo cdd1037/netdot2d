@@ -193,7 +193,7 @@ internal sealed partial class SourceExporter
             return new(Store("audio", ext, decoded.GetRuntimePayload()!),ext[1..],0,0,loop,0,0,offset,volume,bus);
         }
         if (ext != ".wav")
-            throw stream.Value.Error($"unsupported audio source {path}; expected PCM16 WAV, Ogg Vorbis or MP3");
+            throw stream.Value.Error($"unsupported audio source {path}; expected PCM8/PCM16 WAV, Ogg Vorbis or MP3");
         var options = new Godot.Collections.Dictionary();
         foreach (var key in new[]{"edit/loop_mode","edit/loop_begin","edit/loop_end"})
             if (settings?.GetValueOrDefault(key) is {} option && option.Int() != -1)

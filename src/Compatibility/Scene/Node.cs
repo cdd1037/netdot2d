@@ -331,6 +331,7 @@ public partial class Node:GodotObject
         }
         foreach(var child in Children){child.Parent=null;child.Release();}
         _children.Clear();_snapshot=null;_publicChildren=null;Freed=true;Queued=false;
+        OnNodeFreed();
     }
     public T? GetNodeOrNull<T>(string path) where T:Node=>FindNode(path) as T;
     public T GetNode<T>(string path) where T:Node=>(T)(FindNode(path)??throw new KeyNotFoundException(path));
@@ -375,6 +376,10 @@ public partial class Node:GodotObject
             if(FindOwnedUniqueBelow(child,owner,name) is {} found)return found;
         return null;
     }
+    // Engine lifecycle hooks must run even when script overrides omit base calls.
+    internal virtual void OnEnteringTree(){}
+    internal virtual void OnLeavingTree(){}
+    internal virtual void OnNodeFreed(){}
     public virtual void _EnterTree(){}
     public virtual void _Ready(){}
     public virtual void _ExitTree(){}

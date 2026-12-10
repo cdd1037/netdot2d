@@ -36,6 +36,7 @@ internal static class SceneLifecycle
         if(node is Camera2D camera)node.GetViewport()?.AddCamera(camera);
         if(node is CanvasItem canvas)canvas.QueueRedraw();
         node.RefreshFrameUpdates();
+        node.OnEnteringTree();
         node._EnterTree();
         if(node.Tree!=tree)return;
         tree.NotifyNodeAdded(node);
@@ -66,6 +67,7 @@ internal static class SceneLifecycle
             var children=node.Children;
             for(int i=children.Count-1;i>=0;i--)
                 if(children[i].Parent==node&&children[i].Tree==tree)Exit(children[i]);
+            node.OnLeavingTree();
             node._ExitTree();node.NotifyTreeExiting();
             if(node is Window window)
             {

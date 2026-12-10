@@ -54,6 +54,7 @@ internal static partial class UnitChecks
         LocalAndNativeDialogPaths();
         ConfigurationAndPixels();
         GeneratedAudio();
+        AudioNodeLifetime();
         AudioTiming();
         LaunchArguments();
     }

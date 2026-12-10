@@ -8,14 +8,13 @@ using System.Runtime.InteropServices;
 
 namespace NetDot2D.Runtime;
 
-internal sealed unsafe class AudioHost : IAudioHost,IDisposable
+internal sealed unsafe partial class AudioHost : IAudioHost,IDisposable
 {
     private const int Rate=48000, Frames=480, RefillBlocks=3;
     private const int BytesPerFrame=2*sizeof(float);
     private readonly nint _stream;
     private readonly PackFiles _files;
     private readonly List<Voice> _voices=[];
-    private readonly Dictionary<string,byte[]> _bytes=new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<(AudioStreamPlayer Node,int Generation)> _finished=new();
     private readonly object _gate=new();
     private readonly float[] _mix=new float[Frames*2];
@@ -34,26 +33,6 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     public string DriverName=>Gpu.String(AudioNative.s2_audio_driver()) switch {"dummy"=>"Dummy",var driver=>driver};
     public double GetTimeSinceLastMix()=>_clock.GetTimeSinceLastMix(Stopwatch.GetTimestamp());
     public double GetOutputLatency()=>_clock.OutputLatency;
-    public void Bind(AudioStreamPlayer node,AudioRecord r)
-    {
-        node.Host=this;node.VolumeDb=r.VolumeDb;node.Bus=r.Bus;
-        if(r.Polyphony!=0)
-        {
-            if(r.Asset is not null||r.Codec is not null||r.Polyphony is <1 or >64)throw new InvalidDataException("invalid polyphonic audio metadata");
-            node.Stream=new AudioStreamPolyphonic{Polyphony=r.Polyphony};return;
-        }
-        if(r.Asset is null)return;
-        string ext=r.Codec switch {"pcm16"=>".pcm16","ogg"=>".ogg","mp3"=>".mp3",_=>throw new InvalidDataException("unknown audio codec")};
-        if(r.Asset.Length!=64+ext.Length||!r.Asset.EndsWith(ext,StringComparison.Ordinal)||
-            r.Asset[..64].Any(c=>!char.IsAsciiHexDigitLower(c)))throw new InvalidDataException("invalid audio asset path");
-        if(!_bytes.ContainsKey(r.Asset))_bytes.Add(r.Asset,_files.ReadAllBytes("audio/"+r.Asset));
-        node.Stream=r.Codec switch
-        {
-            "pcm16"=>new AudioStreamWav(r.Asset,r.Rate,r.Channels,r.LoopBegin,r.LoopEnd){Loop=r.Loop},
-            "mp3"=>new AudioStreamMP3(r.Asset){Loop=r.Loop,LoopOffset=r.LoopOffset},
-            _=>new AudioStreamOggVorbis(r.Asset){Loop=r.Loop,LoopOffset=r.LoopOffset}
-        };
-    }
     public void Play(AudioStreamPlayer node,AudioStream stream,float position,int generation)
     {
         lock(_gate)
@@ -81,8 +60,6 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
             _voices.Add(voice);
         }
     }
-    private byte[] AudioBytes(AudioStream stream)=>stream.GetRuntimePayload()??
-        (_bytes.TryGetValue(stream.Asset,out var bytes)?bytes:throw new InvalidDataException("audio resource not exported"));
     public bool PlaySubvoice(AudioStreamPlayer node,AudioStream stream,float position,int generation,int limit,string bus,float gain,float pitch)
     {
         bool HasSlot()=>_voices.Count<64&&_voices.Count(v=>ReferenceEquals(v.Node,node))<limit;
@@ -176,6 +153,9 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     {
         _running=false;_thread?.Join();
         foreach(var v in _voices)v.Dispose();
+        _voices.Clear();
+        _finished.Clear();
+        _bytes.Clear();
         AudioNative.s2_audio_close(_stream);
     }
 

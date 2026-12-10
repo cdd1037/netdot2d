@@ -6,8 +6,12 @@ public abstract class AudioStream(string asset):Resource()
 {
     public string Asset {get;}=asset;
     internal byte[]? Payload {get;set;}
+    // The packed bytes can be shared by many resources. Keep them out of the
+    // file-import helper so scripts never get the shared mutable array.
+    internal byte[]? PackedPayload {get;set;}
+    internal byte[]? PlaybackPayload=>Payload??PackedPayload;
     public byte[]? GetRuntimePayload()=>Payload;
-    public override void Dispose(){base.Dispose();Payload=null;}
+    public override void Dispose(){base.Dispose();Payload=PackedPayload=null;}
     private protected const int MaxRuntimeAudioBytes=64*1024*1024;
     internal static byte[] ReadBounded(string path)
     {
@@ -34,9 +38,14 @@ public sealed class AudioStreamWav(string asset,int sampleRate,int channels,int 
             Loop=value==LoopModeEnum.Forward;
         }
     }
-    public double GetLength()=>Payload is {} bytes?bytes.Length/(2.0*Channels*SampleRate):0;
+    public double GetLength()=>PlaybackPayload is {} bytes?bytes.Length/(2.0*Channels*SampleRate):0;
     public AudioStreamWav Duplicate(bool subresources=false)=>
-        new(Asset,SampleRate,Channels,LoopBegin,LoopEnd){Payload=Payload is {} bytes?(byte[])bytes.Clone():null,Loop=Loop};
+        new(Asset,SampleRate,Channels,LoopBegin,LoopEnd)
+        {
+            Payload=Payload is {} bytes?(byte[])bytes.Clone():null,
+            PackedPayload=PackedPayload,
+            Loop=Loop,
+        };
     public static AudioStreamWav LoadFromFile(string path,Collections.Dictionary? options=null)
     {
         byte[] data=ReadBounded(path);
@@ -148,7 +157,7 @@ public class AudioStreamPlayer:Node
     public float Gain=>Volatile.Read(ref LinearVolume)*Volatile.Read(ref DistanceGain);
     private readonly HashSet<int> _voices=[];
     private GodotObject? _playback;
-    private volatile bool _streamPaused;
+    private volatile bool _streamPaused,_detachedPaused;
     // Internal override for the video stream; ordinary voices do not use the game clock.
     private float _videoSpeed=-1; // Sentinel for generators that are not video tracks.
     internal float VideoSpeed {set=>Volatile.Write(ref _videoSpeed,value);}
@@ -158,7 +167,7 @@ public class AudioStreamPlayer:Node
     }
     private int _generation,_maxPolyphony=1;
     public bool Playing=>_playback is not null||_voices.Count!=0;
-    public bool StreamPaused {get=>_streamPaused;set=>_streamPaused=value;}
+    public bool StreamPaused {get=>_streamPaused||_detachedPaused;set=>_streamPaused=value;}
     public int MaxPolyphony
     {
         get=>_maxPolyphony;
@@ -225,7 +234,15 @@ public class AudioStreamPlayer:Node
         _playback=null;
         Finished?.Invoke();
     }
-    public override void _ExitTree()=>Stop();
+    internal sealed override void OnEnteringTree()=>_detachedPaused=false;
+    internal sealed override void OnLeavingTree()=>_detachedPaused=true;
+    internal sealed override void OnNodeFreed()
+    {
+        if(Playing)Stop();
+        // Do not dispose a shared AudioStream, just release the freed node's ownership.
+        _stream=null;
+        Host=null;
+    }
 }
 
 
