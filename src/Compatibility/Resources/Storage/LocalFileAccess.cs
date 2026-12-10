@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Godot;
 
-// Local paths plus the existing lexically rooted res:// and user:// mappings. No URI, archive mount, or network I/O.
+// Local paths plus lexically rooted res:// and user:// mappings. No network I/O.
 internal static class LocalPath
 {
     public static string Resolve(string path,bool write=false)
@@ -28,9 +28,9 @@ public sealed class FileAccess : GodotObject,IDisposable
     public enum ModeFlags { Read=1,Write=2,ReadWrite=3,WriteRead=7 }
     private const int MaxBuffer=64*1024*1024;
     [ThreadStatic] private static Error _openError;
-    private readonly FileStream _file;
+    private readonly Stream _file;
     private Error _error;
-    private FileAccess(FileStream file)=>_file=file;
+    private FileAccess(Stream file)=>_file=file;
     public static FileAccess? Open(string path,ModeFlags flags)
     {
         try
@@ -43,7 +43,8 @@ public sealed class FileAccess : GodotObject,IDisposable
                 ModeFlags.WriteRead=>(FileMode.Create,System.IO.FileAccess.ReadWrite),
                 _=>throw new ArgumentOutOfRangeException(nameof(flags))
             };
-            var stream=new FileStream(LocalPath.Resolve(path,flags!=ModeFlags.Read),mode,access,FileShare.Read);
+            Stream stream=(flags==ModeFlags.Read?ProjectSettings.OpenPackedResource(path):null)
+                ??new FileStream(LocalPath.Resolve(path,flags!=ModeFlags.Read),mode,access,FileShare.Read);
             _openError=Error.Ok;return new(stream);
         }
         catch(Exception error) when(LocalPath.Expected(error))
@@ -51,7 +52,7 @@ public sealed class FileAccess : GodotObject,IDisposable
     }
     public static Error GetOpenError()=>_openError;
     public static bool FileExists(string path)
-    {try{return File.Exists(LocalPath.Resolve(path));}catch(Exception error) when(LocalPath.Expected(error)){return false;}}
+    {try{return ProjectSettings.PackedResourceSlice(path) is not null||File.Exists(LocalPath.Resolve(path));}catch(Exception error) when(LocalPath.Expected(error)){return false;}}
     public Error GetError()=>_error;
     public ulong GetLength()=>(ulong)_file.Length;
     public ulong GetPosition()=>(ulong)_file.Position;

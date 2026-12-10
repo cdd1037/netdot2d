@@ -68,6 +68,16 @@ dotnet "$dll" capture "$w/pack" "$w/later.ppm" --size 96x64 -- later "$w/silent.
 dotnet "$dll" capture "$w/pack" "$w/with-audio.ppm" --audio "$w/mix.f32" -- mix "$w/av.ogv"
 timeout 12 dotnet "$dll" "$w/pack" -- live "$w/av.ogv" | tee "$w/live.log"
 grep -q 'PASS OGV reached EOF' "$w/live.log"
+# A packaged video must play even when no loose media or shaders are present.
+mkdir -p "$w/pack/media" "$w/only"
+cp "$w/av.ogv" "$w/pack/media/movie.ogv"
+printf '\001\002\003\004' >"$w/pack/media/marker.bin"
+dotnet run --project "$root/tools/NetDot2D.Cli" -- dev pack bundle "$w/pack" "$w/only/game.ndpack"
+dotnet "$dll" capture "$w/only/game.ndpack" "$w/archive.ppm" --audio "$w/archive.f32" -- archive res://media/movie.ogv
+cmp "$w/with-audio.ppm" "$w/archive.ppm"
+cmp "$w/mix.f32" "$w/archive.f32"
+test "$(find "$w/only" -type f | wc -l)" -eq 1
+echo "PASS single-file pack: OGV video and mixer output identical, no extracted resources"
 python3 - "$w" <<'PY'
 from array import array
 from pathlib import Path

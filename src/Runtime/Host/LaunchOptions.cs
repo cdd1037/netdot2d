@@ -8,8 +8,8 @@ internal sealed record CaptureOptions(string Output, CaptureProbe Probe, string?
 
 internal sealed record LaunchOptions(string Pack, string[] GameArgs, CaptureOptions? Capture)
 {
-    public const string Help = "Usage: netdot2d [PACK_DIR] [-- GAME_ARGS]\nUses the bundled pack when PACK_DIR is omitted. For offline capture: netdot2d capture --help";
-    public const string CaptureHelp = "Usage: netdot2d capture PACK_DIR OUTPUT [--probe ui|text|scenes] [--audio FILE] [--size WxH[,WxH]] [-- GAME_ARGS]";
+    public const string Help = "Usage: netdot2d [PACK_DIR_OR_ARCHIVE] [-- GAME_ARGS]\nUses the bundled pack when no pack is specified. For offline capture: netdot2d capture --help";
+    public const string CaptureHelp = "Usage: netdot2d capture PACK_DIR_OR_ARCHIVE OUTPUT [--probe ui|text|scenes] [--audio FILE] [--size WxH[,WxH]] [-- GAME_ARGS]";
 
     public static LaunchOptions Parse(string[] args, string? bundledPack)
     {

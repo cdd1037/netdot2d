@@ -37,6 +37,7 @@ internal static class Program
         dev shaders rebuild OUTPUT_ZIP
         dev pack inspect INPUT OUTPUT
         dev pack encode INPUT OUTPUT
+        dev pack bundle PACK_DIR OUTPUT
         """;
 
     public static async Task<int> Main(string[] args)
@@ -89,9 +90,16 @@ internal static class Program
         ["native", ..var rest] => await tool.NativeCommand(rest),
         ["shaders", "rebuild", var output] => tool.RebuildBuiltinShaders(Path.GetFullPath(output)),
         ["shaders", var pack] => tool.Shaders(Path.GetFullPath(pack)),
+        ["pack", "bundle", var input, var output] => BundlePack(input, output),
         ["pack", var operation, var input, var output] => PackInspection.Run(operation, input, output),
         _ => throw new UsageException(DevHelp)
     };
+
+    private static int BundlePack(string directory, string output)
+    {
+        NetDot2D.Pack.PackArchive.Write(directory, output);
+        return 0;
+    }
 
     private static int ShowDevHelp()
     {

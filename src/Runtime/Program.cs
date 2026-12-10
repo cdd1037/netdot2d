@@ -19,13 +19,13 @@ catch(ArgumentException e){Console.Error.WriteLine(e.Message);return 2;}
 OS.ConfigureArgs([],launch.GameArgs);
 try
 {
-    string dir=Path.GetFullPath(launch.Pack);
-    using var packedScene=File.OpenRead(Path.Combine(dir,PackBinary.SceneFileName));
-    var pack=PackBinary.ReadScene(packedScene);
+    var files=new PackFiles(launch.Pack);
+    ScenePack pack;
+    using(var packedScene=files.Open(PackBinary.SceneFileName))pack=PackBinary.ReadScene(packedScene);
     if(pack.Version!=ScenePack.CurrentVersion || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
         throw new InvalidDataException("unsupported pack or viewport");
     using var frames=new FrameContext();
-    using var run=new PlayerHost(pack,dir,launch.Capture is null,frames);
+    using var run=new PlayerHost(pack,files,launch.Capture is null,frames);
     if(launch.Capture is not {} capture)run.Run();
     else
     {

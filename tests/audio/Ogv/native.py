@@ -146,4 +146,21 @@ for mode, directory in zip(('stb', 'vorbis', 'ogv'), sys.argv[2:], strict=True):
     assert video_done and audio_done and (pictures, samples) == (120, 44100), (pictures, samples)
     close_video(handle)
 
+
+    # The physically present tail must not rescue a truncated logical entry.
+    open_slice = api(lib, 'ogv_open_slice', V, c.c_char_p, c.c_int64, c.c_int64, c.c_int, I, I, I, I)
+    clip = (w/'silent.ogv').read_bytes()
+    prefix = b'offset before video'
+    container = w/'video-slice.bin'
+    container.write_bytes(prefix + clip)
+    dimensions = tuple(map(c.byref, (width, height, rate, channels)))
+    for trim, expected in ((0, 0), (1, -1)):
+        handle = open_slice(os.fsencode(container), len(prefix), len(clip)-trim, 0, *dimensions)
+        assert handle
+        frames_read = 0
+        while (status := step(handle, c.byref(pts), c.byref(duration))) > 0:
+            frames_read += 1
+        assert status == expected and (trim or frames_read == 20), (trim, status, frames_read)
+        close_video(handle)
+    assert not open_slice(os.fsencode(container), len(prefix), len(clip)+1, 0, *dimensions)
 print('PASS native stereo PCM and seek, OGV A/V and silent decode vs FFmpeg, shared-demux backpressure')

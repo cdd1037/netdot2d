@@ -6,7 +6,7 @@
 #include FT_OUTLINE_H
 #include <hb.h>
 #include <hb-ft.h>
-#include <SDL3/SDL_iostream.h>
+#include "io_slice.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +18,7 @@ typedef struct TextFont {
     hb_buffer_t *buffer;
     SDL_IOStream *file;
     FT_StreamRec stream;
-    Sint64 file_position;
+    Sint64 file_base, file_position;
     int point;
     int load_flags,subpixel;
     struct TextFont **faces;
@@ -41,8 +41,12 @@ static unsigned long read_font(FT_Stream stream,unsigned long offset,
     TextFont *f=stream->descriptor.pointer;
     if(offset>stream->size)return count?0:1;
     if(f->file_position!=(Sint64)offset){
-        f->file_position=SDL_SeekIO(f->file,(Sint64)offset,SDL_IO_SEEK_SET);
-        if(f->file_position!=(Sint64)offset)return count?0:1;
+        Sint64 absolute=f->file_base+(Sint64)offset;
+        if(SDL_SeekIO(f->file,absolute,SDL_IO_SEEK_SET)!=absolute){
+            f->file_position=-1;
+            return count?0:1;
+        }
+        f->file_position=(Sint64)offset;
     }
     if(count==0)return 0;
     if(count>stream->size-offset)count=stream->size-offset;
@@ -50,16 +54,15 @@ static unsigned long read_font(FT_Stream stream,unsigned long offset,
     f->file_position+=(Sint64)read;
     return (unsigned long)read;
 }
-NETDOT2D_API TextFont *s2_font_open_file(const char *path,int point,int index,int limit,int *bytes){
+static TextFont *open_font(const char *path,Sint64 offset,Sint64 region,int point,int index,int limit,int *bytes){
     if(!path||point<=0||index<0||limit<=0||!bytes)return NULL;
     *bytes=0;
     TextFont *f=calloc(1,sizeof *f);
     if(!f)return NULL;
-    f->file=SDL_IOFromFile(path,"rb");
-    if(!f->file)goto fail;
-    Sint64 length=SDL_GetIOSize(f->file);
-    if(length<=0||length>limit)goto fail;
-    f->file_position=SDL_TellIO(f->file);
+    Sint64 length;
+    f->file=open_file_slice(path,offset,region,&length);
+    if(!f->file||length<=0||length>limit)goto fail;
+    f->file_base=offset;
     f->stream.size=(unsigned long)length;
     f->stream.descriptor.pointer=f;
     f->stream.read=read_font;
@@ -75,6 +78,13 @@ NETDOT2D_API TextFont *s2_font_open_file(const char *path,int point,int index,in
     return f;
 fail:
     s2_font_close(f);return NULL;
+}
+NETDOT2D_API TextFont *s2_font_open_file(const char *path,int point,int index,int limit,int *bytes){
+    return open_font(path,0,-1,point,index,limit,bytes);
+}
+NETDOT2D_API TextFont *s2_font_open_slice(const char *path,Sint64 offset,Sint64 length,int point,int index,int limit,int *bytes){
+    if(length<=0)return NULL;
+    return open_font(path,offset,length,point,index,limit,bytes);
 }
 NETDOT2D_API void s2_font_system_profile(TextFont *f,int disable_bitmaps,int subpixel){
     if(!f||!f->face)return;

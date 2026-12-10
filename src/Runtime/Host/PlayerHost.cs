@@ -33,10 +33,11 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private AudioHost? _audio;
 #endif
     private readonly FrameContext _frames;
-    public PlayerHost(ScenePack pack,string directory,bool live,FrameContext frames)
+    public PlayerHost(ScenePack pack,PackFiles files,bool live,FrameContext frames)
     {
         _frames=frames;
-        ProjectSettings.ConfigurePaths(directory,pack.UserData);
+        ProjectSettings.ConfigurePaths(files.Directory,pack.UserData);
+        if(files.IsArchive)ProjectSettings.ConfigurePackedResources(files.Open,files.FindSlice);
         if(pack.Shaders?.Any(entry=>!PackResourcePath.IsShader(entry.Key)||entry.Value is not {Length:64}||!entry.Value.All(char.IsAsciiHexDigitLower))==true)
             throw new InvalidDataException("invalid named shader index");
         if(pack.Textures?.Any(entry=>!PackResourcePath.IsTexture(entry.Key))==true)
@@ -50,7 +51,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _loop=new(pack.PhysicsHz);Input.UseState(_input);
         _gpu=_rootGpu=Gpu.s2_open(pack.Width,pack.Height,live?1:0);
         if(_gpu==0)throw Gpu.Fail("open");
-        _assets=new(_gpu,directory);
+        _assets=new(_gpu,files);
         _assets.BeforeTextureChange=texture=>
         {
             if(_quadCount>0&&_quadState.Texture==texture)FlushCanvasQuads();
@@ -65,14 +66,14 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _white=_assets.CreateTexture(1,1,[255,255,255,255]);_assets.Program("default");
 #if NETDOT2D_AUDIO
             AudioServer.Configure((pack.AudioBuses??[]).Select(b=>(b.Name,b.VolumeDb,b.Muted)));
-            if(records.Any(n=>n.Audio is not null))_audio=new AudioHost(directory);
+            if(records.Any(n=>n.Audio is not null))_audio=new AudioHost(files);
 #else
             if(records.Any(n=>n.Audio is not null))throw new InvalidDataException("Audio pack requires the audio build");
 #endif
 #if NETDOT2D_TEXT
             if(UsesText(pack,records,includeEmptyButtonCaptions:true))
             {
-                _text=new TextHost(_gpu,_assets,directory){RasterScale=_surface.TextScale};
+                _text=new TextHost(_gpu,_assets,files){RasterScale=_surface.TextScale};
                 _text.EnableSystemFontResolution();
             }
 #else
@@ -110,7 +111,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tree.AudioHostFactory=()=>
             {
                 if(_audio is null)
-                    _tree.InitializedAudioHost=_audio=new AudioHost(directory);
+                    _tree.InitializedAudioHost=_audio=new AudioHost(files);
                 if(live)_audio.Start();
                 return _audio;
             };

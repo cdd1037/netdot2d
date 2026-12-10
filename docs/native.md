@@ -72,3 +72,9 @@ video.Play("/path/to/intro.ogv"); // 可选：audio: false 强制静音
 实验版只打开和顺序读取一次 Ogg 文件，按流序列号把页分给 Theora 和首条 Vorbis 音轨；独立 `.ogg` 仍用 `vorbisfile`。视频直接将 RGBA 写入复用纹理的上传源缓冲，声音走现有混音器。4:2:0 / 4:2:2 转换在 x86-64 用 SSE2，在小端 ARM64 用 NEON；4:4:4 和其他架构用通用 C。可暂停、停止及监听 `Finished`。目前只支持单个 Theora 视频轨和首条单声道/立体声 Vorbis 轨，时钟按帧推进；未接入 `VideoStreamPlayer` 场景导出、自动打包、拖动进度和长期 A/V 漂移校准。
 
 Linux 上可用 `check probe audio/Ogv` 复现三种 Release 桥的体积对照。回归用 FFmpeg 生成片源并核对解码结果，再由 Vulkan 离屏和 SDL Dummy 混音验证播放；FFmpeg 仅用于测试。
+
+### 单文件资源包实验
+
+先正常构建或导出目录包并编译着色器，再用 `dev pack bundle PACK_DIR OUTPUT.ndpack` 生成单文件。运行时传入 `netdot2d OUTPUT.ndpack`，离屏模式同样能以该文件替代目录参数。目录包仍是默认格式；`build --pack` 的输入仍是目录。
+
+容器只加索引，不更改 `scene.ndb` 或任何素材的原有编码，也不二次压缩。游戏通过限界子流读取条目，没有解包目录。把视频放在运行时包目录的 `media/` 下，即可用 `video.Play("res://media/intro.ogv")` 播放；原生端直接从同一资源包的对应偏移流式拆包。试验版不支持把单文件包当成增量 MOD 挂载；操作系统文件路径和目录枚举也不会透视包内条目。

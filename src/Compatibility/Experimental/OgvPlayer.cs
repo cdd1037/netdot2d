@@ -38,15 +38,21 @@ public sealed partial class OgvPlayer : TextureRect
     public void Play(string path, bool audio = true)
     {
         if (!IsInsideTree()) throw new InvalidOperationException("Add the OGV player to the scene before playing.");
-        string file = Path.GetFullPath(ProjectSettings.GlobalizePath(path));
+        var region = ProjectSettings.PackedResourceSlice(path);
+        string file = region?.Path ?? Path.GetFullPath(ProjectSettings.GlobalizePath(path));
         Stop();
         try
         {
             int rate;
-            try { _decoder = Native.s2_ogv_open_v2(file, audio ? 1 : 0, out _width, out _height, out rate, out _channels); }
+            try
+            {
+                _decoder = region is {} entry
+                    ? Native.s2_ogv_open_slice(file, entry.Offset, entry.Length, audio ? 1 : 0, out _width, out _height, out rate, out _channels)
+                    : Native.s2_ogv_open_v2(file, audio ? 1 : 0, out _width, out _height, out rate, out _channels);
+            }
             catch (EntryPointNotFoundException error)
             { throw new NotSupportedException("Rebuild the native bridge with NETDOT2D_OGV=ON for this OGV player.", error); }
-            if (_decoder == 0) throw new InvalidDataException("Could not open Ogg Theora/Vorbis video: " + file);
+            if (_decoder == 0) throw new InvalidDataException("Could not open Ogg Theora/Vorbis video: " + path);
             ReadNextFrame();
             if (_videoDone) throw new InvalidDataException("OGV has no video frames.");
             if (_hasNextFrame)
@@ -165,6 +171,8 @@ public sealed partial class OgvPlayer : TextureRect
         private const string Lib = "netdot2d";
         [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
         internal static partial nint s2_ogv_open_v2(string path, int audio, out int width, out int height, out int rate, out int channels);
+        [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+        internal static partial nint s2_ogv_open_slice(string path, long offset, long length, int audio, out int width, out int height, out int rate, out int channels);
         [LibraryImport(Lib)] internal static partial int s2_ogv_next(nint decoder, out double start, out double duration);
         [LibraryImport(Lib)] internal static partial int s2_ogv_rgba(nint decoder, byte* output, int length);
         [LibraryImport(Lib)] internal static partial void s2_ogv_close(nint decoder);

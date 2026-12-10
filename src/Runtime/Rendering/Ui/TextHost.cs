@@ -10,6 +10,7 @@ internal static unsafe partial class FontNative
 {
     private const string Lib="netdot2d";
     [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial nint s2_font_open_file(string path,int point,int index,int limit,out int bytes);
+    [LibraryImport(Lib,StringMarshalling=StringMarshalling.Utf8)] internal static partial nint s2_font_open_slice(string path,long offset,long length,int point,int index,int limit,out int bytes);
     [LibraryImport(Lib)] internal static partial void s2_font_close(nint font);
     [LibraryImport(Lib)] internal static partial int s2_font_size(nint font,int point);
     [LibraryImport(Lib)] internal static partial void s2_font_metrics(nint font,out int asc,out int desc);
@@ -17,7 +18,7 @@ internal static unsafe partial class FontNative
     [LibraryImport(Lib)] internal static partial int s2_font_paint(nint font,byte* text,int bytes,int x,int y,int w,int h,byte* rgba);
 }
 
-internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string directory):IDisposable
+internal sealed unsafe partial class TextHost(nint gpu,Assets assets,PackFiles files):IDisposable
 {
     private readonly Dictionary<string,nint> _fonts=[];
     private readonly Dictionary<(string Key,string Path),FontFile> _faces=[];
@@ -136,7 +137,13 @@ internal sealed unsafe partial class TextHost(nint gpu,Assets assets,string dire
             throw new InvalidDataException("invalid font key");
         if(!_fonts.TryGetValue(key,out nint font))
         {
-            font=FontNative.s2_font_open_file(Path.Combine(directory,"fonts",key),size,0,int.MaxValue,out _);
+            string entry="fonts/"+key;
+            if(files.IsArchive)
+            {
+                var region=files.FindSlice(entry)??throw new FileNotFoundException("packed font not found: "+key);
+                font=FontNative.s2_font_open_slice(region.Path,region.Offset,region.Length,size,0,int.MaxValue,out _);
+            }
+            else font=FontNative.s2_font_open_file(files.PhysicalPath(entry),size,0,int.MaxValue,out _);
             if(font==0)throw new InvalidDataException($"font could not be loaded: {key}");
             _fonts.Add(key,font);
         }

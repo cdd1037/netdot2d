@@ -1,0 +1,53 @@
+using System.Buffers.Binary;
+using NetDot2D.Pack;
+
+internal static partial class UnitChecks
+{
+    private static void PackArchiveCodec()
+    {
+        var tmp=Directory.CreateTempSubdirectory("netdot-archive-");
+        try
+        {
+            string source=Directory.CreateDirectory(Path.Combine(tmp.FullName,"loose")).FullName;
+            File.WriteAllBytes(Path.Combine(source,PackBinary.SceneFileName),[13,14,15]);
+            Directory.CreateDirectory(Path.Combine(source,"video"));
+            File.WriteAllBytes(Path.Combine(source,"video","一.ogv"),[1,2,3,4]);
+            File.WriteAllBytes(Path.Combine(source,"video","二.ogv"),[42,43]);
+            File.WriteAllBytes(Path.Combine(source,"zero"),[]);
+            string output=Path.Combine(tmp.FullName,"game.ndpack"), repeat=Path.Combine(tmp.FullName,"repeat.ndpack");
+            PackArchive.Write(source,output);
+            PackArchive.Write(source,repeat);
+            byte[] bytes=File.ReadAllBytes(output);
+            Check(bytes.SequenceEqual(File.ReadAllBytes(repeat)),"deterministic archive bytes");
+            var archive=PackArchive.Read(output);
+            using(var a=archive.Open("video/一.ogv"))
+            using(var b=archive.Open("video/二.ogv"))
+            {
+                byte[] dst=new byte[12];
+                Check(a.Length==4&&a.ReadByte()==1&&b.ReadByte()==42,"independent archive cursors");
+                Check(a.Seek(-2,SeekOrigin.End)==2&&a.Read(dst)==2&&dst[0]==3&&dst[1]==4&&a.ReadByte()==-1,
+                    "read cannot cross into adjacent archived asset");
+                try { a.Seek(1,SeekOrigin.End); throw new InvalidOperationException("out-of-range archive seek succeeded"); }
+                catch(IOException) { }
+            }
+            using(var zero=archive.Open("zero"))
+                Check(zero.Length==0&&zero.ReadByte()==-1,"empty archive entry");
+            Check(!archive.TryGet("../missing",out _),"archive lookup does not traverse paths");
+            string malformed=Path.Combine(tmp.FullName,"bad.ndpack");
+            int index=checked((int)BinaryPrimitives.ReadInt64LittleEndian(bytes.AsSpan(12)));
+            byte[] changed=(byte[])bytes.Clone();
+            BinaryPrimitives.WriteInt64LittleEndian(changed.AsSpan(index+4),21);
+            File.WriteAllBytes(malformed,changed);
+            Reject(()=>PackArchive.Read(malformed),"invalid archived data offset");
+            changed=(byte[])bytes.Clone();
+            BinaryPrimitives.WriteInt64LittleEndian(changed.AsSpan(index+12),long.MaxValue);
+            File.WriteAllBytes(malformed,changed);
+            Reject(()=>PackArchive.Read(malformed),"archive entry crosses index");
+            File.WriteAllBytes(malformed,bytes[..^1]);
+            try { PackArchive.Read(malformed); throw new InvalidOperationException("truncated archive accepted"); }
+            catch(Exception e) when(e is EndOfStreamException or InvalidDataException) { }
+            Console.WriteLine("PASS single-file resource archive index, independent bounded readers and malformed entries");
+        }
+        finally { tmp.Delete(true); }
+    }
+}

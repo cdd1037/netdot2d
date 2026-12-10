@@ -29,7 +29,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     private const int Rate=48000, Frames=480, RefillBlocks=3;
     private const int BytesPerFrame=2*sizeof(float);
     private readonly nint _stream;
-    private readonly string _dir;
+    private readonly PackFiles _files;
     private readonly List<Voice> _voices=[];
     private readonly Dictionary<string,byte[]> _bytes=new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<(AudioStreamPlayer Node,int Generation)> _finished=new();
@@ -39,9 +39,9 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
     private volatile bool _running;
     private Thread? _thread;
     private Exception? _workerError;
-    public AudioHost(string dir)
+    public AudioHost(PackFiles files)
     {
-        _dir=dir;
+        _files=files;
         _stream=AudioNative.s2_audio_open();
         if(_stream==0)throw AudioNative.Error("open");
         _clock=new((RefillBlocks+1)*Frames/(double)Rate,AudioNative.s2_audio_device_buffer_time(_stream));
@@ -62,7 +62,7 @@ internal sealed unsafe class AudioHost : IAudioHost,IDisposable
         string ext=r.Codec switch {"pcm16"=>".pcm16","ogg"=>".ogg","mp3"=>".mp3",_=>throw new InvalidDataException("unknown audio codec")};
         if(r.Asset.Length!=64+ext.Length||!r.Asset.EndsWith(ext,StringComparison.Ordinal)||
             r.Asset[..64].Any(c=>!char.IsAsciiHexDigitLower(c)))throw new InvalidDataException("invalid audio asset path");
-        if(!_bytes.ContainsKey(r.Asset))_bytes.Add(r.Asset,File.ReadAllBytes(Path.Combine(_dir,"audio",r.Asset)));
+        if(!_bytes.ContainsKey(r.Asset))_bytes.Add(r.Asset,_files.ReadAllBytes("audio/"+r.Asset));
         node.Stream=r.Codec switch
         {
             "pcm16"=>new AudioStreamWav(r.Asset,r.Rate,r.Channels,r.LoopBegin,r.LoopEnd){Loop=r.Loop},

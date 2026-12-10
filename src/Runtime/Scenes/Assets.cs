@@ -5,7 +5,7 @@ using System.Buffers.Binary;
 
 namespace NetDot2D.Runtime;
 
-internal sealed unsafe partial class Assets(nint host,string directory) : IDisposable
+internal sealed unsafe partial class Assets(nint host,PackFiles files) : IDisposable
 {
     private readonly Dictionary<string,(nint Handle,PackedTexture Texture)> _textures=[];
     private bool _disposed;
@@ -19,12 +19,12 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         _namedTextures.Add(path,named);
         return named;
     }
-    public bool HasQuadBatch {get;}=File.Exists(Path.Combine(directory,"programs","quad_batch"+PackBinary.ShaderSuffix));
+    public bool HasQuadBatch {get;}=files.Exists("programs/quad_batch"+PackBinary.ShaderSuffix);
     private readonly Dictionary<nint,(int? Blend,int Format)> _defaultQuadPrograms=[];
     public bool TryGetQuadVariant(nint value,out (int? Blend,int Format) variant)=>_defaultQuadPrograms.TryGetValue(value,out variant);
-    public bool HasRoundedMesh {get;}=File.Exists(Path.Combine(directory,"programs","rounded"+PackBinary.ShaderSuffix));
-    public bool HasRoundedMask {get;}=File.Exists(Path.Combine(directory,"programs","rounded_mask"+PackBinary.ShaderSuffix));
-    public bool HasNinePatch {get;}=File.Exists(Path.Combine(directory,"programs","nine_patch"+PackBinary.ShaderSuffix));
+    public bool HasRoundedMesh {get;}=files.Exists("programs/rounded"+PackBinary.ShaderSuffix);
+    public bool HasRoundedMask {get;}=files.Exists("programs/rounded_mask"+PackBinary.ShaderSuffix);
+    public bool HasNinePatch {get;}=files.Exists("programs/nine_patch"+PackBinary.ShaderSuffix);
     private readonly Dictionary<(string Key,int? Blend,int Format,bool LineStrip),(nint Handle,ShaderDescriptor Desc)> _programs=[];
     public Texture2D? Load(string? key)
     {
@@ -33,24 +33,24 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         if(!_textures.TryGetValue(key,out var t))
         {
             bool overlay=_overlayTextureFiles.TryGetValue(key,out var file);
-            file??=Path.Combine(directory,"textures",key);
-            var data=ReadTextureData(file,out int w,out int h);
-            t=(CreateTexture(w,h,data),new(key,w,h,file,overlay?this:null));
+            using var source=overlay?File.OpenRead(file!):files.Open("textures/"+key);
+            var data=ReadTextureData(source,out int w,out int h);
+            t=(CreateTexture(w,h,data),new(key,w,h,files,overlay?this:null));
             _textures.Add(key,t);
         }
         return t.Texture;
     }
 
-    private static byte[] ReadTextureData(string path,out int width,out int height)
+    private static byte[] ReadTextureData(Stream file,out int width,out int height)
     {
-        using var file=File.OpenRead(path);
         byte[] data=new byte[PackTexture.ReadHeader(file,out width,out height)];
         file.ReadExactly(data);
         return data;
     }
-    private static byte[] ReadTextureSnapshot(Texture2D texture,string path)
+    private static byte[] ReadTextureSnapshot(Texture2D texture,PackFiles files)
     {
-        var rgba=ReadTextureData(path,out int width,out int height);
+        using var file=files.Open("textures/"+texture.Asset);
+        var rgba=ReadTextureData(file,out int width,out int height);
         if(width!=texture.GetWidth()||height!=texture.GetHeight())
             throw new InvalidDataException("packed texture changed dimensions");
         return rgba;
@@ -58,11 +58,11 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
 
     // Base pack bytes are immutable. MOD pixels can change on disk, so read
     // those from the uploaded texture on demand instead of keeping a CPU copy.
-    private sealed class PackedTexture(string key,int width,int height,string path,Assets? overlayOwner,string resourcePath=""):
+    private sealed class PackedTexture(string key,int width,int height,PackFiles files,Assets? overlayOwner,string resourcePath=""):
         Texture2D(key,width,height,resourcePath)
     {
-        public byte[] ReadPixels()=>overlayOwner is null?ReadTextureSnapshot(this,path):overlayOwner.DownloadTexture(this);
-        public PackedTexture Named(string name)=>new(Asset,GetWidth(),GetHeight(),path,overlayOwner,name);
+        public byte[] ReadPixels()=>overlayOwner is null?ReadTextureSnapshot(this,files):overlayOwner.DownloadTexture(this);
+        public PackedTexture Named(string name)=>new(Asset,GetWidth(),GetHeight(),files,overlayOwner,name);
         public override Image? GetImage()
         {
             if(Disposed||overlayOwner?._disposed==true)return null;
@@ -101,8 +101,8 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
     {
         if(key is not ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch" or "rounded" or "rounded_mask") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
         if(_programs.TryGetValue((key,blend,format,lineStrip),out var p))return p;
-        string file=Path.Combine(directory,"programs",key);
-        using var descriptor=File.OpenRead(file+PackBinary.ShaderSuffix);
+        string file="programs/"+key;
+        using var descriptor=files.Open(file+PackBinary.ShaderSuffix);
         var desc=PackBinary.ReadShader(descriptor);
         int samplers=desc.SamplerNames?.Length??0;
         if(desc.Blend is <0 or >2||desc.Names.Length>4||desc.Defaults.Length!=desc.Names.Length||
@@ -167,9 +167,9 @@ internal sealed unsafe partial class Assets(nint host,string directory) : IDispo
         value=default;
         return false;
     }
-    private static byte[] ReadSpirv(string path)
+    private byte[] ReadSpirv(string path)
     {
-        var data=File.ReadAllBytes(path);
+        var data=files.ReadAllBytes(path);
         if(data.Length<20||data.Length%4!=0||BinaryPrimitives.ReadUInt32LittleEndian(data)!=0x07230203)
             throw new InvalidDataException($"invalid SPIR-V header: {path}");
         return data;

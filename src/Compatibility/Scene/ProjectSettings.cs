@@ -6,6 +6,8 @@ public static class ProjectSettings
     private static string _userPath=DefaultUserPath;
     private static string? _projectRoot;
     private static string? _version;
+    private static Func<string,Stream>? _openPacked;
+    private static Func<string,(string Path,long Offset,long Length)?>? _findPacked;
     internal static void ConfigureApplicationVersion(string? version)=>_version=version;
     public static Variant GetSetting(string name,Variant defaultValue=default)=>
         name=="application/config/version"&&_version is {} version?(Variant)version:defaultValue;
@@ -18,7 +20,25 @@ public static class ProjectSettings
     {
         ConfigureUserData(userData??DefaultUserPath);
         _projectRoot=Path.GetFullPath(packDirectory);
+        _openPacked=null;
+        _findPacked=null;
     }
+
+    internal static void ConfigurePackedResources(Func<string,Stream> open,Func<string,(string Path,long Offset,long Length)?> find)
+    {
+        _openPacked=open;
+        _findPacked=find;
+    }
+
+    internal static Stream? OpenPackedResource(string path)=>
+        _openPacked is {} open && path?.StartsWith("res://",StringComparison.Ordinal)==true?open(PackKey(path)):null;
+
+    internal static (string Path,long Offset,long Length)? PackedResourceSlice(string path)=>
+        _findPacked is {} find && path?.StartsWith("res://",StringComparison.Ordinal)==true
+            ?find(PackKey(path))??throw new FileNotFoundException("resource is not in the archive: "+path):null;
+
+    private static string PackKey(string path)=>
+        Path.GetRelativePath(_projectRoot!,GlobalizePath(path)).Replace(Path.DirectorySeparatorChar,'/');
 
     public static void ConfigureUserData(string path)
     {

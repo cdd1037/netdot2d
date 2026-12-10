@@ -19,7 +19,16 @@ public sealed class OgvProbe : Node2D
                 GetTree()!.Quit();
             }
         };
-        player.Play(path, audio: mode is "live" or "mix");
+        if (mode == "archive")
+        {
+            using var marker = Godot.FileAccess.Open("res://media/marker.bin", Godot.FileAccess.ModeFlags.Read);
+            if (marker is null || marker.GetLength() != 4)
+                throw new InvalidOperationException("could not open archived resource");
+            marker.Seek(2);
+            if (!marker.GetBuffer(16).AsSpan().SequenceEqual(new byte[] { 3, 4 }) || !marker.EofReached())
+                throw new InvalidOperationException("archive entry read crossed its logical end");
+        }
+        player.Play(path, audio: mode is "live" or "mix" or "archive");
         var texture = (ImageTexture)player.Texture!;
         if (mode == "later")
         {

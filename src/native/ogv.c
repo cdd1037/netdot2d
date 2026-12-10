@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ogv_color.h"
+#include "io_slice.h"
 
 typedef struct {
     ogg_stream_state stream;
@@ -16,6 +17,7 @@ typedef struct {
 
 typedef struct {
     SDL_IOStream *io;
+    Sint64 remaining;
     ogg_sync_state sync;
     OgvTrack audio, video;
     th_dec_ctx *decoder;
@@ -51,10 +53,13 @@ static int read_page(Ogv *v, ogg_page *page)
     for (;;) {
         int status = ogg_sync_pageout(&v->sync, page);
         if (status != 0) return status;
-        char *buffer = ogg_sync_buffer(&v->sync, 16384);
+        if (!v->remaining) return OGV_END;
+        long chunk = v->remaining < 16384 ? (long)v->remaining : 16384;
+        char *buffer = ogg_sync_buffer(&v->sync, chunk);
         if (!buffer) return OGV_ERROR;
-        size_t n = SDL_ReadIO(v->io, buffer, 16384);
-        if (!n) return SDL_GetIOStatus(v->io) == SDL_IO_STATUS_EOF ? OGV_END : OGV_ERROR;
+        size_t n = SDL_ReadIO(v->io, buffer, (size_t)chunk);
+        if (!n) return OGV_ERROR;
+        v->remaining -= (Sint64)n;
         if (ogg_sync_wrote(&v->sync, (long)n)) return OGV_ERROR;
     }
 }
@@ -154,8 +159,8 @@ static bool drain_headers(Ogv *v, th_comment *comments, th_setup_info **setup)
     }
 }
 
-// v2 changes the experimental ABI to return audio metadata on the same handle.
-NETDOT2D_API Ogv *s2_ogv_open_v2(const char *path, int use_audio, int *width, int *height, int *rate, int *channels)
+static Ogv *open_ogv(const char *path, Sint64 offset, Sint64 length, int use_audio,
+                     int *width, int *height, int *rate, int *channels)
 {
     Ogv *v = calloc(1, sizeof *v);
     if (!v) return NULL;
@@ -165,7 +170,7 @@ NETDOT2D_API Ogv *s2_ogv_open_v2(const char *path, int use_audio, int *width, in
     th_comment_init(&comments);
     vorbis_info_init(&v->vi);
     vorbis_comment_init(&v->vc);
-    v->io = SDL_IOFromFile(path, "rb");
+    v->io = open_file_slice(path, offset, length, &v->remaining);
     if (!v->io || ogg_sync_init(&v->sync)) goto fail;
     v->sync_ready = true;
     ogg_page page;
@@ -207,6 +212,18 @@ fail:
     s2_ogv_close(v);
     SDL_SetError("Could not open supported Ogg Theora/Vorbis video");
     return NULL;
+}
+
+NETDOT2D_API Ogv *s2_ogv_open_v2(const char *path, int use_audio, int *width, int *height, int *rate, int *channels)
+{
+    return open_ogv(path, 0, -1, use_audio, width, height, rate, channels);
+}
+
+NETDOT2D_API Ogv *s2_ogv_open_slice(const char *path, Sint64 offset, Sint64 length, int use_audio,
+                                   int *width, int *height, int *rate, int *channels)
+{
+    if (length <= 0) return NULL;
+    return open_ogv(path, offset, length, use_audio, width, height, rate, channels);
 }
 
 NETDOT2D_API int s2_ogv_next(Ogv *v, double *start, double *duration)

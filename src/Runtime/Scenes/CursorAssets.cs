@@ -38,7 +38,7 @@ internal sealed unsafe partial class Assets
             if(packed.GetSize()!=image.GetSize())throw new InvalidDataException("cursor texture does not match packed dimensions");
             return packed.ReadPixels();
         }
-        return ReadTextureSnapshot(image,Path.Combine(directory,"textures",image.Asset));
+        return ReadTextureSnapshot(image,files);
     }
     private static bool Integral(Rect2 r)=>r.Position==r.Position.Floor()&&r.Size==r.Size.Floor();
 }
