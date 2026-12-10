@@ -58,22 +58,20 @@ check_build_bridge() {
     local dir="$1"
     shift
     if [[ -n "${NETDOT2D_TEST_BRIDGE_DIR:-}" ]]; then
-        ln -s "$NETDOT2D_TEST_BRIDGE_DIR/libnetdot2d.so" "$dir/libnetdot2d.so"
-        if [[ -f "$NETDOT2D_TEST_BRIDGE_DIR/libSDL3.so.0" ]]; then
-            ln -s "$NETDOT2D_TEST_BRIDGE_DIR/libSDL3.so.0" "$dir/libSDL3.so.0"
+        local bridge
+        bridge="$(cd "$NETDOT2D_TEST_BRIDGE_DIR" && pwd)" || return 1
+        if [[ ! -f "$bridge/libnetdot2d.so" ]]; then
+            echo "NETDOT2D_TEST_BRIDGE_DIR must contain libnetdot2d.so" >&2
+            return 1
+        fi
+        mkdir -p "$dir"
+        ln -s "$bridge/libnetdot2d.so" "$dir/libnetdot2d.so"
+        if [[ -f "$bridge/libSDL3.so.0" ]]; then
+            ln -s "$bridge/libSDL3.so.0" "$dir/libSDL3.so.0"
         fi
         return
     fi
-    local features=("$@")
-    local option
-    for option in mp3 svg; do
-        local switch="NETDOT2D_${option^^}"
-        if [[ "${!switch:-OFF}" == ON ]]; then features+=("$option"); fi
-    done
-    local sdl=()
-    if [[ -n "${SDL_BUILD_AUDIO:-}" ]]; then sdl=(--sdl "$SDL_BUILD_AUDIO"); fi
-    NETDOT2D_NATIVE_DEPS="${NETDOT2D_NATIVE_DEPS:-system}" dotnet run \
-        --project "$check_root/tools/NetDot2D.Cli" -- dev native bridge "$dir" "${sdl[@]}" "${features[@]}"
+    dotnet run --project "$check_root/tools/NetDot2D.Cli" -- dev native bridge "$dir" "$@"
 }
 
 check_jit() {
@@ -88,5 +86,12 @@ check_jit_dll() {
 }
 
 check_runtime_path() {
-    export LD_LIBRARY_PATH="$1${SDL_BUILD_AUDIO:+:$SDL_BUILD_AUDIO}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LD_LIBRARY_PATH="$1${SDL_BUILD_AUDIO:+:$SDL_BUILD_AUDIO}${SDL_BUILD_SILENT:+:$SDL_BUILD_SILENT}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 }
+
+check_offscreen_capture() (
+    local workspace="$1"
+    shift
+    check_runtime_path "$workspace"
+    SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$workspace")" capture "$workspace/pack" "$@"
+)

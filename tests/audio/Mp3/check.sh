@@ -9,8 +9,9 @@ for spec in "sine=frequency=997:sample_rate=44100:duration=0.08" "aevalsrc=0.18*
     if [[ "$spec" == sine* ]]; then name=short; encode=(-b:a 128k); else name=long; encode=(-q:a 2); fi
     ffmpeg -hide_banner -loglevel error -f lavfi -i "$spec" -codec:a libmp3lame "${encode[@]}" "$w/$name.mp3"
 done
-NETDOT2D_MP3=ON check_build_bridge "$w/on" audio
-NETDOT2D_MP3=OFF check_build_bridge "$w/off" audio
+# These checks need two distinct bridges and strip their local products.
+NETDOT2D_TEST_BRIDGE_DIR= NETDOT2D_MP3=ON check_build_bridge "$w/on" audio
+NETDOT2D_TEST_BRIDGE_DIR= NETDOT2D_MP3=OFF check_build_bridge "$w/off" audio
 if readelf -d "$w/on/libnetdot2d.so" | grep -Ei 'NEEDED.*(mpg123|mp3lame|dr_mp3)'; then exit 1; fi
 if nm -D "$w/off/libnetdot2d.so" | grep 's2_mp3_'; then exit 1; fi
 cp "$root/tests/audio/Mp3/Probe.cs.in" "$w/project/Probe.cs"

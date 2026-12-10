@@ -4,7 +4,6 @@ set -euo pipefail
 case_dir="$(cd "$(dirname "$0")" && pwd)"
 here="$(cd "$case_dir/../../../.." && pwd)"
 source "$here/tests/lib/runtime.sh"
-: "${SDL_BUILD_AUDIO:?SDL3 library directory}"
 w="$(mktemp -d)"
 echo "Tree clip frame: $w"
 p="$w/project/TreeClip"; mkdir -p "$p"

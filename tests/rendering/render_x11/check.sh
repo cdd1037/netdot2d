@@ -4,8 +4,6 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/../../.." && pwd)"
 source "$here/tests/lib/runtime.sh"
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
-: "${SDL_SRC:?SDL 3.4.16 source tree}"
-: "${SDL_BUILD_AUDIO:?Directory containing libSDL3.so and libSDL3.so.0}"
 : "${DISPLAY:?X11 DISPLAY for the official renderer}"
 case "${1:-camera}" in
     camera) scene=CameraMain; tag=CAM ;;
@@ -53,8 +51,7 @@ else
 fi
 if [[ "$tag" == ANIM ]]; then
     for frame in 2 12 21; do
-        SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-            dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/jit-$frame.ppm" --probe scenes -- "$frame" >"$w/jit-$frame.log"
+        check_offscreen_capture "$w" "$w/jit-$frame.ppm" --probe scenes -- "$frame" >"$w/jit-$frame.log"
         timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy --fixed-fps 60 \
             res://scenes/CameraVerify.tscn -- "$w/official-$frame.png" "res://scenes/$scene.tscn" "$frame" >"$w/official-$frame.log" 2>&1
     done
@@ -99,8 +96,7 @@ elif [[ "$tag" == MENU ]]; then
     jit_args=(--probe scenes -- 8)
     reference_args=(8)
 fi
-SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-  dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/jit.ppm" "${jit_args[@]}" >"$w/jit.log"
+check_offscreen_capture "$w" "$w/jit.ppm" "${jit_args[@]}" >"$w/jit.log"
 timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy \
   res://scenes/CameraVerify.tscn -- "$w/official.png" "res://scenes/$scene.tscn" "${reference_args[@]}" >"$w/official.log" 2>&1
 diff -u <(grep "^$tag " "$w/official.log") <(grep "^$tag " "$w/jit.log")

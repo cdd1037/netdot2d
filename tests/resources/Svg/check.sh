@@ -5,8 +5,9 @@ source "$root/tests/lib/runtime.sh"
 w=$(mktemp -d)
 echo "SVG codec evidence: $w"
 mkdir -p "$w/project"
-NETDOT2D_SVG=OFF check_build_bridge "$w/off"
-NETDOT2D_SVG=ON check_build_bridge "$w/on"
+# These checks need two distinct bridges and strip their local products.
+NETDOT2D_TEST_BRIDGE_DIR= NETDOT2D_SVG=OFF check_build_bridge "$w/off"
+NETDOT2D_TEST_BRIDGE_DIR= NETDOT2D_SVG=ON check_build_bridge "$w/on"
 ! nm -D "$w/off/libnetdot2d.so" | grep -q 's2_svg_decode' || exit 1
 ! readelf -d "$w/on/libnetdot2d.so" | grep -Ei 'NEEDED.*(thorvg|stdc\+\+)' || exit 1
 cp "$root/tests/resources/Svg/Probe.cs.in" "$w/project/Probe.cs"

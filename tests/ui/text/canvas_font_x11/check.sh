@@ -3,8 +3,6 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/../../../.." && pwd)"
 source "$here/tests/lib/runtime.sh"
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
-: "${SDL_SRC:?SDL 3.4.16 source tree}"
-: "${SDL_BUILD_AUDIO:?Directory containing libSDL3.so and libSDL3.so.0}"
 : "${DISPLAY:?X11 DISPLAY for the official renderer}"
 w="$(mktemp -d)"
 echo "Canvas font evidence: $w"

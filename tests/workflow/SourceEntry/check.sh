@@ -27,7 +27,7 @@ pathlib.Path(sys.argv[1]).write_bytes(b"\x89PNG\r\n\x1a\n"+
     chunk(b"IDAT",zlib.compress(pixels))+chunk(b"IEND",b""))
 PY
 if [[ -z "${NETDOT2D_ENTRY_BRIDGE:-}" ]]; then
-    NETDOT2D_NATIVE_DEPS="${NETDOT2D_NATIVE_DEPS:-static}" check_build_bridge "$w"
+    check_build_bridge "$w"
     bridge="$w/libnetdot2d.so"
 else
     bridge="$NETDOT2D_ENTRY_BRIDGE"

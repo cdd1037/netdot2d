@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Headless reference plus one JIT build; no X11 or publishing is required.
+# Headless reference plus one JIT build; no X11 display or publishing is required.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../../.." && pwd)"
 source "$here/tests/lib/runtime.sh"
 : "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
-: "${SDL_SRC:?SDL 3.4.16 source tree}"
-: "${SDL_BUILD_AUDIO:?Directory containing libSDL3.so and libSDL3.so.0}"
 w="$(mktemp -d)"
 echo "Timer evidence: $w"
 check_stage "$w"
@@ -15,8 +13,7 @@ check_export "$project" 25 res://scenes/TimerMain.tscn "$w/pack"
 check_compile_pack "$w/pack"
 check_build_bridge "$w"
 check_jit "$w"
-SDL_VIDEODRIVER=offscreen LD_LIBRARY_PATH="$w:$SDL_BUILD_AUDIO${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-    dotnet "$w/build/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" capture "$w/pack" "$w/timer.ppm" --probe scenes >"$w/jit.log"
+check_offscreen_capture "$w" "$w/timer.ppm" --probe scenes >"$w/jit.log"
 timeout 25 "$GODOT" --headless --fixed-fps 60 --path "$project" res://scenes/TimerMain.tscn >"$w/official.log" 2>&1
 diff -u <(grep '^TIMER ' "$w/official.log") <(grep '^TIMER ' "$w/jit.log")
 test "$(grep -c '^TIMER ' "$w/jit.log")" = 8

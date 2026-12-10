@@ -8,8 +8,7 @@ unset GODOT NETDOT2D_GODOT_SRC
 check_stage "$w"
 project="$w/GodotDemo"
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
-NETDOT2D_NATIVE_DEPS="${NETDOT2D_NATIVE_DEPS:-system}" \
-    "${cli[@]}" build -o "$w/game" --project "$project" --scene res://scenes/Mainline.tscn
+"${cli[@]}" build -o "$w/game" --project "$project" --scene res://scenes/Mainline.tscn
 if "${cli[@]}" export-source "$project" res://scenes/Mainline.tscn "$w/legacy" >"$w/legacy.log" 2>&1; then
     echo "The old export command is still accepted" >&2; exit 1
 else
