@@ -1,21 +1,39 @@
 # 构建与测试
 
-命令从仓库根目录执行。统一入口是 `dotnet run --project tools/NetDot2D.Cli -- <命令>`；日常用 `build`、`export`、`check`，维护工具在 `dev` 下。各级命令可用 `--help` 查看用法。
+命令从仓库根目录执行。统一入口是 `dotnet run --project tools/NetDot2D.Cli -- <命令>`；日常用 `build`、`export`、`check`，维护工具在 `dev` 下。用 `build --help`、`export --help`、`check --help` 或 `dev --help` 查看用法；`dev native --help` 等维护子命令也能查看维护命令表。
 
 ## 构建环境
 
-托管编译、文本解析和单测只需 .NET SDK 10；原生桥另需[本机工具链](native.md#平台工具链)。Godot .NET 只用于编辑、预览和官方对照测试。Bash、Python 和 X11 只用于部分测试，不是正常发布的依赖。
+托管编译、纯文本解析和单测只需 .NET SDK 10；原生桥另需[本机工具链](native.md#平台工具链)，Linux 默认从源码编译 SDL 时需要 X11 开发库，但不需要开着 X11 桌面。Bash、Python 和活动的 X11 显示只用于相应测试；Godot .NET 只用于编辑、预览和官方对照测试。
 
 ## 构建与发布
 
-```sh
-dotnet run --project tools/NetDot2D.Cli -- build --project ./my-godot-project --scene res://Main.tscn --game-project ./my-godot-project/Game.csproj -o ./dist/game
+无游戏输入时构建仓库样例。`--project` 指向原 Godot 工程目录，`--scene` 指定入口。带 C# 脚本的外部工程用 `--game-project` 指定 **NetDot2D 用的 .csproj**。CLI 不会改写原 `Godot.NET.Sdk` 项目。保留原项目供编辑器使用，另建一个引用兼容层、编译同一份游戏源码的项目。源码仍用 `using Godot;`。
+
+例如，原工程在 `./my-godot-project`，把下面的最小项目存为 `./publish/Game.NetDot2D.csproj`，按实际源码目录调整 `Compile Include`：
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../my-godot-project/scripts/**/*.cs" />
+    <ProjectReference Include="../src/Compatibility/NetDot2D.Compatibility.csproj" />
+  </ItemGroup>
+  <!-- 若游戏使用 [Signal]，可在此导入 ../src/SourceGenerators/NetDot2D.Signals.props。 -->
+</Project>
 ```
 
-不指定项目时构建仓库样例。`--project` 指向原工程目录，`--scene` 指定入口，`--game-project` 指向要编入运行器的 C# 项目。游戏源代码仍用 `using Godot;`；需要静态信号绑定时可导入 [NetDot2D.Signals.props](../src/SourceGenerators/NetDot2D.Signals.props)。
+```sh
+dotnet run --project tools/NetDot2D.Cli -- build --project ./my-godot-project --scene res://Main.tscn --game-project ./publish/Game.NetDot2D.csproj -o ./dist/game
+```
 
 - 默认 JIT，目标机器需 .NET 10；加 `--aot` 生成 Native AOT 版。输出目录包含启动程序、相邻的 `pack/` 和[所需原生库](native.md#运行与部署)。启动时可另传资源包目录；游戏参数放在 `--` 后。
-- `dotnet build src/Runtime` 只编托管引擎；`build --without-game` 生成带原生桥、不含游戏的运行器，可与 `--profile core` 组合。
+- `dotnet build src/Runtime` 只编托管引擎；`build --without-game` 生成带原生桥、不含游戏的运行器，可与 `--profile core` 组合。它不绑定游戏 C#，启动时要显式提供相应配置支持的无脚本包；带脚本的包请连同源码一起发布。
 - 默认 `full` 含文字和音频。其他配置和可选编解码器见[原生桥与构建配置](#原生桥与构建配置)。
 - JIT 日常构建重新导出，但绑定和场景表未变时保留编译输入的时间戳。导出或着色器编译失败时保留上一次成功的包。
 
@@ -30,6 +48,8 @@ dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/ga
 
 独立导出读取 `project.godot`、`.tscn`、`.tres` 和源素材，不启动 Godot、不使用 `.godot/imported`。生成 `scene.ndb`、资源和 `Bindings.g.cs`；`build --pack` 不改原导出目录。单独执行 `export` 时，读源图像需要带对应解码器的原生桥（`--bridge` 或 `NETDOT2D_EXPORT_BRIDGE`）；普通 `build` 自动准备。外置 `.gdshader` 仅在发布时需要 shaderc，可用 `NETDOT2D_SHADERC` 指定动态库；内置程序无需编译器。
 
+上面的 `--pack` 示例使用仓库样例源码。若包来自带 C# 脚本的外部工程，第二步仍须传入与导出时相同源码对应的 `--game-project`。
+
 在 `build`（从源工程构建）或 `export` 的 `--` 后可列附加场景、`--texture res://assets/icon.png` 和 `--shader res://shaders/effect.gdshader`。运行时可用 `GD.Load<T>()` 按原路径查找。完整的[独立导出边界](runtime.md#独立导出的范围)与[包格式](runtime.md#外置着色器与素材)在运行时文档。
 
 ## 原生桥与构建配置
@@ -42,13 +62,19 @@ dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/ga
 | --- | --- |
 | 托管语义，不编原生库 | `check unit` |
 | 日常冒烟 | `check smoke`（full JIT） |
-| 只测改动模块 | `check list [MODULE]` 和 `check probe NAME [ARG ...]`，如 `check list ui/input` |
+| 只测改动模块 | `check list` 或 `check list ui/input`；用 `check probe SourceEntry` 或 `check probe workflow/SourceEntry` 运行 |
 | 文本导出 | `check probe SourceExport`、`SourceEntry` 或 `SourceTheme` |
 | 样例与发布对照 | `check probe expedition` 或 `check release`，在发布复核或相关改动时使用 |
 
-定向用例按场景、渲染、UI、平台、音频、资源和工作流放在 [tests/](../tests/)。有些用例需要 Linux、Bash、Python/Pillow 或 X11；官方对照另设 `GODOT` 为 Godot .NET 可执行文件。离屏／软件 Vulkan 成功不等于实体显卡、声卡或 Windows 高 DPI 已验收。
+`check probe` 和 `check release` 目前只支持 Linux，需要 Bash；`check unit`、`check list` 和 `check smoke` 不受这个限制。定向用例在 [tests/](../tests/) 下，可用短名称，也可用模块路径避免重名。准备依赖时看具体脚本：
 
-离屏截图用 `netdot2d capture PACK_DIR OUTPUT`。可用 `--size WxH[,WxH]` 切换输出尺寸，或分别用 `--probe`、`--audio` 做探针；不能将 `--size` 与后二者混用。
+- 通过公共助手构建原生桥的探针默认与普通构建相同，使用静态依赖和锁定版 SDL，不用预设 SDL 路径。可用 `NETDOT2D_TEST_BRIDGE_DIR` 复用带所需功能的 Linux 桥和配套 SDL；`Mp3` 和 `Svg` 要比较编解码器开关，会重新构建两份桥。`Mp3` 另需带 libmp3lame 的 ffmpeg。
+- `SourceExport`、`SourceEntry` 不需要 Godot；`SourceTheme` 设置 `GODOT` 后才追加官方对照。官方对照需要时，将 `GODOT` 指向 Godot 4.8 RC 2 .NET。
+- `expedition` 等桌面对照还需要可用的测试用 X11 `DISPLAY`；`check release` 另需 Native AOT 工具链和 Python/Pillow。直接编 C 探针的 `ime` 和 `ExclusiveFullscreen` 仍需 `SDL_SRC` 与 `SDL_BUILD_AUDIO`。
+
+离屏或软件 Vulkan 验证不覆盖实体显卡、声卡或 Windows 高 DPI。
+
+离屏截图用 `netdot2d capture PACK_DIR OUTPUT`，输出格式为 PPM。可用 `--size WxH[,WxH]` 指定尺寸；`--probe ui|text` 是样例专用入口，`--audio FILE` 需要音频构建和含音频的包。`--size` 不能与 `--probe` 或 `--audio` 同用。
 
 维护内置着色器时，修改模板后运行 `dev shaders rebuild tools/NetDot2D.Cli/Shaders/Builtins.zip` 并提交归档。用 `check probe BuiltinShaders` 验证。单独编译已有导出包的着色器用 `dev shaders PACK`。
 

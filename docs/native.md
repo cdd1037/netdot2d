@@ -8,7 +8,7 @@
 
 | 平台 | CMake 预设 | 额外要求与 LTO |
 | --- | --- | --- |
-| Linux | `linux-release` | C/C++ 工具链和 pkg-config；编 SDL 需 X11 开发库，音频档另需 ALSA 开发库。GCC 的桥和静态编解码器用 LTO，最终链接默认 `-flto=auto`。 |
+| Linux | `linux-release` | C/C++ 工具链和 pkg-config；按默认配置从源码编 SDL 需 X11 开发库。要启用 ALSA 后端才需 ALSA 开发库，缺少时 SDL 仍可编译，但不会启用 ALSA。GCC 的桥和静态编解码器用 LTO，最终链接默认 `-flto=auto`。 |
 | Windows | `windows-msvc-release` | Visual Studio C++ 桌面开发工具和 Windows SDK。Release 只对 **MSVC 的 HarfBuzz 和 ThorVG** 关闭 `/GL`，原生桥仍用 `/GL`、`/LTCG`，其余组件不变。 |
 | macOS | `macos-appleclang-release` | Xcode 或 Command Line Tools。Release 由 CMake 启用 IPO。 |
 
@@ -30,25 +30,29 @@ cmake --preset windows-msvc-release -B build/toolchain -DNETDOT2D_TOOLCHAIN_ONLY
 
 默认把 libpng、zlib 及启用的编解码器编进一个桥；文字档带 FreeType、HarfBuzz、Brotli，音频档带 stb_vorbis。可分别设置 `NETDOT2D_MP3=ON`、`NETDOT2D_JPEG=ON`、`NETDOT2D_WEBP=ON`、`NETDOT2D_SVG=ON`；MP3 还要求启用音频。独立导出阶段需要相应源图解码器；已烘焙的像素不要求游戏运行时保留该解码器。[运行时格式限制](runtime.md#原生-io)
 
-只构建桥用 `dev native bridge OUTPUT [audio|text|mp3|jpeg|webp|svg ...]`。手动 CMake 构建时选择上表预设，以 `--config Release` 编译，并用 `cmake --install <build-dir> --config Release --prefix <output>` 安装。
+只构建原生桥时，用 `dev native bridge OUTPUT --profile full` 等命令；和 `build` 共用上表的档位。省略档位时仍可单独传 `audio`、`text`；都省略就是无音频、无文字的桥。两个 CLI 入口都读相同的编解码器环境变量；在 `dev native bridge` 上显式传 `mp3`、`jpeg`、`webp` 或 `svg` 会开启相应编解码器。MP3 不会自动开启音频。
+
+直接用 CMake 时，平台预设只选工具链和 Release，不等同于 CLI 的 `full`。手动构建完整桥要在配置时传 `-DNETDOT2D_AUDIO=ON -DNETDOT2D_TEXT=ON`；编解码器也用相应 `-DNETDOT2D_*=ON`。以 `--config Release` 编译，并用 `cmake --install <build-dir> --config Release --prefix <output>` 安装。
 
 ## SDL 链接方式
 
 默认按锁定版本从源码构建 SDL 3.4.16，随发布包以独立动态库分发。共享 SDL 不参与桥的 LTO。要把 SDL 静态编入桥，CLI 加 `--embed-sdl`，CMake 加 `-DNETDOT2D_EMBED_SDL=ON`。内嵌构建只在构建目录的副本关 DynAPI，不改缓存源；不能与预编译 SDL 混用。
 
 - 覆盖 SDL 源码：CLI 用 `SDL_SRC`，CMake 用 `NETDOT2D_SDL_SRC`。
-- 使用预编译 SDL：CLI 用 `SDL_BUILD_AUDIO` 或 `SDL_BUILD_SILENT`（也可通过 `dev native sdl SDL_SOURCE BUILD_DIR [audio]` 生成），或给 `dev native bridge` 传 `--sdl DIR`。手动 CMake 用 `NETDOT2D_SDL_BUILD`。使用不同版本时同时指定匹配源码，保证头文件和许可一致。
+- 使用预编译 SDL：`build` 和 `dev native bridge` 都读取 `SDL_BUILD_AUDIO`；无音频时优先用 `SDL_BUILD_SILENT`，未设时也可复用带音频的构建。`dev native bridge --sdl DIR` 可显式覆盖，`--embed-sdl` 不读取预编译目录。可用 `dev native sdl SDL_SOURCE BUILD_DIR [audio]` 生成；裸 CMake 用 `-DNETDOT2D_SDL_BUILD=...`。使用不同版本时同时指定匹配源码，保证头文件和许可一致。
 
 ## 源码缓存与离线构建
 
 [NativePins.cmake](../tools/native/NativePins.cmake) 固定上游版本和 SHA-256。只下载启用的库；缓存目前保留下载包和解压源码。可用 `NETDOT2D_NATIVE_DOWNLOAD_CACHE` 指定共享缓存，或用 `NETDOT2D_NATIVE_SOURCE_ROOT` 指向已有的展开目录（按 `sdl/`、`libpng/` 等库名分目录）。仅改 C# 时可复用已编译的桥。
 
-升级依赖时可手动运行 `cmake -DSOURCE_ROOT=/path/to/sources -DARCHIVE_DIR=/path/to/archives -P tools/native/CheckNativeSources.cmake`。省略 `ARCHIVE_DIR` 时只检查文件；日常构建已校验下载包，不调用此工具。
+升级依赖时可手动运行 `cmake -DSOURCE_ROOT=/path/to/sources -DARCHIVE_DIR=/path/to/archives -P tools/native/CheckNativeSources.cmake`。它检查所有锁定库的所列文件是否存在；提供 `ARCHIVE_DIR` 时还校验各个 `<库名>.tar.gz`，不会构建，也不会验证已解压文件的内容。日常构建首次填充下载缓存时自己校验，不调用此工具。
 
-默认 `NETDOT2D_NATIVE_DEPS=static`。本地对照可用 `system`（Linux），它受本机开发包和 pkg-config 影响，不按默认静态依赖版分发。
+CLI、CMake 和普通测试桥默认 `NETDOT2D_NATIVE_DEPS=static`。本地对照可用 `system`（Linux），它依赖系统 zlib 和所需编解码器的开发包。用 CLI 时设同名环境变量；直接跑 CMake 时传 `-DNETDOT2D_NATIVE_DEPS=system`。
 
 ## 运行与部署
 
-桥文件是 Linux 的 `libnetdot2d.so`、Windows 的 `netdot2d.dll` 或 macOS 的 `libnetdot2d.dylib`。独立 SDL 构建随包附 SDL 和相应许可证。Windows 需要同架构的 Visual C++ 运行库；JIT 还需系统 .NET 10。Vulkan loader／驱动和窗口系统由目标环境提供；macOS 可用同架构的 MoltenVK，必要时用 `SDL_VULKAN_LIBRARY` 指向其动态库。从终端启动 macOS 产物。
+桥文件是 Linux 的 `libnetdot2d.so`、Windows 的 `netdot2d.dll` 或 macOS 的 `libnetdot2d.dylib`。独立 SDL 构建随包附 SDL 和相应许可证。Windows 需要同架构的 Visual C++ 运行库；JIT 还需系统 .NET 10。
+
+运行需要可用的 Vulkan 实现。Windows、Linux 若显卡驱动已提供 Vulkan，就不用另外安装 Vulkan SDK；精简 Linux 环境可能缺 loader 或驱动。macOS 无原生 Vulkan，可用同架构的 MoltenVK，必要时用 `SDL_VULKAN_LIBRARY` 指向其动态库。从终端启动 macOS 产物。shaderc 是编译外置着色器的构建工具，和目标机的 Vulkan 驱动是两回事。
 
 发布前在没有开发工具的目标机检查原生依赖和功能。Linux 用 `readelf -d` 可看直接依赖，但它不列出 SDL 按需加载的 Vulkan loader 或设备驱动。文字验证至少覆盖 CJK、缺字回退和测量，别只靠编译通过。
