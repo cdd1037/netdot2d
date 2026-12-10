@@ -180,7 +180,6 @@ internal sealed partial class SourceExporter
             return bytes.ToArray();
         }
         var asset = Store("fonts",".woff2",Read("OpenSans_SemiBold.woff2"));
-        File.WriteAllBytes(Path.Combine(output,"fonts","OpenSans-OFL.txt"),Read("OpenSans-OFL.txt"));
         return _defaultFontAsset = asset;
     }
 }

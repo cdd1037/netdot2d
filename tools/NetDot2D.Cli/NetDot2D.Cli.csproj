@@ -13,6 +13,7 @@
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />
     <EmbeddedResource Include="Shaders/Templates/*.glsl" LogicalName="NetDot2D.Shaders.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Shaders/Builtins.zip" LogicalName="NetDot2D.Shaders.Builtins.zip" Condition="Exists('Shaders/Builtins.zip')" />
+    <EmbeddedResource Include="../../licenses/fonts/*.txt" LogicalName="NetDot2D.Authoring.Notices.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Authoring/Fonts/*" LogicalName="NetDot2D.Authoring.Fonts.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

@@ -53,3 +53,6 @@ tools/nuget/pack.sh managed ./dist/feed 0.2.0-local.1 0.2.0-local.1
 ## 回归
 
 Linux x64 上运行 `tests/packaging/check.sh /path/to/full-bridge`，使用 full + OGV 原生桥（SDL 内嵌或独立均可），需 .NET SDK、Python 3、FFmpeg 和可用的 Vulkan 驱动。它从空 NuGet 缓存验证包依赖、包消费和引擎源码重建，并检查导出 C# 字段、OGV 画面、PCM 与播放结束。游戏发布和引擎源码构建阶段只在 PATH 提供 `dotnet`。
+
+
+原生 NuGet 自身始终包含许可证声明。游戏作者用 `dotnet publish` 时，默认不复制声明文件；指定 `-p:NetDot2DIncludeNotices=true` 或在游戏项目设置 `<NetDot2DIncludeNotices>true</NetDot2DIncludeNotices>`，可把汇总的原生声明复制到发布目录。项目其他依赖和素材的声明仍由作者补充。

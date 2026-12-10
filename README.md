@@ -27,6 +27,8 @@ dotnet run --project tools/NetDot2D.Cli -- build -o ./dist/sample
 
 若要在官方编辑器中预览，用 Godot 4.8 RC 2 .NET 打开 [samples/project.godot](samples/project.godot)，按 F5。
 
+游戏发布默认不生成第三方声明文件。需要随包提供时，加 `build --include-notices` 生成 `THIRD-PARTY-NOTICES.txt`。仓库维护的声明见 [licenses/](licenses/README.md)。
+
 ## 文档
 
 | 要做什么 | 从这里开始 |

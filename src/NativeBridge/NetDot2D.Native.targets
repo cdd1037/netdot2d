@@ -1,7 +1,7 @@
 <Project>
-  <ItemGroup>
-    <None Include="$(MSBuildThisFileDirectory)../licenses/**/*"
-          Link="licenses/netdot2d-native/%(RecursiveDir)%(Filename)%(Extension)"
+  <ItemGroup Condition="'$(NetDot2DIncludeNotices)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)../THIRD-PARTY-NOTICES.txt"
+          Link="THIRD-PARTY-NOTICES.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

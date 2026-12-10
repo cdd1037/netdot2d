@@ -12,6 +12,7 @@ internal sealed partial class Workspace
         public bool Aot { get; init; }
         public bool EngineOnly { get; init; }
         public bool EmbedSdl { get; init; }
+        public bool IncludeNotices { get; init; }
         public string? Project { get; init; }
         public string? Scene { get; init; }
         public string? GameProject { get; init; }
@@ -43,7 +44,7 @@ internal sealed partial class Workspace
     public async Task<int> BuildCommand(string[] args)
     {
         string? project = null, entry = null, game = null, exported = null, output = null, profile = null;
-        bool engineOnly = false, aot = false, embedSdl = false;
+        bool engineOnly = false, aot = false, embedSdl = false, includeNotices = false;
         var (options, extra) = CommandArgs.Split(args);
         for (int i = 0; i < options.Length; i++)
         {
@@ -52,6 +53,7 @@ internal sealed partial class Workspace
             {
                 case "--without-game" when !engineOnly: engineOnly = true; break;
                 case "--aot" when !aot: aot = true; break;
+                case "--include-notices" when !includeNotices: includeNotices = true; break;
                 case "--embed-sdl" when !embedSdl: embedSdl = true; break;
                 case "-o" or "--output" when output is null: output = CommandArgs.Value(options, ref i); break;
                 case "--profile" when profile is null: profile = CommandArgs.Value(options, ref i); break;
@@ -73,7 +75,7 @@ internal sealed partial class Workspace
         await Build(new BuildRequest
         {
             Profile = profile is null ? Profile.Full : ParseProfile(profile),
-            Output = output, Aot = aot, EngineOnly = engineOnly, EmbedSdl = embedSdl,
+            Output = output, Aot = aot, EngineOnly = engineOnly, EmbedSdl = embedSdl, IncludeNotices = includeNotices,
             Project = project, Scene = entry, GameProject = game, Pack = exported, Extra = extra
         });
         return 0;
@@ -153,6 +155,9 @@ internal sealed partial class Workspace
             File.Move(Path.Combine(publish,"NetDot2D.Runtime"+target.ExeSuffix),Path.Combine(stage,"netdot2d"+target.ExeSuffix));
             Directory.Delete(publish,true);
             if (pack is not null) CopyRuntimePack(pack,stagedPack,copyPrograms);
+            var nativeNotices = Path.Combine(stage,"licenses");
+            if (request.IncludeNotices) PublishNotices.Write(stage, nativeNotices, pack is null ? null : stagedPack);
+            if (Directory.Exists(nativeNotices)) Directory.Delete(nativeNotices, recursive:true);
             if (!replaceCache) RequireEmpty(destination);
             if (Directory.Exists(destination)) Directory.Delete(destination,replaceCache);
             Directory.Move(stage,destination);
@@ -195,7 +200,13 @@ internal sealed partial class Workspace
             var source = Path.Combine(pack,group);
             if (!Directory.Exists(source)) continue;
             var directory = Directory.CreateDirectory(Path.Combine(target,group)).FullName;
-            foreach (var file in Directory.EnumerateFiles(source)) File.Copy(file,Path.Combine(directory,Path.GetFileName(file)));
+            foreach (var file in Directory.EnumerateFiles(source))
+            {
+                var name = Path.GetFileName(file);
+                // Older exports wrote this notice next to the font; publishing handles it separately now.
+                if (group == "fonts" && name == "OpenSans-OFL.txt") continue;
+                File.Copy(file,Path.Combine(directory,name));
+            }
         }
     }
 

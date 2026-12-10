@@ -10,11 +10,13 @@ internal sealed partial class Workspace
         if (options is not [var project, var entry, ..] || project.StartsWith('-') || entry.StartsWith('-'))
             throw new UsageException(Program.ExportHelp);
         string? output = null, bridge = null;
+        bool includeNotices = false;
         for (int i = 2; i < options.Length; i++)
         {
             switch (options[i])
             {
                 case "-o" or "--output" when output is null: output = CommandArgs.Value(options, ref i); break;
+                case "--include-notices" when !includeNotices: includeNotices = true; break;
                 case "--bridge" when bridge is null: bridge = CommandArgs.Value(options, ref i); break;
                 default: throw new UsageException($"Unknown or duplicate option: {options[i]}. Use export --help.");
             }
@@ -32,6 +34,7 @@ internal sealed partial class Workspace
         try
         {
             new SourceExporter(project,work).Export(entry,extra);
+            if (includeNotices) PublishNotices.Write(work, nativeNotices: null, pack: work);
             RequireEmpty(output);
             if (Directory.Exists(output)) Directory.Delete(output);
             Directory.Move(work,output);

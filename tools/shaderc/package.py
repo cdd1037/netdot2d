@@ -35,14 +35,13 @@ def package(output, nupkg):
                     archive.writestr(zipfile.ZipInfo(name), contents, compress_type=zipfile.ZIP_DEFLATED)
 
                 add(library, source.read(f"runtimes/{rid}/native/{library}"))
-                add("licenses/UPSTREAM.txt", (
+                provenance = (
                     f"Unmodified binary from {PACKAGE} {VERSION} (Apache-2.0).\n"
                     f"https://www.nuget.org/packages/{PACKAGE}/{VERSION}\n"
-                    f"Original NuGet SHA-256: {NUPKG_SHA256}\n"
-                ))
-                add("licenses/Silk.NET.Shaderc.Native.nuspec", source.read("Silk.NET.Shaderc.Native.nuspec"))
-                for notice in sorted(Path(__file__).with_name("licenses").glob("*.txt")):
-                    add(f"licenses/{notice.name}", notice.read_bytes())
+                    f"Original NuGet SHA-256: {NUPKG_SHA256}\n\n"
+                )
+                notices = Path(__file__).resolve().parents[2] / "licenses/shaderc/THIRD-PARTY-NOTICES.txt"
+                add("THIRD-PARTY-NOTICES.txt", provenance.encode("ascii") + notices.read_bytes())
             assets.append(asset)
     (output / "SHA256SUMS.txt").write_text("".join(
         f"{hashlib.sha256(asset.read_bytes()).hexdigest()}  {asset.name}\n" for asset in assets

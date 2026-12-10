@@ -16,19 +16,20 @@
     <InternalsVisibleTo Include="NetDot2D.Cli" />
   </ItemGroup>
   <ItemGroup Condition="'$(NetDot2DNativeAssets)' != ''">
+    <None Include="$(NetDot2DNativeNotice)" Pack="true" PackagePath="THIRD-PARTY-NOTICES.txt" />
     <None Include="$(NetDot2DNativeAssets)/runtimes/**/*" Pack="true"
           PackagePath="runtimes/%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="$(NetDot2DNativeAssets)/licenses/*.txt" Pack="true"
           PackagePath="licenses/%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="RequireRuntimeAssets" BeforeTargets="GenerateNuspec" Condition="'$(NetDot2DNativeAssets)' != ''">
-    <Error Condition="!Exists('$(NetDot2DNativeAssets)/licenses/SDL3.txt') Or
+    <Error Condition="!Exists('$(NetDot2DNativeNotice)') Or !Exists('$(NetDot2DNativeAssets)/licenses/SDL3.txt') Or
                       (!Exists('$(NetDot2DNativeAssets)/runtimes/linux-x64/native/libnetdot2d.so') And
                        !Exists('$(NetDot2DNativeAssets)/runtimes/linux-arm64/native/libnetdot2d.so') And
                        !Exists('$(NetDot2DNativeAssets)/runtimes/win-x64/native/netdot2d.dll') And
                        !Exists('$(NetDot2DNativeAssets)/runtimes/win-arm64/native/netdot2d.dll') And
                        !Exists('$(NetDot2DNativeAssets)/runtimes/osx-x64/native/libnetdot2d.dylib') And
                        !Exists('$(NetDot2DNativeAssets)/runtimes/osx-arm64/native/libnetdot2d.dylib'))"
-           Text="NetDot2DNativeAssets must contain at least one supported desktop bridge under runtimes/&lt;rid&gt;/native/ and licenses/SDL3.txt." />
+           Text="NetDot2DNativeAssets must contain at least one supported desktop bridge under runtimes/&lt;rid&gt;/native/ and licenses/SDL3.txt. Pack with tools/nuget/pack.sh to include the combined notice." />
   </Target>
 </Project>

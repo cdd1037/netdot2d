@@ -24,6 +24,8 @@ usage_error() {
     fi
 }
 
+usage_error build --include-notices --include-notices
+usage_error export fake res://fake.tscn --include-notices --include-notices
 usage_error dev shaders setup one two
 usage_error check list workflow/../ui
 usage_error check probe workflow/../ui

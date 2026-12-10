@@ -31,6 +31,7 @@ with ZipFile(Path(feed) / f'NetDot2D.{engine}.nupkg') as z:
 with ZipFile(Path(feed) / f'NetDot2D.Native.{native}.nupkg') as z:
     assert 'lib/net10.0/NetDot2D.Native.dll' in z.namelist()
     assert 'licenses/SDL3.txt' in z.namelist()
+    assert b'===== SDL3.txt =====' in z.read('THIRD-PARTY-NOTICES.txt')
     assets = {'runtimes/linux-x64/native/libnetdot2d.so'}
     if (Path(bridge) / 'libSDL3.so.0').is_file():
         assets.add('runtimes/linux-x64/native/libSDL3.so.0')
@@ -97,12 +98,18 @@ return NetDot2D.Runtime.Player.Run(args, NetDot2D.Runtime.Bindings.Create);
 CS
 
 export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
+grep_bin=$(command -v grep)
 # The build/run phase can see dotnet but not cmake, cc, c++, ninja or ffmpeg.
 # The app has no source project references or manual native DLL copies.
 (
     export PATH="$w/sdk-only"
     dotnet publish "$w/consumer" -r linux-x64 --self-contained false -o "$w/publish" -m:1 \
         -p:UseSharedCompilation=false "-p:RestoreSources=$w/feed"
+    test ! -e "$w/publish/THIRD-PARTY-NOTICES.txt"
+    test ! -e "$w/publish/licenses"
+    dotnet publish "$w/consumer" -r linux-x64 --self-contained false -o "$w/publish-notices" -m:1 \
+        -p:NetDot2DIncludeNotices=true -p:UseSharedCompilation=false "-p:RestoreSources=$w/feed"
+    "$grep_bin" -Fq '===== SDL3.txt =====' "$w/publish-notices/THIRD-PARTY-NOTICES.txt"
     dotnet "$w/publish/Consumer.dll" capture "$w/game.ndpack" "$w/frame.ppm" --audio "$w/mix.f32"
     # Contributors can rebuild the managed engine against the same native package.
     dotnet build "$root/src/Runtime" --artifacts-path "$w/contributor" -m:1 -p:UseSharedCompilation=false \
@@ -115,7 +122,7 @@ if [[ -f "$bridge/libSDL3.so.0" ]]; then
 else
     test ! -e "$w/publish/libSDL3.so.0"
 fi
-test -f "$w/publish/licenses/netdot2d-native/SDL3.txt"
+test ! -e "$w/publish/licenses/netdot2d-native/SDL3.txt"
 timeout 15 dotnet "$w/publish/Consumer.dll" "$w/game.ndpack" | tee "$w/package.log"
 grep -Fxq 'PACKAGE VIDEO FINISHED' "$w/package.log"
 cp "$w/game.ndpack" "$w/publish/pack.ndpack"

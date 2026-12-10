@@ -18,7 +18,7 @@ def check_archives(feed, version):
         expected = {f"runtimes/{rid}/native/{file}" for rid, file in NAMES.items()}
         if {name for name in files if name.startswith("runtimes/")} != expected:
             raise RuntimeError("Native NuGet has missing or unexpected runtime assets")
-        if not {f"licenses/{name}" for name in REQUIRED_NOTICES} <= files:
+        if "THIRD-PARTY-NOTICES.txt" not in files or not {f"licenses/{name}" for name in REQUIRED_NOTICES} <= files:
             raise RuntimeError("Native NuGet is missing required notices")
     with ZipFile(feed / f"NetDot2D.{version}.nupkg") as engine:
         if any(name.startswith("runtimes/") for name in engine.namelist()):

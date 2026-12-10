@@ -1,0 +1,44 @@
+using NetDot2D.Pack;
+
+namespace NetDot2D.Cli;
+
+internal static class PublishNotices
+{
+    // The exporter names packed fonts by SHA-256 of their bytes.
+    private static readonly (string Asset, string Notice, string Title)[] KnownFonts =
+    [
+        ("55809808749613ed9ef9ad4f61424a14d2aa265d74369ad43403b9761aa6bac4.woff2", "OpenSans-OFL.txt", "Open Sans"),
+        ("33fdf13829283fcbb355e4cb6541c843678fd98dd1cc7cef83625255ca526d1d.ttf", "NetDot2D-CJK-Test-OFL.txt", "NetDot2D sample CJK font")
+    ];
+
+    public static void Write(string output, string? nativeNotices, string? pack)
+    {
+        using var writer = File.CreateText(Path.Combine(output, PackArchive.NoticeFileName));
+        writer.WriteLine("NetDot2D distribution: third-party notices");
+        writer.WriteLine("Add notices for any other components and assets distributed by your project.");
+        if (nativeNotices is not null)
+        {
+            if (!Directory.Exists(nativeNotices))
+                throw new ToolException("The native bridge did not provide third-party notices.");
+            foreach (var file in Directory.EnumerateFiles(nativeNotices, "*.txt").Order(StringComparer.Ordinal))
+                WriteSection(Path.GetFileNameWithoutExtension(file), File.ReadAllText(file));
+        }
+        if (pack is null) return;
+        foreach (var (asset, notice, title) in KnownFonts)
+        {
+            if (!File.Exists(Path.Combine(pack, "fonts", asset))) continue;
+            using var data = typeof(PublishNotices).Assembly.GetManifestResourceStream("NetDot2D.Authoring.Notices." + notice)
+                ?? throw new InvalidDataException($"Missing bundled notice {notice}.");
+            using var reader = new StreamReader(data);
+            WriteSection(title, reader.ReadToEnd());
+        }
+
+        void WriteSection(string name, string contents)
+        {
+            writer.WriteLine();
+            writer.WriteLine($"===== {name} =====");
+            writer.WriteLine();
+            writer.WriteLine(contents);
+        }
+    }
+}

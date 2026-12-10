@@ -89,3 +89,8 @@ dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/ga
 默认 `NetDot2DNodeProfile=full`，适合开发或可能加载不同包的通用运行器。固定游戏可在直接发布运行器的 MSBuild 参数里设 `-p:NetDot2DNodeProfile=scene`，配合 JIT trimming 或 Native AOT。构建读取 `NetDot2DPack/scene.ndb` 的入口与附加场景，只生成用到的节点工厂；C# 直接创建的类型仍由 .NET 可达性决定，SDL 不受影响。
 
 要更换场景包时，可用 `-p:NetDot2DKeepNodes=/absolute/path/kinds.txt` 保留额外工厂（一行一个节点类型，支持 `#` 注释）。清单不替代脚本绑定；不能预知替换包类型时用 `full`。纯资源 MOD 不新增节点，无须清单。定向回归：`check probe NodeProfile`。
+
+
+## 第三方声明
+
+游戏发布默认不生成声明文件。`build --include-notices` 将本次原生桥的声明及识别到的随包内置字体声明汇总为可执行文件旁的 `THIRD-PARTY-NOTICES.txt`；单独 `export … --include-notices` 只汇总资源包中的已知素材声明。`dev pack bundle` 不把这份文件藏进资源容器，请随游戏单独分发。使用外部依赖与自带素材时，作者需要补上相应声明；未选择生成文件并不免除发布时的声明要求。shaderc 只随构建工具分发，不进游戏。

@@ -26,7 +26,7 @@ check_prepare_author() {
     mkdir -p "$project/../src/Contract"
     cp "$check_root/src/Contract"/Pack*.cs "$project/../src/Contract/"
     cp -r "$fixture/export" "$fixture/Directory.Build.targets" "$project/"
-    cp "$check_root/tools/NetDot2D.Cli/Authoring/Fonts/OpenSans-OFL.txt" "$project/assets/"
+    cp "$check_root/licenses/fonts/OpenSans-OFL.txt" "$project/assets/"
     dotnet build "$project/NetDot2D.Demo.csproj" -m:1 -p:UseSharedCompilation=false
     check_import "$project" "$log"
 }

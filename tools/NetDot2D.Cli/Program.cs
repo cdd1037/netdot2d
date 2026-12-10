@@ -13,14 +13,14 @@ internal static class Program
         """;
 
     internal const string BuildHelp = """
-        build [-o DIR] [--aot] [--embed-sdl] [--profile full|silent|core]
+        build [-o DIR] [--aot] [--embed-sdl] [--include-notices] [--profile full|silent|core]
               [--project DIR --scene SCENE | --pack DIR | --without-game]
               [--game-project FILE] [-- EXTRA ...]
         With no game inputs, builds the sample. --pack takes an existing export.
         """;
 
     internal const string ExportHelp = """
-        export PROJECT SCENE -o DIR [--bridge FILE] [-- EXTRA ...]
+        export PROJECT SCENE -o DIR [--bridge FILE] [--include-notices] [-- EXTRA ...]
         EXTRA: extra scene paths, --texture or --shader with a res:// path.
         """;
 

@@ -14,7 +14,7 @@ printf '\n[gui]\ntheme/custom="res://ProjectTheme.tres"\n' >>"$project/project.g
 check_build_bridge "$w" text
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
 export_source() {
-    env -u GODOT -u NETDOT2D_GODOT_SRC "${cli[@]}" export "$project" res://Theme.tscn -o "$1" --bridge "$w/libnetdot2d.so"
+    env -u GODOT -u NETDOT2D_GODOT_SRC "${cli[@]}" export "$project" res://Theme.tscn -o "$1" --bridge "$w/libnetdot2d.so" "${@:2}"
 }
 export_source "$w/pack"
 test ! -e "$project/.godot"
@@ -44,10 +44,11 @@ fi
 # The project font has no editor-generated metric table. It must still load and draw.
 sed -i '/^default_font =/d' "$project/ProjectTheme.tres"
 printf 'theme/custom_font="res://ProjectFont.tres"\n' >>"$project/project.godot"
-export_source "$w/project-font"
+export_source "$w/project-font" --include-notices
 cp -r "$w/pack/programs" "$w/project-font/"
-test -s "$w/pack/fonts/OpenSans-OFL.txt"
-test ! -e "$w/project-font/fonts/OpenSans-OFL.txt"
+test ! -e "$w/pack/THIRD-PARTY-NOTICES.txt"
+test -s "$w/project-font/THIRD-PARTY-NOTICES.txt"
+! grep -Fq "===== Open Sans =====" "$w/project-font/THIRD-PARTY-NOTICES.txt"
 SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" capture "$w/project-font" "$w/font.ppm" >"$w/font.log"
 grep -Fxq 'THEME caption 24/8/1/res://ProjectFont.tres' "$w/font.log"
 cmp "$w/frame.ppm" "$w/font.ppm"

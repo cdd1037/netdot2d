@@ -57,7 +57,16 @@ if [[ "$1" == native || "$1" == native-assets ]]; then
     feed=$(cd "$3" && pwd)
     project="$root/src/NativeBridge"
     version=$4
-    properties=("-p:NetDot2DNativeAssets=$assets")
+    notice="$stage/THIRD-PARTY-NOTICES.txt"
+    {
+        printf 'NetDot2D.Native distribution: third-party notices\n'
+        for source in "$assets"/licenses/*.txt; do
+            printf '\n===== %s =====\n\n' "${source##*/}"
+            cat "$source"
+            printf '\n'
+        done
+    } >"$notice"
+    properties=("-p:NetDot2DNativeAssets=$assets" "-p:NetDot2DNativeNotice=$notice")
 else
     feed=$(cd "$2" && pwd)
     project="$root/src/Runtime"
