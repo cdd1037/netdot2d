@@ -3,7 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../../.." && pwd)"
 source "$here/tests/lib/runtime.sh"
-: "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
+: "${GODOT:?Official Godot 4.8 stable .NET executable}"
 w="$(mktemp -d)"
 echo "Timer evidence: $w"
 check_stage "$w"

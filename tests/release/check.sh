@@ -2,7 +2,7 @@
 # Build the complete profile and compare its Label and PCM tests against the reference.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
-: "${GODOT:?Official Godot 4.8 RC2 .NET}"
+: "${GODOT:?Official Godot 4.8 stable .NET}"
 w="$(mktemp -d)"; echo "Evidence: $w"
 work="$w/authoring"
 NETDOT2D_BUILD_WORKSPACE="$work" dotnet run --project "$here/tools/NetDot2D.Cli" -- build --aot -o "$w/release" | tee "$w/build.log"

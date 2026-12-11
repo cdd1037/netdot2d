@@ -4,7 +4,7 @@ set -euo pipefail
 case_dir="$(cd "$(dirname "$0")" && pwd)"
 here="$(cd "$case_dir/../../.." && pwd)"
 source "$here/tests/lib/runtime.sh"
-: "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
+: "${GODOT:?Official Godot 4.8 stable .NET executable}"
 w="$(mktemp -d)"
 echo "Audio transport evidence: $w"
 check_stage "$w"

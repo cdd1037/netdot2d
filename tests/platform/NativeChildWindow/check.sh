@@ -3,7 +3,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 source "$root/tests/lib/runtime.sh"
-: "${GODOT:?Official Godot 4.8 RC2 .NET}" "${DISPLAY:?Isolated test X11 display}"
+: "${GODOT:?Official Godot 4.8 stable .NET}" "${DISPLAY:?Isolated test X11 display}"
 w=$(mktemp -d)
 echo "Native child window evidence: $w"
 check_stage "$w"

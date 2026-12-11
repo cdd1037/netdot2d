@@ -3,7 +3,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 source "$root/tests/lib/runtime.sh"
-: "${GODOT:?Official Godot 4.8 RC2 .NET}"
+: "${GODOT:?Official Godot 4.8 stable .NET}"
 w=$(mktemp -d)
 echo "Screen effects evidence: $w"
 check_stage "$w"

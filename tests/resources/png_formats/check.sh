@@ -2,7 +2,7 @@
 # Compare libpng PNG loading and saving against official Godot.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../../.." && pwd)
-: "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
+: "${GODOT:?Official Godot 4.8 stable .NET executable}"
 work=$(mktemp -d)
 echo "PNG formats evidence: $work"
 mkdir -p "$work"/{official,slim,png}
@@ -95,8 +95,8 @@ def rgb_sample(x,y,j):
 png("rgb16-key",2,16,key=rgbkey,sample=rgb_sample)
 png("rgba8-adam7",6,8,interlace=True)
 png("rgba16",6,16)
-# Official 4.8 RC2's 16-bit Adam7 outputs diverge from the generated raster for
-# these sizes. Validate both against their known pre-interlace raster directly.
+# Use a generated pre-interlace raster as the oracle for these 16-bit Adam7
+# inputs, independently of the official build's sample ordering.
 png("rgb16-key-adam7",2,16,interlace=True,key=rgbkey,sample=rgb_sample,oracle=True)
 png("rgba16-adam7",6,16,interlace=True,oracle=True)
 png("bad-index",3,2,plte=palette[:6],sample=lambda *_:3)
@@ -167,11 +167,13 @@ public static class Probe
             string expected=Path.ChangeExtension(path,".expected");
             if(File.Exists(expected))
             {
+                bool matches=raw.SequenceEqual(File.ReadAllBytes(expected));
                 if(negative)
                 {
-                    if(!raw.SequenceEqual(File.ReadAllBytes(expected)))throw new InvalidDataException("Wrong Adam7 sample order: "+name);
+                    if(!matches)throw new InvalidDataException("Wrong Adam7 sample order: "+name);
                     Console.WriteLine("PNG_ADAM7 "+name+" matches original raster");
                 }
+                else Console.WriteLine($"PNG_REFERENCE_ADAM7 {name} matches raster: {matches}");
                 continue;
             }
             img.Convert(Image.Format.Rgba8);
@@ -193,7 +195,7 @@ public static class Probe
 CS
 cp "$work/Probe.cs" "$work/official/Probe.cs"
 cat > "$work/official/Check.csproj" <<'XML'
-<Project Sdk="Godot.NET.Sdk/4.8.0-rc.2">
+<Project Sdk="Godot.NET.Sdk/4.8.0">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><EnableDynamicLoading>true</EnableDynamicLoading></PropertyGroup>
 </Project>
 XML

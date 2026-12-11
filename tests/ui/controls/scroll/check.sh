@@ -2,7 +2,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../../../.." && pwd)"
 source "$here/tests/lib/runtime.sh"
-: "${GODOT:?Official Godot 4.8 RC2 .NET executable}"
+: "${GODOT:?Official Godot 4.8 stable .NET executable}"
 : "${DISPLAY:?Isolated X11 DISPLAY}"
 w="$(mktemp -d)"
 echo "Scroll evidence: $w"

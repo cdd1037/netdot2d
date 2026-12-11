@@ -2,7 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 source "$root/tests/lib/runtime.sh"
-: "${GODOT:?Official Godot 4.8 RC2 .NET}"
+: "${GODOT:?Official Godot 4.8 stable .NET}"
 GODOT=$(realpath "$GODOT")
 w=$(mktemp -d)
 echo "Window evidence: $w"
