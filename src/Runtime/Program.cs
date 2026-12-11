@@ -40,6 +40,8 @@ public static class Player
             if(pack.Version!=ScenePack.CurrentVersion || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
                 throw new InvalidDataException("unsupported pack or viewport");
 #if NETDOT2D_PREBUILT_NATIVE
+            if(PackArchive.ReadExecutableBridge(Environment.ProcessPath) is {} bridge)
+                BridgeContract.OverridePath(EmbeddedBridgeCache.Materialize(bridge));
             BridgeContract.RequireFull();
 #endif
             using var frames=new FrameContext();
@@ -60,7 +62,7 @@ public static class Player
             }
             return run.ExitCode;
         }
-        catch(Exception e) when (e is IOException or ArgumentException or InvalidDataException or KeyNotFoundException)
+        catch(Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or KeyNotFoundException)
         {
             Console.Error.WriteLine(e.Message);
             if(e.Data[ResourceCleanup.FailuresKey] is List<Exception> failures)

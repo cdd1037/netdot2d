@@ -7,7 +7,7 @@ if [[ $# != 2 || $(uname -sm) != "Linux x86_64" ]]; then
 fi
 feed=$(cd "$1" && pwd)
 native=$2
-engine=0.2.0-singlelab.1
+engine=0.2.0-singlelab.2
 w=$(mktemp -d)
 printf 'Single executable evidence: %s\n' "$w"
 sources=(--source "$feed")
@@ -84,60 +84,81 @@ cat >consumer/Game.csproj <<XML
   <PropertyGroup>
     <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable>
     <RuntimeIdentifier>linux-x64</RuntimeIdentifier><SelfContained>true</SelfContained>
-    <PublishSingleFile>true</PublishSingleFile><IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>none</DebugType><NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="NetDot2D" Version="[$engine]" /></ItemGroup>
 </Project>
 XML
-dotnet restore consumer "${sources[@]}"
-dotnet publish consumer -c Release --no-restore -m:1 -p:UseSharedCompilation=false -o "$w/loose"
+for profile in jit aot; do
+    mkdir "$profile"
+    cp consumer/* "$profile/"
+done
+build() {
+    local profile=$1; shift
+    dotnet restore "$profile" "${sources[@]}" "$@"
+    dotnet publish "$profile" -c Release --no-restore -m:1 -p:UseSharedCompilation=false -o "$w/loose-$profile" "$@"
+}
+jit=(-p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:EnableCompressionInSingleFile=true -p:PublishTrimmed=true -p:NetDot2DTrimNodes=true)
+aot=(-p:PublishAot=true -p:PublishTrimmed=true -p:NetDot2DTrimNodes=true)
+if [[ -n ${NETDOT2D_AOT_CC:-} ]]; then aot+=("-p:CppCompilerAndLinker=$NETDOT2D_AOT_CC"); fi
+build jit "${jit[@]}" >"$w/build-jit.log" 2>&1 & jit_build=$!
+build aot "${aot[@]}" >"$w/build-aot.log" 2>&1 & aot_build=$!
+wait "$jit_build" || { cat "$w/build-jit.log"; exit 1; }
+wait "$aot_build" || { cat "$w/build-aot.log"; exit 1; }
+
 # Preserve notice files from the published bridge even when the Native package
 # supplies them as separate content (as the first public preview did).
 native_notices="${NUGET_PACKAGES:-"$HOME/.nuget/packages"}/netdot2d.native/$native/licenses"
 mkdir -p pack/licenses/netdot2d-native pack/licenses/fonts
 cp "$native_notices/"*.txt pack/licenses/netdot2d-native/
-if [[ -d loose/licenses/netdot2d-native ]]; then
-    cp loose/licenses/netdot2d-native/*.txt pack/licenses/netdot2d-native/
+if [[ -d loose-jit/licenses/netdot2d-native ]]; then
+    cp loose-jit/licenses/netdot2d-native/*.txt pack/licenses/netdot2d-native/
 fi
 cp "$root/licenses/fonts/OpenSans-OFL.txt" pack/licenses/fonts/
-# Only the executable and an explicitly handled notices directory are expected.
-test "$(find loose -type f ! -path 'loose/licenses/*' -printf '%P\n')" = Game
 cli_run dev pack bundle "$w/pack" "$w/game.ndpack"
-cli_run dev pack embed "$w/loose/Game" "$w/game.ndpack" "$w/dist/Game"
-test "$(find dist -type f -printf '%P\n')" = Game
-
+for profile in jit aot; do
+    mkdir "dist-$profile" "home-$profile"
+    cli_run dev pack embed "$w/loose-$profile/Game" "$w/game.ndpack" "$bridge" "$w/dist-$profile/Game"
+    test "$(find "dist-$profile" -type f -printf '%P\n')" = Game
+done
 run() {
-    env -u DOTNET_BUNDLE_EXTRACT_BASE_DIR HOME="$w/isolated-home" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy timeout 20 "$@"
+    local home=$1; shift
+    env -u XDG_CACHE_HOME -u DOTNET_BUNDLE_EXTRACT_BASE_DIR HOME="$home" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy timeout 20 "$@"
 }
-run "$w/dist/Game" >run.log
-grep -Fxq 'SINGLE OGV FINISHED' run.log
-run "$w/loose/Game" capture "$w/game.ndpack" "$w/external.ppm" --audio "$w/external.f32"
-run "$w/dist/Game" capture "$w/dist/Game" "$w/embedded.ppm" --audio "$w/embedded.f32"
-cmp external.ppm embedded.ppm
-cmp external.f32 embedded.f32
-test -s embedded.f32
-so=$(find isolated-home/.net -name libnetdot2d.so -print -quit)
-test -n "$so"
-cmp "$so" "$bridge"
-test -z "$(find isolated-home/.net -type f \( -name '*.ndpack' -o -name '*.ogv' -o -name 'scene.ndb' -o -name '*.woff2' \) -print -quit)"
-test "$(find dist -type f -printf '%P\n')" = Game
-# An explicit pack argument still wins even for an embedded executable.
+for profile in jit aot; do
+    run "$w/home-$profile" "$w/dist-$profile/Game" >"$profile.run"
+    grep -Fxq 'SINGLE OGV FINISHED' "$profile.run"
+    run "$w/home-$profile" "$w/dist-$profile/Game" capture "$w/dist-$profile/Game" "$w/$profile.ppm" --audio "$w/$profile.f32"
+    so=$(find "home-$profile/.cache/NetDot2D-single-file" -name '*.so' -print -quit)
+    test -n "$so"
+    cmp "$so" "$bridge"
+    test ! -d "$w/home-$profile/.net"
+    test "$(find "home-$profile/.cache/NetDot2D-single-file" -type f | wc -l)" = 1
+    test "$(find "dist-$profile" -type f -printf '%P\n')" = Game
+done
+cmp jit.ppm aot.ppm
+cmp jit.f32 aot.f32
+cmp home-jit/.cache/NetDot2D-single-file/*.so home-aot/.cache/NetDot2D-single-file/*.so
+# A known external archive still overrides the embedded resources. It does not
+# override the embedded native bridge and needs no loose native library.
+run "$w/home-aot" "$w/dist-aot/Game" capture "$w/game.ndpack" "$w/external.ppm" --audio "$w/external.f32"
+cmp aot.ppm external.ppm
+cmp aot.f32 external.f32
 printf 'not a pack' >bad.ndpack
-if run "$w/dist/Game" "$w/bad.ndpack" >bad.log 2>&1; then
+if run "$w/home-jit" "$w/dist-jit/Game" "$w/bad.ndpack" >bad.log 2>&1; then
     echo 'The executable ignored a malformed explicit override.' >&2; exit 1
 fi
 grep -q 'unsupported NetDot2D resource archive' bad.log
 python3 - <<'PY'
 from array import array
 from pathlib import Path
-assert len(set(Path('embedded.ppm').read_bytes()[-96*64*3:])) > 16
-with open('embedded.f32','rb') as f:
+assert len(set(Path('aot.ppm').read_bytes()[-96*64*3:])) > 16
+with open('aot.f32','rb') as f:
     a=array('f')
     a.frombytes(f.read())
 assert max(a)>0.05
-for p in ('loose/Game','game.ndpack','dist/Game'):
+for p in ('loose-jit/Game','loose-aot/Game','game.ndpack','dist-jit/Game','dist-aot/Game'):
     print(f'{p}: {Path(p).stat().st_size} bytes')
 PY
-find isolated-home/.net -type f -printf 'Extracted: %f (%s bytes)\n' | sort
-echo 'PASS one executable: bundled native bridge; direct embedded PNG, font and OGV access'
+find home-aot/.cache/NetDot2D-single-file -type f -printf 'Extracted: %f (%s bytes)\n' | sort
+echo 'PASS JIT and AOT use the same embedded bridge and stream the same PNG, font and OGV resources'

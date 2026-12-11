@@ -43,7 +43,7 @@ internal static class Program
         dev pack inspect INPUT OUTPUT
         dev pack encode INPUT OUTPUT
         dev pack bundle PACK_DIR OUTPUT
-        dev pack embed ELF NDpack OUTPUT
+        dev pack embed ELF NDPACK BRIDGE OUTPUT
         """;
 
     public static async Task<int> Main(string[] args)
@@ -103,7 +103,7 @@ internal static class Program
         ["shaders", "rebuild", var output] => tool.RebuildBuiltinShaders(Path.GetFullPath(output)),
         ["shaders", var pack] => tool.Shaders(Path.GetFullPath(pack)),
         ["pack", "bundle", var input, var output] => BundlePack(input, output),
-        ["pack", "embed", var host, var pack, var output] => EmbedPack(host,pack,output),
+        ["pack", "embed", var host, var pack, var bridge, var output] => EmbedPack(host,pack,bridge,output),
         ["pack", var operation, var input, var output] => PackInspection.Run(operation, input, output),
         _ => throw new UsageException(DevHelp)
     };
@@ -114,9 +114,9 @@ internal static class Program
         return 0;
     }
 
-    private static int EmbedPack(string executable,string pack,string output)
+    private static int EmbedPack(string executable,string pack,string bridge,string output)
     {
-        NetDot2D.Pack.PackArchive.EmbedInExecutable(executable,pack,output);
+        NetDot2D.Pack.PackArchive.EmbedInExecutable(executable,pack,bridge,output);
         return 0;
     }
 

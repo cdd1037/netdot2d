@@ -55,10 +55,18 @@ internal static partial class UnitChecks
                 host[0]=0x7f;host[1]=0x45;host[2]=0x4c;host[3]=0x46;
                 File.WriteAllBytes(elf,host);
                 File.SetUnixFileMode(elf,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
-                PackArchive.EmbedInExecutable(elf,output,embedded);
+                PackArchive.EmbedInExecutable(elf,output,elf,embedded);
                 Check(!PackArchive.HasExecutablePack(elf)&&PackArchive.HasExecutablePack(embedded),"discover ELF trailer");
                 Check(File.GetUnixFileMode(embedded)==File.GetUnixFileMode(elf),"retain executable permissions");
                 Check(File.ReadAllBytes(embedded).AsSpan(host.Length,bytes.Length).SequenceEqual(bytes),"embed untouched archive bytes");
+                var bridge=PackArchive.ReadExecutableBridge(embedded)!.Value;
+                using(var compressed=bridge.OpenCompressed())
+                using(var native=new System.IO.Compression.BrotliStream(compressed,System.IO.Compression.CompressionMode.Decompress))
+                {
+                    byte[] actual=new byte[host.Length];
+                    native.ReadExactly(actual);
+                    Check(actual.SequenceEqual(host)&&native.ReadByte()==-1,"embedded native bridge is an independent compressed slice");
+                }
                 var contained=PackArchive.Read(embedded);
                 Check(contained.TryGet("video/一.ogv",out var entry)&&archive.TryGet("video/一.ogv",out var original)&&
                     entry.Offset==host.Length+original.Offset&&entry.Length==4,"codec offsets are absolute in the apphost");
@@ -66,7 +74,7 @@ internal static partial class UnitChecks
                     Check(slice.Seek(-1,SeekOrigin.End)==3&&slice.ReadByte()==4&&slice.ReadByte()==-1,"embedded slice stays bounded");
                 Check(LaunchOptions.Parse([],tmp.FullName,embedded).Pack==embedded,"embedded pack selected with no arguments");
                 Check(LaunchOptions.Parse([output],tmp.FullName,embedded).Pack==output,"explicit pack still overrides embedded pack");
-                Reject(()=>PackArchive.EmbedInExecutable(embedded,output,repeat),"do not append a second embedded pack");
+                Reject(()=>PackArchive.EmbedInExecutable(embedded,output,elf,repeat),"do not append a second embedded pack");
 
                 byte[] invalid=File.ReadAllBytes(embedded);
                 int embedIndex=host.Length+index;
@@ -74,7 +82,7 @@ internal static partial class UnitChecks
                 File.WriteAllBytes(malformed,invalid);
                 Reject(()=>PackArchive.Read(malformed),"embedded resource cannot reach beyond its archive");
                 invalid=File.ReadAllBytes(embedded);
-                BinaryPrimitives.WriteInt64LittleEndian(invalid.AsSpan(invalid.Length-"NetDot2D-ExePack1"u8.Length-sizeof(long)),long.MaxValue);
+                BinaryPrimitives.WriteInt64LittleEndian(invalid.AsSpan(invalid.Length-"NetDot2D-ExePack2"u8.Length-3*sizeof(long)-32),long.MaxValue);
                 File.WriteAllBytes(malformed,invalid);
                 Check(PackArchive.HasExecutablePack(malformed),"corrupt payload still identified before opening");
                 Reject(()=>PackArchive.Read(malformed),"embedded archive length cannot cross host start");

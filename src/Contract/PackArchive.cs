@@ -1,4 +1,6 @@
 using System.Text;
+using System.IO.Compression;
+using System.Security.Cryptography;
 
 namespace NetDot2D.Pack;
 
@@ -8,8 +10,16 @@ internal sealed class PackArchive
     internal const string NoticeFileName = "THIRD-PARTY-NOTICES.txt";
     private const uint Magic = 0x4b50444e; // NDPK
     private const int Version = 1, HeaderBytes = 20, MaxEntries = 250_000, MaxNameBytes = 1024;
-    // Linux prototype: [apphost][unchanged ndpack][pack length LE64][versioned signature].
-    private static ReadOnlySpan<byte> ExecutableFooter=>"NetDot2D-ExePack1"u8;
+    // [ELF apphost][unchanged ndpack][Brotli bridge][three LE64 lengths][SHA-256][signature]
+    private static ReadOnlySpan<byte> ExecutableFooter=>"NetDot2D-ExePack2"u8;
+    private const int BridgeHashBytes=32;
+    private const long MaxBridgeBytes=128*1024*1024;
+    private static int TrailerBytes=>ExecutableFooter.Length+3*sizeof(long)+BridgeHashBytes;
+    private readonly record struct EmbeddedLayout(long PackOffset,long PackLength,long BridgeOffset,long StoredLength,long BridgeLength,byte[] Hash);
+    internal readonly record struct EmbeddedBridge(string Path,long Offset,long StoredLength,long Length,byte[] Hash)
+    {
+        public Stream OpenCompressed()=>new SliceStream(Path,Offset,StoredLength);
+    }
     private const uint ElfMagic=0x464c457f;
     private const long MaxIndexBytes = 64 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
@@ -24,15 +34,33 @@ internal sealed class PackArchive
         path = System.IO.Path.GetFullPath(path);
         using var file=File.OpenRead(path);
         if(!HasExecutableFooter(file))return ReadIndex(path,file,0);
-        long end=file.Length-ExecutableFooter.Length-sizeof(long);
+        var layout=ReadExecutableLayout(file);
+        using var part=new SliceStream(path,layout.PackOffset,layout.PackLength);
+        return ReadIndex(path,part,layout.PackOffset);
+    }
+
+    // Native code is loaded only from the running host, never an external pack.
+    internal static EmbeddedBridge? ReadExecutableBridge(string? executable)
+    {
+        if(!HasExecutablePack(executable))return null;
+        using var file=File.OpenRead(executable!);
+        var layout=ReadExecutableLayout(file);
+        return new(executable!,layout.BridgeOffset,layout.StoredLength,layout.BridgeLength,layout.Hash);
+    }
+
+    private static EmbeddedLayout ReadExecutableLayout(FileStream file)
+    {
+        long end=file.Length-TrailerBytes;
+        if(end<4)throw new InvalidDataException("invalid NetDot2D executable trailer");
         file.Position=end;
         using var trailer=new BinaryReader(file,Utf8,leaveOpen:true);
-        long size=trailer.ReadInt64();
-        if(size<HeaderBytes||size>end-4)
-            throw new InvalidDataException("invalid embedded NetDot2D archive length");
-        long start=end-size;
-        using var part=new SliceStream(path,start,size);
-        return ReadIndex(path,part,start);
+        long pack=trailer.ReadInt64(),stored=trailer.ReadInt64(),bridge=trailer.ReadInt64();
+        if(pack<HeaderBytes||pack>end-4||stored<1||stored>end-4-pack||
+           stored>MaxBridgeBytes||bridge<4||bridge>MaxBridgeBytes)
+            throw new InvalidDataException("invalid embedded NetDot2D payload length");
+        var hash=trailer.ReadBytes(BridgeHashBytes);
+        if(hash.Length!=BridgeHashBytes)throw new EndOfStreamException("truncated embedded bridge checksum");
+        return new(end-stored-pack,pack,end-stored,stored,bridge,hash);
     }
 
     // Discovery only checks the marker. Corrupt embedded archives must fail when
@@ -46,7 +74,7 @@ internal sealed class PackArchive
 
     private static bool HasExecutableFooter(FileStream file)
     {
-        if(file.Length<4+sizeof(long)+ExecutableFooter.Length)return false;
+        if(file.Length<4+TrailerBytes)return false;
         using var reader=new BinaryReader(file,Utf8,leaveOpen:true);
         uint magic=reader.ReadUInt32();
         bool found=false;
@@ -61,7 +89,7 @@ internal sealed class PackArchive
         return found;
     }
 
-    internal static void EmbedInExecutable(string executable,string pack,string output)
+    internal static void EmbedInExecutable(string executable,string pack,string bridge,string output)
     {
         if(!OperatingSystem.IsLinux())throw new PlatformNotSupportedException("the executable-pack prototype requires Linux ELF");
         using var host=File.OpenRead(executable);
@@ -74,6 +102,13 @@ internal sealed class PackArchive
         using var source=File.OpenRead(pack);
         _=ReadIndex(pack,source,0);
         source.Position=0;
+        using var native=File.OpenRead(bridge);
+        using var libraryReader=new BinaryReader(native,Utf8,leaveOpen:true);
+        if(native.Length<4||native.Length>MaxBridgeBytes||libraryReader.ReadUInt32()!=ElfMagic)
+            throw new InvalidDataException("expected a Linux ELF native bridge");
+        native.Position=0;
+        byte[] checksum=SHA256.HashData(native);
+        native.Position=0;
         output=System.IO.Path.GetFullPath(output);
         if(File.Exists(output))throw new IOException("embedded executable output already exists: "+output);
         var mode=File.GetUnixFileMode(executable)&(UnixFileMode)0x1ff;
@@ -86,8 +121,15 @@ internal sealed class PackArchive
                 ownTemp=true;
                 host.CopyTo(target);
                 source.CopyTo(target);
+                long bridgeStart=target.Position;
+                using(var compressed=new BrotliStream(target,CompressionLevel.Optimal,leaveOpen:true))
+                    native.CopyTo(compressed);
+                long stored=target.Position-bridgeStart;
                 using var trailer=new BinaryWriter(target,Utf8,leaveOpen:true);
                 trailer.Write(source.Length);
+                trailer.Write(stored);
+                trailer.Write(native.Length);
+                trailer.Write(checksum);
                 trailer.Write(ExecutableFooter);
             }
             File.SetUnixFileMode(temp,mode);
