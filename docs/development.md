@@ -103,6 +103,8 @@ macOS 玩家版还需同架构的 `libMoltenVK.dylib`。在 macOS 上可用 Vulk
 
 玩家产物无参数启动时会自动读取程序旁边的 `pack.ndpack` 或 `pack/`。仍可从命令行显式指定路径。游戏输出和启动错误另存于用户应用数据目录的 `NetDot2D/logs/player-<pid>.log`。普通 `build` 不更改启动方式，不为开发程序额外写玩家日志。玩家模式开 `--include-notices` 时，也汇总随包的 .NET 运行时声明。
 
+本分支还提供独立的 [Linux 单可执行文件实验](single-executable.md)，可以把原生桥与资源包一并嵌入，不影响常规发布。
+
 ## 第三方声明
 
 游戏发布默认不生成声明文件。`build --include-notices` 将本次原生桥的声明及识别到的随包内置字体声明汇总为可执行文件旁的 `THIRD-PARTY-NOTICES.txt`；单独 `export … --include-notices` 只汇总资源包中的已知素材声明。`dev pack bundle` 不把这份文件藏进资源容器，请随游戏单独分发。使用外部依赖与自带素材时，作者需要补上相应声明；未选择生成文件并不免除发布时的声明要求。shaderc 只随构建工具分发，不进游戏。
