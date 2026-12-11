@@ -7,9 +7,11 @@ namespace NetDot2D.Runtime;
 internal sealed unsafe partial class TextHost
 {
     private readonly Dictionary<Label,StyledLayout> _styled=[];
-    private sealed record StyledLayout(string Text,Font Font,nint Face,int Size,int Strength,int Width,TextServer.AutowrapMode Wrap,
-        List<string> Lines,int[] Widths)
+    private readonly record struct LayoutKey(string Text,Font Font,nint Face,long FontRevision,int BaseSize,int Width,int Height,
+        TextServer.AutowrapMode Wrap,TextFit Fit,float LineSpacing,int MaxLines);
+    private sealed record StyledLayout(LayoutKey Key,int Size,int Strength,List<string> Lines,int[] Widths)
     {
+        public Font Font=>Key.Font;
         public (float Width,int Count,TextServer.OverrunBehavior Mode)? DrawKey;
         public List<string>? DrawLines;
         public int[]? DrawWidths;
@@ -35,6 +37,8 @@ internal sealed unsafe partial class TextHost
     }
     private void ConfigureLabel(Label label)
     {
+        label.RenderedFontSize=()=>HasStyledLabelFont(label)?StyledLines(label,Look(label)).Size:
+            label.LabelSettings?.FontSize??label.GetThemeFontSize("font_size");
         label.LineCount=()=>
         {
             if(HasStyledLabelFont(label))return StyledLines(label,Look(label)).Lines.Count;
@@ -46,6 +50,17 @@ internal sealed unsafe partial class TextHost
             bool wraps=label.AutowrapMode!=TextServer.AutowrapMode.Off;
             bool trims=label.TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming;
             bool narrow=wraps||label.ClipText||trims;
+            if(label.ResizeFontToFit)
+            {
+                var font=label.LabelSettings?.Font??label.FindThemeFont();
+                float height=font?.GetHeight(label.FontFit.Lower)??label.FontFit.Lower;
+                if(wraps&&(label.ClipText||trims))
+                {
+                    float spacing=label.LabelSettings?.LineSpacing??(label.FindThemeConstant("line_spacing")??3);
+                    height=!label.ClipText&&label.MaxLinesVisible>0?Math.Min(height,(height+spacing)*label.MaxLinesVisible):1;
+                }
+                return new Vector2(1,MathF.Ceiling(height))+TextFit.InsetsOf(label).Insets;
+            }
             if(!HasStyledLabelFont(label))
             {
                 if(!label.ClipText&&!trims)return default;
@@ -67,25 +82,41 @@ internal sealed unsafe partial class TextHost
         };
     }
     public static bool HasStyledLabelFont(Label label)=>label.LabelSettings?.Font is not null||
-        (label.LabelSettings is not null||label.UsesThemedText)&&label.FindThemeFont() is not null;
+        (label.ResizeFontToFit||label.LabelSettings is not null||label.UsesThemedText)&&label.FindThemeFont() is not null;
     private StyledLayout StyledLines(Label label,LabelLook styled)
     {
         Font font=styled.Font;
-        int width=Math.Max(0,(int)MathF.Ceiling(label.Size.X));
-        int size=styled.FontSize;
-        if(size is <6 or >128||!float.IsFinite(styled.LineSpacing)||Math.Abs(styled.LineSpacing)>64||
+        var fit=label.FontFit;
+        var insets=fit.Enabled?TextFit.InsetsOf(label).Insets:default;
+        var area=label.Size-insets;
+        int width=Math.Max(0,(int)(fit.Enabled?area.X:MathF.Ceiling(area.X)));
+        int height=fit.Enabled?Math.Max(0,(int)area.Y):0;
+        if(styled.FontSize is <6 or >128||!float.IsFinite(styled.LineSpacing)||Math.Abs(styled.LineSpacing)>64||
             label.Text.Length>4096||styled.OutlineSize is <0 or >32||styled.ShadowSize is <0 or >32||
             !float.IsFinite(styled.ShadowOffset.X)||!float.IsFinite(styled.ShadowOffset.Y))
             throw new InvalidDataException("styled Label exceeds the text profile");
-        if(label.AutowrapMode==TextServer.AutowrapMode.Off)width=0;
+        if(!fit.Enabled&&label.AutowrapMode==TextServer.AutowrapMode.Off)width=0;
         nint face=GetNativeFace(font);
-        int strength=FontStrength(font,size);
-        if(_styled.TryGetValue(label,out var cached)&&cached.Font==font&&cached.Face==face&&cached.Text==label.Text&&
-            cached.Size==size&&cached.Strength==strength&&cached.Width==width&&cached.Wrap==label.AutowrapMode)return cached;
-        Size(face,size);
-        var lines=Wrap(label.Text,width,(int)label.AutowrapMode,face,strength);
-        var widths=lines.Select(line=>LabelWidth(face,line,strength)).ToArray();
-        return _styled[label]=new(label.Text,font,face,size,strength,width,label.AutowrapMode,lines,widths);
+        var key=new LayoutKey(label.Text,font,face,Godot.Theme.VisualRevision,styled.FontSize,width,height,label.AutowrapMode,
+            fit,styled.LineSpacing,fit.Enabled?label.MaxLinesVisible:-1);
+        if(_styled.TryGetValue(label,out var cached)&&cached.Key==key)return cached;
+
+        StyledLayout AtSize(int size)
+        {
+            int strength=FontStrength(font,size);
+            Size(face,size);
+            var lines=Wrap(key.Text,width,(int)key.Wrap,face,strength);
+            var widths=lines.Select(line=>LabelWidth(face,line,strength)).ToArray();
+            return new(key,size,strength,lines,widths);
+        }
+        bool Fits(StyledLayout trial)
+        {
+            if(key.Wrap==TextServer.AutowrapMode.Off&&trial.Widths.Max()>width)return false;
+            int count=key.MaxLines<0?trial.Lines.Count:Math.Min(key.MaxLines,trial.Lines.Count);
+            float lineHeight=font.GetHeight(trial.Size);
+            return count==0||lineHeight+Math.Max(0,lineHeight+styled.LineSpacing)*(count-1)<=height;
+        }
+        return _styled[label]=width>0&&height>0?fit.Select(styled.FontSize,AtSize,Fits):AtSize(styled.FontSize);
     }
     private static int LabelWidth(nint face,string text,int strength)=>
         (Measure(face,text,strength)+(strength==0?63:32))/64;
@@ -95,24 +126,26 @@ internal sealed unsafe partial class TextHost
         var layout=StyledLines(label,s);
         float height=layout.Font.GetHeight(layout.Size);
         float step=Math.Max(0,height+s.LineSpacing);
-        int count=DisplayCount(label,layout.Lines.Count,height,step);
+        var (offset,insets)=label.ResizeFontToFit?TextFit.InsetsOf(label):default;
+        var area=label.Size-insets;
+        int count=DisplayCount(label,layout.Lines.Count,height,step,area.Y);
         if(count==0)return;
         List<string> lines=layout.Lines;
         int[] widths=layout.Widths;
         if(label.TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)
         {
-            var key=(label.Size.X,count,label.TextOverrunBehavior);
+            var key=(area.X,count,label.TextOverrunBehavior);
             if(layout.DrawKey!=key)
             {
                 nint face=GetNativeFace(layout.Font);Size(face,layout.Size);
-                layout.DrawLines=DisplayLines(label,layout.Lines,count,face,layout.Strength);
+                layout.DrawLines=DisplayLines(label,layout.Lines,count,face,layout.Strength,area.X);
                 layout.DrawWidths=layout.DrawLines.Select(line=>LabelWidth(face,line,layout.Strength)).ToArray();
                 layout.DrawKey=key;
             }
             lines=layout.DrawLines!;widths=layout.DrawWidths!;
         }
         float total=height+step*Math.Max(0,count-1);
-        float spare=Math.Max(0,label.Size.Y-total);
+        float spare=Math.Max(0,area.Y-total);
         float y=layout.Font.GetAscent(layout.Size)+(label.VerticalAlignment switch
         {
             VerticalAlignment.Center=>MathF.Floor(spare/2),
@@ -122,14 +155,14 @@ internal sealed unsafe partial class TextHost
         for(int i=0;i<count;i++,y+=step)
         {
             string line=lines[i];if(line.Length==0)continue;
-            float gap=Math.Max(0,label.Size.X-widths[i]);
+            float gap=Math.Max(0,area.X-widths[i]);
             float x=label.HorizontalAlignment switch
             {
                 HorizontalAlignment.Center=>MathF.Floor(gap/2),
                 HorizontalAlignment.Right=>gap,
                 _=>0
             };
-            var at=new Vector2(x,y);
+            var at=offset+new Vector2(x,y);
             Layer(s.ShadowColor,at+s.ShadowOffset,s.ShadowSize);
             if(label.LabelSettings is {} settings)
                 foreach(var shadow in settings.StackedShadows.Reverse())Layer(shadow.Color,at+shadow.Offset,0);
@@ -143,21 +176,21 @@ internal sealed unsafe partial class TextHost
             }
         }
     }
-    private static int DisplayCount(Label label,int count,float fontHeight,float step)
+    private static int DisplayCount(Label label,int count,float fontHeight,float step,float? areaHeight=null)
     {
         if(label.MaxLinesVisible>=0)count=Math.Min(count,label.MaxLinesVisible);
         if(label.ClipText||label.TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)
         {
-            float room=MathF.Ceiling(label.Size.Y)-fontHeight;
+            float room=MathF.Ceiling(areaHeight??label.Size.Y)-fontHeight;
             if(room<0)return 0;
             if(step>0)count=Math.Min(count,1+(int)MathF.Floor(room/step));
         }
         return count;
     }
-    private static List<string> DisplayLines(Label label,List<string> lines,int count,nint face,int strength=0)
+    private static List<string> DisplayLines(Label label,List<string> lines,int count,nint face,int strength=0,float? areaWidth=null)
     {
         bool wrapped=label.AutowrapMode!=TextServer.AutowrapMode.Off;
-        int width=(int)MathF.Ceiling(label.Size.X)*64;
+        int width=(int)MathF.Ceiling(areaWidth??label.Size.X)*64;
         List<string> result=new(count);
         for(int i=0;i<count;i++)
         {

@@ -27,7 +27,7 @@ internal sealed partial class SourceExporter
         string kind = node.Kind;
         string location = $"{node.At} ({node.Name})";
         bool asNode = kind is "Node2D" or "Sprite2D" or "Camera2D" or "BackBufferCopy";
-        bool asUi = kind is "Control" or "Label" or "Button" or "CheckBox" or "ColorRect" or "TextureRect" or
+        bool asUi = kind is "Control" or "Label" or "RichTextLabel" or "Button" or "CheckBox" or "ColorRect" or "TextureRect" or
             "HBoxContainer" or "VBoxContainer" or "SpinBox" or "Panel" or "PanelContainer" or "VideoStreamPlayer" or "MarginContainer" or "GridContainer" or "CenterContainer" or "ScrollContainer";
         if (!asNode && !asUi && kind is not ("Node" or "CanvasLayer" or "Timer" or "AudioStreamPlayer" or "FileDialog"))
             throw new InvalidDataException($"{location}: unsupported node type {kind}");
@@ -53,6 +53,11 @@ internal sealed partial class SourceExporter
         bool zRelative = asNode || asUi ? B("z_as_relative", true) : true;
         int filter = asNode || asUi ? I("texture_filter") : 0, repeat = asNode || asUi ? I("texture_repeat") : 0;
         bool behind = asNode || asUi ? B("show_behind_parent") : false;
+        TextFitRecord? ReadTextFit()
+        {
+            var fit=new TextFitRecord(B("resize_font_to_fit"),I("minimum_font_size",10),I("maximum_font_size",60));
+            return fit is {Enabled:false,Minimum:10,Maximum:60}?null:fit;
+        }
         var material = kind is "Sprite2D" or "TextureRect" or "ColorRect" && Pop("material") is { } mat && mat.Value.Data is not null
             ? Material(mat) : null;
         var texture = kind == "Sprite2D" ? T("texture") : null;
@@ -140,9 +145,25 @@ internal sealed partial class SourceExporter
                 var caption = new LabelRecord(text,font?.Asset ?? _font?.Asset ?? DefaultFont(),size is { Number: >0 } ? size.Number : 16,
                     spacing?.Number ?? 3,wrap,alignment,vertical,fontColor,font?.Path ?? _font?.ResourcePath,
                     ProjectDefault:font is null&&_font is not null,ClipText:clipText,Overrun:overrun,MaxLines:lines);
-                if (kind == "Label") label = caption;
+                if (kind == "Label")
+                    label = caption with { FontFit=ReadTextFit(), Settings=Pop("label_settings") is { Value.Data:not null } settings?ReadLabelSettings(settings):null };
                 else common = common with { Button=new(text,alignment,B("flat"),B("disabled"),B("toggle_mode",kind=="CheckBox"),
                     B("button_pressed"),I("action_mode")),Caption=caption };
+            }
+            if (kind == "RichTextLabel")
+            {
+                var font = overrides.FirstOrDefault(item => item is { Kind:"font", Name:"normal_font" });
+                var size = overrides.FirstOrDefault(item => item is { Kind:"size", Name:"normal_font_size" });
+                var color = overrides.FirstOrDefault(item => item is { Kind:"color", Name:"default_color" })?.Color ?? [1,1,1,1];
+                bool selection=B("selection_enabled");
+                if(selection&&!node.Properties.ContainsKey("focus_mode"))focus=2;
+                common = common with
+                {
+                    RichText=new(S("text"),B("bbcode_enabled"),B("fit_content"),B("scroll_active",true),B("scroll_following"),
+                        I("autowrap_mode",3),selection,I("visible_characters",-1),I("visible_characters_behavior"),I("horizontal_alignment"),ReadTextFit()),
+                    Caption=new("",font?.Asset??_font?.Asset??DefaultFont(),size is { Number:>0 }?size.Number:16,
+                        0,0,0,0,color,font?.Path??_font?.ResourcePath)
+                };
             }
             VideoRecord? video = null;
             if (kind == "VideoStreamPlayer")

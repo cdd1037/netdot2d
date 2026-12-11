@@ -62,14 +62,15 @@ public sealed record RangeUiRecord(double Min,double Max,double Step,double Page
     bool AllowLesser,bool Editable=true,bool Scrollable=true,int Ticks=0,bool TicksOnBorders=false,bool CenterGrabber=false,
     int Grabber=12,bool Percentage=true,int Fill=0,bool Indeterminate=false,int TicksPosition=0);
 
-public sealed record LabelRecord(string Text,string Font,int Size,int Spacing,int Wrap,int Horizontal,int Vertical,float[] Color,string? ResourcePath=null,bool ProjectDefault=false,bool ClipText=false,int Overrun=0,int MaxLines=-1,LabelSettingsRecord? Settings=null);
+public sealed record LabelRecord(string Text,string Font,int Size,int Spacing,int Wrap,int Horizontal,int Vertical,float[] Color,string? ResourcePath=null,bool ProjectDefault=false,bool ClipText=false,int Overrun=0,int MaxLines=-1,LabelSettingsRecord? Settings=null,TextFitRecord? FontFit=null);
 
 public sealed record ActionRecord(string Name,float Deadzone,InputBinding[] Bindings);
 public sealed record InputBinding(int Kind,int Code,int Modifiers=0);
 
 public sealed record FileDialogRecord(string Title,int Mode,int Access,bool Native,string[] Filters);
 public sealed record TextureButtonRecord(string? Normal,string? Pressed,string? Hover,string? Disabled,string? Focused,int Stretch,bool IgnoreSize,bool FlipH,bool FlipV);
-public sealed record RichTextRecord(string Text,bool Bbcode,bool Fit,bool Scroll,bool Follow,int Wrap,bool Selectable,int Characters,int VisibleBehavior,int Alignment=0);
+public sealed record RichTextRecord(string Text,bool Bbcode,bool Fit,bool Scroll,bool Follow,int Wrap,bool Selectable,int Characters,int VisibleBehavior,int Alignment=0,TextFitRecord? FontFit=null);
+public sealed record TextFitRecord(bool Enabled,int Minimum=10,int Maximum=60);
 public sealed record LabelSettingsRecord(string? Font,string? Path,int Size,float Spacing,float[] Color,int Outline,float[] OutlineColor,int Shadow,float ShadowX,float ShadowY,float[] ShadowColor);
 public sealed record ThemeRecord(string? DefaultFont,string? FontPath,int DefaultSize,ThemeItem[] Items,ThemeVariationRecord[]? Variations=null);
 public sealed record ThemeVariationRecord(string Name,string Base);

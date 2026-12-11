@@ -102,16 +102,18 @@ public partial class Control
         return null;
     }
     public int GetThemeConstant(StringName name,StringName type=default)=>FindThemeConstant(name.Value,type)??0;
-    public int GetThemeFontSize(StringName name,StringName type=default)
+    public int GetThemeFontSize(StringName name,StringName type=default)=>FindThemeFontSize(name,type)??16;
+    internal int? FindThemeFontSize(StringName name,StringName type=default)
     {
         if(HasLocalThemeScope(type)&&_localSize?.TryGetValue(name.Value,out var local)==true&&local>0)return local;
         foreach(var (theme,key) in ThemeCandidates(type))if(theme.FindSize(name.Value,key) is >0 and var value)return value;
-        return GetThemeDefaultFontSize();
+        return FindThemeDefaultFontSize();
     }
-    public int GetThemeDefaultFontSize()
+    public int GetThemeDefaultFontSize()=>FindThemeDefaultFontSize()??16;
+    private int? FindThemeDefaultFontSize()
     {
         foreach(var theme in ThemesInScope())if(theme.DefaultFontSize>0)return theme.DefaultFontSize;
-        return 16;
+        return null;
     }
     public Font? FindThemeFont(string name="font",StringName type=default)
     {

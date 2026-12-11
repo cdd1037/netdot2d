@@ -759,6 +759,30 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS pointer capture preview, toggle, drag-out and disabled draw modes");
     }
 
+    private static void AutosizedRichText()
+    {
+        using var tree=new SceneTree(_=>null){ViewportSize=new(320,200)};
+        var font=new FontFile("fit",size=>(size*.75f,size*.25f),(line,size,_)=>line.Length*size*.5f);
+        tree.BindProjectFont(font,font);
+        var rich=new RichTextLabel
+        {
+            Size=new(120,42),AutowrapMode=TextServer.AutowrapMode.Off,ScrollActive=false,
+            BbcodeEnabled=true,ResizeFontToFit=true,Text="[font_size=32]H[/font_size] H"
+        };
+        tree.Start(rich);
+        Check(rich.GetRenderedFontSize()==21&&rich.GetMinimumSize()==new Vector2(0,10),"rich font fit and minimum size");
+        Check(rich.DrawList().Where(d=>d.Text is not null).Select(d=>d.Text!.Size).SequenceEqual([42,21]),"only chosen rich sizes reach drawing");
+        rich.Size=new(120,64);
+        Check(rich.GetRenderedFontSize()==32,"height changes invalidate an unwrapped document");
+        rich.AddThemeFontSizeOverride("normal_font_size",32);
+        Check(rich.GetRenderedFontSize()==60,"theme font size changes recompute the BBCode ratio");
+        rich.MinimumFontSize=22;rich.MaximumFontSize=12;
+        Check(rich.GetRenderedFontSize()==22,"rich minimum wins when bounds cross");
+        rich.ResizeFontToFit=false;
+        Check(rich.GetRenderedFontSize()==32,"disabling rich fit restores the theme size");
+        Console.WriteLine("PASS rich font fit, relative spans, resize and theme invalidation");
+    }
+
     private static void RichTextAndAdvancedWidgets(ActionState state)
     {
         using(var richTree=new SceneTree(_=>null))

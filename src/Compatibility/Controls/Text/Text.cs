@@ -19,6 +19,18 @@ public class Label : Control
     private bool _clipText;
     private TextServer.OverrunBehavior _overrun;
     private int _maxLines=-1;
+    private TextFit _fontFit=new(false);
+    internal TextFit FontFit=>_fontFit;
+    internal Func<int>? RenderedFontSize {get;set;}
+    public bool ResizeFontToFit {get=>_fontFit.Enabled;set=>SetFontFit(_fontFit with {Enabled=value});}
+    public int MinimumFontSize {get=>_fontFit.Minimum;set=>SetFontFit(_fontFit with {Minimum=value});}
+    public int MaximumFontSize {get=>_fontFit.Maximum;set=>SetFontFit(_fontFit with {Maximum=value});}
+    public int GetRenderedFontSize()=>RenderedFontSize?.Invoke()??(_settings?.FontSize??GetThemeFontSize("font_size"));
+    private void SetFontFit(TextFit value)
+    {
+        if(_fontFit==value)return;
+        _fontFit=value;InvalidateLayout();QueueRedraw();
+    }
     public bool ClipText {get=>_clipText;set{if(_clipText!=value){_clipText=value;InvalidateLayout();}}}
     public TextServer.OverrunBehavior TextOverrunBehavior {get=>_overrun;set{if(_overrun!=value){_overrun=value;InvalidateLayout();}}}
     public int MaxLinesVisible {get=>_maxLines;set{if(_maxLines!=value){_maxLines=value;InvalidateLayout();}}}

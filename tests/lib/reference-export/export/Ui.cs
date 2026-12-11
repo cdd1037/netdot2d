@@ -4,6 +4,9 @@ using System.Security.Cryptography;
 
 public partial class Export
 {
+    private static TextFitRecord? ReadTextFit(bool enabled,int minimum,int maximum)=>
+        !enabled&&minimum==10&&maximum==60?null:new(enabled,minimum,maximum);
+
     private LabelRecord ReadLabel(Label l,string here)
     {
         if((int)l.VerticalAlignment is <0 or >2)
@@ -11,6 +14,7 @@ public partial class Export
         return Caption(l,here,l.Text,(int)l.HorizontalAlignment) with {
             Spacing=l.GetThemeConstant("line_spacing"),Wrap=(int)l.AutowrapMode,Vertical=(int)l.VerticalAlignment,
             ClipText=l.ClipText,Overrun=(int)l.TextOverrunBehavior,MaxLines=l.MaxLinesVisible,
+            FontFit=ReadTextFit(l.ResizeFontToFit,l.MinimumFontSize,l.MaximumFontSize),
             Settings=l.LabelSettings is {} a ? new(a.Font is {} face?SaveFontAsset(face,here,out _):null,a.Font?.ResourcePath,
                 a.FontSize,a.LineSpacing,Rgba(a.FontColor),a.OutlineSize,Rgba(a.OutlineColor),a.ShadowSize,a.ShadowOffset.X,a.ShadowOffset.Y,Rgba(a.ShadowColor)):null
         };
@@ -31,7 +35,8 @@ public partial class Export
         (c is OptionButton&&(key is "selected" or "allow_reselect" or "fit_to_longest_item" or "item_count"||
             key.StartsWith("popup/item_",StringComparison.Ordinal)&&key.Split('/',3) is [_,_,var option]&&option is "text" or "id" or "disabled" or "separator" or "icon")) ||
         (c is TextureButton&&key is "texture_normal" or "texture_pressed" or "texture_hover" or "texture_disabled" or "texture_focused" or "stretch_mode" or "ignore_texture_size" or "flip_h" or "flip_v") ||
-        (c is RichTextLabel&&key is "text" or "bbcode_enabled" or "fit_content" or "scroll_active" or "scroll_following" or "autowrap_mode" or "selection_enabled" or "visible_characters" or "visible_characters_behavior" or "horizontal_alignment") ||
+        (c is RichTextLabel&&key is "text" or "bbcode_enabled" or "fit_content" or "scroll_active" or "scroll_following" or "autowrap_mode" or "selection_enabled" or "visible_characters" or "visible_characters_behavior" or "horizontal_alignment" or
+            "resize_font_to_fit" or "minimum_font_size" or "maximum_font_size") ||
         (c is MarginContainer&&key is "theme_override_constants/margin_left" or "theme_override_constants/margin_top" or
             "theme_override_constants/margin_right" or "theme_override_constants/margin_bottom") ||
         (c is CenterContainer&&key=="use_top_left") ||
@@ -207,7 +212,8 @@ public partial class Export
             case RichTextLabel rich:
                 var font=rich.GetThemeFont("normal_font");
                 common=new(RichText:new(rich.Text,rich.BbcodeEnabled,rich.FitContent,rich.ScrollActive,rich.ScrollFollowing,(int)rich.AutowrapMode,
-                    rich.SelectionEnabled,rich.VisibleCharacters,(int)rich.VisibleCharactersBehavior,(int)rich.HorizontalAlignment),
+                    rich.SelectionEnabled,rich.VisibleCharacters,(int)rich.VisibleCharactersBehavior,(int)rich.HorizontalAlignment,
+                    ReadTextFit(rich.ResizeFontToFit,rich.MinimumFontSize,rich.MaximumFontSize)),
                     Caption:new("",SaveFontAsset(font,here,out _),rich.GetThemeFontSize("normal_font_size"),0,0,0,0,Rgba(rich.GetThemeColor("default_color")),font.ResourcePath));break;
             case TextureRect image:
                 if((int)image.ExpandMode is <0 or >1||(int)image.StretchMode is <0 or 1 or >6)

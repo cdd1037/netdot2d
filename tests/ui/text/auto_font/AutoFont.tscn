@@ -1,0 +1,67 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Probe/AutoFontProbe.cs" id="1"]
+
+[sub_resource type="LabelSettings" id="LabelSettings_fit"]
+font_size = 18
+line_spacing = 0
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_fit"]
+content_margin_left = 8.0
+content_margin_top = 2.0
+content_margin_right = 8.0
+content_margin_bottom = 2.0
+
+[node name="AutoFont" type="Control"]
+script = ExtResource("1")
+
+[node name="Plain" type="Label" parent="."]
+offset_left = 4.0
+offset_top = 4.0
+offset_right = 124.0
+offset_bottom = 48.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_fit")
+text = "MMMMMMMM"
+label_settings = SubResource("LabelSettings_fit")
+resize_font_to_fit = true
+minimum_font_size = 12
+maximum_font_size = 36
+
+[node name="Wrap" type="Label" parent="."]
+offset_left = 4.0
+offset_top = 54.0
+offset_right = 104.0
+offset_bottom = 102.0
+theme_override_constants/line_spacing = 0
+text = "MMMM MMMM"
+autowrap_mode = 2
+resize_font_to_fit = true
+maximum_font_size = 30
+
+[node name="Rich" type="RichTextLabel" parent="."]
+offset_left = 130.0
+offset_top = 4.0
+offset_right = 310.0
+offset_bottom = 58.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_fit")
+theme_override_font_sizes/normal_font_size = 16
+theme_override_constants/line_separation = 0
+bbcode_enabled = true
+text = "[font_size=32][color=red]H[/color][/font_size] H"
+scroll_active = false
+autowrap_mode = 0
+resize_font_to_fit = true
+minimum_font_size = 12
+maximum_font_size = 32
+
+[node name="RichWrap" type="RichTextLabel" parent="."]
+offset_left = 130.0
+offset_top = 65.0
+offset_right = 230.0
+offset_bottom = 113.0
+theme_override_constants/line_separation = 0
+text = "MMMM MMMM"
+scroll_active = false
+autowrap_mode = 2
+resize_font_to_fit = true
+maximum_font_size = 30

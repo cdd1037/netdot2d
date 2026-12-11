@@ -1,0 +1,51 @@
+using Godot;
+
+public partial class AutoFontProbe:Control
+{
+    private int _frame;
+    public override void _Process(double delta)
+    {
+        var plain=GetNode<Label>("Plain");
+        var wrap=GetNode<Label>("Wrap");
+        var rich=GetNode<RichTextLabel>("Rich");
+        var richWrap=GetNode<RichTextLabel>("RichWrap");
+        void Report(string phase)
+        {
+            int a=plain.GetLineCount(),b=wrap.GetLineCount(),c=rich.GetLineCount(),d=richWrap.GetLineCount();
+            GD.Print($"FIT {phase} {plain.GetRenderedFontSize()}:{a} {wrap.GetRenderedFontSize()}:{b} {rich.GetRenderedFontSize()}:{c} {richWrap.GetRenderedFontSize()}:{d}");
+        }
+
+        switch(++_frame)
+        {
+            case 1:
+                Report("authored");
+                plain.Size=new(220,44);
+                wrap.Size=new(200,48);
+                rich.Size=new(180,82);
+                richWrap.Size=new(200,48);
+                break;
+            case 2:
+                Report("resize");
+                plain.Text="M";
+                wrap.MinimumFontSize=22;wrap.MaximumFontSize=16;
+                rich.AddThemeFontSizeOverride("normal_font_size",24);
+                richWrap.MinimumFontSize=22;richWrap.MaximumFontSize=16;
+                break;
+            case 3:
+                Report("bounds-theme-content");
+                plain.ResizeFontToFit=false;
+                rich.ResizeFontToFit=false;
+                break;
+            case 4:
+                Report("disabled");
+                // Restore the authored sizes so capture exercises fitted drawing as well.
+                plain.ResizeFontToFit=true;
+                plain.Text="MMMMMMMM";plain.Size=new(120,44);
+                wrap.MinimumFontSize=10;wrap.MaximumFontSize=30;wrap.Size=new(100,48);
+                rich.ResizeFontToFit=true;rich.AddThemeFontSizeOverride("normal_font_size",16);rich.Size=new(180,54);
+                richWrap.MinimumFontSize=10;richWrap.MaximumFontSize=30;richWrap.Size=new(100,48);
+                GetTree()!.Quit();
+                break;
+        }
+    }
+}

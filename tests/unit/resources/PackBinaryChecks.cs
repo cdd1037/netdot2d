@@ -18,7 +18,10 @@ internal static partial class UnitChecks
             Material: new("res://x.gdshader", new() { ["opacity"] = .5f }, VectorParams: new() { ["tint"] = [1, 0, 1, 1] }),
             AnimationPlayer: new("根", "walk", 1, 0, [clip], [new("file", "res://x.tres", null), new("inline", null, new([clip]))]),
             Owner: int.MinValue, Z: int.MaxValue, SpriteOffsetX: BitConverter.Int32BitsToSingle(int.MinValue),
-            ViewportTexture: 0, BackBuffer: new(1, 2, 3, 4, 5));
+            ViewportTexture: 0, BackBuffer: new(1, 2, 3, 4, 5),
+            Label: new("fit","font",16,3,2,0,0,[1,1,1,1],FontFit:new(true,12,36)),
+            Ui:new([0,0,0,0],[0,0,100,40],0,0,1,1,1,0,4,true,0,
+                new(RichText:new("[font_size=24]fit[/font_size]",true,false,false,false,3,false,-1,0,FontFit:new(false,15,60)))));
         var pack = min with
         {
             Nodes = [node],
@@ -43,6 +46,8 @@ internal static partial class UnitChecks
             && c.Material!.VectorParams!["tint"].SequenceEqual([1f, 0f, 1f, 1f])
             && c.AnimationPlayer!.Libraries![0] is { Inline: null, Path: "res://x.tres" }
             && c.AnimationPlayer.Libraries[1].Inline!.Clips[0].Tracks[0].Keys[0].Ease == .75f, "binary node and nested values");
+        Check(c.Label?.FontFit is {Enabled:true,Minimum:12,Maximum:36}&&
+            c.Ui?.Common?.RichText?.FontFit is {Enabled:false,Minimum:15,Maximum:60},"fitted text preserves enabled and dormant settings");
         Check(scene.SequenceEqual(Encode(copy, PackBinary.WriteScene)), "binary scene canonical round trip");
         Check(scene.SequenceEqual(Encode(pack with { Scenes = new() { ["a"] = [], ["z"] = [node] } }, PackBinary.WriteScene)),
             "pack dictionaries are ordered ordinally independent of their insertion order");

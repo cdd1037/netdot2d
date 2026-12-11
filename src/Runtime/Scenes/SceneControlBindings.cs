@@ -15,6 +15,10 @@ internal sealed partial class SceneBinder
             richLabel.SelectionEnabled=rich.Selectable;richLabel.FocusMode=focus;richLabel.VisibleCharacters=rich.Characters;
             richLabel.VisibleCharactersBehavior=(TextServer.VisibleCharactersBehavior)rich.VisibleBehavior;
             richLabel.HorizontalAlignment=(HorizontalAlignment)rich.Alignment;
+            if(rich.FontFit is {} fit)
+            {
+                richLabel.MinimumFontSize=fit.Minimum;richLabel.MaximumFontSize=fit.Maximum;richLabel.ResizeFontToFit=fit.Enabled;
+            }
         }
 #if NETDOT2D_TEXT
         if(common.Caption is {} caption)_text!.BindRichCaption(richLabel,caption);

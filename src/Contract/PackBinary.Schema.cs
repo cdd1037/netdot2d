@@ -1132,7 +1132,7 @@ public static partial class PackBinary
 
     private static LabelRecord ReadLabelRecord(Reader r)
     {
-        uint mask = r.Mask(6);
+        uint mask = r.Mask(7);
         return new(
             r.String(),
             r.String(),
@@ -1147,7 +1147,8 @@ public static partial class PackBinary
             (mask & (1u << 2)) != 0,
             (mask & (1u << 3)) != 0 ? r.Int() : 0,
             (mask & (1u << 4)) != 0 ? r.Int() : -1,
-            (mask & (1u << 5)) != 0 ? ReadLabelSettingsRecord(r) : null);
+            (mask & (1u << 5)) != 0 ? ReadLabelSettingsRecord(r) : null,
+            (mask & (1u << 6)) != 0 ? ReadTextFit(r) : null);
     }
 
     private static void WriteLabelRecord(Writer w, LabelRecord v)
@@ -1159,6 +1160,7 @@ public static partial class PackBinary
         if (v.Overrun != 0) mask |= 1u << 3;
         if (v.MaxLines != -1) mask |= 1u << 4;
         if (v.Settings is not null) mask |= 1u << 5;
+        if (v.FontFit is not null) mask |= 1u << 6;
         w.UInt(mask);
         w.String(v.Text);
         w.String(v.Font);
@@ -1172,6 +1174,7 @@ public static partial class PackBinary
         if ((mask & (1u << 3)) != 0) w.Int(v.Overrun);
         if ((mask & (1u << 4)) != 0) w.Int(v.MaxLines);
         if ((mask & (1u << 5)) != 0) WriteLabelSettingsRecord(w, v.Settings!);
+        if ((mask & (1u << 6)) != 0) WriteTextFit(w, v.FontFit!);
     }
 
     private static ActionRecord ReadActionRecord(Reader r)
@@ -1251,7 +1254,7 @@ public static partial class PackBinary
 
     private static RichTextRecord ReadRichTextRecord(Reader r)
     {
-        uint mask = r.Mask(1);
+        uint mask = r.Mask(2);
         return new(
             r.String(),
             r.Bool(),
@@ -1262,13 +1265,15 @@ public static partial class PackBinary
             r.Bool(),
             r.Int(),
             r.Int(),
-            (mask & (1u << 0)) != 0 ? r.Int() : 0);
+            (mask & (1u << 0)) != 0 ? r.Int() : 0,
+            (mask & (1u << 1)) != 0 ? ReadTextFit(r) : null);
     }
 
     private static void WriteRichTextRecord(Writer w, RichTextRecord v)
     {
         uint mask = 0;
         if (v.Alignment != 0) mask |= 1u << 0;
+        if (v.FontFit is not null) mask |= 1u << 1;
         w.UInt(mask);
         w.String(v.Text);
         w.Bool(v.Bbcode);
@@ -1280,6 +1285,16 @@ public static partial class PackBinary
         w.Int(v.Characters);
         w.Int(v.VisibleBehavior);
         if ((mask & (1u << 0)) != 0) w.Int(v.Alignment);
+        if ((mask & (1u << 1)) != 0) WriteTextFit(w, v.FontFit!);
+    }
+
+    private static TextFitRecord ReadTextFit(Reader r)=>new(r.Bool(),r.Int(),r.Int());
+
+    private static void WriteTextFit(Writer w,TextFitRecord v)
+    {
+        w.Bool(v.Enabled);
+        w.Int(v.Minimum);
+        w.Int(v.Maximum);
     }
 
     private static LabelSettingsRecord ReadLabelSettingsRecord(Reader r)

@@ -82,6 +82,7 @@ public partial class Export
                         (node is BoxContainer && n is "theme_override_constants/separation" or "alignment") ||
                         (node is Label && n is "text" or "horizontal_alignment" or "vertical_alignment" or "autowrap_mode" or
                           "clip_text" or "text_overrun_behavior" or "max_lines_visible" or "label_settings" or
+                          "resize_font_to_fit" or "minimum_font_size" or "maximum_font_size" or
                           "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or
                           "theme_override_constants/line_spacing" or "theme_override_colors/font_color"),
                     _=>false

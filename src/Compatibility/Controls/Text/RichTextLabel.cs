@@ -30,7 +30,14 @@ public partial class RichTextLabel:Control
     private TextServer.AutowrapMode _wrap=TextServer.AutowrapMode.WordSmart;
     private Document? _document;
     private long _themeRevision=-1;
-    private float _layoutWidth=-1;
+    private Vector2 _layoutArea;
+    private TextFit _fontFit=new(false);
+    private int _captionFontSize=16;
+    internal int CaptionFontSize
+    {
+        get=>_captionFontSize;
+        set{if(_captionFontSize!=value){_captionFontSize=value;_document=null;InvalidateLayout();QueueRedraw();}}
+    }
     private Font? _layoutFont;
 
     private bool _selectable,_selecting;
@@ -105,7 +112,7 @@ public partial class RichTextLabel:Control
         var doc=GetDocument();
         if(!_scroll||line<0||line>=doc.Lines.Count)return;
         _follow=false;
-        _scrollbar.Value=Math.Clamp(doc.Lines[line].Y,0,Math.Max(0,doc.Height-Size.Y));
+        _scrollbar.Value=Math.Clamp(doc.Lines[line].Y,0,ScrollLimit(doc));
         _scrollY=(float)_scrollbar.Value;
         QueueRedraw();
     }
@@ -116,8 +123,33 @@ public partial class RichTextLabel:Control
     public TextServer.AutowrapMode AutowrapMode {get=>_wrap;set{if(_wrap!=value){_wrap=value;Changed();}}}
     public TextServer.VisibleCharactersBehavior VisibleCharactersBehavior {get;set;}=TextServer.VisibleCharactersBehavior.CharsBeforeShaping;
     public int VisibleCharacters {get=>_visibleCharacters;set{_visibleCharacters=value;QueueRedraw();}}
+    public bool ResizeFontToFit {get=>_fontFit.Enabled;set=>SetFontFit(_fontFit with {Enabled=value});}
+    public int MinimumFontSize {get=>_fontFit.Minimum;set=>SetFontFit(_fontFit with {Minimum=value});}
+    public int MaximumFontSize {get=>_fontFit.Maximum;set=>SetFontFit(_fontFit with {Maximum=value});}
+    public int GetRenderedFontSize()=>GetDocument().FontSize;
+    private void SetFontFit(TextFit value)
+    {
+        if(_fontFit==value)return;
+        _fontFit=value;_document=null;InvalidateLayout();QueueRedraw();
+    }
+    private (Vector2 Offset,Vector2 Size) TextArea
+    {
+        get
+        {
+            var (offset,insets)=_fontFit.Enabled?TextFit.InsetsOf(this):default;
+            return (offset,new(Math.Max(0,Size.X-insets.X),Math.Max(0,Size.Y-insets.Y)));
+        }
+    }
     private void Changed(){_document=null;_anchor=_active=0;_selecting=false;InvalidateLayout();QueueRedraw();}
-    internal override Vector2 Intrinsic=>_fit?new(_wrap==TextServer.AutowrapMode.Off?GetContentWidth():0,GetContentHeight()):default;
+    internal override Vector2 Intrinsic
+    {
+        get
+        {
+            if(!_fontFit.Enabled)return _fit?new(_wrap==TextServer.AutowrapMode.Off?GetContentWidth():0,GetContentHeight()):default;
+            float height=FindThemeFont("normal_font")?.GetHeight(_fontFit.Lower)??_fontFit.Lower;
+            return TextFit.InsetsOf(this).Insets+new Vector2(_fit&&_wrap==TextServer.AutowrapMode.Off?GetContentWidth():0,height);
+        }
+    }
     public string GetParsedText()=>GetDocument().Plain;
     public int GetTotalCharacterCount()=>GetDocument().Characters;
     public int GetLineCount()=>GetDocument().Lines.Count;
@@ -177,25 +209,29 @@ public partial class RichTextLabel:Control
 
         if(!_scroll||input is not InputEventMouseButton {Pressed:true} wheel||wheel.ButtonIndex is not (MouseButton.WheelUp or MouseButton.WheelDown))return;
         float before=_scrollY;
-        _scrollY=Math.Clamp((_follow?MathF.Max(0,GetContentHeight()-Size.Y):_scrollY)+
-            (wheel.ButtonIndex==MouseButton.WheelUp?-1:1)*(float)wheel.Factor*32,0,MathF.Max(0,GetContentHeight()-Size.Y));
-        _follow=false;SyncScrollbar(GetDocument());
+        var doc=GetDocument();
+        float limit=ScrollLimit(doc);
+        _scrollY=Math.Clamp((_follow?limit:_scrollY)+
+            (wheel.ButtonIndex==MouseButton.WheelUp?-1:1)*(float)wheel.Factor*32,0,limit);
+        _follow=false;SyncScrollbar(doc);
         if(before!=_scrollY){QueueRedraw();AcceptEvent();}
     }
 
-    private float ScrollFor(Document doc)=>_scroll?Math.Clamp(_follow?doc.Height-Size.Y:_scrollY,0,MathF.Max(0,doc.Height-Size.Y)):0;
+    private float ScrollLimit(Document doc)=>Math.Max(0,doc.Height-TextArea.Size.Y);
+    private float ScrollFor(Document doc)=>!_scroll?0:_follow?ScrollLimit(doc):Math.Clamp(_scrollY,0,ScrollLimit(doc));
     private static float TextWidth(Run run,Font font,int count)=>run.Image is not null?
         (count>0?run.Size.X:0):font.GetStringSize(run.Text[..TextElements.ScalarOffset(run.Text,count)],fontSize:run.Style.Size).X;
     private int FindTextPosition(Vector2 at)
     {
         var doc=GetDocument();
         if(doc.Font is not {} font)return 0;
+        at-=TextArea.Offset;
         float y=at.Y+ScrollFor(doc);
         if(y<0)return 0;
         if(y>=doc.Height)return doc.Characters;
         var line=doc.Lines.FirstOrDefault(l=>y<l.Y+l.Advance)??doc.Lines[^1];
         int offset=line.Start;
-        at.X-=LineOrigin(line);
+        at.X-=LineOrigin(line,TextArea.Size.X);
         foreach(var run in line.Runs)
         {
             if(at.X<run.X)return offset;
@@ -223,13 +259,13 @@ public partial class RichTextLabel:Control
     private readonly record struct Style(int Size,Color Color,int Outline,Color OutlineColor);
     private sealed record Run(string Text,Texture2D? Image,Vector2 Size,Style Style,int Count,float X);
     private sealed record Line(List<Run> Runs,int Start,int End,float Width,float Y,float Ascent,float Height,float Advance,HorizontalAlignment Alignment);
-    private float LineOrigin(Line line)=>line.Alignment switch
+    private static float LineOrigin(Line line,float width)=>line.Alignment switch
     {
-        HorizontalAlignment.Center=>MathF.Floor((Size.X-line.Width)/2),
-        HorizontalAlignment.Right=>Size.X-line.Width,
+        HorizontalAlignment.Center=>MathF.Floor((width-line.Width)/2),
+        HorizontalAlignment.Right=>width-line.Width,
         _=>0
     };
-    private sealed record Document(Font? Font,List<Line> Lines,string Plain,int Characters,float Width,float Height,int LastParagraphStart,List<int> ParagraphStarts);
+    private sealed record Document(Font? Font,List<Line> Lines,string Plain,int Characters,float Width,float Height,int LastParagraphStart,List<int> ParagraphStarts,int FontSize);
     [GeneratedRegex(@"\G\[img(?<opts>[^\]]*)\](?<path>[^\[]+)\[/img\]",RegexOptions.CultureInvariant)]
     private static partial Regex ImageTag();
     [GeneratedRegex(@"(?:^|\s)(?<name>width|height)=(?<pixels>\d+)",RegexOptions.CultureInvariant)]
@@ -238,11 +274,24 @@ public partial class RichTextLabel:Control
     private Document GetDocument()
     {
         var font=FindThemeFont("normal_font");
-        float limit=_wrap==TextServer.AutowrapMode.Off||Size.X<=0?float.PositiveInfinity:Size.X;
-        if(_document is {} cached&&_themeRevision==Godot.Theme.VisualRevision&&_layoutWidth==limit&&_layoutFont==font){SyncScrollbar(cached);return cached;}
+        var area=TextArea.Size;
+        var key=new Vector2(_wrap==TextServer.AutowrapMode.Off?0:area.X,_fontFit.Enabled?area.Y:0);
+        if(_document is {} cached&&_themeRevision==Godot.Theme.VisualRevision&&_layoutArea==key&&_layoutFont==font)
+        {SyncScrollbar(cached);return cached;}
         if(_text.Length>32768)throw new InvalidDataException("rich text exceeds 32,768 UTF-16 units");
-        _themeRevision=Godot.Theme.VisualRevision;_layoutWidth=limit;_layoutFont=font;
-        int defaultSize=Math.Clamp(GetThemeFontSize("normal_font_size"),6,128);
+        int themeSize=Math.Clamp(FindThemeFontSize("normal_font_size")??CaptionFontSize,6,128);
+        float limit=_wrap==TextServer.AutowrapMode.Off||area.X<=0?float.PositiveInfinity:area.X;
+        // Godot's rich text fit compares the shaped document's height. An unwrapped
+        // line can still extend beyond the right edge, unlike a plain Label.
+        var doc=_fontFit.Select(themeSize,size=>LayoutDocument(font,limit,themeSize,size),trial=>trial.Height<=area.Y);
+        _themeRevision=Godot.Theme.VisualRevision;_layoutArea=key;_layoutFont=font;
+        _document=doc;
+        SyncScrollbar(doc);
+        return doc;
+    }
+
+    private Document LayoutDocument(Font? font,float limit,int themeSize,int defaultSize)
+    {
         var style=new Style(defaultSize,FindThemeColor("default_color")??Colors.White,
             Math.Clamp(GetThemeConstant("outline_size"),0,32),FindThemeColor("font_outline_color")??Colors.Transparent);
         int separation=FindThemeConstant("line_separation")??0;
@@ -385,15 +434,18 @@ public partial class RichTextLabel:Control
                 {Flush();var restore=scopes.Pop();style=restore.Style;alignment=restore.Alignment;i=end+1;continue;}
                 int eq=tag.IndexOf('=');
                 if(eq>0&&TryStyle(tag[..eq],tag[(eq+1)..],style,out var next))
-                {Flush();scopes.Push((tag[..eq],style,alignment));style=next;i=end+1;continue;}
+                {
+                    Flush();scopes.Push((tag[..eq],style,alignment));
+                    if(_fontFit.Enabled&&tag[..eq]=="font_size"&&next.Size!=defaultSize)
+                        next=next with {Size=Math.Clamp(next.Size*defaultSize/themeSize,6,128)};
+                    style=next;i=end+1;continue;
+                }
             }
             pending.Append(c);i++;
         }
         Flush();Finish();
         float height=lines[^1].Y+lines[^1].Height;
-        _document=new(font,lines,plain.ToString(),index,maxWidth,height,lastParagraphStart,paragraphs);
-        SyncScrollbar(_document);
-        return _document;
+        return new(font,lines,plain.ToString(),index,maxWidth,height,lastParagraphStart,paragraphs,defaultSize);
     }
 
     private void SyncScrollbar(Document doc)
@@ -404,10 +456,11 @@ public partial class RichTextLabel:Control
         {
             float width=Math.Min(Size.X,_scrollbar.Thickness);
             _scrollbar.Place(new(Size.X-width,0,width,Size.Y));
-            _scrollbar.Page=Size.Y;
-            _scrollbar.MaxValue=_scroll?doc.Height:Size.Y;
+            float height=TextArea.Size.Y;
+            _scrollbar.Page=height;
+            _scrollbar.MaxValue=_scroll?doc.Height:height;
             _scrollbar.SetValueNoSignal(ScrollFor(doc));
-            _scrollbar.Visible=_scroll&&Size.Y>0&&doc.Height>Size.Y;
+            _scrollbar.Visible=_scroll&&height>0&&doc.Height>height;
             _scrollY=(float)_scrollbar.Value;
         }
         finally {_syncingScroll=false;}
@@ -436,6 +489,8 @@ public partial class RichTextLabel:Control
         var doc=GetDocument();
         if(doc.Font is not {} font)return;
         float scroll=ScrollFor(doc);
+        var (offset,area)=TextArea;
+        if(_fontFit.Enabled&&FindStyleBox("normal") is {} background)DrawStyleBox(background,new(default,Size));
         int from=_selectable?Math.Min(_anchor,_active):0,to=_selectable?Math.Max(_anchor,_active):0;
         var highlight=FindThemeColor("selection_color")??new Color(.2f,.44f,.68f,.8f);
         var shadow=FindThemeColor("font_shadow_color")??Colors.Transparent;
@@ -443,11 +498,12 @@ public partial class RichTextLabel:Control
         foreach(var line in doc.Lines)
         {
             float atY=line.Y-scroll;
-            if(atY>=Size.Y&&Size.Y>0)break;
+            if(atY>=area.Y&&area.Y>0)break;
             int remaining=Math.Max(0,(_visibleCharacters<0?int.MaxValue:_visibleCharacters)-line.Start);
             if(atY+line.Height<=0)continue;
             int position=line.Start;
-            float origin=LineOrigin(line);
+            float origin=offset.X+LineOrigin(line,area.X);
+            atY+=offset.Y;
             foreach(var run in line.Runs)
             {
                 if(remaining<=0)break;

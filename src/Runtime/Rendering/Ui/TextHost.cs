@@ -88,13 +88,17 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
             FontColor=SceneBinder.SceneColor(styled.Color),OutlineSize=styled.Outline,OutlineColor=SceneBinder.SceneColor(styled.OutlineColor),
             ShadowSize=styled.Shadow,ShadowOffset=new(styled.ShadowX,styled.ShadowY),ShadowColor=SceneBinder.SceneColor(styled.ShadowColor)
         };
+        if(record.FontFit is {} fit)
+        {
+            label.MinimumFontSize=fit.Minimum;label.MaximumFontSize=fit.Maximum;label.ResizeFontToFit=fit.Enabled;
+        }
         ConfigureLabel(label);
     }
     public Font SceneFont(string key,string? path,int size=16)=>BoundFont(key,path??"",OpenFont(key,size),false);
     public void BindRichCaption(RichTextLabel rich,LabelRecord record)
     {
         rich.CaptionFont=SceneFont(record.Font,record.ResourcePath,record.Size);
-        if(!rich.HasLocalFontSize("normal_font_size"))rich.AddThemeFontSizeOverride("normal_font_size",record.Size);
+        rich.CaptionFontSize=record.Size;
         if(rich.FindThemeColor("default_color") is null)rich.AddThemeColorOverride("default_color",SceneBinder.SceneColor(record.Color));
     }
     public void BindCaption(Control control,LabelRecord record)
@@ -145,7 +149,7 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
             if(l.IsFreed){var t=_labels[l].Texture;if(t!=0)assets.ReleaseTexture(t);_labels.Remove(l);}
             else if(l.IsInsideTree()&&l.IsVisibleInTree())
             {
-                if(l is Label label&&(label.LabelSettings is not null||label.UsesThemedText)||l is Button {HasThemeCaption:true})ReleaseLabelTexture(_labels[l]);
+                if(l is Label label&&HasStyledLabelFont(label)||l is Button {HasThemeCaption:true})ReleaseLabelTexture(_labels[l]);
                 else EnsureTexture(l);
             }
         }

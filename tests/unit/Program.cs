@@ -48,6 +48,7 @@ internal static partial class UnitChecks
         WidgetsAndLayout();
         ShaderParameters();
         RichTextAndAdvancedWidgets(state);
+        AutosizedRichText();
         TextEditingBoundaries();
         LineEditDeleteSignals();
         FrameWaiters();

@@ -78,6 +78,22 @@ internal sealed partial class SourceExporter
         }
     }
 
+    private LabelSettingsRecord ReadLabelSettings(AuthoredValue value)
+    {
+        var (resource,doc)=Resource(value,"LabelSettings");
+        var fields=new Dictionary<string,Value>(resource.Properties,StringComparer.Ordinal);
+        Value? Get(string key)=>fields.Remove(key,out var item)?item:null;
+        float[] Tint(string key,float[] fallback)=>Get(key) is {} raw?Color(raw):fallback;
+        var (font,path)=Get("font") is {Data:not null} source?ReadFont(new(source,doc)):(null,null);
+        var shadow=Get("shadow_offset")?.AsCall("Vector2",2).Args.Select(v=>v.Float()).ToArray()??[1,1];
+        var result=new LabelSettingsRecord(font,path,Get("font_size")?.Int()??16,Get("line_spacing")?.Float()??3,
+            Tint("font_color",[1,1,1,1]),Get("outline_size")?.Int()??0,Tint("outline_color",[1,1,1,1]),
+            Get("shadow_size")?.Int()??1,shadow[0],shadow[1],Tint("shadow_color",[0,0,0,0]));
+        foreach(var (key,raw) in fields)
+            if(!IsResourceMetadata(key))throw raw.Error($"unsupported LabelSettings property {key}");
+        return result;
+    }
+
     private StyleRecord ReadStyle(AuthoredValue value)
     {
         var (resource, doc, kind) = ReadResource(value);

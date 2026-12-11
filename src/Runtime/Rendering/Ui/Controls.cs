@@ -384,7 +384,10 @@ internal sealed unsafe partial class PlayerHost
         if(_text is {} text)
         {
             if(control is Label styled&&TextHost.HasStyledLabelFont(styled))
+            {
+                if(styled.ResizeFontToFit&&styled.FindStyleBox("normal") is {} bg)PaintBox(bg,new(default,size));
                 text.DrawStyled(styled,surface,(bounds,tint,handle)=>Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle));
+            }
             else if(control is Button {HasThemeCaption:true} button&&button.Text.Length>0&&button.FindThemeFont() is {} font)
             {
                 string state=ButtonState(button);
