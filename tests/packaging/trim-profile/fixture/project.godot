@@ -1,0 +1,4 @@
+config_version=5
+[display]
+window/size/viewport_width=320
+window/size/viewport_height=200

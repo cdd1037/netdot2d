@@ -44,7 +44,7 @@ dotnet "$cli" export "$p" res://Entry.tscn -o "$w/pack" --bridge "$w/bridge/libn
 test "$(find "$w/pack/videos" -type f | wc -l)" -eq 1
 cmp "$p/clip.ogv" "$w"/pack/videos/*.ogv
 dotnet "$cli" dev shaders "$w/pack"
-check_jit "$w" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DIncludeSamples=false -p:NetDot2DNodeProfile=scene -p:NetDot2DAudio=true
+check_jit "$w" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DIncludeSamples=false -p:NetDot2DAudio=true
 check_runtime_path "$w/bridge"
 export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 dll=$(check_jit_dll "$w")

@@ -12,15 +12,11 @@
    <NetDot2DIncludeSamples Condition="'$(NetDot2DIncludeSamples)' == '' and '$(NetDot2DPack)' != '' and '$(NetDot2DGameProject)' == ''">true</NetDot2DIncludeSamples>
    <DefineConstants Condition="'$(NetDot2DPack)' != ''">$(DefineConstants);NETDOT2D_BOUND_GAME</DefineConstants>
    <DefineConstants Condition="'$(NetDot2DIncludeSamples)' == 'true'">$(DefineConstants);NETDOT2D_SAMPLE</DefineConstants>
-   <NetDot2DNodeProfile Condition="'$(NetDot2DNodeProfile)' == ''">full</NetDot2DNodeProfile>
  </PropertyGroup>
  <ItemGroup>
     <None Include="../../docs/nuget.md" Pack="true" PackagePath="/" />
-   <CompilerVisibleProperty Include="NetDot2DNodeProfile" />
-   <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="NetDot2DInput" />
+    <None Update="NetDot2D.targets" Pack="true" PackagePath="build/" />
    <ProjectReference Include="../SourceGenerators/NetDot2D.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
-   <AdditionalFiles Include="$(NetDot2DPack)/scene.ndb" NetDot2DInput="pack" Condition="'$(NetDot2DNodeProfile)' == 'scene'" />
-   <AdditionalFiles Include="$(NetDot2DKeepNodes)" NetDot2DInput="keep" Condition="'$(NetDot2DNodeProfile)' == 'scene' and '$(NetDot2DKeepNodes)' != ''" />
    <ProjectReference Include="../Compatibility/NetDot2D.Compatibility.csproj">
      <PrivateAssets Condition="'$(NetDot2DPackageEngine)' == 'true'">all</PrivateAssets>
    </ProjectReference>
@@ -33,8 +29,6 @@
  <Target Name="CheckPack" BeforeTargets="PrepareForBuild">
    <Error Condition="'$(NetDot2DPack)' != '' And !Exists('$(NetDot2DPack)/Bindings.g.cs')" Text="A bound game build needs Bindings.g.cs in NetDot2DPack."/>
    <Error Condition="'$(NetDot2DPack)' == '' and ('$(NetDot2DGameProject)' != '' or '$(NetDot2DProbeSources)' != '' or '$(NetDot2DIncludeSamples)' == 'true')" Text="Game projects, probe scripts and sample code require a NetDot2DPack."/>
-   <Error Condition="'$(NetDot2DNodeProfile)' == 'scene' and ('$(NetDot2DPack)' == '' or !Exists('$(NetDot2DPack)/scene.ndb'))" Text="Scene node profile requires scene.ndb in NetDot2DPack."/>
-   <Error Condition="'$(NetDot2DKeepNodes)' != '' and ('$(NetDot2DNodeProfile)' != 'scene' or !Exists('$(NetDot2DKeepNodes)'))" Text="NetDot2DKeepNodes requires scene mode and a readable keep-list file."/>
  </Target>
  <Import Project="../NativeBridge/NativeReference.props" />
  <PropertyGroup>
@@ -51,7 +45,7 @@
    </ItemGroup>
  </Target>
  <Target Name="CheckEnginePackage" BeforeTargets="GenerateNuspec">
-   <Error Condition="'$(NetDot2DNativeVersion)' == '' or '$(NetDot2DAudio)' != 'true' or '$(NetDot2DText)' != 'true' or '$(NetDot2DPack)' != '' or '$(NetDot2DNodeProfile)' != 'full'"
+   <Error Condition="'$(NetDot2DNativeVersion)' == '' or '$(NetDot2DAudio)' != 'true' or '$(NetDot2DText)' != 'true' or '$(NetDot2DPack)' != ''"
           Text="The NetDot2D package must be a full audio/text engine build without an embedded game." />
  </Target>
  <Target Name="CollectPlayerRuntimeNotices" AfterTargets="Publish" Condition="'$(NetDot2DPlayerNoticeDir)' != ''">

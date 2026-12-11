@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://GameProbe.cs" id="1"]
+[ext_resource type="PackedScene" path="res://Extra.tscn" id="2"]
+
+[node name="Entry" type="Node2D"]
+script = ExtResource("1")
+Extra = ExtResource("2")
+
+[node name="Color" type="ColorRect" parent="."]
+offset_right = 130.0
+offset_bottom = 55.0
+color = Color(0.7, 0.12, 0.3, 1)

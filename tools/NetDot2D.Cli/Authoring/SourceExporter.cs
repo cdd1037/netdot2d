@@ -113,7 +113,7 @@ internal sealed partial class SourceExporter(string project, string output)
             Videos: _videos.Count==0?null:_videos.ToDictionary(),
             ClearColor: Setting("rendering", "environment/defaults/default_clear_color") is { } clear ? Color(clear) : null,
             FullscreenShortcutEnabled:Setting("display","window/size/enable_toggle_fullscreen_shortcut")?.Bool()??true);
-        WriteBindings();
+        WriteBindings(pack);
         using (var stream = File.Create(Path.Combine(output, PackBinary.SceneFileName)))
             PackBinary.WriteScene(stream, pack);
         Console.WriteLine($"SOURCE PACK nodes={nodes.Length} extra_scenes={_scenes.Count} scripts={_scripts.Count}");

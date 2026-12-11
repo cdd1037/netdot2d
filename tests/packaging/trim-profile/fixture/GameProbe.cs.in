@@ -1,0 +1,25 @@
+using System;
+using Godot;
+public sealed class GameProbe:Node2D
+{
+    [Export] public PackedScene? Extra;
+    public override void _Ready()
+    {
+        if(Extra?.Instantiate() is not Label extra||extra.Text!="Separate packed label")
+            throw new InvalidOperationException("cross-scene label not instantiated");
+        AddChild(extra);
+        Console.WriteLine("PACK LABEL OK");
+#if TREE
+        var tree=new Tree {Position=new(12,98),Size=new(200,90),HideRoot=true};
+        tree.AddThemeFontOverride("font",extra.GetThemeFont("font"));
+        AddChild(tree);
+        var root=tree.CreateItem();
+        var child=tree.CreateItem(root);
+        child.SetText(0,"dynamic-only tree");
+        if(tree.GetRoot()!=root||root.GetFirstChild()!=child||child.GetText(0)!="dynamic-only tree")
+            throw new InvalidOperationException("dynamic Tree did not work");
+        Console.WriteLine("DYNAMIC TREE OK");
+#endif
+        GetTree()!.Quit();
+    }
+}

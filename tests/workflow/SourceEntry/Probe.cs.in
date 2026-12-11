@@ -21,7 +21,7 @@ public partial class SourceEntryProbe : Control
         if(packed is null||named is null||packed.GetPixel(0,0)!=Colors.Red||named.GetPixel(1,1)!=Colors.White)
             throw new System.InvalidOperationException("missing CPU pixels for imported or named texture");
         GD.Print($"ENTRY {scroll.FollowFocus}/{scroll.GetHScrollBar().CustomStep}/{scroll.GetVScrollBar().CustomStep} {dialog.Title}/{dialog.FileMode}/{dialog.Access}/{dialog.UseNativeDialog}/{dialog.Filters[0]}");
-        using(var assets=new NetDot2D.Runtime.Assets(0,OS.GetCmdlineUserArgs()[0]))
+        using(var assets=new NetDot2D.Runtime.Assets(0,new NetDot2D.Runtime.PackFiles(OS.GetCmdlineUserArgs()[0])))
         {
             using var atlas=new AtlasTexture{Atlas=tile.Texture,Region=new Rect2(1,0,1,1),Margin=new Rect2(1,0,1,0)};
             var pixels=assets.CursorPixels(atlas);

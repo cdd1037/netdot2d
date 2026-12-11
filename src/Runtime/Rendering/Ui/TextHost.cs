@@ -101,13 +101,13 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
         rich.CaptionFontSize=record.Size;
         if(rich.FindThemeColor("default_color") is null)rich.AddThemeColorOverride("default_color",SceneBinder.SceneColor(record.Color));
     }
+    public void BindDirectCaption(Control control,LabelRecord record)=>
+        control.CaptionFont=BoundFont(record.Font,record.ResourcePath??"",OpenFont(record.Font,record.Size),record.ProjectDefault);
     public void BindCaption(Control control,LabelRecord record)
     {
         switch(control)
         {
-            case LineEdit or Tree:
-                control.CaptionFont=BoundFont(record.Font,record.ResourcePath??"",OpenFont(record.Font,record.Size),record.ProjectDefault);
-                break;
+            case LineEdit:BindDirectCaption(control,record);break;
             case Button b:BindText(b,record,()=>b.Text,()=>0,()=>(int)b.Alignment,()=>1,()=>b is CheckBox?21:3);break;
             case ProgressBar bar:BindText(bar,record,()=>bar.ShowPercentage&&!bar.Indeterminate?Math.Round((bar.MaxValue==bar.MinValue?1:bar.Ratio)*100,MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)+"%":"",()=>0,()=>1,()=>1,()=>0);break;
         }

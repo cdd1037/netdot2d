@@ -37,7 +37,7 @@ env -u GODOT -u NETDOT2D_GODOT_SRC dotnet run --project "$root/tools/NetDot2D.Cl
 test ! -e "$p/.godot"
 mkdir -p "$w/user-data"
 XDG_DATA_HOME="$w/user-data" check_compile_pack "$w/pack"
-check_jit "$w" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DNodeProfile=scene -p:NetDot2DText=true
+check_jit "$w" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DText=true
 export LD_LIBRARY_PATH="$(dirname "$bridge")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/frame.ppm" -- "$w/pack" >"$w/run.log"
 grep -Fxq 'ENTRY True/3.5/7 Choose folder/OpenDir/Filesystem/True/*.png; PNG' "$w/run.log"

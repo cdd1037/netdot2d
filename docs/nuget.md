@@ -23,7 +23,7 @@ dotnet run --project tests/unit -p:NetDot2DNativeVersion=0.2.0-preview.1
 在 .NET 10 控制台项目里引用 `NetDot2D`，把最新导出器生成的 `Bindings.g.cs` 和游戏脚本编进该项目。入口可用：
 
 ```csharp
-return NetDot2D.Runtime.Player.Run(args, NetDot2D.Runtime.Bindings.Create);
+return NetDot2D.Runtime.Bindings.Run(args);
 ```
 
 没有 C# 场景脚本时，可调用 `Player.Run(args)`。发布示例：
@@ -35,6 +35,16 @@ dotnet bin/Release/net10.0/linux-x64/publish/Game.dll /path/to/game.ndpack
 ```
 
 发布目录会携带对应平台的原生桥（含 SDL3），无需手动拷贝。目录资源包同样可用。独立导出仍由 CLI 负责；从源码构建原生桥只在修改桥或定制原生功能时需要，与托管编译方式无关。
+
+## 可选节点裁剪
+
+默认不开。引用支持该选项的 NetDot2D NuGet，并用同版 CLI 重新导出、编入 `Bindings.g.cs`。入口保持 `Bindings.Run(args)`，只在自包含发布时添加：
+
+```sh
+dotnet publish -c Release -r linux-x64 --self-contained true -p:NetDot2DTrimNodes=true -p:PublishTrimmed=true
+```
+
+`NetDot2DTrimNodes` 选择按资源包的主场景和附加场景生成的节点工厂，`PublishTrimmed` 让 .NET 在还原时准备裁剪工具并在发布时执行完整裁剪。脚本直接创建的节点仍由 .NET 可达性判断。游戏发布时裁剪预编译的 C# DLL，不重编引擎、不改变原生包，也不要求 AOT。若要在发布后换入含新节点类型的场景包，请使用默认的完整工厂。旧预发行包不识别这一开关。
 
 ## 维护者：发布或打包
 

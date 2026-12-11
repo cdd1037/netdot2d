@@ -41,7 +41,7 @@ fi
 if [[ "$tag" == THEME || "$tag" == STATE || "$tag" == LAYOUT || "$tag" == GAP || "$tag" == TABS || "$tag" == OPTION || "$tag" == LINEBOX || "$tag" == TEXTBOX || "$tag" == MENU || "$tag" == TREEPACK ]]; then
     check_build_bridge "$w" text
     if [[ "$tag" == TREEPACK ]]; then
-        check_jit "$w" -p:NetDot2DText=true -p:NetDot2DNodeProfile=scene
+        check_jit "$w" -p:NetDot2DText=true
     else
         check_jit "$w" -p:NetDot2DText=true
     fi

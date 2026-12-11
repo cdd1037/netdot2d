@@ -26,6 +26,7 @@ with ZipFile(Path(feed) / f'NetDot2D.{engine}.nupkg') as z:
         'lib/net10.0/NetDot2D.Compatibility.dll', 'lib/net10.0/NetDot2D.Runtime.dll'
     }
     assert not any(n.startswith('runtimes/') for n in z.namelist())
+    assert 'build/NetDot2D.targets' in z.namelist()
     deps = ElementTree.fromstring(z.read('NetDot2D.nuspec')).findall('.//{*}dependency')
     assert [(d.attrib['id'], d.attrib['version']) for d in deps] == [('NetDot2D.Native', f'[{native}]')]
 with ZipFile(Path(feed) / f'NetDot2D.Native.{native}.nupkg') as z:
@@ -94,7 +95,7 @@ cat >"$w/consumer/Consumer.csproj" <<XML
 </Project>
 XML
 cat >"$w/consumer/Program.cs" <<'CS'
-return NetDot2D.Runtime.Player.Run(args, NetDot2D.Runtime.Bindings.Create);
+return NetDot2D.Runtime.Bindings.Run(args);
 CS
 
 export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy

@@ -5,7 +5,7 @@ namespace NetDot2D.Runtime;
 
 internal sealed partial class SceneBinder
 {
-    private void BindRichTextLabel(RichTextLabel richLabel,NodeRecord node)
+    internal void BindRichTextLabel(RichTextLabel richLabel,NodeRecord node)
     {
         if(node.Ui?.Common is not {} common)return;
         if(common.RichText is {} rich)
@@ -24,14 +24,14 @@ internal sealed partial class SceneBinder
         if(common.Caption is {} caption)_text!.BindRichCaption(richLabel,caption);
 #endif
     }
-    private void BindLineEdit(LineEdit line,NodeRecord node)
+    internal void BindLineEdit(LineEdit line,NodeRecord node)
     {
         if(node.Ui?.Common?.LineEdit is not {} entry)return;
         line.MaxLength=entry.MaxLength;line.Text=entry.Text;line.PlaceholderText=entry.Placeholder;
         line.Editable=entry.Editable;line.SelectAllOnFocus=entry.SelectAll;line.ContextMenuEnabled=entry.ContextMenu;
         line.ClearButtonEnabled=entry.Clear;line.Alignment=(HorizontalAlignment)entry.Alignment;line.KeepEditingOnTextSubmit=entry.KeepEditing;
     }
-    private void BindOptionButton(OptionButton options,NodeRecord node)
+    internal void BindOptionButton(OptionButton options,NodeRecord node)
     {
         if(node.Ui?.Common?.Option is not {} option)return;
         options.AllowReselect=option.AllowReselect;options.FitToLongestItem=option.Fit;
@@ -44,7 +44,7 @@ internal sealed partial class SceneBinder
         }
         options.Selected=option.Selected;
     }
-    private void BindSpinBox(SpinBox spin,NodeRecord node)
+    internal void BindSpinBox(SpinBox spin,NodeRecord node)
     {
         if(node.Ui?.Common?.Spin is not {} number)return;
         spin.Format=number.Format;spin.PluralFormat=number.PluralFormat;
@@ -52,11 +52,24 @@ internal sealed partial class SceneBinder
         spin.Editable=number.Editable;spin.SelectAllOnFocus=number.SelectAll;
         spin.UpdateOnTextChanged=number.Update;spin.CustomArrowStep=number.Arrow;spin.Alignment=(HorizontalAlignment)number.Alignment;
     }
-    private void BindFileDialog(FileDialog dialog,NodeRecord node)
+    internal void BindFileDialog(FileDialog dialog,NodeRecord node)
     {
         if(node.FileDialog is not {} spec)return;
         dialog.Title=spec.Title;dialog.FileMode=(FileDialog.FileModeEnum)spec.Mode;dialog.Access=(FileDialog.AccessEnum)spec.Access;
         dialog.UseNativeDialog=spec.Native;dialog.Filters=spec.Filters;
+    }
+    internal void BindTree(Tree tree,NodeRecord node)
+    {
+        if(node.Ui?.Common is not {} common)return;
+        if(common.Tree is {} treeSpec)
+        {
+            if(treeSpec.Columns is <1 or >512||treeSpec.SelectMode is <0 or >2)throw new InvalidDataException("invalid scene Tree");
+            tree.Columns=treeSpec.Columns;tree.HideRoot=treeSpec.HideRoot;
+            tree.ColumnTitlesVisible=treeSpec.ColumnTitles;tree.SelectMode=(Tree.SelectModeEnum)treeSpec.SelectMode;
+        }
+#if NETDOT2D_TEXT
+        if(common.Caption is {} caption)_text!.BindDirectCaption(tree,caption);
+#endif
     }
     private void BindCommon(Control control,CommonUiRecord record)
     {
@@ -122,12 +135,6 @@ internal sealed partial class SceneBinder
             button.SetPressedNoSignal(btt.Pressed);button.ActionMode=(BaseButton.ActionModeEnum)btt.Action;
         }
         if(record.FlowAlignment is {} alignment&&control is HFlowContainer flow)flow.Alignment=(HFlowContainer.AlignmentMode)alignment;
-        if(record.Tree is {} treeSpec&&control is Tree tree)
-        {
-            if(treeSpec.Columns is <1 or >512||treeSpec.SelectMode is <0 or >2)throw new InvalidDataException("invalid scene Tree");
-            tree.Columns=treeSpec.Columns;tree.HideRoot=treeSpec.HideRoot;
-            tree.ColumnTitlesVisible=treeSpec.ColumnTitles;tree.SelectMode=(Tree.SelectModeEnum)treeSpec.SelectMode;
-        }
         if(record.Tab is {} tab&&control is TabContainer tabs)
         {
             if(tab.Position is <0 or >1)throw new InvalidDataException("invalid scene tab position");

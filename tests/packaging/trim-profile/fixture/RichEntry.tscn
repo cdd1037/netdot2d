@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://GameProbe.cs" id="1"]
+[ext_resource type="PackedScene" path="res://Extra.tscn" id="2"]
+[ext_resource type="Script" path="res://Caption.cs" id="3"]
+
+[node name="Entry" type="Node2D"]
+script = ExtResource("1")
+Extra = ExtResource("2")
+
+[node name="Rich" type="RichTextLabel" parent="."]
+offset_left = 135.0
+offset_right = 310.0
+offset_bottom = 75.0
+script = ExtResource("3")
+bbcode_enabled = true
+text = "[font_size=24]A[/font_size] B"
+resize_font_to_fit = true
+minimum_font_size = 18
+maximum_font_size = 32
+scroll_active = false

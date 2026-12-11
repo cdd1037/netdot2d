@@ -26,7 +26,7 @@ assert items["title_height"]["Number"]==33 and items["embedded_border"]["Style"]
 assert items["close"]["Kind"]=="icon" and items["close"]["Asset"]
 print("PASS Godot Window theme, variation, title font, border and icon export")
 PY
-check_jit "$w" -p:NetDot2DNodeProfile=scene -p:NetDot2DText=true
+check_jit "$w" -p:NetDot2DText=true
 mkdir "$w/probe"
 cp "$root/tests/ui/controls/EmbeddedWindow/Probe.cs.in" "$w/probe/Program.cs"
 cat >"$w/probe/Probe.csproj" <<XML

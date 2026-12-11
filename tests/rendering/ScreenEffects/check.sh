@@ -16,7 +16,7 @@ check_prepare_author "$p" "$w/import.log"
 check_export "$p" 30 res://ScreenEffects.tscn "$w/pack"
 check_compile_pack "$w/pack"
 check_build_bridge "$w"
-check_jit "$w" -p:NetDot2DProbeSources="$p/ScreenEffects" -p:NetDot2DNodeProfile=scene
+check_jit "$w" -p:NetDot2DProbeSources="$p/ScreenEffects"
 check_runtime_path "$w"
 SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w")" capture "$w/pack" "$w/frame" --size 320x200,448x264,320x200
 check_pack_inspect "$w/pack/scene.ndb" "$w/scene-view.json"

@@ -16,4 +16,5 @@
     <EmbeddedResource Include="../../licenses/fonts/*.txt" LogicalName="NetDot2D.Authoring.Notices.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Authoring/Fonts/*" LogicalName="NetDot2D.Authoring.Fonts.%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup><Compile Include="../../src/SourceGenerators/PackNodeProfileSource.cs" Link="PackNodeProfileSource.cs" /></ItemGroup>
 </Project>

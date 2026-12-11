@@ -8,6 +8,7 @@ internal sealed partial class SceneBinder
     private readonly ScenePack _pack;
     private readonly Assets _assets;
     private readonly Func<ScriptBinding,Node>? _bindScript;
+    private readonly PackedNodeProfile _nodes;
     private readonly Action<TileMapLayer,TileAtlas> _registerTiles;
 #if NETDOT2D_AUDIO
     private readonly AudioHost? _audio;
@@ -16,7 +17,7 @@ internal sealed partial class SceneBinder
     private readonly TextHost? _text;
 #endif
 
-    internal SceneBinder(ScenePack pack,Assets assets,Action<TileMapLayer,TileAtlas> registerTiles,Func<ScriptBinding,Node>? bindScript
+    internal SceneBinder(ScenePack pack,Assets assets,Action<TileMapLayer,TileAtlas> registerTiles,PackedNodeProfile nodes,Func<ScriptBinding,Node>? bindScript
 #if NETDOT2D_AUDIO
         ,AudioHost? audio
 #endif
@@ -28,6 +29,7 @@ internal sealed partial class SceneBinder
         _pack=pack;
         _assets=assets;
         _bindScript=bindScript;
+        _nodes=nodes;
         _registerTiles=registerTiles;
 #if NETDOT2D_AUDIO
         _audio=audio;
@@ -87,7 +89,7 @@ internal sealed partial class SceneBinder
         {
             var r=records[i];
             if((i==0&&r.Parent!=-1)||(i>0&&(r.Parent<0||r.Parent>=i)))throw new InvalidDataException("bad parent index");
-            Node n=r.Script!=null?CreateScriptedNode(r):CreatePackedNode(r);
+            Node n=r.Script!=null?CreateScriptedNode(r):_nodes.Create(r.Kind,r.Name);
             n.Attach(r.Name,i==0?null:nodes[r.Parent]);
             if(r.ProcessMode is <0 or >4)throw new InvalidDataException("invalid node process mode");
             n.ProcessMode=(Node.ProcessModeEnum)r.ProcessMode;
@@ -220,7 +222,7 @@ internal sealed partial class SceneBinder
         {
             screen.Stretch=display.Stretch;screen.StretchShrink=display.Shrink;
         }
-        BindPackedNode(n,r);
+        _nodes.Bind(new(this,n,r));
     }
 
     private static void BindViewportTextures(NodeRecord[] records,List<Node> nodes)

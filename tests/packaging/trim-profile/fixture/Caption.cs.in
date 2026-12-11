@@ -1,0 +1,11 @@
+using System;
+using Godot;
+public sealed class Caption:RichTextLabel
+{
+    public override void _Ready()
+    {
+        if(!ResizeFontToFit||MinimumFontSize!=18||MaximumFontSize!=32||!BbcodeEnabled||GetParsedText()!="A B"||ScrollActive)
+            throw new InvalidOperationException("packed rich state was not bound to the derived script");
+        Console.WriteLine("RICH STATE OK");
+    }
+}

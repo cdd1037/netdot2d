@@ -1,0 +1,6 @@
+[gd_scene format=3]
+[node name="Extra" type="Label"]
+offset_top = 40.0
+offset_right = 150.0
+offset_bottom = 90.0
+text = "Separate packed label"

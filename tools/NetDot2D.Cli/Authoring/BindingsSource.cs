@@ -77,7 +77,7 @@ internal sealed partial class SourceExporter
         return script.Qualified;
     }
 
-    private void WriteBindings()
+    private void WriteBindings(ScenePack pack)
     {
         using var w = File.CreateText(Path.Combine(output,"Bindings.g.cs"));
         w.WriteLine("""
@@ -87,6 +87,20 @@ internal sealed partial class SourceExporter
             namespace NetDot2D.Runtime;
             internal static class Bindings
             {
+            """);
+        w.WriteLine("#if NETDOT2D_GAME_NODE_PROFILE");
+        var nodes=pack.Scenes is {} scenes?pack.Nodes.Concat(scenes.Values.SelectMany(scene=>scene)):pack.Nodes;
+        PackNodeProfileSource.Write(w,"NodeProfile",nodes.Select(node=>node.Kind).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal),false);
+        w.WriteLine("#endif");
+        w.WriteLine("""
+                public static int Run(string[] args)
+                {
+            #if NETDOT2D_GAME_NODE_PROFILE
+                    return Player.RunWithNodeProfile(args, NodeProfile, Create);
+            #else
+                    return Player.Run(args, Create);
+            #endif
+                }
             #if NETDOT2D_BOUND_GAME
                 public static Node Create(NetDot2D.Pack.NodeRecord r, Assets a) => Create(new ScriptBinding(r,a));
             #endif

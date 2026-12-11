@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup Condition="'$(NetDot2DTrimNodes)' == 'true' And ('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe')">
+    <DefineConstants>$(DefineConstants);NETDOT2D_GAME_NODE_PROFILE</DefineConstants>
+  </PropertyGroup>
+  <Target Name="CheckNetDot2DTrimNodes" BeforeTargets="PrepareForPublish"
+          Condition="'$(NetDot2DTrimNodes)' == 'true' And ('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe')">
+    <Error Condition="'$(PublishTrimmed)' != 'true' Or ('$(TrimMode)' != '' And '$(TrimMode)' != 'full')"
+           Text="Set PublishTrimmed=true on the game project or publish command (TrimMode must be full, the default)." />
+  </Target>
+</Project>

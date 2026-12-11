@@ -85,12 +85,9 @@ dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/ga
 
 维护内置着色器时，修改模板后运行 `dev shaders rebuild tools/NetDot2D.Cli/Shaders/Builtins.zip` 并提交归档。用 `check probe BuiltinShaders` 验证。单独编译已有导出包的着色器用 `dev shaders PACK`。
 
-## 按场景裁剪节点
+## 可选节点裁剪
 
-默认 `NetDot2DNodeProfile=full`，适合开发或可能加载不同包的通用运行器。固定游戏可在直接发布运行器的 MSBuild 参数里设 `-p:NetDot2DNodeProfile=scene`，配合 JIT trimming 或 Native AOT。构建读取 `NetDot2DPack/scene.ndb` 的入口与附加场景，只生成用到的节点工厂；C# 直接创建的类型仍由 .NET 可达性决定，SDL 不受影响。
-
-要更换场景包时，可用 `-p:NetDot2DKeepNodes=/absolute/path/kinds.txt` 保留额外工厂（一行一个节点类型，支持 `#` 注释）。清单不替代脚本绑定；不能预知替换包类型时用 `full`。纯资源 MOD 不新增节点，无须清单。定向回归：`check probe NodeProfile`。
-
+默认使用完整节点工厂。对引用预编译 NetDot2D NuGet 的游戏，可在自包含发布时显式开启[节点裁剪](nuget.md#可选节点裁剪)。导出器按游戏资源包生成节点工厂，.NET 发布裁剪器处理预编译 DLL；游戏不从源码重编引擎。仓库的普通 CLI 构建维持完整工厂。
 
 ## 玩家发布
 

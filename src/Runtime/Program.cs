@@ -16,7 +16,12 @@ public static class Player
 
     /// <summary>Runs a game from an exported resource pack using the given generated C# bindings.</summary>
     public static int Run(string[] args,Func<ScriptBinding,Node>? bindScript=null)
+        =>RunWithNodeProfile(args,SceneBinder.FullNodeProfile,bindScript);
+
+    /// <summary>Runs using a game-provided packed-node profile, with no fallback to the full registry.</summary>
+    public static int RunWithNodeProfile(string[] args,PackedNodeProfile nodes,Func<ScriptBinding,Node>? bindScript=null)
     {
+        ArgumentNullException.ThrowIfNull(nodes);
         if(args is ["--help" or "-h"] or ["capture","--help" or "-h"])
         {
             Console.WriteLine(args.Length==1?LaunchOptions.Help:LaunchOptions.CaptureHelp);
@@ -38,7 +43,7 @@ public static class Player
             BridgeContract.RequireFull();
 #endif
             using var frames=new FrameContext();
-            using var run=new PlayerHost(pack,files,launch.Capture is null,frames,bindScript);
+            using var run=new PlayerHost(pack,files,launch.Capture is null,frames,nodes,bindScript);
             if(launch.Capture is not {} capture)run.Run();
             else
             {

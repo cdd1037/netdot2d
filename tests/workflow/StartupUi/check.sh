@@ -32,13 +32,13 @@ for mode in Dynamic Static DynamicButtons StaticButtons; do
     out="$w/$mode"
     dotnet run --project "$root/tools/NetDot2D.Cli" -- export "$p" "res://$mode.tscn" -o "$out/pack"
     check_compile_pack "$out/pack"
-    check_jit "$out" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DNodeProfile=scene -p:NetDot2DText=true
+    check_jit "$out" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DText=true
     SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$out")" capture "$out/pack" "$out/frame.ppm" >"$out/run.log"
 done
 core="$w/CoreButtons"
 mkdir -p "$core"
 ln -s "$w/DynamicButtons/pack" "$core/pack"
-check_jit "$core" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DNodeProfile=scene -p:NetDot2DText=false
+check_jit "$core" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DText=false
 SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$core")" capture "$core/pack" "$core/frame.ppm" >"$core/run.log"
 grep -Fxq 'STARTUP UI hit red' "$w/Dynamic/run.log"
 if grep -Fxq 'STARTUP UI hit blue' "$w/Dynamic/run.log"; then
