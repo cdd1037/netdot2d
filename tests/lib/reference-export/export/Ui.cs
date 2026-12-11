@@ -25,7 +25,9 @@ public partial class Export
             tabKey.StartsWith("tab_",StringComparison.Ordinal)&&int.TryParse(tabKey.AsSpan(4),out int tabIndex)&&tabIndex>=0)) ||
         (c is Tree&&key is "columns" or "hide_root" or "column_titles_visible" or "select_mode") ||
         (c is HFlowContainer&&key=="alignment") ||
-        (c is SpinBox&&key is "prefix" or "suffix" or "editable" or "select_all_on_focus" or "update_on_text_changed" or "custom_arrow_step" or "alignment") ||
+        (c is BoxContainer&&key=="reverse_sort") ||
+        key is "focus_neighbor_left" or "focus_neighbor_top" or "focus_neighbor_right" or "focus_neighbor_bottom" ||
+        (c is SpinBox&&key is "format" or "plural_format" or "format_auto_translate_mode" or "editable" or "select_all_on_focus" or "update_on_text_changed" or "custom_arrow_step" or "alignment") ||
         (c is OptionButton&&(key is "selected" or "allow_reselect" or "fit_to_longest_item" or "item_count"||
             key.StartsWith("popup/item_",StringComparison.Ordinal)&&key.Split('/',3) is [_,_,var option]&&option is "text" or "id" or "disabled" or "separator" or "icon")) ||
         (c is TextureButton&&key is "texture_normal" or "texture_pressed" or "texture_hover" or "texture_disabled" or "texture_focused" or "stretch_mode" or "ignore_texture_size" or "flip_h" or "flip_v") ||
@@ -236,11 +238,8 @@ public partial class Export
             case HFlowContainer flow:
                 common=new(FlowAlignment:(int)flow.Alignment);break;
             case SpinBox spin:
-                // Read 4.7 projects with the RC2 compatibility properties for serialized prefix/suffix.
-#pragma warning disable CS0618
-                common=new(Range:ReadRange(spin),Spin:new(spin.Prefix,spin.Suffix,spin.Editable,spin.SelectAllOnFocus,spin.UpdateOnTextChanged,
-                    spin.CustomArrowStep,(int)spin.Alignment));break;
-#pragma warning restore CS0618
+                common=new(Range:ReadRange(spin),Spin:new(spin.Format,spin.PluralFormat,spin.Editable,spin.SelectAllOnFocus,spin.UpdateOnTextChanged,
+                    spin.CustomArrowStep,(int)spin.Alignment,(int)spin.FormatAutoTranslateMode));break;
             case OptionButton options:
                 common=new(Button:new(options.Text,(int)options.Alignment,options.Flat,options.Disabled,options.ToggleMode,options.ButtonPressed,(int)options.ActionMode),
                     Option:new(options.Selected,options.AllowReselect,options.FitToLongestItem,
@@ -265,7 +264,9 @@ public partial class Export
             [c.OffsetLeft,c.OffsetTop,c.OffsetRight,c.OffsetBottom],minimum.X,minimum.Y,
             (int)c.SizeFlagsHorizontal,(int)c.SizeFlagsVertical,c.SizeFlagsStretchRatio,(int)c.FocusMode,
             c is BoxContainer b ? ThemeDB.GetDefaultTheme().GetConstant("separation",b.GetClass()) : 0,c.Visible,(int)c.MouseFilter,common,c.ClipContents,c.MouseForcePassScrollEvents,(int)c.GrowHorizontal,(int)c.GrowVertical,c is BoxContainer box?(int)box.Alignment:0,
-            c.Rotation,c.Scale.X,c.Scale.Y,c.PivotOffset.X,c.PivotOffset.Y,c.ThemeTypeVariation.ToString(),c.TooltipText,(int)c.MouseDefaultCursorShape,(int)c.ClipChildren);
+            c.Rotation,c.Scale.X,c.Scale.Y,c.PivotOffset.X,c.PivotOffset.Y,c.ThemeTypeVariation.ToString(),c.TooltipText,(int)c.MouseDefaultCursorShape,(int)c.ClipChildren,BoxReverseSort:c is BoxContainer {ReverseSort:true},
+            FocusNeighbors:Enum.GetValues<Side>().Select(side=>c.GetFocusNeighbor(side).ToString()).ToArray() is {} paths &&
+                paths.Any(path=>path.Length!=0)?paths:null);
     }
     private static float DefaultScrollThickness(Theme theme,bool vertical)
     {

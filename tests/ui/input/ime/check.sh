@@ -16,7 +16,7 @@ check_pack_inspect "$pack/scene.ndb" "$w/input-view.json"
 python3 - "$w/input-view.json" "$w/ime-fixture.json" <<'PY'
 import json,sys
 src=json.load(open(sys.argv[1]))
-out=dict(Version=8,Width=320,Height=230,ProjectFont=src["ProjectFont"],Nodes=[dict(
+out=dict(Version=9,Width=320,Height=230,ProjectFont=src["ProjectFont"],Nodes=[dict(
     Parent=-1,Name="IME",Kind="Control",Script="ImeProbe",Width=320,Height=230,Fields={}
 )])
 json.dump(out,open(sys.argv[2],"w"))

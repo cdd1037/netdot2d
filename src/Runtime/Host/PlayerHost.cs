@@ -47,7 +47,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _baseWidth=_width=pack.Width;_baseHeight=_height=pack.Height;_canvas=pack.Canvas;
         _surface=CanvasSurface.Fit(_canvas,_baseWidth,_baseHeight,_width,_height);
         _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
-            a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code)).ToArray())));
+            a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code,b.Modifiers)).ToArray())));
         _loop=new(pack.PhysicsHz);Input.UseState(_input);
         _gpu=_rootGpu=Gpu.s2_open(pack.Width,pack.Height,live?1:0);
         if(_gpu==0)throw Gpu.Fail("open");
@@ -90,6 +90,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                 );
             _tree=scenes.CreateTree(_surface.LogicalSize);
             _tree.Root.GuiEmbedSubwindows=pack.EmbedSubwindows;
+            _tree.Root.FullscreenShortcutEnabled=pack.FullscreenShortcutEnabled;
             _tree.NativeWindowEntered=window=>RegisterChild(window,live);
             _tree.NativeWindowExited=UnregisterChild;
             _tree.Root.ContentScaleSize=new(_baseWidth,_baseHeight);

@@ -7,7 +7,7 @@ public static partial class PackBinary
 {
     private static ScenePack ReadScenePack(Reader r)
     {
-        uint mask = r.Mask(17);
+        uint mask = r.Mask(18);
         return new(
             ScenePack.CurrentVersion,
             r.Int(),
@@ -29,7 +29,8 @@ public static partial class PackBinary
             (mask & (1u << 13)) != 0 ? r.Double() : .5,
             (mask & (1u << 14)) == 0,
             (mask & (1u << 15)) != 0 ? r.Array(static x => x.Float()) : null,
-            (mask & (1u << 16)) != 0 ? r.Map(static x => x.String()) : null);
+            (mask & (1u << 16)) != 0 ? r.Map(static x => x.String()) : null,
+            (mask & (1u << 17)) == 0);
     }
 
     private static void WriteScenePack(Writer w, ScenePack v)
@@ -52,6 +53,7 @@ public static partial class PackBinary
         if (v.EmbedSubwindows != true) mask |= 1u << 14;
         if (v.ClearColor is not null) mask |= 1u << 15;
         if (v.Videos is not null) mask |= 1u << 16;
+        if (!v.FullscreenShortcutEnabled) mask |= 1u << 17;
         w.UInt(mask);
         w.Int(v.Width);
         w.Int(v.Height);
@@ -796,7 +798,7 @@ public static partial class PackBinary
 
     private static UiRecord ReadUiRecord(Reader r)
     {
-        uint mask = r.Mask(19);
+        uint mask = r.Mask(21);
         if ((mask & UiHasVideoSpeed) != 0 && (mask & UiHasVideo) == 0)
             throw new InvalidDataException("video speed without a video record");
         return new(
@@ -826,7 +828,9 @@ public static partial class PackBinary
             (mask & (1u << 14)) != 0 ? r.String() : null,
             (mask & (1u << 15)) != 0 ? r.Int() : 0,
             (mask & (1u << 16)) != 0 ? r.Int() : 0,
-            (mask & UiHasVideo) != 0 ? ReadVideoRecord(r,(mask & UiHasVideoSpeed) != 0) : null);
+            (mask & UiHasVideo) != 0 ? ReadVideoRecord(r,(mask & UiHasVideoSpeed) != 0) : null,
+            (mask & (1u << 19)) != 0,
+            (mask & (1u << 20)) != 0 ? r.Array(static x=>x.String()) : null);
     }
 
     private static void WriteUiRecord(Writer w, UiRecord v)
@@ -849,6 +853,8 @@ public static partial class PackBinary
         if (v.Tooltip is not null) mask |= 1u << 14;
         if (v.Cursor != 0) mask |= 1u << 15;
         if (v.ClipChildren != 0) mask |= 1u << 16;
+        if (v.BoxReverseSort) mask |= 1u << 19;
+        if (v.FocusNeighbors is not null) mask |= 1u << 20;
         if (v.Video is {} settings)
         {
             mask |= UiHasVideo;
@@ -879,6 +885,7 @@ public static partial class PackBinary
         if ((mask & (1u << 15)) != 0) w.Int(v.Cursor);
         if ((mask & (1u << 16)) != 0) w.Int(v.ClipChildren);
         if (v.Video is {} video) WriteVideoRecord(w,video,(mask & UiHasVideoSpeed) != 0);
+        if (v.FocusNeighbors is {} neighbors) w.Array(neighbors,static (x,path)=>x.String(path));
     }
 
     private static VideoRecord ReadVideoRecord(Reader r,bool withSpeed)=>
@@ -1184,15 +1191,16 @@ public static partial class PackBinary
 
     private static InputBinding ReadInputBinding(Reader r)
     {
-        return new(
-            r.Int(),
-            r.Int());
+        int kind=r.Int(),code=r.Int(),modifiers=r.Int();
+        if(kind is <0 or >2||modifiers is <0 or >15)throw new InvalidDataException("invalid input binding");
+        return new(kind,code,modifiers);
     }
 
     private static void WriteInputBinding(Writer w, InputBinding v)
     {
         w.Int(v.Kind);
         w.Int(v.Code);
+        w.Int(v.Modifiers);
     }
 
     private static FileDialogRecord ReadFileDialogRecord(Reader r)
@@ -1488,18 +1496,20 @@ public static partial class PackBinary
             r.Bool(),
             r.Bool(),
             r.Double(),
+            r.Int(),
             r.Int());
     }
 
     private static void WriteSpinRecord(Writer w, SpinRecord v)
     {
-        w.String(v.Prefix);
-        w.String(v.Suffix);
+        w.String(v.Format);
+        w.String(v.PluralFormat);
         w.Bool(v.Editable);
         w.Bool(v.SelectAll);
         w.Bool(v.Update);
         w.Double(v.Arrow);
         w.Int(v.Alignment);
+        w.Int(v.FormatAutoTranslateMode);
     }
 
     private static TreeRecord ReadTreeRecord(Reader r)

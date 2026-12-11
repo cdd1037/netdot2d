@@ -38,21 +38,21 @@ public partial class Export
             var bindings=new List<InputBinding>();
             foreach(var e in InputMap.ActionGetEvents(name))
             {
-                if(e is InputEventKey key && !key.ShiftPressed && !key.AltPressed && !key.CtrlPressed && !key.MetaPressed)
+                if(e is InputEventKey key)
                 {
                     bool physical=key.PhysicalKeycode!=0;
                     var code=(int)(physical?key.PhysicalKeycode:key.Keycode);
-                    if(SupportedKey(code)) {bindings.Add(new(physical?1:0,code));continue;}
+                    if(SupportedKey(code)) {bindings.Add(new(physical?1:0,code,Modifiers(key)));continue;}
                 }
-                if(e is InputEventMouseButton mouse && mouse.ButtonIndex is MouseButton.Left or MouseButton.Right or MouseButton.Middle &&
-                   !mouse.ShiftPressed&&!mouse.AltPressed&&!mouse.CtrlPressed&&!mouse.MetaPressed)
-                {bindings.Add(new(2,(int)mouse.ButtonIndex));continue;}
+                if(e is InputEventMouseButton mouse && mouse.ButtonIndex is MouseButton.Left or MouseButton.Right or MouseButton.Middle)
+                {bindings.Add(new(2,(int)mouse.ButtonIndex,Modifiers(mouse)));continue;}
                 throw new InvalidDataException($"project.godot:{path}: unsupported event {e.AsText()}");
             }
             result.Add(new(name,deadzone,bindings.Distinct().ToArray()));
         }
         return result.OrderBy(a=>a.Name,StringComparer.Ordinal).ToArray();
     }
+    private static int Modifiers(InputEventWithModifiers m)=>(m.ShiftPressed?1:0)|(m.CtrlPressed?2:0)|(m.AltPressed?4:0)|(m.MetaPressed?8:0);
     private static bool SupportedKey(int code) => code is >=32 and <=126 ||
         code==(int)Key.Up || code==(int)Key.Down || code==(int)Key.Left || code==(int)Key.Right ||
         code==(int)Key.Tab || code==(int)Key.Enter || code==(int)Key.Backspace || code==(int)Key.Escape||

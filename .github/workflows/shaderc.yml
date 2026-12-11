@@ -62,7 +62,7 @@ jobs:
           $cli = 'tools/NetDot2D.Cli/bin/Debug/net10.0/NetDot2D.Cli.dll'
           dotnet $cli dev shaders setup $zip.FullName
           New-Item -ItemType Directory -Path smoke/shader-source | Out-Null
-          '{"Version":8,"Width":1,"Height":1,"Nodes":[]}' | Set-Content -Encoding utf8NoBOM fixture.json
+          '{"Version":9,"Width":1,"Height":1,"Nodes":[]}' | Set-Content -Encoding utf8NoBOM fixture.json
           Copy-Item samples/assets/tint.gdshader smoke/shader-source/tint.gdshader
           'res://tint.gdshader' | Set-Content -NoNewline smoke/shader-source/tint.path
           dotnet $cli dev pack encode fixture.json smoke/scene.ndb

@@ -543,7 +543,7 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS scalar caret, composite deletion, Unicode commit and LineEdit signals");
         using(var numberTree=new SceneTree(_=>null))
         {
-            var spin=new SpinBox{MinValue=0,MaxValue=80,Value=20,Step=1,Suffix="px"};
+            var spin=new SpinBox{MinValue=0,MaxValue=80,Value=20,Step=1,Format="%s px"};
             numberTree.Start(spin);
             var edit=spin.GetLineEdit();var changes=new List<double>();
             spin.ValueChanged+=changes.Add;

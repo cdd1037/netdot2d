@@ -23,6 +23,7 @@ internal static partial class UnitChecks
         {
             Nodes = [node],
             EmbedSubwindows = false,
+            FullscreenShortcutEnabled = false,
             ClearColor = [.13f,.15f,.13f,1],
             Actions = [],
             Scenes = new() { ["z"] = [node], ["a"] = [] },
@@ -32,7 +33,7 @@ internal static partial class UnitChecks
         byte[] scene = Encode(pack, PackBinary.WriteScene);
         var copy = PackBinary.ReadScene(new MemoryStream(scene));
         var c = copy.Nodes.Single();
-        Check(copy is { Version: ScenePack.CurrentVersion, UserData: "", EntryScene: null, Actions.Length: 0, EmbedSubwindows: false }
+        Check(copy is { Version: ScenePack.CurrentVersion, UserData: "", EntryScene: null, Actions.Length: 0, EmbedSubwindows: false, FullscreenShortcutEnabled: false }
             && copy.ClearColor!.SequenceEqual(pack.ClearColor!)
             && copy.Scenes!["a"].Length == 0 && copy.Scenes["z"].Single().Name == "根"
             && copy.ProjectTheme!.Items.Single().Style is { Center: false, Margins.Length: 4, AntiAliasing: false, AntiAliasingSize: .5f, CornerDetail: 3 }, "binary scene shape");
@@ -60,12 +61,12 @@ internal static partial class UnitChecks
         Reject(() => PackBinary.ReadShader(new MemoryStream(scene)), "wrong pack type");
         Reject(() => PackBinary.ReadShader(new MemoryStream([.. shaderBytes, 0])), "trailing data");
         Reject(() => PackBinary.ReadScene(new MemoryStream([.. minimal.AsSpan(0, 4), 0, 0, 0, 0xff, 0xff, 0x7f])), "oversized node array");
-        Reject(() => PackBinary.ReadScene(new MemoryStream([.. minimal.AsSpan(0, 4), 0x80, 0x80, 2])), "unknown scene option");
+        Reject(() => PackBinary.ReadScene(new MemoryStream([.. minimal.AsSpan(0, 4), 0x80, 0x80, 4])), "unknown scene option");
         Reject(() => PackBinary.ReadScene(new MemoryStream([.. minimal.AsSpan(0, 4), 0x80, 0])), "overlong varint");
         Reject(() => PackBinary.ReadShader(new MemoryStream([.. shaderBytes.AsSpan(0, 4), 0, 0, 1, 1, 0])), "unbound string reference");
         Reject(() => PackBinary.ReadShader(new MemoryStream([.. shaderBytes.AsSpan(0, 4), 0, 0, 1, 4, 0xff, 0])), "corrupt UTF-8");
-        Reject(() => Encode(min with { Version = 7 }, PackBinary.WriteScene), "reject old scene pack version");
-        Console.WriteLine("PASS v8 scene/shader binary codec round trip, deterministic maps and malformed input");
+        Reject(() => Encode(min with { Version = 8 }, PackBinary.WriteScene), "reject old scene pack version");
+        Console.WriteLine("PASS v9 scene/v8 shader binary codec round trip, deterministic maps and malformed input");
     }
 
     private static byte[] Encode<T>(T value, Action<Stream, T> write)

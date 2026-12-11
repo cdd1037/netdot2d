@@ -28,7 +28,7 @@ for name,width in (("first",1),("second",2),("bad",3),("bad-shape",4)):
  if name=="bad-shape": rgba=rgba[:-4]
  key=hashlib.sha256(rgba).hexdigest()+".rgba"
  (d/"textures"/key).write_bytes(rgba if name!="bad" else rgba[:-1]+b"\0")
- (w/(name+"-fixture.json")).write_text(json.dumps({"Version":8,"Width":1,"Height":1,"Nodes":[],
+ (w/(name+"-fixture.json")).write_text(json.dumps({"Version":9,"Width":1,"Height":1,"Nodes":[],
      "Textures":{"res://mod/probe.png":key},
      "AnimationLibraries":{"res://mod/unit.tres":{"Clips":[{"Name":"idle","Length":width/2,"Loop":0,"Tracks":[]}]}}}))
 PY

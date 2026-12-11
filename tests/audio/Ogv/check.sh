@@ -46,7 +46,7 @@ done
 python3 "$here/native.py" "$w" "$stb" "$vorbis" "$ogv"
 cp "$here/Probe.cs.in" "$w/probe/OgvProbe.cs"
 cat >"$w/scene.json" <<'JSON'
-{"Version":8,"Width":96,"Height":64,"Nodes":[{"Parent":-1,"Name":"Probe","Kind":"Node2D","Script":"OgvProbe","X":0,"Y":0,"Width":0,"Height":0,"Layer":0,"Centered":false,"Fields":{}}]}
+{"Version":9,"Width":96,"Height":64,"Nodes":[{"Parent":-1,"Name":"Probe","Kind":"Node2D","Script":"OgvProbe","X":0,"Y":0,"Width":0,"Height":0,"Layer":0,"Centered":false,"Fields":{}}]}
 JSON
 cat >"$w/pack/Bindings.g.cs" <<'CS'
 using Godot;

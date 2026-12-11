@@ -227,6 +227,15 @@ public partial class Control:CanvasItem
     private FocusModeEnum _focusMode;
     public FocusModeEnum FocusMode
     {get=>_focusMode;set{if(_focusMode!=value){_focusMode=value;if(value==FocusModeEnum.None)ReleaseFocus();}}}
+    private NodePath?[]? _focusNeighbors;
+    private static readonly NodePath EmptyNeighbor=new("");
+    public NodePath FocusNeighborLeft {get=>GetFocusNeighbor(Side.Left);set=>SetFocusNeighbor(Side.Left,value);}
+    public NodePath FocusNeighborTop {get=>GetFocusNeighbor(Side.Top);set=>SetFocusNeighbor(Side.Top,value);}
+    public NodePath FocusNeighborRight {get=>GetFocusNeighbor(Side.Right);set=>SetFocusNeighbor(Side.Right,value);}
+    public NodePath FocusNeighborBottom {get=>GetFocusNeighbor(Side.Bottom);set=>SetFocusNeighbor(Side.Bottom,value);}
+    public void SetFocusNeighbor(Side side,NodePath neighbor)=>(_focusNeighbors??=new NodePath?[4])[(int)side]=neighbor;
+    public NodePath GetFocusNeighbor(Side side)=>_focusNeighbors?[(int)side]??EmptyNeighbor;
+    public Control? FindValidFocusNeighbor(Side side)=>UiFocus?.FindNeighbor(this,side);
     public bool HasFocus()=>UiFocus?.Focused==this;
     public bool HasVisibleFocus()=>HasFocus()&&UiFocus?.FocusHidden!=true;
     public void GrabFocus(bool hideFocus=false)=>UiFocus?.Set(this,hideFocus:hideFocus);

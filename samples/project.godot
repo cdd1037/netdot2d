@@ -6,6 +6,8 @@ config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
 [display]
 window/size/viewport_width=320
 window/size/viewport_height=200
+[gui]
+common/auto_focus_strategy=1
 [dotnet]
 project/assembly_name="NetDot2D.Demo"
 [rendering]

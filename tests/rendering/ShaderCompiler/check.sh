@@ -6,7 +6,7 @@ temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 pack="$temp/pack"
 mkdir -p "$pack/shader-source"
-printf '%s' '{"Version":8,"Width":1,"Height":1,"Nodes":[],"Scenes":{"res://Map.tscn":[{"Parent":-1,"Name":"Tiles","Kind":"TileMapLayer","Fields":{},"Tiles":{"Width":16,"Height":16,"Enabled":true,"Visible":true,"Definitions":[{"Texture":"fixture"}],"Cells":[]}}]}}' >"$temp/scene-fixture.json"
+printf '%s' '{"Version":9,"Width":1,"Height":1,"Nodes":[],"Scenes":{"res://Map.tscn":[{"Parent":-1,"Name":"Tiles","Kind":"TileMapLayer","Fields":{},"Tiles":{"Width":16,"Height":16,"Enabled":true,"Visible":true,"Definitions":[{"Texture":"fixture"}],"Cells":[]}}]}}' >"$temp/scene-fixture.json"
 cp "$here/canvas.gdshader" "$pack/shader-source/canvas.gdshader"
 printf '%s' 'res://fixtures/canvas.gdshader' >"$pack/shader-source/canvas.path"
 cp "$here/binding_gap.gdshader" "$pack/shader-source/binding_gap.gdshader"

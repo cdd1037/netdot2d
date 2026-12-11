@@ -111,7 +111,8 @@ internal sealed partial class SourceExporter(string project, string output)
             EmbedSubwindows: Setting("display", "window/subwindows/embed_subwindows")?.Bool() ?? true,
             AudioBuses: _videoBuses,
             Videos: _videos.Count==0?null:_videos.ToDictionary(),
-            ClearColor: Setting("rendering", "environment/defaults/default_clear_color") is { } clear ? Color(clear) : null);
+            ClearColor: Setting("rendering", "environment/defaults/default_clear_color") is { } clear ? Color(clear) : null,
+            FullscreenShortcutEnabled:Setting("display","window/size/enable_toggle_fullscreen_shortcut")?.Bool()??true);
         WriteBindings();
         using (var stream = File.Create(Path.Combine(output, PackBinary.SceneFileName)))
             PackBinary.WriteScene(stream, pack);
@@ -149,15 +150,18 @@ internal sealed partial class SourceExporter(string project, string output)
                 if (item.Data is not Call { Name:"Object", Args.Length:>0 } input ||
                     input.Args.Skip(1).Any(a => a.Data is not Pair)) throw item.Error($"unsupported input event for {name}");
                 var pairs = input.Args.Skip(1).Select(a => (Pair)a.Data!).ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
-                if (new[] {"shift_pressed","alt_pressed","ctrl_pressed","meta_pressed"}.Any(k => pairs.GetValueOrDefault(k)?.Bool() == true))
-                    throw item.Error($"input modifiers are not supported for {name}");
+                bool Mod(string key)=>pairs.GetValueOrDefault(key)?.Bool()==true;
+                int modifiers=(Mod("shift_pressed")?1:0)|(Mod("ctrl_pressed")?2:0)|
+                    (Mod("alt_pressed")?4:0)|(Mod("meta_pressed")?8:0);
+                if(Mod("command_or_control_autoremap"))
+                    throw item.Error($"platform-dependent input modifiers are not supported for {name}");
                 int Get(string key) => pairs.GetValueOrDefault(key)?.Int() ?? 0;
                 var kind = input.Args[0].Text();
                 int physical = Get("physical_keycode"), code = physical != 0 ? physical : Get("keycode");
                 if (kind == "InputEventKey" && SupportedKey(code))
-                    bindings.Add(new(physical != 0 ? 1 : 0, code));
+                    bindings.Add(new(physical != 0 ? 1 : 0, code,modifiers));
                 else if (kind == "InputEventMouseButton" && Get("button_index") is >= 1 and <= 3)
-                    bindings.Add(new(2, Get("button_index")));
+                    bindings.Add(new(2, Get("button_index"),modifiers));
                 else throw item.Error($"unsupported event for {name}: {kind}");
             }
             result.Add(new(name, deadzone, bindings.Distinct().ToArray()));

@@ -1,0 +1,26 @@
+using Godot;
+using System;
+
+public partial class Version48Probe:Control
+{
+    private bool _reported;
+    public override void _Process(double delta)
+    {
+        if(_reported)return;
+        _reported=true;
+        var box=GetNode<HBoxContainer>("Row");
+        var first=GetNode<ColorRect>("Row/First");
+        var second=GetNode<ColorRect>("Row/Second");
+        var spin=GetNode<SpinBox>("Spin");
+        var a=GetNode<Button>("A");
+        var c=GetNode<Button>("C");
+        var key=new InputEventKey {Pressed=true,Keycode=Key.F5,ShiftPressed=true};
+        GD.Print($"G48 box {box.ReverseSort} {first.Position.X} {second.Position.X}");
+        GD.Print($"G48 spin {spin.GetLineEdit().Text}");
+        spin.Format="0x%02X";
+        GD.Print($"G48 hex {spin.GetLineEdit().Text}");
+        GD.Print($"G48 focus {a.FindValidFocusNeighbor(Side.Right)?.Name} {c.FindValidFocusNeighbor(Side.Left)?.Name}");
+        GD.Print($"G48 shortcut {GetTree()!.Root.FullscreenShortcutEnabled} {key.IsActionPressed("ui_toggle_fullscreen")}");
+        GetTree()!.Quit();
+    }
+}

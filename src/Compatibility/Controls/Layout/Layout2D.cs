@@ -207,8 +207,9 @@ public static partial class Layout2D
         }
         float spare=Math.Max(0,MathF.Floor(span)-lengths.Sum());
         float cursor=b.Alignment switch {BoxContainer.AlignmentMode.Center=>MathF.Floor(spare/2),BoxContainer.AlignmentMode.End=>spare,_=>0};
-        for(int i=0;i<count;i++)
+        for(int order=0;order<count;order++)
         {
+            int i=b.ReverseSort?count-1-order:order;
             var c=children[i];var m=minima[i];
             float cross=MathF.Floor(Axis(b.Size,!b.Vertical));
             var mainFit=Fit(lengths[i],Axis(m,b.Vertical),Flags(c,b.Vertical));

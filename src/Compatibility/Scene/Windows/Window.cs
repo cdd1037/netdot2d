@@ -218,6 +218,13 @@ public partial class Window:Viewport
     }
     public virtual Vector2I Position {get=>Backend?.Position??_embeddedPosition;set{if(Backend is {} b)b.Position=value;else SetEmbeddedPosition(value);}}
     public virtual string Title {get=>Backend?.Title??_embeddedTitle;set{if(Backend is {} b)b.Title=value;else SetEmbeddedTitle(value);}}
+    public bool FullscreenShortcutEnabled {get;set;}
+    private ModeEnum _previousFullscreenMode;
+    internal void ToggleFullscreen()
+    {
+        if(Mode is ModeEnum.Fullscreen or ModeEnum.ExclusiveFullscreen)Mode=_previousFullscreenMode;
+        else{_previousFullscreenMode=Mode;Mode=ModeEnum.Fullscreen;}
+    }
     public ModeEnum Mode {get=>Backend?.Mode??ModeEnum.Windowed;set{if(Backend is {} b)b.Mode=value;}}
     public int CurrentScreen
     {

@@ -17,7 +17,7 @@ internal static class Bindings
 CS
 dotnet build "$root/tools/NetDot2D.Cli" --artifacts-path "$w/tool" -m:1 -p:UseSharedCompilation=false
 cli="$w/tool/bin/NetDot2D.Cli/debug/NetDot2D.Cli.dll"
-printf '%s\n' '{"Version":8,"Width":32,"Height":16,"Nodes":[{"Parent":-1,"Name":"TileScaffold","Kind":"TileMapLayer","Fields":{},"Tiles":{"Width":8,"Height":8,"Enabled":true,"Visible":true,"Definitions":[{"Texture":"unused","Source":0,"AtlasX":0,"AtlasY":0,"Alternate":0,"U":0,"V":0,"FlipX":false,"FlipY":false}],"Cells":[0,0,0]}}]}' >"$w/scaffold.json"
+printf '%s\n' '{"Version":9,"Width":32,"Height":16,"Nodes":[{"Parent":-1,"Name":"TileScaffold","Kind":"TileMapLayer","Fields":{},"Tiles":{"Width":8,"Height":8,"Enabled":true,"Visible":true,"Definitions":[{"Texture":"unused","Source":0,"AtlasX":0,"AtlasY":0,"Alternate":0,"U":0,"V":0,"FlipX":false,"FlipY":false}],"Cells":[0,0,0]}}]}' >"$w/scaffold.json"
 dotnet "$cli" dev pack encode "$w/scaffold.json" "$w/pack/scene.ndb"
 dotnet "$cli" dev shaders "$w/pack"
 check_build_bridge "$w/bridge" --profile core

@@ -43,7 +43,9 @@ internal sealed partial class SceneBinder
     private void BindSpinBox(SpinBox spin,NodeRecord node)
     {
         if(node.Ui?.Common?.Spin is not {} number)return;
-        spin.Prefix=number.Prefix;spin.Suffix=number.Suffix;spin.Editable=number.Editable;spin.SelectAllOnFocus=number.SelectAll;
+        spin.Format=number.Format;spin.PluralFormat=number.PluralFormat;
+        spin.FormatAutoTranslateMode=(Node.AutoTranslateModeEnum)number.FormatAutoTranslateMode;
+        spin.Editable=number.Editable;spin.SelectAllOnFocus=number.SelectAll;
         spin.UpdateOnTextChanged=number.Update;spin.CustomArrowStep=number.Arrow;spin.Alignment=(HorizontalAlignment)number.Alignment;
     }
     private void BindFileDialog(FileDialog dialog,NodeRecord node)

@@ -52,6 +52,8 @@ internal sealed unsafe partial class PlayerHost
         bool down=@event.Pressed;
         var view=InputViewport;view.BeginInput();
         DispatchWindowInput(view,@event);
+        if(view is Window {FullscreenShortcutEnabled:true} window &&
+            @event.IsActionPressed("ui_toggle_fullscreen"))window.ToggleFullscreen();
         DispatchNodeInput(@event,InputPhase.Raw);
         if(!view.IsInputHandled()&&down&&@event.Keycode==Godot.Key.Escape&&view.GuiIsDragging())
         {FinishGuiDrag();view.SetInputAsHandled();}
@@ -119,6 +121,13 @@ internal sealed unsafe partial class PlayerHost
         if(key.Pressed&&key.Keycode==Godot.Key.Tab)
         {
             MoveGuiFocus(key.ShiftPressed);return _focus.Focused is not null;
+        }
+        if(key.Pressed&&_focus.Focused is {} from)
+        {
+            Side? side=key.Keycode switch {Godot.Key.Left=>Side.Left,Godot.Key.Up=>Side.Top,
+                Godot.Key.Right=>Side.Right,Godot.Key.Down=>Side.Bottom,_=>null};
+            if(side is {} direction&&_focus.FindNeighbor(from,direction) is {} next)
+            {_focus.Set(next,allowDisabled:true);return true;}
         }
         if(!IsUiAcceptKey(key.Keycode))return false;
         if(key.Pressed)

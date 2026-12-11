@@ -45,7 +45,7 @@ public class SpinBox:Range
 
     private readonly LineEdit _entry=new() { Anchors=[0,0,1,1],MouseFilter=MouseFilterEnum.Pass,
         ThemeTypeVariation="SpinBoxInnerLineEdit" };
-    private string _prefix="",_suffix="";
+    private string _format="",_pluralFormat="";
     private bool _typing,_applying;
     private Arrow _hovered,_pressed;
     public SpinBox()
@@ -81,8 +81,10 @@ public class SpinBox:Range
     public HorizontalAlignment Alignment {get=>_entry.Alignment;set=>_entry.Alignment=value;}
     public bool UpdateOnTextChanged {get;set;}
     public double CustomArrowStep {get;set;}
-    public string Prefix {get=>_prefix;set{_prefix=value;WriteValue();}}
-    public string Suffix {get=>_suffix;set{_suffix=value;WriteValue();}}
+    public string Format {get=>_format;set{_format=value;WriteValue();}}
+    public string PluralFormat {get=>_pluralFormat;set{_pluralFormat=value;WriteValue();}}
+    // The runtime does not yet load Godot translation catalogs.
+    public AutoTranslateModeEnum FormatAutoTranslateMode {get;set;}=AutoTranslateModeEnum.Disabled;
     internal override Vector2 Intrinsic
     {
         get
@@ -113,15 +115,20 @@ public class SpinBox:Range
         if(!_applying)WriteValue();
         QueueRedraw();
     }
-    private string FormatValue()=>Value.ToString("0.##########",CultureInfo.InvariantCulture);
+    private string FormatValue()
+    {
+        double fraction=Step-Math.Truncate(Step);
+        int decimals=Step<1e-13?16:0;
+        for(int i=0;Step>=1e-13&&i<10;i++)
+            if(fraction>=.9999*Math.Pow(.1,i)){decimals=i;break;}
+        string result=Value.ToString("F"+decimals,CultureInfo.InvariantCulture);
+        return decimals==0?result:result.TrimEnd('0').TrimEnd('.');
+    }
     private void WriteValue()
     {
         string formatted=FormatValue();
-        if(!_typing)
-        {
-            if(_prefix.Length>0)formatted=_prefix+" "+formatted;
-            if(_suffix.Length>0)formatted+=" "+_suffix;
-        }
+        if(!_typing&&_format.Length!=0)
+            formatted=SpinBoxFormatting.Apply(_format,_pluralFormat,formatted,Value);
         if(_entry.Text==formatted)return;
         _entry.Text=formatted;
         _entry.CaretColumn=Math.Min(_entry.Text.Length,formatted.Length);
@@ -129,8 +136,6 @@ public class SpinBox:Range
     private bool TryNumber(string text,out double number)
     {
         text=text.Trim();
-        if(_prefix.Length>0&&text.StartsWith(_prefix,StringComparison.Ordinal))text=text[_prefix.Length..].TrimStart();
-        if(_suffix.Length>0&&text.EndsWith(_suffix,StringComparison.Ordinal))text=text[..^_suffix.Length].TrimEnd();
         return double.TryParse(text.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out number)&&double.IsFinite(number);
     }
     private void SetArrow(ref Arrow field,Arrow value)

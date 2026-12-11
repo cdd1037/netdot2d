@@ -74,7 +74,7 @@ dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/ga
 `check probe` 和 `check release` 目前只支持 Linux，需要 Bash；`check unit`、`check list` 和 `check smoke` 不受这个限制。定向用例在 [tests/](../tests/) 下，可用短名称，也可用模块路径避免重名。准备依赖时看具体脚本：
 
 - 通过公共助手从源码构建的探针使用静态依赖和锁定版 SDL，不用预设 SDL 路径。可用 `NETDOT2D_TEST_BRIDGE_DIR` 复用带所需功能的 Linux 桥和配套 SDL；`Mp3` 和 `Svg` 要比较编解码器开关，会重新构建两份桥。`Mp3` 另需带 libmp3lame 的 ffmpeg。
-- `SourceExport`、`SourceEntry` 不需要 Godot；`SourceTheme` 设置 `GODOT` 后才追加官方对照。官方对照需要时，将 `GODOT` 指向 Godot 4.8 RC 2 .NET。
+- `SourceExport`、`SourceEntry` 不需要 Godot；`SourceTheme` 设置 `GODOT` 后才追加官方对照。官方对照需要时，将 `GODOT` 指向 Godot 4.8 正式版 .NET；`check probe Godot48` 验证官方重新保存后的场景通过独立导出和运行。
 - `expedition` 等桌面对照还需要可用的测试用 X11 `DISPLAY`；`check release` 另需 Native AOT 工具链和 Python/Pillow。直接编 C 探针的 `ime` 和 `ExclusiveFullscreen` 仍需 `SDL_SRC` 与 `SDL_BUILD_AUDIO`。
 
 离屏或软件 Vulkan 验证不覆盖实体显卡、声卡或 Windows 高 DPI。

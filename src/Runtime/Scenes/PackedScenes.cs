@@ -161,6 +161,11 @@ internal sealed partial class SceneBinder
                 c.Scale=new(u.ScaleX,u.ScaleY);c.Rotation=u.Rotation;c.PivotOffset=new(u.PivotX,u.PivotY);
                 c.HorizontalFlags=u.Horizontal;c.VerticalFlags=u.Vertical;c.Stretch=u.Stretch;
                 c.FocusMode=(Control.FocusModeEnum)u.FocusMode;
+                if(u.FocusNeighbors is {} neighbors)
+                {
+                    if(neighbors.Length!=4)throw new InvalidDataException("expected four focus neighbor paths");
+                    for(int i=0;i<4;i++)c.SetFocusNeighbor((Side)i,neighbors[i]);
+                }
                 c.Visible=u.Visible;c.MouseFilter=(Control.MouseFilterEnum)u.Mouse;
                 if(u.ThemeType is {} variation)c.ThemeTypeVariation=variation;
                 if(u.Tooltip is {} tooltip)c.TooltipText=tooltip;
@@ -173,7 +178,7 @@ internal sealed partial class SceneBinder
                 if(c is BoxContainer box)
                 {
                     if(u.BoxAlignment is <0 or >2)throw new InvalidDataException("invalid box alignment");
-                    box.Separation=u.Separation;box.Alignment=(BoxContainer.AlignmentMode)u.BoxAlignment;
+                    box.Separation=u.Separation;box.Alignment=(BoxContainer.AlignmentMode)u.BoxAlignment;box.ReverseSort=u.BoxReverseSort;
                 }
             }
             else

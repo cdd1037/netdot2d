@@ -148,6 +148,7 @@ public partial class Node:GodotObject
     }
     internal void NotifyTreeExiting()=>TreeExiting?.Invoke();
     public void Free()=>Release();
+    public enum AutoTranslateModeEnum { Inherit,Always,Disabled }
     public enum InternalMode { Disabled,Front,Back }
     private InternalMode _internal;
     private Node[]? _publicChildren;

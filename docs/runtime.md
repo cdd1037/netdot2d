@@ -2,6 +2,14 @@
 
 NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D 兼容层的游戏 C# 代码。下面区分**运行时能做什么**与**独立导出器能读取什么**；支持 C# 创建某个节点，不代表能把该节点直接序列化进场景。
 
+## Godot 4.8 基线
+
+以 Godot **4.8 正式版 .NET** 作为编辑器和行为对照，仍使用 .NET 10 与当前预编译原生桥。场景包已升级到 v9，升级运行器后重新导出资源包。
+
+- 主窗口默认使用 `ui_toggle_fullscreen`（Alt+Enter，macOS 另支持 Ctrl+Cmd+F）；再次触发恢复先前的窗口模式。可在项目设置中停用，或在 Input Map 改键。
+- 方向键采用 4.8 新项目的 Balloon 焦点选择；支持节点显式方向邻居。复杂滚动区域的焦点边界尚未完整对齐。
+- HBox/VBox 支持 `ReverseSort`，不改变场景子节点顺序。SpinBox 支持 `Format` 与常见数字占位符：编辑时显示数值，结束编辑后恢复带格式的显示。支持保存 `PluralFormat`，运行器仍不加载 Godot 翻译目录。
+
 ## 兼容范围
 
 | 模块 | 支持 | 主要边界 |
@@ -18,7 +26,7 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 
 ## 独立导出的范围
 
-- 读取 Godot 4 文本场景的继承、实例和属性覆盖。支持基础 Node／Node2D、Sprite2D、Camera2D、部分 Control 和布局容器，以及 Timer、AudioStreamPlayer、VideoStreamPlayer（OGV）和 FileDialog 等。支持识别同名 C# 类和若干公开 `[Export]` 字段，不运行 C# 取默认值。
+- 读取 Godot 4 文本场景的继承、实例和属性覆盖。支持基础 Node／Node2D、Sprite2D、Camera2D、部分 Control 和布局容器（含 SpinBox、HBox/VBox 反向排列），以及 Timer、AudioStreamPlayer、VideoStreamPlayer（OGV）和 FileDialog 等。支持识别同名 C# 类和若干公开 `[Export]` 字段，不运行 C# 取默认值。
 - 读取普通源贴图、显式 TTF／OTF、PCM8／PCM16 WAV、Ogg Vorbis、MP3、外置 `.gdshader` 的 ShaderMaterial。保留普通纹理的 SVG 缩放与透明边修正；不支持特殊压缩、通道转换、DPITexture 或把 AtlasTexture 子资源直接作为场景贴图。
 - 项目和控件 Theme 可导出颜色、常量、字体、字号、源图标与本地覆盖；支持 StyleBoxFlat（含圆角细分、抗锯齿）、StyleBoxTexture、StyleBoxEmpty，以及只包装基础字体的 FontVariation。无字体设置时可带固定版 Godot 默认 Open Sans（附 OFL）；项目和控件字体优先。
 - 不读二进制场景／资源，不运行编辑器导入插件；不支持场景序列化信号连接、任意 C# 导出类型、自定义样式、StyleBoxLine、样式盒斜切和边框混色。TileMap、动画树、Tree、Window、SubViewport 等运行时能力不等同于独立文本导出支持。超出范围时报告文件和节点位置。
@@ -76,11 +84,11 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 
 支持顶点／片元、UV／COLOR／TIME、标量和向量 uniform、额外片元采样器。视口内的读屏材质默认共享首个快照；BackBufferCopy 按绘制顺序刷新整幅或矩形，后续材质读取新的内容。可按需生成读屏 mip，但模糊不复刻 Godot 权重。暂不支持运行时编译原始 `.gdshader`、C# 内联 `Shader.Code` 或灯光。[选型与历史测量](design-notes.md#着色器选型)
 
-v8 包将场景和着色器参数写入 `scene.ndb` 和 `programs/*.ndb`，SPIR-V 独立保存。旧版本须重新导出；`dev pack inspect INPUT OUTPUT` 可把元数据读成 JSON。命名贴图保存烘焙像素，不需要运行时再解码，也不携带 Godot 导入缓存。
+v9 包将场景和着色器参数写入 `scene.ndb` 和 `programs/*.ndb`，SPIR-V 独立保存。旧版本须重新导出；`dev pack inspect INPUT OUTPUT` 可把元数据读成 JSON。命名贴图保存烘焙像素，不需要运行时再解码，也不携带 Godot 导入缓存。
 
 打包贴图按内容键共享一次 GPU 上传。节点、主题、动画或脚本持有资源时会保留纹理；不再有引用且 .NET GC 确认后，运行器在提交完一帧时释放它。切换场景不主动清空缓存，也不强制 GC。随后重新加载可能再次读包并上传。不同命名路径可以共享同一份 GPU 纹理；动态 `ImageTexture` 不走此缓存。
 
-`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v8 目录；传入现有 `base.pck` 时读取旁边的 `base.pck.netdot2d/`，不解析官方 PCK。支持命名贴图和动画库覆盖，不执行包中脚本或场景；损坏的包整包拒绝。
+`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v9 目录；传入现有 `base.pck` 时读取旁边的 `base.pck.netdot2d/`，不解析官方 PCK。支持命名贴图和动画库覆盖，不执行包中脚本或场景；损坏的包整包拒绝。
 
 ### 原生 I/O
 

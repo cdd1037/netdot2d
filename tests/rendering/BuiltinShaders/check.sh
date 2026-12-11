@@ -7,8 +7,8 @@ mkdir -p "$w/plain" "$w/tiles" "$w/custom/shader-source"
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
 mkdir -p "$w/user-data"
 export XDG_DATA_HOME="$w/user-data"
-printf '{"Version":8,"Width":1,"Height":1,"Nodes":[]}\n' >"$w/plain-fixture.json"
-printf '{"Version":8,"Width":1,"Height":1,"Nodes":[],"Scenes":{"res://tiles.tscn":[{"Parent":-1,"Name":"Tiles","Kind":"TileMapLayer","Fields":{},"Tiles":{"Width":16,"Height":16,"Enabled":true,"Visible":true,"Definitions":[{"Texture":"fixture"}],"Cells":[]}}]}}\n' >"$w/tiles-fixture.json"
+printf '{"Version":9,"Width":1,"Height":1,"Nodes":[]}\n' >"$w/plain-fixture.json"
+printf '{"Version":9,"Width":1,"Height":1,"Nodes":[],"Scenes":{"res://tiles.tscn":[{"Parent":-1,"Name":"Tiles","Kind":"TileMapLayer","Fields":{},"Tiles":{"Width":16,"Height":16,"Enabled":true,"Visible":true,"Definitions":[{"Texture":"fixture"}],"Cells":[]}}]}}\n' >"$w/tiles-fixture.json"
 for name in plain tiles; do
     "${cli[@]}" dev pack encode "$w/$name-fixture.json" "$w/$name/scene.ndb"
 done

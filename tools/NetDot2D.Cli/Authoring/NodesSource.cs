@@ -28,7 +28,7 @@ internal sealed partial class SourceExporter
         string location = $"{node.At} ({node.Name})";
         bool asNode = kind is "Node2D" or "Sprite2D" or "Camera2D" or "BackBufferCopy";
         bool asUi = kind is "Control" or "Label" or "Button" or "CheckBox" or "ColorRect" or "TextureRect" or
-            "HBoxContainer" or "VBoxContainer" or "Panel" or "PanelContainer" or "VideoStreamPlayer" or "MarginContainer" or "GridContainer" or "CenterContainer" or "ScrollContainer";
+            "HBoxContainer" or "VBoxContainer" or "SpinBox" or "Panel" or "PanelContainer" or "VideoStreamPlayer" or "MarginContainer" or "GridContainer" or "CenterContainer" or "ScrollContainer";
         if (!asNode && !asUi && kind is not ("Node" or "CanvasLayer" or "Timer" or "AudioStreamPlayer" or "FileDialog"))
             throw new InvalidDataException($"{location}: unsupported node type {kind}");
         var properties = new Dictionary<string,AuthoredValue>(node.Properties, StringComparer.Ordinal);
@@ -99,6 +99,17 @@ internal sealed partial class SourceExporter
             var themeType = S("theme_type_variation");
             var overrides = ReadThemeOverrides(properties);
             var common = new CommonUiRecord(Theme:theme, Overrides:overrides.Length==0?null:overrides);
+            if (kind == "SpinBox")
+            {
+                double N(string key,double fallback=0)=>Get(key)?.Number()??fallback;
+                common=common with
+                {
+                    Range=new(N("min_value"),N("max_value",100),N("step",1),N("page"),N("value"),
+                        B("rounded"),B("allow_greater"),B("allow_lesser")),
+                    Spin=new(S("format"),S("plural_format"),B("editable",true),B("select_all_on_focus"),
+                        B("update_on_text_changed"),N("custom_arrow_step"),I("alignment"),I("format_auto_translate_mode",2))
+                };
+            }
             if (kind is "MarginContainer" or "GridContainer" or "CenterContainer")
                 common = common with {Container=new(TopLeft:kind=="CenterContainer"&&B("use_top_left"),
                     Columns:kind=="GridContainer"?I("columns",1):1)};
@@ -148,11 +159,15 @@ internal sealed partial class SourceExporter
                 if (buffering is <1 or >2000) throw new InvalidDataException($"{location}: video buffering must be 1–2000 ms");
                 video = new(path,B("autoplay"),B("loop"),B("paused"),B("expand"),F("volume_db"),bus,buffering,speed);
             }
+            string[] neighbors=new[]{"left","top","right","bottom"}.Select(side=>
+                Get("focus_neighbor_"+side)?.AsCall("NodePath",1).Args[0].Text()??"").ToArray();
             ui = new(anchors,offsets,minimum[0],minimum[1],I("size_flags_horizontal",1),
                 I("size_flags_vertical",kind=="Label"?4:1),F("size_flags_stretch_ratio",1),focus,4,visible,
                 I("mouse_filter",kind is "Label" or "VideoStreamPlayer"?2:0),common,B("clip_contents"),B("mouse_force_pass_scroll_events",true),
                 I("grow_horizontal",1),I("grow_vertical",1),kind is "HBoxContainer" or "VBoxContainer"?I("alignment"):0,
-                rotation,scale[0],scale[1],pivot[0],pivot[1],ThemeType:themeType,Tooltip:S("tooltip_text"),Cursor:I("mouse_default_cursor_shape"),ClipChildren:I("clip_children"),Video:video);
+                rotation,scale[0],scale[1],pivot[0],pivot[1],ThemeType:themeType,Tooltip:S("tooltip_text"),Cursor:I("mouse_default_cursor_shape"),ClipChildren:I("clip_children"),Video:video,
+                BoxReverseSort:kind is "HBoxContainer" or "VBoxContainer" && B("reverse_sort"),
+                FocusNeighbors:neighbors.Any(path=>path.Length!=0)?neighbors:null);
         }
         FileDialogRecord? dialog = kind=="FileDialog" ? new(S("title"),I("file_mode",4),I("access"),
             B("use_native_dialog"),Get("filters") is { } filters

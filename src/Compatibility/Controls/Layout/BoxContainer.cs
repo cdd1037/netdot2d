@@ -10,6 +10,12 @@ public abstract class BoxContainer(bool vertical):Container
         get=>_alignment;
         set{if(_alignment!=value){_alignment=value;InvalidateLayout();}}
     }
+    private bool _reverseSort;
+    public bool ReverseSort
+    {
+        get=>_reverseSort;
+        set{if(_reverseSort!=value){_reverseSort=value;InvalidateLayout();}}
+    }
     private int _separation=4;
     public int Separation
     {

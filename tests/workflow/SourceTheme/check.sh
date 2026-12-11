@@ -10,7 +10,7 @@ project="$w/GodotDemo"
 mkdir "$project/Probe"
 cp "$here/Probe.cs.in" "$project/Probe/SourceThemeProbe.cs"
 cp "$here/"*.tres "$here/Theme.tscn" "$project/"
-printf '\n[gui]\ntheme/custom="res://ProjectTheme.tres"\n' >>"$project/project.godot"
+sed -i '/^\[gui\]$/a theme/custom="res://ProjectTheme.tres"' "$project/project.godot"
 check_build_bridge "$w" text
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
 export_source() {
@@ -43,7 +43,7 @@ if [[ -n "${GODOT:-}" ]]; then
 fi
 # The project font has no editor-generated metric table. It must still load and draw.
 sed -i '/^default_font =/d' "$project/ProjectTheme.tres"
-printf 'theme/custom_font="res://ProjectFont.tres"\n' >>"$project/project.godot"
+sed -i '/^\[gui\]$/a theme/custom_font="res://ProjectFont.tres"' "$project/project.godot"
 export_source "$w/project-font" --include-notices
 cp -r "$w/pack/programs" "$w/project-font/"
 test ! -e "$w/pack/THIRD-PARTY-NOTICES.txt"

@@ -1,6 +1,6 @@
 namespace Godot;
 
-public readonly record struct ActionBinding(int Kind,int Code);
+public readonly record struct ActionBinding(int Kind,int Code,int Modifiers=0);
 public sealed record InputAction(string Name,float Deadzone,ActionBinding[] Bindings);
 
 public static class InputMap

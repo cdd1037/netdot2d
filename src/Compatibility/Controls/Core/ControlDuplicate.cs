@@ -14,8 +14,8 @@ public partial class Control
             },
             TextureRect t when t.GetType()==typeof(TextureRect)=>new TextureRect
                 {Texture=t.Texture,ExpandMode=t.ExpandMode,StretchMode=t.StretchMode,FlipH=t.FlipH,FlipV=t.FlipV},
-            HBoxContainer h when h.GetType()==typeof(HBoxContainer)=>new HBoxContainer {Alignment=h.Alignment,Separation=h.Separation},
-            VBoxContainer v when v.GetType()==typeof(VBoxContainer)=>new VBoxContainer {Alignment=v.Alignment,Separation=v.Separation},
+            HBoxContainer h when h.GetType()==typeof(HBoxContainer)=>new HBoxContainer {Alignment=h.Alignment,Separation=h.Separation,ReverseSort=h.ReverseSort},
+            VBoxContainer v when v.GetType()==typeof(VBoxContainer)=>new VBoxContainer {Alignment=v.Alignment,Separation=v.Separation,ReverseSort=v.ReverseSort},
             Button b when b.GetType()==typeof(Button)=>new Button
             {
                 Text=b.Text,Alignment=b.Alignment,Flat=b.Flat,ClipText=b.ClipText,TextOverrunBehavior=b.TextOverrunBehavior,
@@ -29,6 +29,7 @@ public partial class Control
         copy.SetLayoutPosition(Position);copy.SetLayoutSize(Size);copy.Scale=Scale;copy.PivotOffset=PivotOffset;copy.Rotation=Rotation;
         copy.HorizontalFlags=HorizontalFlags;copy.VerticalFlags=VerticalFlags;copy.Stretch=Stretch;
         copy.GrowHorizontal=GrowHorizontal;copy.GrowVertical=GrowVertical;copy.FocusMode=FocusMode;
+        copy._focusNeighbors=_focusNeighbors is null?null:(NodePath?[])_focusNeighbors.Clone();
         copy.Theme=Theme;copy.ThemeTypeVariation=ThemeTypeVariation;copy.CaptionFont=CaptionFont;
         copy._localStyle=_localStyle is null?null:new(_localStyle);
         copy._localConstant=_localConstant is null?null:new(_localConstant);copy._localColor=_localColor is null?null:new(_localColor);

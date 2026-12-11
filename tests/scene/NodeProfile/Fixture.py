@@ -16,7 +16,7 @@ def bounds(box, common=None):
     return dict(Anchors=[0, 0, 0, 0], Offsets=box, Common=common)
 
 
-scene = dict(Version=8, Width=320, Height=180, EntryScene="res://main.tscn")
+scene = dict(Version=9, Width=320, Height=180, EntryScene="res://main.tscn")
 scene["Nodes"] = [
     node("Control", "Root") | {"Script": "Fixture"},
     node("ColorRect", "Background", 0, Ui=bounds([0, 0, 320, 180], {"Color": [.3, .6, .8, 1]})),

@@ -3,12 +3,12 @@ using System.Text;
 
 namespace NetDot2D.Pack;
 
-/// <summary>The version 8 scene and shader descriptor format used by the exporter and runtime.</summary>
+/// <summary>The binary scene and shader descriptor format used by the exporter and runtime.</summary>
 public static partial class PackBinary
 {
     public const string SceneFileName = "scene.ndb";
     public const string ShaderSuffix = ".ndb";
-    private const uint SceneMagic = 0x08444e53; // SND, version
+    private const uint SceneMagic = 0x09444e53; // SND, version
     private const uint ShaderMagic = 0x08444e48; // HND, version
     private const int MaxBytes = 128 * 1024 * 1024;
     private const int MaxStringBytes = 16 * 1024 * 1024;
