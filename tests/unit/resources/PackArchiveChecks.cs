@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using NetDot2D.Pack;
+using NetDot2D.Runtime;
 
 internal static partial class UnitChecks
 {
@@ -46,6 +47,38 @@ internal static partial class UnitChecks
             File.WriteAllBytes(malformed,bytes[..^1]);
             try { PackArchive.Read(malformed); throw new InvalidOperationException("truncated archive accepted"); }
             catch(Exception e) when(e is EndOfStreamException or InvalidDataException) { }
+            if(OperatingSystem.IsLinux())
+            {
+                string elf=Path.Combine(tmp.FullName,"app"),embedded=Path.Combine(tmp.FullName,"embedded");
+                byte[] host=new byte[257];
+                // Use only the ELF magic; the codec does not execute the fixture host.
+                host[0]=0x7f;host[1]=0x45;host[2]=0x4c;host[3]=0x46;
+                File.WriteAllBytes(elf,host);
+                File.SetUnixFileMode(elf,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
+                PackArchive.EmbedInExecutable(elf,output,embedded);
+                Check(!PackArchive.HasExecutablePack(elf)&&PackArchive.HasExecutablePack(embedded),"discover ELF trailer");
+                Check(File.GetUnixFileMode(embedded)==File.GetUnixFileMode(elf),"retain executable permissions");
+                Check(File.ReadAllBytes(embedded).AsSpan(host.Length,bytes.Length).SequenceEqual(bytes),"embed untouched archive bytes");
+                var contained=PackArchive.Read(embedded);
+                Check(contained.TryGet("video/一.ogv",out var entry)&&archive.TryGet("video/一.ogv",out var original)&&
+                    entry.Offset==host.Length+original.Offset&&entry.Length==4,"codec offsets are absolute in the apphost");
+                using(var slice=contained.Open("video/一.ogv"))
+                    Check(slice.Seek(-1,SeekOrigin.End)==3&&slice.ReadByte()==4&&slice.ReadByte()==-1,"embedded slice stays bounded");
+                Check(LaunchOptions.Parse([],tmp.FullName,embedded).Pack==embedded,"embedded pack selected with no arguments");
+                Check(LaunchOptions.Parse([output],tmp.FullName,embedded).Pack==output,"explicit pack still overrides embedded pack");
+                Reject(()=>PackArchive.EmbedInExecutable(embedded,output,repeat),"do not append a second embedded pack");
+
+                byte[] invalid=File.ReadAllBytes(embedded);
+                int embedIndex=host.Length+index;
+                BinaryPrimitives.WriteInt64LittleEndian(invalid.AsSpan(embedIndex+12),long.MaxValue);
+                File.WriteAllBytes(malformed,invalid);
+                Reject(()=>PackArchive.Read(malformed),"embedded resource cannot reach beyond its archive");
+                invalid=File.ReadAllBytes(embedded);
+                BinaryPrimitives.WriteInt64LittleEndian(invalid.AsSpan(invalid.Length-"NetDot2D-ExePack1"u8.Length-sizeof(long)),long.MaxValue);
+                File.WriteAllBytes(malformed,invalid);
+                Check(PackArchive.HasExecutablePack(malformed),"corrupt payload still identified before opening");
+                Reject(()=>PackArchive.Read(malformed),"embedded archive length cannot cross host start");
+            }
             Console.WriteLine("PASS single-file resource archive index, independent bounded readers and malformed entries");
         }
         finally { tmp.Delete(true); }

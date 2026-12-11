@@ -28,7 +28,7 @@ public static class Player
             return 0;
         }
         LaunchOptions launch;
-        try { launch=LaunchOptions.Parse(args,AppContext.BaseDirectory); }
+        try { launch=LaunchOptions.Parse(args,AppContext.BaseDirectory,Environment.ProcessPath); }
         catch(ArgumentException e){Console.Error.WriteLine(e.Message);return 2;}
 
         OS.ConfigureArgs([],launch.GameArgs);

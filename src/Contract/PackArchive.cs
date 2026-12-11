@@ -8,6 +8,9 @@ internal sealed class PackArchive
     internal const string NoticeFileName = "THIRD-PARTY-NOTICES.txt";
     private const uint Magic = 0x4b50444e; // NDPK
     private const int Version = 1, HeaderBytes = 20, MaxEntries = 250_000, MaxNameBytes = 1024;
+    // Linux prototype: [apphost][unchanged ndpack][pack length LE64][versioned signature].
+    private static ReadOnlySpan<byte> ExecutableFooter=>"NetDot2D-ExePack1"u8;
+    private const uint ElfMagic=0x464c457f;
     private const long MaxIndexBytes = 64 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly Dictionary<string, (long Offset, long Length)> _entries;
@@ -19,8 +22,83 @@ internal sealed class PackArchive
     internal static PackArchive Read(string path)
     {
         path = System.IO.Path.GetFullPath(path);
-        using var file = File.OpenRead(path);
-        using var reader = new BinaryReader(file);
+        using var file=File.OpenRead(path);
+        if(!HasExecutableFooter(file))return ReadIndex(path,file,0);
+        long end=file.Length-ExecutableFooter.Length-sizeof(long);
+        file.Position=end;
+        using var trailer=new BinaryReader(file,Utf8,leaveOpen:true);
+        long size=trailer.ReadInt64();
+        if(size<HeaderBytes||size>end-4)
+            throw new InvalidDataException("invalid embedded NetDot2D archive length");
+        long start=end-size;
+        using var part=new SliceStream(path,start,size);
+        return ReadIndex(path,part,start);
+    }
+
+    // Discovery only checks the marker. Corrupt embedded archives must fail when
+    // opened, rather than silently selecting a sibling pack.
+    internal static bool HasExecutablePack(string? path)
+    {
+        if(path is null||!File.Exists(path))return false;
+        try { using var file=File.OpenRead(path);return HasExecutableFooter(file); }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool HasExecutableFooter(FileStream file)
+    {
+        if(file.Length<4+sizeof(long)+ExecutableFooter.Length)return false;
+        using var reader=new BinaryReader(file,Utf8,leaveOpen:true);
+        uint magic=reader.ReadUInt32();
+        bool found=false;
+        if(magic==ElfMagic)
+        {
+            file.Position=file.Length-ExecutableFooter.Length;
+            Span<byte> marker=stackalloc byte[ExecutableFooter.Length];
+            file.ReadExactly(marker);
+            found=marker.SequenceEqual(ExecutableFooter);
+        }
+        file.Position=0;
+        return found;
+    }
+
+    internal static void EmbedInExecutable(string executable,string pack,string output)
+    {
+        if(!OperatingSystem.IsLinux())throw new PlatformNotSupportedException("the executable-pack prototype requires Linux ELF");
+        using var host=File.OpenRead(executable);
+        using var hostReader=new BinaryReader(host,Utf8,leaveOpen:true);
+        if(host.Length<4||hostReader.ReadUInt32()!=ElfMagic)
+            throw new InvalidDataException("expected a Linux ELF apphost");
+        host.Position=0;
+        if(HasExecutableFooter(host))throw new InvalidDataException("apphost already contains an embedded resource archive");
+
+        using var source=File.OpenRead(pack);
+        _=ReadIndex(pack,source,0);
+        source.Position=0;
+        output=System.IO.Path.GetFullPath(output);
+        if(File.Exists(output))throw new IOException("embedded executable output already exists: "+output);
+        var mode=File.GetUnixFileMode(executable)&(UnixFileMode)0x1ff;
+        string temp=output+"."+Guid.NewGuid().ToString("N")+".tmp";
+        bool ownTemp=false;
+        try
+        {
+            using(var target=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {
+                ownTemp=true;
+                host.CopyTo(target);
+                source.CopyTo(target);
+                using var trailer=new BinaryWriter(target,Utf8,leaveOpen:true);
+                trailer.Write(source.Length);
+                trailer.Write(ExecutableFooter);
+            }
+            File.SetUnixFileMode(temp,mode);
+            File.Move(temp,output);
+        }
+        finally { if(ownTemp)File.Delete(temp); }
+    }
+
+    private static PackArchive ReadIndex(string path,Stream file,long baseOffset)
+    {
+        using var reader=new BinaryReader(file,Utf8,leaveOpen:true);
         if (reader.ReadUInt32() != Magic || reader.ReadInt32() != Version)
             throw new InvalidDataException("unsupported NetDot2D resource archive");
         int count = reader.ReadInt32();
@@ -40,7 +118,7 @@ internal sealed class PackArchive
             var nameBytes = reader.ReadBytes(size);
             if (nameBytes.Length != size) throw new EndOfStreamException("truncated resource archive name");
             string name = Utf8.GetString(nameBytes);
-            if (!IsName(name) || !entries.TryAdd(name, (offset, bytes)))
+            if (!IsName(name) || !entries.TryAdd(name, (baseOffset+offset, bytes)))
                 throw new InvalidDataException("invalid or duplicate resource archive path");
             next += bytes;
         }

@@ -43,6 +43,7 @@ internal static class Program
         dev pack inspect INPUT OUTPUT
         dev pack encode INPUT OUTPUT
         dev pack bundle PACK_DIR OUTPUT
+        dev pack embed ELF NDpack OUTPUT
         """;
 
     public static async Task<int> Main(string[] args)
@@ -60,7 +61,7 @@ internal static class Program
         if (args is ["dev", "native" or "shaders" or "pack", "-h" or "--help"]
             or ["dev", "native", "bridge" or "sdl", "-h" or "--help"]
             or ["dev", "shaders", "setup" or "rebuild", "-h" or "--help"]
-            or ["dev", "pack", "inspect" or "encode", "-h" or "--help"])
+            or ["dev", "pack", "inspect" or "encode" or "embed", "-h" or "--help"])
             return ShowDevHelp();
         using var cancel = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancel.Cancel(); };
@@ -102,6 +103,7 @@ internal static class Program
         ["shaders", "rebuild", var output] => tool.RebuildBuiltinShaders(Path.GetFullPath(output)),
         ["shaders", var pack] => tool.Shaders(Path.GetFullPath(pack)),
         ["pack", "bundle", var input, var output] => BundlePack(input, output),
+        ["pack", "embed", var host, var pack, var output] => EmbedPack(host,pack,output),
         ["pack", var operation, var input, var output] => PackInspection.Run(operation, input, output),
         _ => throw new UsageException(DevHelp)
     };
@@ -109,6 +111,12 @@ internal static class Program
     private static int BundlePack(string directory, string output)
     {
         NetDot2D.Pack.PackArchive.Write(directory, output);
+        return 0;
+    }
+
+    private static int EmbedPack(string executable,string pack,string output)
+    {
+        NetDot2D.Pack.PackArchive.EmbedInExecutable(executable,pack,output);
         return 0;
     }
 
