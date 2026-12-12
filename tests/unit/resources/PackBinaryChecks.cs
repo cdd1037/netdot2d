@@ -61,6 +61,19 @@ internal static partial class UnitChecks
             && s.Names.SequenceEqual(shader.Names) && s.Defaults.SequenceEqual(shader.Defaults)
             && s.SamplerLinear!.SequenceEqual([false]), "binary shader layout, defaults and header");
 
+        var shortStrings = new ShaderDescriptor(0, ["", "根", "根"], []);
+        byte[] v8Strings = [0x48, 0x4e, 0x44, 8, 0, 0, 3, 2, 8, 0xe6, 0xa0, 0xb9, 3, 0];
+        Check(v8Strings.SequenceEqual(Encode(shortStrings, PackBinary.WriteShader)) &&
+            PackBinary.ReadShader(new MemoryStream(v8Strings)).Names.SequenceEqual(shortStrings.Names),
+            "v8 string bytes, including empty, multi-byte and backreference records");
+
+        string longName = new('根', 86); // 258 UTF-8 bytes; exercises the heap fallback.
+        var edgeStrings = new ShaderDescriptor(0, [new string('a', 256), longName, longName], []);
+        byte[] edgeBytes = Encode(edgeStrings, PackBinary.WriteShader);
+        var decodedStrings = PackBinary.ReadShader(new MemoryStream(edgeBytes)).Names;
+        Check(decodedStrings.SequenceEqual(edgeStrings.Names) && ReferenceEquals(decodedStrings[1], decodedStrings[2]),
+            "v8 strings at both sides of the stack buffer boundary");
+
         for (int i = 0; i < scene.Length; i++)
             Reject(() => PackBinary.ReadScene(new MemoryStream(scene, 0, i)), "truncated scene");
         Reject(() => PackBinary.ReadShader(new MemoryStream(scene)), "wrong pack type");

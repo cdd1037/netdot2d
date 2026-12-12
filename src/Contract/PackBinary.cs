@@ -12,6 +12,8 @@ public static partial class PackBinary
     private const uint ShaderMagic = 0x08444e48; // HND, version
     private const int MaxBytes = 128 * 1024 * 1024;
     private const int MaxStringBytes = 16 * 1024 * 1024;
+    // Most names and keys fit on the stack. Never stack-allocate an unbounded length.
+    private const int StackStringBytes = 256;
     private const int MaxEntries = 1_048_576;
     private const int MaxTotalEntries = 4 * MaxEntries;
     private static readonly UTF8Encoding Utf8 = new(false, true);
@@ -162,7 +164,7 @@ public static partial class PackBinary
                 throw new InvalidDataException("Binary pack exceeds its string limit.");
             int length = (int)index - 1;
             Consume(length);
-            byte[] bytes = new byte[length];
+            Span<byte> bytes = length <= StackStringBytes ? stackalloc byte[length] : new byte[length];
             stream.ReadExactly(bytes);
             string str = Utf8.GetString(bytes);
             _strings.Add(str);
@@ -268,7 +270,9 @@ public static partial class PackBinary
             if (length > MaxStringBytes || _strings.Count == MaxEntries)
                 throw new InvalidDataException("Binary pack exceeds its string limit.");
             UInt((uint)((length + 1) * 2));
-            Bytes(Utf8.GetBytes(value));
+            Span<byte> bytes = length <= StackStringBytes ? stackalloc byte[length] : new byte[length];
+            Utf8.GetBytes(value.AsSpan(), bytes);
+            Bytes(bytes);
             _strings.Add(value, _strings.Count);
         }
 
