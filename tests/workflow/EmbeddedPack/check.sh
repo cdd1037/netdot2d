@@ -83,8 +83,8 @@ fi
 dotnet build "$root/tools/NetDot2D.Cli" --artifacts-path "$w/tool" -m:1 -p:UseSharedCompilation=false
 cli="$w/tool/bin/NetDot2D.Cli/debug/NetDot2D.Cli.dll"
 native="-p:NetDot2DNativeDir=$bridge"
-dotnet "$cli" build --project "$p" -o "$w/file" -- "$native"
-dotnet "$cli" build --project "$p" -o "$w/embedded" -- "$native" -p:NetDot2DEmbedPack=true
+dotnet "$cli" dev build --project "$p" -o "$w/file" -- "$native"
+dotnet "$cli" dev build --project "$p" -o "$w/embedded" -- "$native" -p:NetDot2DEmbedPack=true
 test -s "$w/file/pack.ndpack"
 test ! -e "$w/embedded/pack.ndpack"
 export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
@@ -137,7 +137,7 @@ if "$verify_large"; then
     echo "PASS bounded playback of a 96 MiB OGV resource: file RSS=${file_rss} KiB, embedded RSS=${embedded_rss} KiB"
 fi
 if "$verify_aot"; then
-    dotnet "$cli" publish --project "$p" -o "$w/aot" -- "$native" -p:NetDot2DEmbedPack=true -p:PublishAot=true
+    dotnet "$cli" dev publish --project "$p" -o "$w/aot" -- "$native" -p:NetDot2DEmbedPack=true -p:PublishAot=true
     test ! -e "$w/aot/pack.ndpack"
     test ! -e "$w/aot/Game.dll"
     capture aot "$w/aot/Game" -

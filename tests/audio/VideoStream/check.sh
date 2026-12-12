@@ -51,7 +51,7 @@ dll=$(check_jit_dll "$w")
 mkdir "$w/only"
 dotnet "$cli" dev pack bundle "$w/pack" "$w/only/game.ndpack"
 if [[ "${NETDOT2D_VERIFY_VIDEO_PUBLISH:-}" == 1 ]]; then
-    dotnet "$cli" build --project "$p" --scene res://Entry.tscn -o "$w/published"
+    dotnet "$cli" dev build --project "$p" --scene res://Entry.tscn -o "$w/published"
     test -s "$w/published/pack.ndpack"
     test ! -e "$w/published/pack"
 fi

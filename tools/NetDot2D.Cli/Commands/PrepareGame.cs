@@ -107,7 +107,7 @@ internal sealed partial class Workspace
         {
             if ((fonts && !NativeLibrary.TryGetExport(library, "s2_font_open_reader", out _)) ||
                 (videos && !NativeLibrary.TryGetExport(library, "s2_ogv_open_reader", out _)))
-                throw new UsageException("Embedded fonts or OGV video need a newer native bridge. Build a full bridge with OGV support and set NetDot2DNativeDir.");
+                throw new UsageException("Embedded fonts or OGV video need a newer native bridge. Use matching NetDot2D packages, or build a full bridge with OGV support for a source checkout.");
         }
         finally { NativeLibrary.Free(library); }
     }

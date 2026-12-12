@@ -4,31 +4,15 @@ internal static class Program
 {
     private const string Help = """
         NetDot2D
-          run      Build and launch the current game.
-          build    Build a development copy without launching.
-          publish  Create a self-contained player package.
+          init     Create netdot2d/Game.csproj for an existing Godot project.
           export   Export Godot scenes for inspection.
           check    Run checks from a NetDot2D checkout.
           dev      Low-level native, shader and pack tools.
 
-        Run from your Godot project, or use --project DIR. Use <command> --help for options.
+        Use the generated Game.csproj with dotnet run, build and publish.
         """;
 
-    internal const string RunHelp = """
-        run [--project DIR] [--game-project FILE] [--scene res://PATH] [-- GAME_ARGS ...]
-        Run the game project's normal .NET entry point.
-        """;
-
-    internal const string BuildHelp = """
-        build [--project DIR] [--game-project FILE] [-o DIR] [--rid RID] [-- MSBUILD_ARGS ...]
-        Build the game project with the .NET SDK. Use --scene to override its Godot entry scene.
-        """;
-
-    internal const string PublishHelp = """
-        publish [--project DIR] [--game-project FILE] [-o DIR] [--rid RID] [-- MSBUILD_ARGS ...]
-        Publishes the game project itself, including its standard .NET settings and targets.
-        For example: publish -- -p:PublishProfile=Folder
-        """;
+    internal const string InitHelp = "init [GODOT_PROJECT_DIR] --version VERSION";
 
     internal const string ExportHelp = """
         export PROJECT [SCENE] -o DIR [--bridge FILE] [--include-notices] [-- EXTRA ...]
@@ -44,6 +28,7 @@ internal static class Program
         """;
 
     private const string DevHelp = """
+        dev build|publish [--project DIR] [--scene res://PATH] [-o DIR] [--rid RID] [-- MSBUILD_ARGS ...]
         dev native bridge OUTPUT [--sdl DIR | --embed-sdl] [--profile full|silent|core | [audio] [text]]
                           [mp3 jpeg webp svg xiph_vorbis ogv ...]
         dev native sdl SOURCE OUTPUT [audio]
@@ -88,7 +73,7 @@ internal static class Program
             var rest = args[1..];
             return args[0] switch
             {
-                "run" or "build" or "publish" => await tool.BuildCommand(args[0], rest),
+                "init" => Workspace.InitGame(rest),
                 "export" => tool.ExportCommand(rest),
                 "check" => await tool.Check(rest),
                 "dev" => await RunDev(tool, rest),
@@ -103,13 +88,14 @@ internal static class Program
     }
     private static string? HelpFor(string command) => command switch
     {
-        "run" => RunHelp, "build" => BuildHelp, "publish" => PublishHelp, "export" => ExportHelp,
+        "init" => InitHelp, "export" => ExportHelp,
         "check" => CheckHelp, "dev" => DevHelp, _ => null
     };
 
     private static async Task<int> RunDev(Workspace tool, string[] args) => args switch
     {
         [] => ShowDevHelp(),
+        [var command, ..var rest] when command is "build" or "publish" => await tool.BuildCommand(command, rest),
         ["native", ..var rest] => await tool.NativeCommand(rest),
         ["shaders", "rebuild", var output] => tool.RebuildBuiltinShaders(Path.GetFullPath(output)),
         ["shaders", var pack] => tool.Shaders(Path.GetFullPath(pack)),

@@ -2,23 +2,19 @@ using System.Diagnostics;
 
 namespace NetDot2D.Cli;
 
-internal sealed partial class Workspace(string root, CancellationToken cancellation)
+internal sealed partial class Workspace(string? root, CancellationToken cancellation)
 {
-    private bool IsInstalled => root == ToolEngine;
-    private static string ToolEngine => Path.Combine(AppContext.BaseDirectory, "engine");
-    private static bool HasEngine(string path) => File.Exists(Path.Combine(path, "src", "Runtime", "NetDot2D.Runtime.csproj"));
-
-    public static string FindRoot()
+    public static string? FindRoot()
     {
-        if (HasEngine(ToolEngine)) return ToolEngine;
         foreach (var start in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
             for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
-                if (HasEngine(dir.FullName) && File.Exists(Path.Combine(dir.FullName, "tools", "native", "CMakeLists.txt")))
+                if (File.Exists(Path.Combine(dir.FullName, "src", "Runtime", "NetDot2D.Runtime.csproj")) &&
+                    File.Exists(Path.Combine(dir.FullName, "tools", "native", "CMakeLists.txt")))
                     return dir.FullName;
-        throw new UsageException("Run the tool from a NetDot2D checkout.");
+        return null;
     }
 
-    private string Repo(string relative) => Path.Combine(root, relative);
+    private string Repo(string relative) => Path.Combine(root!, relative);
 
     private static string? FindGodotProject()
     {
@@ -29,7 +25,7 @@ internal sealed partial class Workspace(string root, CancellationToken cancellat
 
     private void RequireCheckout(string command)
     {
-        if (IsInstalled) throw new UsageException($"{command} requires a NetDot2D source checkout.");
+        if (root is null) throw new UsageException($"{command} requires a NetDot2D source checkout.");
     }
     private static string? Setting(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
     private static string Dotnet => Setting("DOTNET_HOST_PATH") ?? "dotnet";
@@ -39,7 +35,7 @@ internal sealed partial class Workspace(string root, CancellationToken cancellat
         int timeoutSeconds = 0, IReadOnlyDictionary<string, string>? env = null)
     {
         cancellation.ThrowIfCancellationRequested();
-        var start = new ProcessStartInfo(program) { WorkingDirectory = work ?? root, UseShellExecute = false };
+        var start = new ProcessStartInfo(program) { WorkingDirectory = work ?? root ?? Environment.CurrentDirectory, UseShellExecute = false };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         if (env is not null)
             foreach (var (key, value) in env) start.Environment[key] = value;

@@ -1,3 +1,4 @@
 <Project Sdk="Godot.NET.Sdk/4.8.0">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><EnableDynamicLoading>true</EnableDynamicLoading></PropertyGroup>
+  <ItemGroup><Compile Remove="Host/**/*.cs" /></ItemGroup>
 </Project>

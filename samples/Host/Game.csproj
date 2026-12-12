@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <NetDot2DProjectDir>$(MSBuildProjectDirectory)/..</NetDot2DProjectDir>
+    <NetDot2DHostSample>true</NetDot2DHostSample>
+  </PropertyGroup>
+  <Import Project="../../src/NetDot2D.Game.props" />
+</Project>

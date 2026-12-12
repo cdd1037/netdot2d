@@ -1,0 +1,21 @@
+<Project>
+  <Import Project="NetDot2D.Trim.targets" />
+  <PropertyGroup>
+    <NetDot2DProjectDir Condition="'$(NetDot2DProjectDir)' == '' and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe') and Exists('$(MSBuildProjectDirectory)/project.godot')">$(MSBuildProjectDirectory)</NetDot2DProjectDir>
+    <_NetDot2DPackagedGame Condition="'$(NetDot2DProjectDir)' != ''">true</_NetDot2DPackagedGame>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(_NetDot2DPackagedGame)' == 'true'">
+    <NetDot2DCli Condition="'$(NetDot2DCli)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'tools', 'net10.0', 'NetDot2D.Cli.dll'))</NetDot2DCli>
+    <_NetDot2DNativeVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)native-version.txt').Trim())</_NetDot2DNativeVersion>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_NetDot2DPackagedGame)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)NetDot2D.Entry.cs" Link="NetDot2D.Entry.cs"
+             Condition="'$(NetDot2DAutoEntryPoint)' != 'false'" />
+    <Analyzer Include="$(MSBuildThisFileDirectory)NetDot2D.SourceGenerators.dll" />
+  </ItemGroup>
+  <Target Name="CheckPackagedNativeBridge" BeforeTargets="PrepareForBuild"
+          Condition="'$(_NetDot2DPackagedGame)' == 'true' and '$(NetDot2DNativeDir)' != ''">
+    <Error Text="NetDot2DNativeDir requires the source checkout integration. The NetDot2D package uses the native assets restored by the .NET SDK." />
+  </Target>
+  <Import Project="NetDot2D.Game.targets" Condition="'$(_NetDot2DPackagedGame)' == 'true'" />
+</Project>

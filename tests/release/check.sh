@@ -6,8 +6,8 @@ here="$(cd "$(dirname "$0")/../.." && pwd)"
 w="$(mktemp -d)"; echo "Evidence: $w"
 cli=(dotnet run --project "$here/tools/NetDot2D.Cli" --)
 game=(--project "$here/samples" --scene res://scenes/Mainline.tscn)
-"${cli[@]}" build "${game[@]}" -o "$w/jit" | tee "$w/jit-build.log"
-"${cli[@]}" publish "${game[@]}" -o "$w/release" -- -p:PublishAot=true | tee "$w/build.log"
+"${cli[@]}" dev build "${game[@]}" -o "$w/jit" | tee "$w/jit-build.log"
+"${cli[@]}" dev publish "${game[@]}" -o "$w/release" -- -p:PublishAot=true | tee "$w/build.log"
 source "$here/tests/lib/runtime.sh"
 check_stage "$w"
 project="$w/GodotDemo"

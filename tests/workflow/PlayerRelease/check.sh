@@ -55,7 +55,7 @@ printf '[gd_scene format=3]\n\n[node name="Label" type="Label"]\ntext = "Player 
 dotnet build "$root/tools/NetDot2D.Cli" --artifacts-path "$w/tool" -m:1 -p:UseSharedCompilation=false
 cli="$w/tool/bin/NetDot2D.Cli/debug/NetDot2D.Cli.dll"
 out="$w/Test Game %"
-dotnet "$cli" publish --project "$w/project" -o "$out"
+dotnet "$cli" dev publish --project "$w/project" -o "$out"
 test -f "$out/libcoreclr.so"
 test -s "$out/libnetdot2d.so"
 test ! -e "$out/libSDL3.so"
@@ -80,10 +80,10 @@ fi
 if "$windows"; then
     cp "$root/samples/assets/base.png" "$w/project/icon.png"
     printf '{"textures":["res://icon.png"]}\n' > "$w/project/netdot2d.json"
-    dotnet "$cli" build --rid win-x64 --project "$w/project" -o "$w/win-dev"
+    dotnet "$cli" dev build --rid win-x64 --project "$w/project" -o "$w/win-dev"
     dotnet "$cli" dev pack inspect "$w/win-dev/pack.ndpack" "$w/win-dev.json"
     grep -Fq '"res://icon.png"' "$w/win-dev.json"
-    dotnet "$cli" publish --rid win-x64 --project "$w/project" -o "$w/win-player" -- -p:NetDot2DIncludeNotices=true -p:OutputType=WinExe -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    dotnet "$cli" dev publish --rid win-x64 --project "$w/project" -o "$w/win-player" -- -p:NetDot2DIncludeNotices=true -p:OutputType=WinExe -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     test -s "$w/win-player/pack.ndpack"
     test ! -e "$w/win-player/Game.dll"
     test ! -e "$w/win-player/netdot2d.dll"
@@ -106,7 +106,7 @@ PYTEST
 fi
 
 if [[ -n "$moltenvk" ]]; then
-    dotnet "$cli" publish --rid osx-arm64 --project "$w/project" -o "$w/Mac" -- "-p:NetDot2DMoltenVk=$moltenvk" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    dotnet "$cli" dev publish --rid osx-arm64 --project "$w/project" -o "$w/Mac" -- "-p:NetDot2DMoltenVk=$moltenvk" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     test ! -e "$w/Mac/libnetdot2d.dylib"
     test ! -e "$w/Mac/Game.dll"
     test -s "$w/Mac/pack.ndpack"

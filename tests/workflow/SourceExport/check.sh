@@ -10,7 +10,7 @@ project="$w/GodotDemo"
 # These scripts exercise native Godot-only APIs in separate comparison tests.
 rm -r "$project/scripts/verification"
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
-"${cli[@]}" build -o "$w/game" --project "$project" --scene res://scenes/Mainline.tscn
+"${cli[@]}" dev build -o "$w/game" --project "$project" --scene res://scenes/Mainline.tscn
 if "${cli[@]}" export-source "$project" res://scenes/Mainline.tscn "$w/legacy" >"$w/legacy.log" 2>&1; then
     echo "The old export command is still accepted" >&2; exit 1
 else

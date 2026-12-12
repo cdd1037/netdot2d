@@ -15,7 +15,7 @@ cli="$w/tool/bin/NetDot2D.Cli/debug/NetDot2D.Cli.dll"
 
 publish() {
     local output="$1"; shift
-    dotnet "$cli" publish --project "$w/game" -o "$output" -- -p:PublishSingleFile=true "$@"
+    dotnet "$cli" dev publish --project "$w/game" -o "$output" -- -p:PublishSingleFile=true "$@"
     test -s "$output/Game"
     test ! -e "$output/Game.dll"
     test -s "$output/pack.ndpack"
