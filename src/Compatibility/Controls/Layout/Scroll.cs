@@ -148,6 +148,36 @@ public class ScrollContainer:Container
         if(node is Control c)c._Notification(notification);
         foreach(var child in node.Children)if(child.GetParent()==node)NotifyScroll(child,notification);
     }
+    private bool _drawFocusBorder;
+    public bool DrawFocusBorder
+    {
+        get=>_drawFocusBorder;
+        set{if(_drawFocusBorder!=value){_drawFocusBorder=value;InvalidateLayout();}}
+    }
+    internal StyleBox? ScrollPanelStyle=>FindStyleBox("panel");
+    internal StyleBox? ScrollFocusStyle=>DrawFocusBorder?FindStyleBox("focus"):null;
+    internal bool DrawScrollFocus=>DrawFocusBorder&&(HasFocus()||GetViewport()?.GuiGetFocusOwner() is {} focused&&IsAncestorOf(focused));
+    private (float Left,float Top,float Right,float Bottom) ContentMargins
+    {
+        get
+        {
+            var panel=ScrollPanelStyle;var focus=ScrollFocusStyle;
+            float Margin(Side side)=>Math.Max(panel?.GetMargin(side)??0,focus?.GetMargin(side)??0);
+            return (Margin(Side.Left),Margin(Side.Top),Margin(Side.Right),Margin(Side.Bottom));
+        }
+    }
+    internal Vector2 PanelMinimum
+    {
+        get{var m=ContentMargins;return new(m.Left+m.Right,m.Top+m.Bottom);}
+    }
+    internal Rect2 ViewBox
+    {
+        get
+        {
+            var m=ContentMargins;
+            return new(m.Left,m.Top,Math.Max(0,Size.X-m.Left-m.Right),Math.Max(0,Size.Y-m.Top-m.Bottom));
+        }
+    }
     public bool FollowFocus {get;set;}
     public bool ScrollHorizontalByDefault {get;set;}
     public double ScrollHorizontalCustomStep {get=>_h.CustomStep;set=>_h.CustomStep=value;}
@@ -170,12 +200,30 @@ public class ScrollContainer:Container
         get=>FindThemeConstant("scrollbar_v_separation") is {} value?value:_vSeparation;
         set{if(_vSeparation!=value){_vSeparation=value;InvalidateLayout();}}
     }
-    public UiRect ViewRect=>new(GlobalPosition.X,GlobalPosition.Y,ViewSize.X,ViewSize.Y);
+    public UiRect ViewRect
+    {
+        get
+        {
+            var origin=GlobalPosition+ViewBox.Position;
+            return new(origin.X,origin.Y,ViewSize.X,ViewSize.Y);
+        }
+    }
+    private (float Left,float Top,float Right,float Bottom) BarMargins
+    {
+        get
+        {
+            var m=ContentMargins;
+            float Margin(string key,float fallback)=>FindThemeConstant(key) is >=0 and var value?value:fallback;
+            return (Margin("scrollbar_margin_left",m.Left),Margin("scrollbar_margin_top",m.Top),
+                Margin("scrollbar_margin_right",m.Right),Margin("scrollbar_margin_bottom",ScrollPanelStyle?.GetMargin(Side.Bottom)??0));
+        }
+    }
     public UiRect BarRect(bool vertical)
     {
-        var p=GlobalPosition;
-        return vertical?new(p.X+Size.X-VThickness,p.Y,VThickness,Math.Max(0,Size.Y-(_h.Visible?HThickness:0))):
-            new(p.X,p.Y+Size.Y-HThickness,Math.Max(0,Size.X-(_v.Visible?VThickness:0)),HThickness);
+        var p=GlobalPosition;var m=BarMargins;
+        return vertical?
+            new(p.X+Size.X-m.Right-VThickness,p.Y+m.Top,VThickness,Math.Max(0,Size.Y-m.Top-m.Bottom-(_h.Visible?HThickness:0))):
+            new(p.X+m.Left,p.Y+Size.Y-m.Bottom-HThickness,Math.Max(0,Size.X-m.Left-m.Right-(_v.Visible?VThickness:0)),HThickness);
     }
     internal static bool Shows(ScrollMode mode,float content,float viewport)=>mode==ScrollMode.ShowAlways||
         (mode is ScrollMode.Auto or ScrollMode.Reserve or ScrollMode.MaximizeFirst)&&content>viewport;
@@ -184,14 +232,21 @@ public class ScrollContainer:Container
         int targetX=_deferredX??ScrollHorizontal,targetY=_deferredY??ScrollVertical;
         _deferredX=_deferredY=null;
         _arranging=true;
-        _h.Visible=Shows(_horizontal,content.X,Size.X);
-        _v.Visible=Shows(_vertical,content.Y,Size.Y);
+        var box=ViewBox;
+        var panel=ContentMargins;var bars=BarMargins;
+        float widthUsed=Math.Max(0,VThickness+HSeparation+Math.Max(0,bars.Right-panel.Right));
+        float heightUsed=Math.Max(0,HThickness+VSeparation+Math.Max(0,bars.Bottom-panel.Bottom));
+        bool reserveH=_horizontal==ScrollMode.Reserve,reserveV=_vertical==ScrollMode.Reserve;
+        bool hVisible=Shows(_horizontal,content.X,box.Size.X-(reserveV?widthUsed:0));
+        bool vVisible=Shows(_vertical,content.Y,box.Size.Y-(reserveH||hVisible?heightUsed:0));
+        hVisible|=Shows(_horizontal,content.X,box.Size.X-(reserveV||vVisible?widthUsed:0));
+        _h.Visible=hVisible;_v.Visible=vVisible;
         var hBar=BarRect(false);var vBar=BarRect(true);
         _h.SetLayoutSize(new(hBar.Width,hBar.Height));_v.SetLayoutSize(new(vBar.Width,vBar.Height));
-        ViewSize=new(Math.Max(0,Size.X-(_v.Visible||_vertical==ScrollMode.Reserve?VThickness+HSeparation:0)),
-            Math.Max(0,Size.Y-(_h.Visible||_horizontal==ScrollMode.Reserve?HThickness+VSeparation:0)));
-        _h.MaxValue=content.X;_h.Page=Math.Max(0,Size.X-(_v.Visible?VThickness:0));
-        _v.MaxValue=content.Y;_v.Page=Math.Max(0,Size.Y-(_h.Visible?HThickness:0));
+        ViewSize=new(Math.Max(0,box.Size.X-(vVisible||reserveV?widthUsed:0)),
+            Math.Max(0,box.Size.Y-(hVisible||reserveH?heightUsed:0)));
+        _h.MaxValue=content.X;_h.Page=ViewSize.X;
+        _v.MaxValue=content.Y;_v.Page=ViewSize.Y;
         _laidOut=true;
         ScrollHorizontal=targetX;ScrollVertical=targetY;
         _beforeX=ScrollHorizontal;_beforeY=ScrollVertical;

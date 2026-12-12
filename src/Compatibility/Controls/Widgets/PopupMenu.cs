@@ -40,10 +40,20 @@ public class PopupMenu:ItemList
     public bool IsItemSeparator(int i)=>_separators.Contains(i);
     protected override bool UseItemTextAsTooltip=>false;
     protected override bool HasVariableRows=>_separators.Count!=0;
+    protected override bool DrawsItemCaption(int index)=>!IsItemSeparator(index);
+    private Font? SeparatorFont=>FindThemeFont("font_separator")??FindThemeFont();
+    private int SeparatorFontSize=>FindThemeFontSize("font_separator_size")??GetThemeFontSize("font_size");
     protected override float ItemRowHeight(int index,float standard)
     {
-        if(!IsItemSeparator(index)||GetItemText(index).Length!=0)return standard;
+        if(!IsItemSeparator(index))return standard;
         float height=FindStyleBox("separator")?.GetMinimumSize().Y??1;
+        if(GetItemText(index).Length!=0)
+        {
+            height=Math.Max(height,FindStyleBox("labeled_separator_left")?.GetMinimumSize().Y??0);
+            height=Math.Max(height,FindStyleBox("labeled_separator_right")?.GetMinimumSize().Y??0);
+            height=Math.Max(standard-(FindThemeConstant("v_separation")??4),
+                Math.Max(height,SeparatorFont?.GetHeight(SeparatorFontSize)??SeparatorFontSize));
+        }
         return MathF.Max(1,MathF.Ceiling(height)+(FindThemeConstant("v_separation")??4));
     }
     public void SetItemChecked(int i,bool value)
@@ -111,6 +121,13 @@ public class PopupMenu:ItemList
             {
                 string label=GetItemText(i).Replace('\n',' ').Replace('\r',' ');
                 float text=font?.GetStringSize(label,fontSize:point).X??0;
+                if(IsItemSeparator(i)&&label.Length!=0)
+                {
+                    var left=FindStyleBox("labeled_separator_left");
+                    var right=FindStyleBox("labeled_separator_right");
+                    text=(SeparatorFont?.GetStringSize(label,fontSize:SeparatorFontSize).X??0)+
+                        (left?.GetMinimumSize().X??0)+(right?.GetMinimumSize().X??0)+2*iconGap;
+                }
                 var icon=GetItemIcon(i);
                 width=MathF.Max(width,LeadingItemInset(i)+text+(icon is not null&&icon.GetWidth()>0&&icon.GetHeight()>0?MeasureItemIcon(icon,rowHeight).X+iconGap:0));
             }
@@ -155,13 +172,37 @@ public class PopupMenu:ItemList
         {
             var row=GetItemRect(index);
             float y=row.GetCenter().Y-(float)GetVScrollBar().Value;
-            if(y<2||y>=Size.Y-2)continue;
-            if(GetItemText(index).Length==0&&FindStyleBox("separator") is {} styled)
+            if(y<0||y>=Size.Y)continue;
+            var separator=FindStyleBox("separator");
+            string label=GetItemText(index).Replace('\n',' ').Replace('\r',' ');
+            if(label.Length==0||SeparatorFont is not {} font)
             {
-                float height=Math.Clamp(styled.GetMinimumSize().Y,0,row.Size.Y);
-                DrawStyleBox(styled,new(row.Position.X,y-height/2,row.Size.X,height));
+                DrawRule(separator,row.Position.X,row.End.X);
+                continue;
             }
-            else DrawRect(new(5,y,Math.Max(0,Size.X-10),1),new Color(.37f,.4f,.45f));
+            var (startInset,endInset)=ItemHorizontalInsets;
+            float leftBound=Math.Max(row.Position.X,startInset),rightBound=Math.Min(row.End.X,Size.X-endInset);
+            int point=SeparatorFontSize;
+            float gap=ItemIconGap;
+            float width=Math.Max(0,Math.Min(rightBound-leftBound-2*gap,font.GetStringSize(label,fontSize:point).X));
+            float middle=(leftBound+rightBound)/2;
+            DrawRule(FindStyleBox("labeled_separator_left")??separator,leftBound,middle-width/2-gap);
+            DrawRule(FindStyleBox("labeled_separator_right")??separator,middle+width/2+gap,rightBound);
+            if(width<=0)continue;
+            var at=new Vector2(middle-width/2,y-font.GetHeight(point)/2+font.GetAscent(point));
+            if(GetThemeConstant("separator_outline_size") is >0 and var outline)
+                DrawStringOutline(font,at,label,width:width,fontSize:point,size:Math.Min(32,outline),
+                    modulate:GetThemeColor("font_separator_outline_color"));
+            DrawString(font,at,label,width:width,fontSize:point,
+                modulate:FindThemeColor("font_separator_color")??GetThemeColor("font_color"));
+            void DrawRule(StyleBox? rule,float left,float right)
+            {
+                if(right<=left)return;
+                float height=rule is null?1:Math.Clamp(rule.GetMinimumSize().Y,0,row.Size.Y);
+                var rect=new Rect2(left,y-height/2,right-left,height);
+                if(rule is not null)DrawStyleBox(rule,rect);
+                else DrawRect(rect,new Color(.37f,.4f,.45f));
+            }
         }
     }
     public new void RemoveItem(int index)

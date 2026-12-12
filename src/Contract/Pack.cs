@@ -55,7 +55,7 @@ public sealed record CommonUiRecord(float[]? Color=null,ImageUiRecord? Image=nul
     ContainerUiRecord? Container=null,ButtonUiRecord? Button=null,RangeUiRecord? Range=null,LabelRecord? Caption=null,ScrollUiRecord? Scroll=null,PanelUiRecord? Panel=null,
     TextureButtonRecord? TextureButton=null,RichTextRecord? RichText=null,ThemeRecord? Theme=null,ThemeItem[]? Overrides=null,LineEditRecord? LineEdit=null,TabRecord? Tab=null,OptionRecord? Option=null,SpinRecord? Spin=null,int? FlowAlignment=null,TreeRecord? Tree=null);
 public sealed record PanelUiRecord(float[] Color,float[] Margins);
-public sealed record ScrollUiRecord(int X,int Y,int Horizontal,int Vertical,bool Follow,bool HorizontalDefault,float HThickness,float VThickness,int HSeparation,int VSeparation,double HStep,double VStep);
+public sealed record ScrollUiRecord(int X,int Y,int Horizontal,int Vertical,bool Follow,bool HorizontalDefault,float HThickness,float VThickness,int HSeparation,int VSeparation,double HStep,double VStep,bool DrawFocusBorder=false);
 public sealed record ImageUiRecord(string? Asset,int Expand,int Stretch,bool FlipH,bool FlipV);
 public sealed record ContainerUiRecord(int[]? Margins=null,bool TopLeft=false,int Columns=1,int HSeparation=4,int VSeparation=4);
 public sealed record ButtonUiRecord(string Text,int Alignment,bool Flat,bool Disabled,bool Toggle,bool Pressed,int Action);

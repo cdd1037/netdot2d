@@ -19,6 +19,7 @@ internal static partial class UnitChecks
         ThemeScopesAndSlider();
         BuiltInThemeAndLabel();
         ThemedSurfaces();
+        ThemedScrollSeparatorsAndText();
         SourceDialogControls();
         ThemedControlMinimums();
         CenterContainerLayout();

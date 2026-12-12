@@ -375,13 +375,18 @@ public class TextEdit:Control,ITextInputControl
                 if(after<limit&&suffix<end)DrawString(font,new(after,y+font.GetAscent(point)),_text[suffix..end].Replace("\t","    "),width:limit-after,fontSize:point,modulate:paint);
                 continue;
             }
+            Rect2 selection=default;
             if(HasFocus()&&selectEnd>selectStart&&(selectEnd>start&&selectStart<=end))
             {
                 float a=x+Width(font,start,Math.Clamp(selectStart,start,end)),b=x+Width(font,start,Math.Clamp(selectEnd,start,end));
                 if(selectEnd>row.End&&end==row.End)b+=point/2f;
-                DrawRect(new(a,y,b-a,h),FindThemeColor("selection_color")??new Color(.24f,.38f,.55f));
+                selection=new(a,y,b-a,h);
+                if(selection.HasArea())DrawRect(selection,FindThemeColor("selection_color")??new Color(.24f,.38f,.55f));
             }
-            if(start<end)DrawString(font,new(x,y+font.GetAscent(point)),_text[start..end].Replace("\t","    "),fontSize:point,modulate:paint);
+            if(start<end)
+                TextElements.DrawSelectedLine(this,font,new(x,y+font.GetAscent(point)),_text[start..end].Replace("\t","    "),
+                    -1,point,paint,FindThemeColor("font_selected_color")??Colors.Transparent,
+                    new(content.Position.X,y,content.Size.X,h),selection);
             if(HasFocus()&&Editable&&!HasPreedit&&n==caretRow&&_caret>=start&&_caret<=end)
                 DrawRect(new(x+Width(font,start,_caret),y,CaretWidth,h),GetThemeColor("caret_color"));
         }

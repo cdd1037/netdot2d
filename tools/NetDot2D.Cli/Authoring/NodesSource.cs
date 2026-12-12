@@ -122,7 +122,7 @@ internal sealed partial class SourceExporter
                 common = common with {Scroll=new(I("scroll_horizontal"),I("scroll_vertical"),
                     I("horizontal_scroll_mode",1),I("vertical_scroll_mode",1),B("follow_focus"),B("scroll_horizontal_by_default"),
                     ScrollContainer.DefaultScrollbarThickness,ScrollContainer.DefaultScrollbarThickness,0,0,
-                    F("scroll_horizontal_custom_step",-1),F("scroll_vertical_custom_step",-1))};
+                    F("scroll_horizontal_custom_step",-1),F("scroll_vertical_custom_step",-1),B("draw_focus_border"))};
             if (kind == "ColorRect")
                 common = common with {Color=Color(Get("color"))};
             if (kind == "TextureRect")

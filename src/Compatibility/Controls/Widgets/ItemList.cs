@@ -51,6 +51,7 @@ public class ItemList:Control
         }
     }
     protected virtual bool HasVariableRows=>false;
+    protected virtual bool DrawsItemCaption(int index)=>true;
     protected virtual float ItemRowHeight(int index,float standard)=>standard;
     private float RowTop(int index,float standard)
     {
@@ -310,7 +311,7 @@ public class ItemList:Control
                 DrawTextureRect(icon,new(x,y+(row-iconSize.Y)/2,iconSize.X,iconSize.Y),false);
                 x+=iconSize.X+iconGap;
             }
-            if(font is not null&&item.Text.Length>0)
+            if(font is not null&&item.Text.Length>0&&DrawsItemCaption(i))
             {
                 float available=right-x;
                 if(available<=0)continue;

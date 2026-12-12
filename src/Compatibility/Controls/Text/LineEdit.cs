@@ -197,11 +197,31 @@ public class LineEdit:Control,ITextInputControl
     }
     internal override bool BuiltInEditKey(InputEventKey key)=>EditKey(key);
     internal override bool BuiltInPointerDown(Vector2 at)=>PointerDown(CanvasToLocal(at).X);
+    private bool _clearPressed;
+    private Rect2 ClearBox(EditBox box)
+    {
+        var size=ClearIconSize;
+        return new(box.Right,box.Top+(box.Height-size.Y)/2,size.X,size.Y);
+    }
+    internal bool BeginClearPress(Vector2 canvas)
+    {
+        if(!HasClear||!ClearBox(TextBox()).HasPoint(CanvasToLocal(canvas)))return false;
+        _clearPressed=true;QueueRedraw();return true;
+    }
+    internal void UpdateClearPress(Vector2 canvas)
+    {
+        bool inside=HasClear&&ClearBox(TextBox()).HasPoint(CanvasToLocal(canvas));
+        if(_clearPressed!=inside){_clearPressed=inside;QueueRedraw();}
+    }
+    internal void EndClearPress(Vector2 canvas,bool activate)
+    {
+        _clearPressed=false;QueueRedraw();
+        if(!activate||!HasClear||!ClearBox(TextBox()).HasPoint(CanvasToLocal(canvas)))return;
+        Text="";NotifyTextChanged();
+    }
     public bool PointerDown(float x)
     {
         var box=TextBox();
-        if(HasClear&&x>=box.Right&&x<box.Right+ClearIconSize.X)
-        {string prev=_text;Text="";if(_text!=prev)NotifyTextChanged();return true;}
         if(_preserveFocusSelection){_preserveFocusSelection=false;if(HasSelection())return true;}
         var font=FindThemeFont();
         if(font is null){_caret=_anchor=CountScalars(_text);QueueRedraw();return true;}
@@ -269,10 +289,12 @@ public class LineEdit:Control,ITextInputControl
         float X(int column)=>CaretX(font,textBox,view,column);
         float ascent=font.GetAscent(FontSize),height=ascent+font.GetDescent(FontSize),top=TextTop(textBox,height);
         bool composing=HasFocus()&&Editable&&HasPreedit;
+        Rect2 selection=default;
         if(HasFocus()&&HasSelection()&&!composing)
         {
             float left=X(GetSelectionFromColumn()),right=X(GetSelectionToColumn());
-            DrawRect(new(left,top,right-left,height),GetThemeColor("selection_color"));
+            selection=new(left,top,right-left,height);
+            if(selection.HasArea())DrawRect(selection,GetThemeColor("selection_color"));
         }
         var paint=GetThemeColor(Editable?"font_color":"font_uneditable_color");
         if(composing)
@@ -289,16 +311,20 @@ public class LineEdit:Control,ITextInputControl
         else
         {
             string show=_text.Length==0?_placeholder:_text[start..ScalarOffset(_text,view.End)];
-            if(show.Length>0&&textBox.Right>view.X)DrawString(font,new(view.X,top+ascent),show,width:textBox.Right-view.X,
-                fontSize:FontSize,modulate:_text.Length==0?GetThemeColor("font_placeholder_color"):paint);
+            if(show.Length>0&&textBox.Right>view.X)
+                DrawSelectedLine(this,font,new(view.X,top+ascent),show,textBox.Right-view.X,FontSize,
+                    _text.Length==0?GetThemeColor("font_placeholder_color"):paint,
+                    FindThemeColor("font_selected_color")??Colors.Transparent,
+                    new(view.X,top,textBox.Right-view.X,height),selection);
             if(CaretForceDisplayed||HasFocus()&&Editable)DrawRect(new(X(_caret),top,CaretWidth,height),GetThemeColor("caret_color"));
         }
         if(HasClear)
         {
-            var iconSize=ClearIconSize;
-            if(FindThemeIcon("clear") is {} clear)
-                DrawTexture(clear,new(textBox.Right,textBox.Top+(textBox.Height-iconSize.Y)/2));
-            else DrawString(font,new(textBox.Right,top+ascent),"×",HorizontalAlignment.Center,iconSize.X,FontSize);
+            var iconBox=ClearBox(textBox);
+            var tint=(_clearPressed?FindThemeColor("clear_button_color_pressed"):null)??
+                FindThemeColor("clear_button_color")??Colors.White;
+            if(FindThemeIcon("clear") is {} clear)DrawTexture(clear,iconBox.Position,tint);
+            else DrawString(font,new(iconBox.Position.X,top+ascent),"×",HorizontalAlignment.Center,iconBox.Size.X,FontSize,tint);
         }
     }
 }

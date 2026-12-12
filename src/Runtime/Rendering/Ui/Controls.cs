@@ -128,6 +128,8 @@ internal sealed unsafe partial class PlayerHost
                 PaintBox(labelStyle,new(default,size));
                 break;
             case ScrollContainer sc:
+                if(sc.ScrollPanelStyle is {} scrollPanel)PaintBox(scrollPanel,new(default,size));
+                if(sc.DrawScrollFocus&&sc.ScrollFocusStyle is {} scrollFocus)PaintBox(scrollFocus,new(default,size));
                 for(int axis=0;axis<2;axis++)
                 {
                     bool vertical=axis==1;

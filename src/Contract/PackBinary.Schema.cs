@@ -996,19 +996,18 @@ public static partial class PackBinary
 
     private static ScrollUiRecord ReadScrollUiRecord(Reader r)
     {
-        return new(
-            r.Int(),
-            r.Int(),
-            r.Int(),
-            r.Int(),
-            r.Bool(),
-            r.Bool(),
+        int x=r.Int(),y=r.Int(),horizontal=r.Int(),vertical=r.Int();
+        bool follow=r.Bool();
+        // The horizontal-default Boolean occupied 0/1 in this slot.
+        uint flags=r.UInt();
+        if((flags&~3u)!=0)throw new InvalidDataException("invalid scroll flags");
+        return new(x,y,horizontal,vertical,follow,(flags&1)!=0,
             r.Float(),
             r.Float(),
             r.Int(),
             r.Int(),
             r.Double(),
-            r.Double());
+            r.Double(),(flags&2)!=0);
     }
 
     private static void WriteScrollUiRecord(Writer w, ScrollUiRecord v)
@@ -1018,7 +1017,7 @@ public static partial class PackBinary
         w.Int(v.Horizontal);
         w.Int(v.Vertical);
         w.Bool(v.Follow);
-        w.Bool(v.HorizontalDefault);
+        w.UInt((v.HorizontalDefault?1u:0u)|(v.DrawFocusBorder?2u:0u));
         w.Float(v.HThickness);
         w.Float(v.VThickness);
         w.Int(v.HSeparation);

@@ -112,7 +112,7 @@ public static partial class PackBinary
         }
 
         public ulong WideMask(int bits)=>ReadUInt(bits);
-        private uint UInt()=>(uint)ReadUInt(32);
+        public uint UInt()=>(uint)ReadUInt(32);
 
         private ulong ReadUInt(int bits)
         {

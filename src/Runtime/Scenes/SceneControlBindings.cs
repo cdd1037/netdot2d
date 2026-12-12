@@ -95,7 +95,7 @@ internal sealed partial class SceneBinder
             sc.HorizontalScrollMode=(ScrollContainer.ScrollMode)scroll.Horizontal;
             sc.VerticalScrollMode=(ScrollContainer.ScrollMode)scroll.Vertical;
             sc.ScrollHorizontal=scroll.X;sc.ScrollVertical=scroll.Y;
-            sc.FollowFocus=scroll.Follow;sc.ScrollHorizontalByDefault=scroll.HorizontalDefault;
+            sc.FollowFocus=scroll.Follow;sc.ScrollHorizontalByDefault=scroll.HorizontalDefault;sc.DrawFocusBorder=scroll.DrawFocusBorder;
             sc.HThickness=scroll.HThickness;sc.VThickness=scroll.VThickness;
             sc.HSeparation=scroll.HSeparation;sc.VSeparation=scroll.VSeparation;
             sc.GetHScrollBar().CustomStep=scroll.HStep;sc.GetVScrollBar().CustomStep=scroll.VStep;

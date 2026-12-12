@@ -58,6 +58,8 @@ internal static class BuiltInTheme
         theme.SetColor("font_selected_color",type,Colors.White);
         theme.SetColor("caret_color",type,new(.95f,.95f,.95f));
         theme.SetColor("selection_color",type,new(.5f,.5f,.5f));
+        theme.SetColor("clear_button_color",type,new(.875f,.875f,.875f));
+        theme.SetColor("clear_button_color_pressed",type,Colors.White);
     }
 
     internal static StyleBoxFlat RoundedField(Color color)=>new()

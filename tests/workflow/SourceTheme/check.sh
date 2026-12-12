@@ -29,6 +29,7 @@ from pathlib import Path
 from pixels import ppm_pixels
 p = ppm_pixels(Path(sys.argv[1]), 320, 200)
 assert p(20, 22) == (0, 0, 255), p(20, 22)
+assert p(120, 8) in ((127,0,127),(128,0,128)), "authored scroller paints its panel"
 assert p(22, 22) in ((0,127,0),(0,128,0)), p(22, 22)
 assert p(40, 45) in ((127,31,63),(128,32,64)), p(40, 45)
 assert p(160, 30)[0]>240 and p(160, 30)[1]<40, p(160, 30)

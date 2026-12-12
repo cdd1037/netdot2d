@@ -166,7 +166,7 @@ public static partial class Layout2D
         float minY=v is ScrollContainer.ScrollMode.Disabled or ScrollContainer.ScrollMode.MaximizeFirst?c.Y:0;
         if(minX>0&&(ScrollContainer.Shows(v,c.Y,scroll.Size.Y)||v==ScrollContainer.ScrollMode.Reserve))minX+=scroll.VThickness+scroll.HSeparation;
         if(minY>0&&(ScrollContainer.Shows(h,c.X,scroll.Size.X)||h==ScrollContainer.ScrollMode.Reserve))minY+=scroll.HThickness+scroll.VSeparation;
-        return new(minX,minY);
+        return new Vector2(minX,minY)+scroll.PanelMinimum;
     }
     private static void SortScroll(ScrollContainer scroll,bool singleSurface)
     {
@@ -176,7 +176,7 @@ public static partial class Layout2D
             var m=Measure(child);
             var room=new Vector2((child.HorizontalFlags&2)!=0?Math.Max(m.X,scroll.ViewSize.X):m.X,
                 (child.VerticalFlags&2)!=0?Math.Max(m.Y,scroll.ViewSize.Y):m.Y);
-            Place(child,new(-scroll.ScrollHorizontal,-scroll.ScrollVertical),room,singleSurface);
+            Place(child,scroll.ViewBox.Position-new Vector2(scroll.ScrollHorizontal,scroll.ScrollVertical),room,singleSurface);
         }
     }
     private static float Axis(Vector2 v,bool vertical)=>vertical?v.Y:v.X;

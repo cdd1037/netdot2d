@@ -19,6 +19,8 @@ public partial class SourceThemeProbe : Control
         GD.Print($"THEME overrides {check.GetThemeIcon("checked")?.GetWidth()}/{check.GetThemeStylebox("disabled").GetMargin(Side.Left)}/{check.GetThemeConstant("marker")}/{check.GetThemeFont("font").ResourcePath}");
         check.RemoveThemeConstantOverride("marker");
         GD.Print($"THEME type fallback {check.GetThemeConstant("marker")}");
+        if(!GetNode<ScrollContainer>("ThemedScroller").DrawFocusBorder)
+            throw new System.InvalidOperationException("authored scroll focus flag did not survive export");
 
         // Partial style overrides and script-created widgets must be drawn with
         // their live theme, not with a fallback selected by unrelated theme keys.

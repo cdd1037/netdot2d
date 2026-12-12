@@ -77,4 +77,70 @@ internal static partial class UnitChecks
         Check(progress.DrawList().Any(c=>c.Text?.Line=="27%"),"value changes redraw themed progress text");
         Console.WriteLine("PASS dialog, menu, list, tree, slider and progress theme overrides");
     }
+    private static void ThemedScrollSeparatorsAndText()
+    {
+        var paper=new Theme {DefaultFont=new FontFile("",_=>(10,4),(text,_,_)=>text.Length*8)};
+        var selected=new Color(0,1,1);
+        var pressed=new Color(1,0,1);
+        var normal=new Color(0,1,0);
+        var leftInk=new Color(1,0,0);
+        var rightInk=new Color(0,0,1);
+        var root=new Control {Theme=paper};
+        using var scene=new SceneTree(_=>null){ViewportSize=new(500,350)};
+        var scroll=new ScrollContainer{Size=new(120,100),DrawFocusBorder=true,VerticalScrollMode=ScrollContainer.ScrollMode.ShowAlways};
+        var item=new Button{CustomMinimumSize=new(40,150),FocusMode=Control.FocusModeEnum.All};
+        scroll.AddChild(item);
+        scroll.AddThemeStyleboxOverride("panel",new StyleBoxFlat{ContentMarginLeft=9,ContentMarginTop=7,ContentMarginRight=5,ContentMarginBottom=3});
+        scroll.AddThemeStyleboxOverride("focus",new StyleBoxEmpty{ContentMarginLeft=12});
+        scroll.AddThemeConstantOverride("scrollbar_margin_right",2);
+        var selector=new MenuButton{Position=new(180,0),Size=new(140,20)};
+        var menu=selector.GetPopup();
+        menu.AddSeparator("Group");
+        menu.AddItem("Item");
+        menu.AddThemeStyleboxOverride("labeled_separator_left",new StyleBoxFlat {BgColor=leftInk,ContentMarginTop=2});
+        menu.AddThemeStyleboxOverride("labeled_separator_right",new StyleBoxFlat {BgColor=rightInk,ContentMarginTop=2});
+        menu.AddThemeColorOverride("font_separator_color",selected);
+        var line=new LineEdit{Text="office",Size=new(120,24)};
+        var multi=new TextEdit{Text="office",Size=new(130,60)};
+        using var pix=Image.CreateEmpty(8,8,false,Image.Format.Rgba8);
+        using var icon=ImageTexture.CreateFromImage(pix);
+        line.ClearButtonEnabled=true;
+        line.AddThemeIconOverride("clear",icon);
+        line.AddThemeColorOverride("clear_button_color",normal);
+        line.AddThemeColorOverride("clear_button_color_pressed",pressed);
+        line.AddThemeColorOverride("font_selected_color",selected);
+        multi.AddThemeColorOverride("font_selected_color",selected);
+        foreach(var child in new Control[]{scroll,selector,line,multi})root.AddChild(child);
+        scene.Start(root);
+        var focus=new UiFocus([item,line,multi]);
+        focus.Attach();scene.Root.FocusOwner=()=>focus.Focused;
+        Layout2D.Arrange(scene.Root,scene.ViewportSize);
+        Near(item.Position,new(12,7),"scroll child uses both panel and opted-in focus margins");
+        Check(scroll.ViewRect.X==12&&scroll.ViewRect.Y==7&&scroll.BarRect(true).Right==118,
+            "scroll drawing, clipping and themed scrollbar inset use the same viewport");
+        item.GrabFocus();
+        Check(scroll.DrawScrollFocus,"focused descendant enables ScrollContainer's opted-in theme border");
+        selector.ShowPopup();
+        var drawn=menu.DrawList();
+        Check(drawn.Any(c=>c.Text?.Line=="Group"&&c.Color==selected)&&drawn.Any(c=>c.Color==leftInk)&&
+            drawn.Any(c=>c.Color==rightInk),"labeled separator uses both styles and the themed font color");
+        menu.Hide();
+        line.GrabFocus();line.Select(1,3);
+        var lineCalls=line.DrawList();
+        Check(lineCalls.Count(c=>c.Color==selected&&c.Text?.Line=="office")==1&&line.DrawClips?.Count==3&&
+            lineCalls.Any(c=>c.Texture==icon&&c.Color==normal),"LineEdit preserves shaping and uses normal clear tint");
+        var clearAt=new Vector2(111,12);
+        Check(line.BeginClearPress(clearAt)&&line.Text=="office"&&line.DrawList().Any(c=>c.Texture==icon&&c.Color==pressed),
+            "clear button shows pressed tint without committing on pointer down");
+        line.UpdateClearPress(new(2,2));line.EndClearPress(new(2,2),true);
+        Check(line.Text=="office","releasing a clear press outside does not erase text");
+        Check(line.BeginClearPress(clearAt),"clear can be pressed again");
+        line.EndClearPress(clearAt,true);
+        Check(line.Text.Length==0,"release inside commits clearing");
+        multi.GrabFocus();multi.Select(0,1,0,3);
+        var multiCalls=multi.DrawList();
+        Check(multiCalls.Count(c=>c.Color==selected&&c.Text?.Line=="office")==1&&multi.DrawClips?.Count==3,
+            "TextEdit recolors the selected part without changing the shaped run");
+        Console.WriteLine("PASS scroller theme geometry, labeled menu separators and editable text state colors");
+    }
 }

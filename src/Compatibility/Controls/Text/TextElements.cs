@@ -40,5 +40,31 @@ internal static class TextElements
         return forward?text.Length:previous;
     }
 
+    internal static void DrawSelectedLine(Control edit,Font font,Vector2 baseline,string text,
+        float width,int point,Color ink,Color selectedInk,Rect2 line,Rect2 selection)
+    {
+        if(text.Length==0||width==0)return;
+        float selectedLeft=Math.Max(line.Position.X,selection.Position.X);
+        float selectedRight=Math.Min(line.End.X,selection.End.X);
+        if(selectedInk.A<=0||selectedInk==ink||selection.Size.Y<=0||selectedRight<=selectedLeft)
+        {
+            edit.DrawString(font,baseline,text,width:width,fontSize:point,modulate:ink);
+            return;
+        }
+        // Keep one shaped run. Recolor it through disjoint clips rather than
+        // splitting ligatures or changing kerning at selection boundaries.
+        Paint(line.Position.X,selectedLeft,ink);
+        Paint(selectedLeft,selectedRight,selectedInk);
+        Paint(selectedRight,line.End.X,ink);
+
+        void Paint(float from,float through,Color tint)
+        {
+            if(through<=from)return;
+            int first=edit.DrawCommandCount;
+            edit.DrawString(font,baseline,text,width:width,fontSize:point,modulate:tint);
+            edit.ClipDrawCommandsFrom(first,new(from,line.Position.Y,through-from,line.Size.Y));
+        }
+    }
+
     internal static string SingleLine(string? text)=>(text??"").Replace("\r","").Replace("\n","").Replace("\t","");
 }

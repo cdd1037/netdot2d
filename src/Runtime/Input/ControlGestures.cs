@@ -5,11 +5,13 @@ namespace NetDot2D.Runtime;
 internal sealed partial class PlayerHost
 {
     private Slider? _drag;
+    private LineEdit? _clearEdit;
 
     private bool BeginLeft(Control target,Vector2 point)
     {
         if(target is ScrollContainer scroll)return BeginScrollBar(scroll,point.X,point.Y);
         if(target is ScrollBar bar)return BeginStandaloneBar(bar,point);
+        if(target is LineEdit line&&line.BeginClearPress(point)){_clearEdit=line;return true;}
         if(target.BuiltInPointerDown(point))return true;
         if(target is BaseButton {Disabled:false} button)
         {
@@ -23,8 +25,10 @@ internal sealed partial class PlayerHost
     }
     private bool EndLeft(Vector2 point,bool activate)
     {
-        var button=_armed;var slider=_drag;var scroll=_barDrag?.Owner;bool owned=button is not null||slider is not null||_barDrag is not null||_standaloneDrag is not null;
-        _armed=null;_barDrag=null;_standaloneDrag=null;_drag=null;
+        var button=_armed;var slider=_drag;var scroll=_barDrag?.Owner;var line=_clearEdit;
+        bool owned=button is not null||slider is not null||_barDrag is not null||_standaloneDrag is not null||line is not null;
+        _armed=null;_barDrag=null;_standaloneDrag=null;_drag=null;_clearEdit=null;
+        line?.EndClearPress(point,activate&&line.IsInsideTree()&&line.IsVisibleInTree()&&line.CanProcess());
         scroll?.EndScrollGesture();
         if(button is not null)button.EmitUp(activate&&InputViewport.GetVisibleRect().HasPoint(point)&&button.IsVisibleInTree()&&button.CanProcess()&&button.HasVisiblePoint(point.X,point.Y));
         if(slider is {Editable:true})slider.EndDrag();
