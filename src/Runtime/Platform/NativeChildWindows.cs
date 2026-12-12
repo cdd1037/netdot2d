@@ -117,11 +117,11 @@ internal sealed unsafe partial class PlayerHost
     }
     private void UpdateChildSize(ChildWindow child,int w,int h,int pointsX,int pointsY)
     {
-        if(w is <1 or >4096||h is <1 or >4096||pointsX<1||pointsY<1)return;
+        if(w<1||h<1||pointsX<1||pointsY<1)return;
         var node=child.Node;
         var next=CanvasSurface.ForWindow(node,w,h,pointsX,pointsY);
         if(child.Width==w&&child.Height==h&&child.PointsX==pointsX&&child.PointsY==pointsY&&child.Surface==next)return;
-        if((child.Width!=w||child.Height!=h)&&Gpu.s2_resize(child.Handle,w,h)==0)throw Gpu.Fail("resize child");
+        if((child.Width!=w||child.Height!=h)&&Gpu.s2_resize(child.Handle,w,h)==0)throw Gpu.Fail($"resize child to {w}×{h}");
         child.Width=w;child.Height=h;child.PointsX=pointsX;child.PointsY=pointsY;
         child.Pixels=WindowPixels.Measure(w,h,pointsX,pointsY);child.Surface=next;
         node.NativeCanvasSize=next.LogicalSize;

@@ -328,7 +328,8 @@ static int poll_window_event(Host *h,float *xy,int *codes,const char **text,uint
         if(e.type==SDL_EVENT_TEXT_EDITING){
             *text=e.edit.text;codes[0]=e.edit.start;codes[1]=e.edit.length;return 20;
         }
-        if(e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED){
+        if(e.type==SDL_EVENT_WINDOW_RESIZED||e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED||
+           e.type==SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED||e.type==SDL_EVENT_WINDOW_DISPLAY_CHANGED){
             SDL_Window *window=SDL_GetWindowFromID(*window_id);
             int pw,ph,ww,wh;
             if(!window||!SDL_GetWindowSizeInPixels(window,&pw,&ph)||!SDL_GetWindowSize(window,&ww,&wh))continue;

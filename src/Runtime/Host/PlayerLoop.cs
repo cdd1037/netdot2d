@@ -63,8 +63,7 @@ internal sealed unsafe partial class PlayerHost
         InChild(_pointerChild,()=>
         {
             RefreshHover();
-            if(_activeChild is null&&_hoverSubviewContainer is null)TickTooltip(elapsed);
-            else ResetTooltip();
+            TickTooltip(elapsed);
             UpdateCursorShape();
         });
         DrainReleasedWindows();

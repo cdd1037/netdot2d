@@ -1,0 +1,93 @@
+using Godot;
+using System;
+using System.Diagnostics;
+using System.IO;
+
+public partial class BehaviorProbe:Node
+{
+    private string Work=>Environment.GetEnvironmentVariable("BEHAVIOR_WORK")!;
+    private bool AudioOnly=>Environment.GetEnvironmentVariable("BEHAVIOR_AUDIO")=="1";
+    private bool _requested,_finished,_resumed;
+    private int _frames;
+    private Stopwatch? _watch;
+    private Window? _child;
+
+    private sealed class Hint(string tag):ColorRect
+    {
+        public override Control _MakeCustomTooltip(string text)
+        {
+            Console.WriteLine("TIP "+tag);
+            return new ColorRect{CustomMinimumSize=new(28,18),Color=new Color(1,0,1)};
+        }
+    }
+
+    private static Hint TestHint(string name)=>new(name){Size=new(80,65),Color=new Color(.25f,.4f,.25f),TooltipText=name};
+
+    public override void _Ready()
+    {
+        var root=GetWindow()!;
+        if(AudioOnly)
+        {
+            ProcessMode=ProcessModeEnum.Always;
+            var player=new AudioStreamPlayer{ProcessMode=ProcessModeEnum.Pausable,
+                Stream=AudioStreamWav.LoadFromFile(Path.Combine(Work,"clip.wav"))};
+            AddChild(player);
+            player.Finished+=()=>{_finished=true;Console.WriteLine("AUDIO FINISHED paused="+GetTree()!.Paused);};
+            player.Play();
+            GetTree()!.Paused=true;
+            _watch=Stopwatch.StartNew();
+            return;
+        }
+
+        root.Title="BehaviorRoot";
+        root.Position=new(20,20);
+        AddChild(TestHint("root"));
+        var container=new SubViewportContainer {Position=new(145,12),Size=new(85,68),Stretch=true};
+        var view=new SubViewport{Size=new(85,68)};
+        view.AddChild(TestHint("subview"));
+        container.AddChild(view);AddChild(container);
+        var child=_child=new Window{Title="BehaviorChild",ForceNative=true,Position=new(410,30),Size=new(200,140),Visible=false};
+        child.AddChild(TestHint("child"));
+        var nested=new Window{Title="BehaviorNested",ForceNative=true,Position=new(650,70),Size=new(170,110),Visible=false};
+        nested.AddChild(TestHint("nested"));
+        child.AddChild(nested);AddChild(child);child.Show();nested.Show();
+        Console.WriteLine("WINDOWS READY");
+    }
+
+    public override void _Process(double delta)
+    {
+        if(AudioOnly)
+        {
+            if(!_resumed&&_watch!.ElapsedMilliseconds>800)
+            {
+                if(_finished)throw new InvalidOperationException("audio finished while the scene was paused");
+                _resumed=true;
+                GetTree()!.Paused=false;
+            }
+            if(_resumed&&_finished)GetTree()!.Quit();
+            else if(_watch!.ElapsedMilliseconds>4500)throw new TimeoutException("audio did not resume");
+            return;
+        }
+
+        if(!_requested&&File.Exists(Path.Combine(Work,"resize")))
+        {
+            _requested=true;
+            GetWindow()!.Size=new(4200,180);
+            _child!.Size=new(210,4200);
+        }
+        if(_requested&&++_frames==8)
+        {
+            CheckSize(GetWindow()!,4200,180);
+            CheckSize(_child!,210,4200);
+            Console.WriteLine("LARGE WINDOWS OK");
+            GetTree()!.Quit();
+        }
+    }
+
+    private static void CheckSize(Window window,int width,int height)
+    {
+        var logical=window.GetVisibleRect().Size;
+        if(window.Size!=new Vector2I(width,height)||logical!=new Vector2(width,height))
+            throw new InvalidOperationException($"{window.Title}: OS {window.Size}, logical {logical}");
+    }
+}

@@ -223,11 +223,11 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     public void Resize(int width,int height)=>ResizeOutput(width,height,width,height);
     private void ResizeOutput(int width,int height,int pointsX,int pointsY)
     {
-        if(width is <1 or >4096||height is <1 or >4096||pointsX<1||pointsY<1)return;
+        if(width<1||height<1||pointsX<1||pointsY<1)return;
         var scale=WindowPixels.Measure(width,height,pointsX,pointsY);
         bool resized=_width!=width||_height!=height;
         if(!resized&&_rootPixels==scale)return;
-        if(resized&&Gpu.s2_resize(_rootGpu,width,height)==0)throw Gpu.Fail("resize");
+        if(resized&&Gpu.s2_resize(_rootGpu,width,height)==0)throw Gpu.Fail($"resize root to {width}×{height}");
         _width=width;_height=height;
         _rootPixels=scale;
         _lastTextArea=null;

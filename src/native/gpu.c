@@ -635,7 +635,10 @@ NETDOT2D_API int s2_end(Host *a,uint8_t *rgba){
     return ok;
 }
 NETDOT2D_API int s2_resize(Host *a,int w,int h){
-    if(w<1 || h<1 || w>4096 || h>4096)return 0;
+    if(w<1||h<1)return SDL_SetError("invalid canvas size %dx%d",w,h);
+    // Capture and script-created offscreen targets keep their separate size bound.
+    // Do not cap native windows below the device/OS size (for example on 5K screens).
+    if(!a->window&&(w>4096||h>4096))return SDL_SetError("offscreen canvas exceeds 4096: %dx%d",w,h);
     if(a->width==(uint32_t)w && a->height==(uint32_t)h)return 1;
     if(!SDL_WaitForGPUIdle(a->gpu))return 0;
     SDL_GPUTexture *target=create_canvas_target(a->gpu,w,h);

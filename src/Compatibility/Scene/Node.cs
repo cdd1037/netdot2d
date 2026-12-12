@@ -23,8 +23,10 @@ public partial class Node:GodotObject
             if(_processMode==value)return;
             bool hadOwner=_processMode!=ProcessModeEnum.Inherit;
             _processMode=value;
-            if(Tree is {} tree&&hadOwner!=(value!=ProcessModeEnum.Inherit))
+            if(Tree is not {} tree)return;
+            if(hadOwner!=(value!=ProcessModeEnum.Inherit))
                 UpdateProcessOwner(tree,value==ProcessModeEnum.Inherit?Parent?._processOwner:this);
+            tree.RefreshAudioProcessing();
         }
     }
 
@@ -45,11 +47,13 @@ public partial class Node:GodotObject
     }
     internal void LeaveAncestorScopes(){_processOwner=null;_windowScope=null;}
 
-    public bool CanProcess()
+    public bool CanProcess()=>CanProcessByMode()&&(_windowScope is null||IsWindowChainVisible(_windowScope));
+
+    // Godot's audio playback follows the node's process mode, not window visibility.
+    internal bool CanProcessByMode()
     {
-        if(Tree is not {} tree||(_windowScope is {} window&&!IsWindowChainVisible(window)))return false;
-        var mode=_processOwner?._processMode??ProcessModeEnum.Inherit;
-        return mode switch
+        if(Tree is not {} tree)return false;
+        return (_processOwner?._processMode??ProcessModeEnum.Inherit) switch
         {
             ProcessModeEnum.Always=>true,
             ProcessModeEnum.Disabled=>false,

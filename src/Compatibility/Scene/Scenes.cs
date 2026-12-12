@@ -96,7 +96,24 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     private Node? _pending;
     private readonly List<Tween> _tweens=[];
     private readonly List<SceneTreeTimer> _timers=[];
-    public bool Paused {get;set;}
+    private bool _paused;
+    private readonly HashSet<AudioStreamPlayer> _audioPlayers=[];
+    public bool Paused
+    {
+        get=>_paused;
+        set
+        {
+            if(_paused==value)return;
+            _paused=value;
+            RefreshAudioProcessing();
+        }
+    }
+    internal void TrackAudioPlayer(AudioStreamPlayer player)=>_audioPlayers.Add(player);
+    internal void UntrackAudioPlayer(AudioStreamPlayer player)=>_audioPlayers.Remove(player);
+    internal void RefreshAudioProcessing()
+    {
+        foreach(var player in _audioPlayers)player.RefreshAudioProcessing();
+    }
     internal string ClipboardText {get;set;}="";
     public Tween CreateTween(){var tween=new Tween();_tweens.Add(tween);return tween;}
     public SceneTreeTimer CreateTimer(double timeSec,bool processAlways=true,bool processInPhysics=false,bool ignoreTimeScale=false)

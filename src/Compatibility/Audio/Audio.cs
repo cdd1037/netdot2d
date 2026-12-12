@@ -166,7 +166,8 @@ public class AudioStreamPlayer:Node
     public float Gain=>Volatile.Read(ref LinearVolume)*Volatile.Read(ref DistanceGain);
     private readonly HashSet<int> _voices=[];
     private GodotObject? _playback;
-    private volatile bool _streamPaused,_detachedPaused;
+    // The mixer only reads flags published by the scene thread; it never walks the scene tree.
+    private volatile bool _streamPaused,_detachedPaused,_processStopped;
     // Internal override for the video stream; ordinary voices do not use the game clock.
     private float _videoSpeed=-1; // Sentinel for generators that are not video tracks.
     internal float VideoSpeed {set=>Volatile.Write(ref _videoSpeed,value);}
@@ -176,7 +177,7 @@ public class AudioStreamPlayer:Node
     }
     private int _generation,_maxPolyphony=1;
     public bool Playing=>_playback is not null||_voices.Count!=0;
-    public bool StreamPaused {get=>_streamPaused||_detachedPaused;set=>_streamPaused=value;}
+    public bool StreamPaused {get=>_streamPaused||_detachedPaused||_processStopped;set=>_streamPaused=value;}
     public int MaxPolyphony
     {
         get=>_maxPolyphony;
@@ -243,8 +244,18 @@ public class AudioStreamPlayer:Node
         _playback=null;
         Finished?.Invoke();
     }
-    internal sealed override void OnEnteringTree()=>_detachedPaused=false;
-    internal sealed override void OnLeavingTree()=>_detachedPaused=true;
+    internal void RefreshAudioProcessing()=>_processStopped=!CanProcessByMode();
+    internal sealed override void OnEnteringTree()
+    {
+        Tree!.TrackAudioPlayer(this);
+        RefreshAudioProcessing();
+        _detachedPaused=false;
+    }
+    internal sealed override void OnLeavingTree()
+    {
+        _detachedPaused=true;
+        Tree!.UntrackAudioPlayer(this);
+    }
     internal sealed override void OnNodeFreed()
     {
         if(Playing)Stop();
@@ -263,6 +274,7 @@ public class AudioStreamPlayer2D : Node2D
     public AudioStream? Stream {get=>_player.Stream;set=>_player.Stream=value;}
     public float VolumeDb {get=>_player.VolumeDb;set=>_player.VolumeDb=value;}
     public bool Playing=>_player.Playing;
+    public bool StreamPaused {get=>_player.StreamPaused;set=>_player.StreamPaused=value;}
     private float _maxDistance=2000,_attenuation=1;
     public float MaxDistance {get=>_maxDistance;set=>_maxDistance=Nonnegative(value);}
     public float Attenuation {get=>_attenuation;set=>_attenuation=Nonnegative(value);}
@@ -273,9 +285,9 @@ public class AudioStreamPlayer2D : Node2D
     public override void _Process(double delta){if(Playing)UpdateDistance();}
     private void UpdateDistance()
     {
-        var tree=GetTree();
-        if(tree is null||MaxDistance<=0){Volatile.Write(ref _player.DistanceGain,1);return;}
-        var center=tree.CanvasTransform.AffineInverse()*(tree.ViewportSize/2);
+        var viewport=GetViewport();
+        if(viewport is null||MaxDistance<=0){Volatile.Write(ref _player.DistanceGain,1);return;}
+        var center=viewport.CanvasTransform.AffineInverse()*(viewport.GetVisibleRect().Size/2);
         var delta=GlobalPosition-center;
         float ratio=MathF.Sqrt(delta.X*delta.X+delta.Y*delta.Y)/MaxDistance;
         float gain=ratio>=1?0:Attenuation<=0?1:MathF.Pow(1-ratio,Attenuation);
