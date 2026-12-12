@@ -47,7 +47,10 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 - 主窗口支持普通全屏和 SDL 独占全屏。无可用独占模式时明确报错，不静默切换成无边框。
 - 默认嵌入普通子窗：标题、边框、焦点、拖动、置顶和关闭按钮可用；标题栏可用嵌入窗口 Theme。收到 `CloseRequested` 后由游戏决定隐藏或释放。
 - `display/window/subwindows/embed_subwindows=false` 可用独立原生子窗。支持嵌套的 UI 子窗，SDL 边框由系统绘制，客户区使用主题；多窗口共享 Vulkan 设备和资源，各有交换链、尺寸和焦点。启用 CanvasItems 时，客户区布局、弹窗边界和命中按逻辑尺寸，而 `Window.Size` 仍为系统窗口单位。
-- 原生子窗不支持逐像素透明、独立地图／相机、内嵌 SubViewport 或跨窗拖放。离屏截图只包含主窗口。
+- 原生子窗不支持独立地图／相机、内嵌 SubViewport 或跨窗拖放。离屏截图只包含主窗口。
+- 原生 Vulkan 子窗设置 `Transparent = true` 就会尝试逐像素透明，不用额外开启；设置 `TransparentBg = true` 让画布背景透明。仅内嵌 SDL 的 Windows 和 Linux/X11 构建支持这条路径。Windows 需要 DWM 和驱动支持，X11 需要支持 ARGB 窗口的合成器和窗口管理器；不支持时回退到不透明原生子窗。也可设 `NETDOT2D_VULKAN_WINDOW_ALPHA=0` 强制使用不透明输出。
+
+当前优先维护 Windows + Vulkan 和 Linux/X11 + Vulkan；Wayland 桌面可经 XWayland 走 X11 路径，原生 Wayland 暂不启用。后续若启用原生 Wayland，需分别验证 Vulkan 透明合成和 compositor 管理的弹窗定位、焦点。macOS 暂沿用 Vulkan/MoltenVK；若改用 SDL_GPU Metal，需先提供可用的 Metal shader，再验证 Cocoa 原生窗口的透明合成。跟踪 [SDL_GPU 上游透明窗支持](https://github.com/libsdl-org/SDL/issues/15181)，确认上游已覆盖目标平台后再考虑移除本地补丁。
 
 桌面 FileDialog 使用 SDL 原生后端（`NETDOT2D_DIALOG=ON` 默认）。文件系统模式返回本地绝对路径；用户目录模式将结果映射回 `user://` 并检查路径是否在根目录内。此限制不是安全沙箱。
 

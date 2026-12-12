@@ -8,7 +8,7 @@
 // Private state shared by the GPU and SDL window/input implementation.
 typedef struct {
     SDL_GPUDevice *gpu;
-    bool shared_device,transparent_target;
+    bool shared_device,transparent_target,composited_alpha;
     float clear_r,clear_g,clear_b;
     SDL_Window *window;
     SDL_GPUTexture *target,*screen_snapshot,*clip_group;

@@ -1,3 +1,5 @@
+include(NativeSdlWindowAlpha.cmake)
+
 # Use the same features for standalone and in-tree builds. The standalone
 # command loads this file via CMake's -C initial-cache option.
 macro(netdot2d_sdl_defaults system)
@@ -76,6 +78,9 @@ function(netdot2d_add_sdl source)
   set(SDL_INSTALL OFF)
   if(NETDOT2D_EMBED_SDL)
     netdot2d_stage_embedded_sdl("${source}" source)
+    if(WIN32 OR netdot2d_linux)
+      target_compile_definitions(netdot2d PRIVATE NETDOT2D_SDL_WINDOW_ALPHA=1)
+    endif()
     set(SDL_SHARED OFF)
     set(SDL_STATIC ON)
     set(CMAKE_POSITION_INDEPENDENT_CODE TRUE)
@@ -113,5 +118,8 @@ function(netdot2d_stage_embedded_sdl input result)
     PATTERN "SDL_dynapi.h" EXCLUDE)
   file(CONFIGURE OUTPUT "${staged}/src/dynapi/SDL_dynapi.h" CONTENT "@dynapi@" @ONLY)
 
+  if(WIN32 OR netdot2d_linux)
+    netdot2d_sdl_window_alpha("${source}" "${staged}")
+  endif()
   set(${result} "${staged}" PARENT_SCOPE)
 endfunction()

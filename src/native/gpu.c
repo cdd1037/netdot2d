@@ -16,6 +16,9 @@ NETDOT2D_API uint32_t s2_capabilities(void){
 #if NETDOT2D_OGV
     features|=4;
 #endif
+#if NETDOT2D_SDL_WINDOW_ALPHA
+    features|=8;
+#endif
     return features;
 }
 
@@ -108,7 +111,7 @@ NETDOT2D_API Host *s2_open_offscreen(Host *root,int w,int h){
 NETDOT2D_API SDL_GPUTexture *s2_target(Host *a){return a->target;}
 NETDOT2D_API void s2_clear_rgb(Host *a,float r,float g,float b){a->clear_r=r;a->clear_g=g;a->clear_b=b;}
 NETDOT2D_API void s2_target_transparent(Host *a,int transparent){a->transparent_target=transparent!=0;}
-NETDOT2D_API Host *s2_open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
+static Host *open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless,bool alpha){
     if(!root||!root->window){SDL_SetError("Child window requires a live parent");return NULL;}
     Host *a=shared_host(root);
     if(!a)return NULL;
@@ -123,11 +126,13 @@ NETDOT2D_API Host *s2_open_child(Host *root,const char *title,int x,int y,int w,
         SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN,true)&&
         SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN,true)&&
         SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN,borderless!=0)&&
-        SDL_SetPointerProperty(props,SDL_PROP_WINDOW_CREATE_PARENT_POINTER,root->window);
+        SDL_SetPointerProperty(props,SDL_PROP_WINDOW_CREATE_PARENT_POINTER,root->window)&&
+        (!alpha||(SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN,true)&&
+                  SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN,true)));
     if(ok)a->window=SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
     if(!a->window||!SDL_ClaimWindowForGPUDevice(a->gpu,a->window))goto error;
-    a->claimed=true;
+    a->claimed=true;a->composited_alpha=alpha;
     int pw=0,ph=0;
     if(!SDL_GetWindowSizeInPixels(a->window,&pw,&ph)||!s2_resize(a,pw,ph))goto error;
     return a;
@@ -135,6 +140,20 @@ error:{
     char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }}
+NETDOT2D_API Host *s2_open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
+    return open_child(root,title,x,y,w,h,borderless,false);
+}
+NETDOT2D_API Host *s2_open_alpha_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
+#if NETDOT2D_SDL_WINDOW_ALPHA
+    Host *a=open_child(root,title,x,y,w,h,borderless,true);
+    if(a){
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,"Vulkan native alpha enabled: %s",title);
+        return a;
+    }
+    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,"Vulkan native alpha unavailable for %s: %s; using opaque output.",title,SDL_GetError());
+#endif
+    return open_child(root,title,x,y,w,h,borderless,false);
+}
 NETDOT2D_API int s2_child_visible(Host *a,int visible){return visible?SDL_ShowWindow(a->window):SDL_HideWindow(a->window);}
 NETDOT2D_API int s2_child_bordered(Host *a,int bordered){return SDL_SetWindowBordered(a->window,bordered!=0);}
 NETDOT2D_API int s2_child_raise(Host *a){return SDL_RaiseWindow(a->window);}
@@ -219,7 +238,9 @@ NETDOT2D_API SDL_GPUGraphicsPipeline *s2_pipeline_v2(Host *a,const uint8_t *v,in
 }
 NETDOT2D_API void s2_free_pipeline(Host *a,SDL_GPUGraphicsPipeline *p){SDL_ReleaseGPUGraphicsPipeline(a->gpu,p);}
 static bool begin_canvas_pass(Host *a){
-    SDL_GPUColorTargetInfo target={.texture=a->direct?a->swap:a->target,.clear_color={a->clear_r,a->clear_g,a->clear_b,a->transparent_target?0.0f:1.0f},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
+    // Canvas blending produces premultiplied RGB over transparent black.
+    const float rgb=a->composited_alpha&&a->transparent_target?0.0f:1.0f;
+    SDL_GPUColorTargetInfo target={.texture=a->direct?a->swap:a->target,.clear_color={a->clear_r*rgb,a->clear_g*rgb,a->clear_b*rgb,a->transparent_target?0.0f:1.0f},.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE};
     a->screen_captured=false;a->screen_mips_ready=false;a->scissor_set=false;
     a->pass=SDL_BeginGPURenderPass(a->command,&target,1,NULL);
     return a->pass!=NULL;

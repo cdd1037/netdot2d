@@ -15,6 +15,7 @@ internal static unsafe partial class Gpu
     [LibraryImport(BridgeContract.LibraryName)] internal static partial void s2_clear_rgb(nint h,float r,float g,float b);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial void s2_target_transparent(nint h,int transparent);
     [LibraryImport(BridgeContract.LibraryName,StringMarshalling=StringMarshalling.Utf8)] internal static partial nint s2_open_child(nint root,string title,int x,int y,int w,int h,int borderless);
+    [LibraryImport(BridgeContract.LibraryName,StringMarshalling=StringMarshalling.Utf8)] internal static partial nint s2_open_alpha_child(nint root,string title,int x,int y,int w,int h,int borderless);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial int s2_child_visible(nint h,int visible);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial int s2_child_bordered(nint h,int bordered);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial int s2_child_raise(nint h);

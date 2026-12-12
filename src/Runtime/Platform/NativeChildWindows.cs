@@ -73,26 +73,36 @@ internal sealed unsafe partial class PlayerHost
         foreach(var nested in descendants)RefreshChildVisibility(nested,visible);
         if(!visible)SetChildVisible(child,false);
     }
+    private void CreateChildWindow(ChildWindow child)
+    {
+        var node=child.Node;var size=node.Size;var position=node.Position;
+        bool wantsAlpha=node.Transparent&&Environment.GetEnvironmentVariable("NETDOT2D_VULKAN_WINDOW_ALPHA")!="0";
+        bool useAlpha=wantsAlpha&&Native.BridgeContract.SupportsVulkanWindowAlpha();
+        if(wantsAlpha&&!useAlpha)
+            GD.PushWarning($"{node.Name}: Vulkan native window alpha is unavailable in this bridge; using opaque output.");
+        var parent=child.Owner?.Handle??_rootGpu;
+        child.Handle=useAlpha
+            ?Gpu.s2_open_alpha_child(parent,node.Title,position.X,position.Y,size.X,size.Y,node.Borderless?1:0)
+            :Gpu.s2_open_child(parent,node.Title,position.X,position.Y,size.X,size.Y,node.Borderless?1:0);
+        if(child.Handle==0)throw Gpu.Fail("create child window");
+        var backend=new SdlWindow(child.Handle,_assets);
+        node.Backend=backend;
+        node.ApplyNativeFlags();
+        if(node.Exclusive&&node.Transient&&!backend.SetModal(true))
+            GD.PushWarning($"{node.Name}: native modality unavailable; using engine input modality.");
+        node.UpdateDpi(backend.ScreenScale(node.CurrentScreen));
+        child.Id=(uint)backend.Id;
+        _childIds.Add(child.Id,child);
+        Gpu.s2_window_extent(child.Handle,out var pixelsX,out var pixelsY,out var pointsX,out var pointsY);
+        UpdateChildSize(child,pixelsX,pixelsY,pointsX,pointsY);
+    }
     private void SetChildVisible(ChildWindow child,bool visible)
     {
         if(child.Shown==visible)return;
         if(child.Handle==0)
         {
             if(!visible)return;
-            var node=child.Node;var size=node.Size;var position=node.Position;
-            if(node.Transparent)GD.PushWarning($"{node.Name}: SDL GPU does not support per-pixel transparent native windows; using opaque output.");
-            child.Handle=Gpu.s2_open_child(child.Owner?.Handle??_rootGpu,node.Title,position.X,position.Y,size.X,size.Y,node.Borderless?1:0);
-            if(child.Handle==0)throw Gpu.Fail("create child window");
-            var backend=new SdlWindow(child.Handle,_assets);
-            node.Backend=backend;
-            node.ApplyNativeFlags();
-            if(node.Exclusive&&node.Transient&&!backend.SetModal(true))
-                GD.PushWarning($"{node.Name}: native modality unavailable; using engine input modality.");
-            node.UpdateDpi(backend.ScreenScale(node.CurrentScreen));
-            child.Id=(uint)backend.Id;
-            _childIds.Add(child.Id,child);
-            Gpu.s2_window_extent(child.Handle,out var pixelsX,out var pixelsY,out var pointsX,out var pointsY);
-            UpdateChildSize(child,pixelsX,pixelsY,pointsX,pointsY);
+            CreateChildWindow(child);
         }
         if(Gpu.s2_child_visible(child.Handle,visible?1:0)==0)throw Gpu.Fail(visible?"show child":"hide child");
         child.Shown=visible;

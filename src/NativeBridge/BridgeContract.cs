@@ -8,6 +8,10 @@ internal static partial class BridgeContract
     private const uint ExpectedAbi=1;
     private const uint FullFeatures=1|2|4; // Audio, text, OGV
 
+    private const uint VulkanWindowAlpha=8;
+
+    internal static bool SupportsVulkanWindowAlpha() => (s2_capabilities() & VulkanWindowAlpha) != 0;
+
     internal static void OverridePath(string fullPath)
     {
         var library=new Lazy<nint>(()=>NativeLibrary.Load(fullPath));
