@@ -10,10 +10,10 @@ internal sealed record CaptureOptions(string Output, CaptureProbe Probe, string?
 internal sealed record LaunchOptions(string Pack, string[] GameArgs, CaptureOptions? Capture)
 {
     internal const string EmbeddedPack = "-";
-    public const string Help = "Usage: netdot2d [PACK_DIR_OR_ARCHIVE] [-- GAME_ARGS]\nWithout a pack argument, looks for a manifest resource, an executable pack, then pack.ndpack or pack/ beside the application. For offline capture: netdot2d capture --help";
+    public const string Help = "Usage: netdot2d [PACK_DIR_OR_ARCHIVE] [-- GAME_ARGS]\nWithout a pack argument, looks for a manifest resource, then pack.ndpack or pack/ beside the application. For offline capture: netdot2d capture --help";
     public const string CaptureHelp = "Usage: netdot2d capture PACK_DIR_OR_ARCHIVE_OR_- OUTPUT [--probe ui|text|scenes] [--audio FILE] [--size WxH[,WxH]] [-- GAME_ARGS]";
 
-    public static LaunchOptions Parse(string[] args, string? applicationDirectory,string? executable=null,bool hasEmbeddedPack=false)
+    public static LaunchOptions Parse(string[] args, string? applicationDirectory, bool hasEmbeddedPack = false)
     {
         int split = Array.IndexOf(args, "--");
         string[] gameArgs = split >= 0 ? args[(split + 1)..] : [];
@@ -21,7 +21,7 @@ internal sealed record LaunchOptions(string Pack, string[] GameArgs, CaptureOpti
         if (args is [var pack] && !pack.StartsWith('-') && pack != "capture")
             return new(pack, gameArgs, null);
         if (args.Length == 0 && hasEmbeddedPack) return new(EmbeddedPack, gameArgs, null);
-        if (args.Length == 0 && applicationDirectory is not null && FindBundledPack(applicationDirectory,executable) is { } bundledPack)
+        if (args.Length == 0 && applicationDirectory is not null && FindBundledPack(applicationDirectory) is { } bundledPack)
             return new(bundledPack, gameArgs, null);
         if (args is not ["capture", var directory, var output, ..])
             throw new ArgumentException(args is ["capture", ..] ? CaptureHelp : Help);
@@ -55,9 +55,8 @@ internal sealed record LaunchOptions(string Pack, string[] GameArgs, CaptureOpti
         return new(directory, gameArgs, new(output, probe, audio, sizes));
     }
 
-    private static string? FindBundledPack(string applicationDirectory,string? executable)
+    private static string? FindBundledPack(string applicationDirectory)
     {
-        if(PackArchive.HasExecutablePack(executable))return executable;
         var archive = Path.Combine(applicationDirectory, PackArchive.DefaultFileName);
         if (File.Exists(archive)) return archive;
         var directory = Path.Combine(applicationDirectory, "pack");

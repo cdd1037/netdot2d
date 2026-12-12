@@ -1,6 +1,4 @@
 using System.Text;
-using System.IO.Compression;
-using System.Security.Cryptography;
 
 namespace NetDot2D.Pack;
 
@@ -12,17 +10,6 @@ internal sealed class PackArchive
     internal const string NoticeFileName = "THIRD-PARTY-NOTICES.txt";
     private const uint Magic = 0x4b50444e; // NDPK
     private const int Version = 1, HeaderBytes = 20, MaxEntries = 250_000, MaxNameBytes = 1024;
-    // [ELF apphost][unchanged ndpack][Brotli bridge][three LE64 lengths][SHA-256][signature]
-    private static ReadOnlySpan<byte> ExecutableFooter=>"NetDot2D-ExePack2"u8;
-    private const int BridgeHashBytes=32;
-    private const long MaxBridgeBytes=128*1024*1024;
-    private static int TrailerBytes=>ExecutableFooter.Length+3*sizeof(long)+BridgeHashBytes;
-    private readonly record struct EmbeddedLayout(long PackOffset,long PackLength,long BridgeOffset,long StoredLength,long BridgeLength,byte[] Hash);
-    internal readonly record struct EmbeddedBridge(string Path,long Offset,long StoredLength,long Length,byte[] Hash)
-    {
-        public Stream OpenCompressed()=>new SliceStream(File.OpenRead(Path),Offset,StoredLength);
-    }
-    private const uint ElfMagic=0x464c457f;
     private const long MaxIndexBytes = 64 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly Dictionary<string, (long Offset, long Length)> _entries;
@@ -36,11 +23,8 @@ internal sealed class PackArchive
     {
         path = System.IO.Path.GetFullPath(path);
         Stream Open() => File.OpenRead(path);
-        using var file=File.OpenRead(path);
-        if(!HasExecutableFooter(file))return ReadIndex(path,Open,file,0);
-        var layout=ReadExecutableLayout(file);
-        using var part=new SliceStream(Open(),layout.PackOffset,layout.PackLength);
-        return ReadIndex(path,Open,part,layout.PackOffset);
+        using var file = Open();
+        return ReadIndex(path, Open, file);
     }
 
     // Each entry opens an independent stream, so decoders can seek without sharing a cursor.
@@ -49,109 +33,10 @@ internal sealed class PackArchive
         using var stream = open();
         if (!stream.CanRead || !stream.CanSeek)
             throw new InvalidDataException("embedded resource archive requires a readable, seekable stream");
-        return ReadIndex(null, open, stream, 0);
+        return ReadIndex(null, open, stream);
     }
 
-    // Native code is loaded only from the running host, never an external pack.
-    internal static EmbeddedBridge? ReadExecutableBridge(string? executable)
-    {
-        if(!HasExecutablePack(executable))return null;
-        using var file=File.OpenRead(executable!);
-        var layout=ReadExecutableLayout(file);
-        return new(executable!,layout.BridgeOffset,layout.StoredLength,layout.BridgeLength,layout.Hash);
-    }
-
-    private static EmbeddedLayout ReadExecutableLayout(FileStream file)
-    {
-        long end=file.Length-TrailerBytes;
-        if(end<4)throw new InvalidDataException("invalid NetDot2D executable trailer");
-        file.Position=end;
-        using var trailer=new BinaryReader(file,Utf8,leaveOpen:true);
-        long pack=trailer.ReadInt64(),stored=trailer.ReadInt64(),bridge=trailer.ReadInt64();
-        if(pack<HeaderBytes||pack>end-4||stored<1||stored>end-4-pack||
-           stored>MaxBridgeBytes||bridge<4||bridge>MaxBridgeBytes)
-            throw new InvalidDataException("invalid embedded NetDot2D payload length");
-        var hash=trailer.ReadBytes(BridgeHashBytes);
-        if(hash.Length!=BridgeHashBytes)throw new EndOfStreamException("truncated embedded bridge checksum");
-        return new(end-stored-pack,pack,end-stored,stored,bridge,hash);
-    }
-
-    // Discovery only checks the marker. Corrupt embedded archives must fail when
-    // opened, rather than silently selecting a sibling pack.
-    internal static bool HasExecutablePack(string? path)
-    {
-        if(path is null||!File.Exists(path))return false;
-        try { using var file=File.OpenRead(path);return HasExecutableFooter(file); }
-        catch(Exception e) when(e is IOException or UnauthorizedAccessException) { return false; }
-    }
-
-    private static bool HasExecutableFooter(FileStream file)
-    {
-        if(file.Length<4+TrailerBytes)return false;
-        using var reader=new BinaryReader(file,Utf8,leaveOpen:true);
-        uint magic=reader.ReadUInt32();
-        bool found=false;
-        if(magic==ElfMagic)
-        {
-            file.Position=file.Length-ExecutableFooter.Length;
-            Span<byte> marker=stackalloc byte[ExecutableFooter.Length];
-            file.ReadExactly(marker);
-            found=marker.SequenceEqual(ExecutableFooter);
-        }
-        file.Position=0;
-        return found;
-    }
-
-    internal static void EmbedInExecutable(string executable,string pack,string bridge,string output)
-    {
-        if(!OperatingSystem.IsLinux())throw new PlatformNotSupportedException("the executable-pack prototype requires Linux ELF");
-        using var host=File.OpenRead(executable);
-        using var hostReader=new BinaryReader(host,Utf8,leaveOpen:true);
-        if(host.Length<4||hostReader.ReadUInt32()!=ElfMagic)
-            throw new InvalidDataException("expected a Linux ELF apphost");
-        host.Position=0;
-        if(HasExecutableFooter(host))throw new InvalidDataException("apphost already contains an embedded resource archive");
-
-        using var source=File.OpenRead(pack);
-        _=ReadIndex(pack,()=>File.OpenRead(pack),source,0);
-        source.Position=0;
-        using var native=File.OpenRead(bridge);
-        using var libraryReader=new BinaryReader(native,Utf8,leaveOpen:true);
-        if(native.Length<4||native.Length>MaxBridgeBytes||libraryReader.ReadUInt32()!=ElfMagic)
-            throw new InvalidDataException("expected a Linux ELF native bridge");
-        native.Position=0;
-        byte[] checksum=SHA256.HashData(native);
-        native.Position=0;
-        output=System.IO.Path.GetFullPath(output);
-        if(File.Exists(output))throw new IOException("embedded executable output already exists: "+output);
-        var mode=File.GetUnixFileMode(executable)&(UnixFileMode)0x1ff;
-        string temp=output+"."+Guid.NewGuid().ToString("N")+".tmp";
-        bool ownTemp=false;
-        try
-        {
-            using(var target=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-            {
-                ownTemp=true;
-                host.CopyTo(target);
-                source.CopyTo(target);
-                long bridgeStart=target.Position;
-                using(var compressed=new BrotliStream(target,CompressionLevel.Optimal,leaveOpen:true))
-                    native.CopyTo(compressed);
-                long stored=target.Position-bridgeStart;
-                using var trailer=new BinaryWriter(target,Utf8,leaveOpen:true);
-                trailer.Write(source.Length);
-                trailer.Write(stored);
-                trailer.Write(native.Length);
-                trailer.Write(checksum);
-                trailer.Write(ExecutableFooter);
-            }
-            File.SetUnixFileMode(temp,mode);
-            File.Move(temp,output);
-        }
-        finally { if(ownTemp)File.Delete(temp); }
-    }
-
-    private static PackArchive ReadIndex(string? path,Func<Stream> open,Stream file,long baseOffset)
+    private static PackArchive ReadIndex(string? path, Func<Stream> open, Stream file)
     {
         using var reader=new BinaryReader(file,Utf8,leaveOpen:true);
         if (reader.ReadUInt32() != Magic || reader.ReadInt32() != Version)
@@ -173,7 +58,7 @@ internal sealed class PackArchive
             var nameBytes = reader.ReadBytes(size);
             if (nameBytes.Length != size) throw new EndOfStreamException("truncated resource archive name");
             string name = Utf8.GetString(nameBytes);
-            if (!IsName(name) || !entries.TryAdd(name, (baseOffset+offset, bytes)))
+            if (!IsName(name) || !entries.TryAdd(name, (offset, bytes)))
                 throw new InvalidDataException("invalid or duplicate resource archive path");
             next += bytes;
         }

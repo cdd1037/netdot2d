@@ -26,7 +26,7 @@ public static class Player
         using(var resource = entryAssembly?.GetManifestResourceStream(PackArchive.ResourceName))
             hasEmbeddedPack = resource is not null;
         LaunchOptions launch;
-        try { launch=LaunchOptions.Parse(args,AppContext.BaseDirectory,Environment.ProcessPath,hasEmbeddedPack); }
+        try { launch=LaunchOptions.Parse(args,AppContext.BaseDirectory,hasEmbeddedPack); }
         catch(ArgumentException e){Console.Error.WriteLine(e.Message);return 2;}
 
         OS.ConfigureArgs([],launch.GameArgs);
@@ -46,8 +46,6 @@ public static class Player
             if(pack.Version!=ScenePack.CurrentVersion || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
                 throw new InvalidDataException("unsupported pack or viewport");
 #if NETDOT2D_PREBUILT_NATIVE
-            if(PackArchive.ReadExecutableBridge(Environment.ProcessPath) is {} bridge)
-                BridgeContract.OverridePath(EmbeddedBridgeCache.Materialize(bridge));
             BridgeContract.RequireFull();
 #endif
             using var frames=new FrameContext();
