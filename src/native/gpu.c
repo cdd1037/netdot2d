@@ -74,7 +74,12 @@ NETDOT2D_API Host *s2_open(int w,int h,int live){
     if(!SDL_GetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH))
         SDL_SetHintWithPriority(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH,"1",SDL_HINT_DEFAULT);
     if(!SDL_Init(SDL_INIT_VIDEO))goto error;
-    if(live && !(a->window=SDL_CreateWindow("NetDot2D SDL3 GPU",w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)))goto error;
+    a->show_on_first_present=live==2;
+    if(live){
+        SDL_WindowFlags flags=SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        if(a->show_on_first_present)flags|=SDL_WINDOW_HIDDEN;
+        if(!(a->window=SDL_CreateWindow("NetDot2D SDL3 GPU",w,h,flags)))goto error;
+    }
     a->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,false,"vulkan");
     if(!a->gpu)goto error;
     if(a->window){
@@ -251,7 +256,7 @@ static bool begin_canvas_pass(Host *a){
 NETDOT2D_API int s2_begin_v2(Host *a,int allow_direct){
     if(!(a->command=SDL_AcquireGPUCommandBuffer(a->gpu)))return 0;
     a->swap=NULL;a->direct=false;a->canvas_format=SDL_GPU_TEXTUREFORMAT_INVALID;
-    if(allow_direct&&a->window&&!a->shared_device&&!a->transparent_target){
+    if(allow_direct&&a->window&&!a->show_on_first_present&&!a->shared_device&&!a->transparent_target){
         SDL_GPUTextureFormat fmt=SDL_GetGPUSwapchainTextureFormat(a->gpu,a->window);
         if(fmt==SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM||fmt==SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM){
             if(!SDL_WaitAndAcquireGPUSwapchainTexture(a->command,a->window,&a->swap,&a->swap_width,&a->swap_height)){
@@ -578,6 +583,12 @@ static int end_canvas(Host *a,uint8_t *rgba){
         return download_rgba(a,a->command,a->target,a->width,a->height,rgba);
     }
     if(a->window&&!a->direct){
+        // Opening and sizing are hidden; reveal only when the first frame is
+        // recorded and ready to blit. Do not acquire a hidden swapchain.
+        if(a->show_on_first_present){
+            if(!SDL_ShowWindow(a->window)){SDL_CancelGPUCommandBuffer(a->command);return 0;}
+            a->show_on_first_present=false;
+        }
         SDL_GPUTexture *swap=a->swap;uint32_t w=a->swap_width,h=a->swap_height;
         if(!swap&&!SDL_WaitAndAcquireGPUSwapchainTexture(a->command,a->window,&swap,&w,&h)){
             SDL_CancelGPUCommandBuffer(a->command);return 0;

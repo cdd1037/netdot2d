@@ -1,0 +1,17 @@
+using Godot;
+using System.Threading;
+using System;
+public partial class StartupProbe:Control
+{
+    public override void _Ready()
+    {
+        var window=GetWindow()!;
+        window.Title="StartupScaleProbe";
+        Console.WriteLine("READY INIT");
+        Thread.Sleep(650);
+        window.Size=new(360,240);
+        AddChild(new ColorRect{Position=Vector2.Zero,Size=new(1000,1000),Color=new Color(0,1,0)});
+        Thread.Sleep(350);
+        Console.WriteLine($"READY FINISH {window.Size.X}x{window.Size.Y}");
+    }
+}

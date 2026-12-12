@@ -24,7 +24,7 @@ typedef struct {
     SDL_GPUCommandBuffer *command;
     SDL_GPURenderPass *pass;
     uint32_t width,height;
-    bool claimed,direct;
+    bool claimed,direct,show_on_first_present;
     SDL_GPUTexture *swap;
     uint32_t swap_width,swap_height;
     SDL_GPUTextureFormat canvas_format;

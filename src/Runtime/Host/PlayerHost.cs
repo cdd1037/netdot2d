@@ -49,7 +49,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
             a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code,b.Modifiers)).ToArray())));
         _loop=new(pack.PhysicsHz);Input.UseState(_input);
-        _gpu=_rootGpu=Gpu.s2_open(pack.Width,pack.Height,live?1:0);
+        // Live mode 2 leaves the OS window hidden while the entry scene applies its placement.
+        _gpu=_rootGpu=Gpu.s2_open(pack.Width,pack.Height,live?2:0);
         if(_gpu==0)throw Gpu.Fail("open");
         _assets=new(_gpu,files);
         _assets.BeforeTextureChange=texture=>
@@ -137,6 +138,12 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tree.Root.FocusOwner=()=>_mainFocus.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
             _tree.PrepareAttach=_=>RefreshTree();
             _tree.Start(scenes.CreateEntry());
+            if(live)
+            {
+                // Use the actual client size for the first paint, even before a resize event is delivered.
+                Gpu.s2_window_extent(_rootGpu,out int initialPixelsX,out int initialPixelsY,out int initialPointsX,out int initialPointsY);
+                ResizeOutput(initialPixelsX,initialPixelsY,initialPointsX,initialPointsY);
+            }
             // _Ready can restyle or resize existing controls without changing the tree.
             SyncInputLayout();
 #if NETDOT2D_AUDIO
