@@ -12,8 +12,8 @@
 从仓库根目录运行。只需 .NET SDK 10，不需要 CMake、C/C++ 编译器、SDL 开发库或 Vulkan SDK：
 
 ```sh
-dotnet build src/Runtime -p:NetDot2DNativeVersion=0.2.0-preview.1 -p:NetDot2DAudio=true -p:NetDot2DText=true
-dotnet run --project tests/unit -p:NetDot2DNativeVersion=0.2.0-preview.1
+dotnet build src/Runtime -p:NetDot2DNativeVersion=0.2.0-preview.2 -p:NetDot2DAudio=true -p:NetDot2DText=true
+dotnet run --project tests/unit -p:NetDot2DNativeVersion=0.2.0-preview.2
 ```
 
 `NetDot2DNativeVersion` 固定原生包版本。包在本地源或团队源时，在上述命令中加 `-p:RestoreSources=/path/to/feed`，并指定该源实际版本。只改托管代码时可以一直复用同一原生包；改 C/C++、SDL 或原生功能配置时才需要重建原生桥。原生 ABI 不兼容变更需要升 ABI 版本；引擎启动时会检查 ABI 和原生功能。
@@ -31,7 +31,7 @@ return NetDot2D.Runtime.Bindings.Run(args);
 没有 C# 场景脚本时，可调用 `Player.Run(args)`。发布示例：
 
 ```sh
-dotnet add package NetDot2D --version 0.2.0-preview.1
+dotnet add package NetDot2D --version 0.2.0-preview.2
 dotnet publish -c Release -r linux-x64 --self-contained false
 dotnet bin/Release/net10.0/linux-x64/publish/Game.dll /path/to/game.ndpack
 ```

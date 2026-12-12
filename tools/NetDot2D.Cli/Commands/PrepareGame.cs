@@ -1,5 +1,6 @@
 using NetDot2D.Cli.Authoring;
 using NetDot2D.Pack;
+using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 
 namespace NetDot2D.Cli;
@@ -47,12 +48,12 @@ internal sealed partial class Workspace
         output = FullPath(output);
         PrepareResources(project, output, scene, exporter, cancellation);
 
-        bool validateEmbedded = embed && rid == host.Rid;
+        bool validateEmbedded = embed && (rid == host.Rid || rid == "win-x64");
         if (notices is not null || validateEmbedded)
         {
             var archive = PackArchive.Read(Path.Combine(output, "payload", PackArchive.DefaultFileName));
             if (validateEmbedded)
-                CheckEmbeddedReaders(bridge, archive.HasGroup("fonts"), archive.HasGroup("videos"));
+                CheckEmbeddedReaders(bridge, rid != host.Rid, archive.HasGroup("fonts"), archive.HasGroup("videos"));
             if (notices is not null)
                 PublishNotices.WriteArchive(notices, Path.Combine(native ?? package!, "licenses"), archive);
         }
@@ -99,17 +100,65 @@ internal sealed partial class Workspace
         }
     }
 
-    private static void CheckEmbeddedReaders(string bridge, bool fonts, bool videos)
+    private static void CheckEmbeddedReaders(string bridge, bool foreignWindows, bool fonts, bool videos)
     {
         if (!fonts && !videos) return;
-        var library = NativeLibrary.Load(bridge);
+        const string fontReader = "s2_font_open_reader", videoReader = "s2_ogv_open_reader";
+        bool supported;
+        if (foreignWindows)
+        {
+            var exports = ReadWindowsExportNames(bridge);
+            supported = (!fonts || exports.Contains(fontReader)) && (!videos || exports.Contains(videoReader));
+        }
+        else
+        {
+            var library = NativeLibrary.Load(bridge);
+            try
+            {
+                supported = (!fonts || NativeLibrary.TryGetExport(library, fontReader, out _)) &&
+                    (!videos || NativeLibrary.TryGetExport(library, videoReader, out _));
+            }
+            finally { NativeLibrary.Free(library); }
+        }
+        if (!supported)
+            throw new UsageException("Embedded fonts or OGV video need a newer native bridge. Use matching NetDot2D packages, or build a full bridge with OGV support for a source checkout.");
+    }
+
+    // A Windows DLL cannot be loaded by a Linux/macOS exporter. Read its PE export table instead.
+    private static HashSet<string> ReadWindowsExportNames(string bridge)
+    {
         try
         {
-            if ((fonts && !NativeLibrary.TryGetExport(library, "s2_font_open_reader", out _)) ||
-                (videos && !NativeLibrary.TryGetExport(library, "s2_ogv_open_reader", out _)))
-                throw new UsageException("Embedded fonts or OGV video need a newer native bridge. Use matching NetDot2D packages, or build a full bridge with OGV support for a source checkout.");
+            using var pe = new PEReader(File.OpenRead(bridge));
+            var header = pe.PEHeaders.PEHeader;
+            if (header is null || pe.PEHeaders.CoffHeader.Machine != Machine.Amd64)
+                throw new BadImageFormatException("Expected a Windows x64 PE file.");
+            var exports = new HashSet<string>(StringComparer.Ordinal);
+            var table = header.ExportTableDirectory;
+            if (table.Size == 0) return exports;
+            var directory = pe.GetSectionData(table.RelativeVirtualAddress).GetReader();
+            directory.Offset = 24; // IMAGE_EXPORT_DIRECTORY.NumberOfNames
+            int count = directory.ReadInt32();
+            directory.ReadInt32(); // AddressOfFunctions
+            int namesRva = directory.ReadInt32();
+            if (count < 0) throw new BadImageFormatException("Invalid export name count.");
+            if (count == 0) return exports;
+            var names = pe.GetSectionData(namesRva).GetReader();
+            if (count > names.Length / sizeof(int)) throw new BadImageFormatException("Truncated export name table.");
+            for (int i = 0; i < count; i++)
+            {
+                var name = pe.GetSectionData(names.ReadInt32()).GetReader();
+                var bytes = new List<byte>(32);
+                byte value;
+                while ((value = name.ReadByte()) != 0) bytes.Add(value);
+                exports.Add(System.Text.Encoding.ASCII.GetString(bytes.ToArray()));
+            }
+            return exports;
         }
-        finally { NativeLibrary.Free(library); }
+        catch (Exception error) when (error is BadImageFormatException or ArgumentOutOfRangeException)
+        {
+            throw new UsageException($"Invalid Windows native bridge: {bridge}: {error.Message}");
+        }
     }
 
     private static void ReplacePrepared(string stage, string output)
