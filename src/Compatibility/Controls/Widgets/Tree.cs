@@ -21,6 +21,7 @@ public sealed class TreeItem:GodotObject
     }
     private readonly Dictionary<int,Cell> _cells=[];
     private readonly List<TreeItem> _children=[];
+    private Dictionary<StringName,Variant>? _metadata;
     private bool _collapsed,_visible=true;
     private readonly int _generation;
     internal Tree Owner {get;}
@@ -49,14 +50,16 @@ public sealed class TreeItem:GodotObject
     public Tree GetTree()=>Owner;
     public TreeItem CreateChild(int index=-1)=>Owner.CreateItem(this,index);
     public int GetIndex()=>SiblingIndex;
-    public void MoveBefore(TreeItem item)
+    public void MoveBefore(TreeItem item)=>MoveRelative(item,0);
+    public void MoveAfter(TreeItem item)=>MoveRelative(item,1);
+    private void MoveRelative(TreeItem item,int offset)
     {
         if(item==this)return;
         if(!Current||!item.Current||Parent is not {} parent||item.Parent!=parent)
             throw new ArgumentException("expected a sibling in the same tree",nameof(item));
         var siblings=parent._children;
         siblings.RemoveAt(SiblingIndex);
-        siblings.Insert(siblings.IndexOf(item),this);
+        siblings.Insert(item.SiblingIndex-(SiblingIndex<item.SiblingIndex?1:0)+offset,this);
         for(int i=0;i<siblings.Count;i++)siblings[i].SiblingIndex=i;
         Owner.ItemVisibilityChanged();
     }
@@ -69,6 +72,14 @@ public sealed class TreeItem:GodotObject
     public string GetText(int column)=>GetCell(column)?.Text??"";
     public void SetTooltipText(int column,string tooltip)=>At(column).Tooltip=tooltip;
     public string GetTooltipText(int column)=>GetCell(column)?.Tooltip??"";
+    public void SetMeta(StringName name,Variant value)
+    {
+        if(!Current)throw new InvalidOperationException("tree item was cleared");
+        if(value.VariantType==Variant.Type.Nil)_metadata?.Remove(name);
+        else (_metadata??=[])[name]=value;
+    }
+    public Variant GetMeta(StringName name,Variant @default=default)=>_metadata?.GetValueOrDefault(name,@default)??@default;
+    public bool HasMeta(StringName name)=>_metadata?.ContainsKey(name)==true;
     public void SetMetadata(int column,Variant metadata)=>At(column).Metadata=metadata;
     public Variant GetMetadata(int column)=>GetCell(column)?.Metadata??default;
     public void SetSelectable(int column,bool selectable)
@@ -197,6 +208,7 @@ public class Tree:Control
     }
     public void SetColumnTitle(int column,string title){At(column).Title=title;ColumnMinimumChanged();}
     public string GetColumnTitle(int column)=>At(column).Title;
+    public HorizontalAlignment GetColumnTitleAlignment(int column)=>At(column).Align;
     public void SetColumnTitleAlignment(int column,HorizontalAlignment alignment){At(column).Align=alignment;QueueRedraw();}
     public void SetColumnExpandRatio(int column,int ratio){At(column).Ratio=Math.Max(1,ratio);ItemGeometryChanged();}
     public void SetColumnExpand(int column,bool expand){At(column).Expand=expand;ItemGeometryChanged();}
@@ -508,6 +520,21 @@ public class Tree:Control
         _scrollY=Math.Clamp(centerOnItem?(y+end-g.BodyHeight)/2:
             y<_scrollY?y:end>_scrollY+g.BodyHeight?end-g.BodyHeight:_scrollY,0,g.MaxY);
         _vScroll.SetValueNoSignal(_scrollY);
+        QueueRedraw();
+    }
+    public void EnsureCursorIsVisible()
+    {
+        if(_selected is not {} item||!Rows().Any(row=>row.Item==item))return;
+        ScrollToItem(item);
+        int column=_selectedColumn;
+        if((uint)column>=(uint)Columns)return;
+        var g=Measure();
+        float left=0;
+        for(int i=0;i<column;i++)left+=g.Widths[i];
+        float right=left+g.Widths[column];
+        _scrollX=Math.Clamp(left<_scrollX?left:right>_scrollX+g.BodyWidth?
+            Math.Min(left,right-g.BodyWidth):_scrollX,0,g.MaxX);
+        _hScroll.SetValueNoSignal(_scrollX);
         QueueRedraw();
     }
     private static int ColAt(Geometry g,float x)

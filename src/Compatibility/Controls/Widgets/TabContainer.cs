@@ -3,6 +3,7 @@ namespace Godot;
 public class TabContainer:Container
 {
     private readonly Dictionary<Control,string> _titles=[];
+    private readonly Dictionary<Control,Texture2D> _icons=[];
     private readonly HashSet<Control> _disabled=[],_hidden=[];
     private Control? _current;
     private int _hover=-1,_offset,_arrowHover;
@@ -49,6 +50,13 @@ public class TabContainer:Container
     public Control? GetCurrentTabControl()=>_current;
     public string GetTabTitle(int tab)=>Title(Pages[tab]);
     public void SetTabTitle(int tab,string title){_titles[Pages[tab]]=title;InvalidateLayout();QueueRedraw();}
+    public Texture2D? GetTabIcon(int tab)=>Icon(Pages[tab]);
+    public void SetTabIcon(int tab,Texture2D? icon)
+    {
+        var page=Pages[tab];
+        if(icon is null)_icons.Remove(page);else _icons[page]=icon;
+        ClearHover();
+    }
     public void SetTabDisabled(int tab,bool disabled)
     {
         var page=Pages[tab];if(disabled)_disabled.Add(page);else _disabled.Remove(page);
@@ -79,6 +87,7 @@ public class TabContainer:Container
     }
     private bool IsSelectable(Control page)=>!_disabled.Contains(page)&&!_hidden.Contains(page);
     private string Title(Control page)=>_titles.GetValueOrDefault(page,page.Name);
+    private Texture2D? Icon(Control page)=>_icons.GetValueOrDefault(page);
     private void SelectPage(Control? page,int index)
     {
         bool changed=_current!=page;
@@ -93,6 +102,7 @@ public class TabContainer:Container
     {
         var pages=Pages;
         foreach(var page in _titles.Keys.Where(page=>page.Parent!=this).ToArray())_titles.Remove(page);
+        foreach(var page in _icons.Keys.Where(page=>page.Parent!=this).ToArray())_icons.Remove(page);
         _disabled.RemoveWhere(page=>page.Parent!=this);
         _hidden.RemoveWhere(page=>page.Parent!=this);
         int index=Array.IndexOf(pages,_current);
@@ -114,12 +124,15 @@ public class TabContainer:Container
             float bar=HeaderBackground?.GetMinimumSize().Y??0;
             if(pages.All(_hidden.Contains))return MathF.Ceiling(bar);
             int px=GetThemeFontSize("font_size");
-            float text=pages.Any(page=>!_hidden.Contains(page)&&Title(page).Length>0)?FindThemeFont()?.GetHeight(px)??px:0;
+            var font=FindThemeFont();
+            float content=pages.Where(page=>!_hidden.Contains(page))
+                .Max(page=>TabCaption.Measure(font,px,Title(page),Icon(page),IconSeparation).Y);
             float margins=0;
             foreach(string state in HeaderStates)margins=Math.Max(margins,FindStyleBox(state)?.GetMinimumSize().Y??8);
-            return MathF.Ceiling(text+margins+bar);
+            return MathF.Ceiling(content+margins+bar);
         }
     }
+    private int IconSeparation=>FindThemeConstant("h_separation")??4;
     private static readonly string[] HeaderStates=["tab_selected","tab_unselected","tab_hovered","tab_disabled"];
     private record struct HeaderLayout(Rect2[] Tabs,Rect2 Previous,Rect2 Next,bool HasPrevious,bool HasNext);
     private HeaderLayout LayoutHeader(Control[] pages)
@@ -145,7 +158,7 @@ public class TabContainer:Container
                 FindStyleBox(State(pages[i],i))?.GetMinimumSize().X??20:
                 MathF.Max(FindStyleBox("tab_unselected")?.GetMinimumSize().X??20,
                     FindStyleBox("tab_hovered")?.GetMinimumSize().X??0);
-            float width=MathF.Ceiling((font?.GetStringSize(title,fontSize:px).X??title.Length*8)+margin);
+            float width=MathF.Ceiling(TabCaption.Measure(font,px,title,Icon(pages[i]),IconSeparation).X+margin);
             visible.Add((i,width));
         }
         if(visible.Count==0){_offset=0;return new(rectangles,default,default,false,false);}
@@ -259,15 +272,10 @@ public class TabContainer:Container
             if(style is not null)DrawTabStyle(style,r);
             else DrawRect(r,pages[i]==_current?new Color(.28f,.35f,.44f):new Color(.2f,.22f,.26f));
             if(pages[i]==_current&&HasFocus()&&FindStyleBox("tab_focus") is {} focus)DrawStyleBox(focus,r);
-            string title=Title(pages[i]);
-            if(font is null||title.Length==0)continue;
-            var offset=style?.GetOffset()??new Vector2(10,4);
-            var space=r.Size-(style?.GetMinimumSize()??new Vector2(20,8));
-            if(space.X<=0)continue;
             string color=pages[i]==_current?"font_selected_color":_disabled.Contains(pages[i])?
                 "font_disabled_color":_hover==i?"font_hovered_color":"font_unselected_color";
-            DrawString(font,new(r.Position.X+offset.X,r.Position.Y+offset.Y+Math.Max(0,(space.Y-font.GetHeight(px))/2)+font.GetAscent(px)),
-                title,width:space.X,fontSize:px,modulate:FindThemeColor(color)??GetThemeColor("font_color"));
+            TabCaption.Draw(this,r,style,font,px,Title(pages[i]),Icon(pages[i]),IconSeparation,
+                FindThemeColor(color)??GetThemeColor("font_color"));
         }
         DrawArrow(header.Previous,true,header.HasPrevious);
         DrawArrow(header.Next,false,header.HasNext);

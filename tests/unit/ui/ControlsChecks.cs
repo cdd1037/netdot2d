@@ -688,6 +688,49 @@ internal static partial class UnitChecks
         }
         Console.WriteLine("PASS tab page visibility, layout, updates, and selection identity");
         {
+            using var bitmap=Image.CreateEmpty(8,20,false,Image.Format.Rgba8);
+            using var texture=ImageTexture.CreateFromImage(bitmap);
+            var iconTabs=new TabContainer();
+            iconTabs.AddChild(new Control());iconTabs.SetTabTitle(0,"");
+            iconTabs.SetTabIcon(0,texture);
+            Check(iconTabs.HeaderHeight>=20&&iconTabs.GetTabIcon(0)==texture,"tab icon contributes to header height");
+            iconTabs.Size=new(160,60);
+            Check(iconTabs.DrawList().Any(draw=>draw.Texture==texture),"TabContainer draws icon even with an empty title");
+
+            var tabBar=new TabBar{Size=new(200,35)};
+            tabBar.AddTab("",texture);tabBar.AddTab("Shop",texture);
+            Check(tabBar.CurrentTab==0&&tabBar.GetTabTitle(1)=="Shop"&&tabBar.GetMinimumSize().Y>=20&&
+                tabBar.DrawList().Count(draw=>draw.Texture==texture)==2,"standalone TabBar measures and draws both artwork tabs");
+            var changes=new List<long>();tabBar.TabChanged+=changes.Add;
+            tabBar._GuiInput(new InputEventMouseButton{Position=new(32,8),ButtonIndex=MouseButton.Left,Pressed=true});
+            tabBar._GuiInput(new InputEventKey{Keycode=Key.Left,Pressed=true});
+            tabBar.SetTabDisabled(1,true);
+            tabBar._GuiInput(new InputEventKey{Keycode=Key.Right,Pressed=true});
+            Check(tabBar.CurrentTab==0&&changes.SequenceEqual(new long[]{1,0}),"tab pointer/keyboard selection and disabled navigation");
+        }
+        {
+            var report=new Tree{Columns=2,HideRoot=true,Size=new(140,52)};
+            report.SetColumnTitleAlignment(1,HorizontalAlignment.Right);
+            Check(report.GetColumnTitleAlignment(1)==HorizontalAlignment.Right,"column alignment round-trips");
+            report.SetColumnCustomMinimumWidth(0,90);report.SetColumnCustomMinimumWidth(1,90);
+            var root=report.CreateItem();
+            var rows=Enumerable.Range(0,10).Select(_=>root.CreateChild()).ToArray();
+            int[] keys=[3,1];
+            rows[0].SetMeta("sort_keys",keys);
+            keys[0]=9;
+            var meta=rows[0].GetMeta("sort_keys");
+            var copy=meta.AsInt32Array();copy[0]=4;
+            Check(meta.VariantType==Variant.Type.PackedInt32Array&&meta.AsInt32Array().SequenceEqual(new[]{3,1}),
+                "named packed integer metadata copies both at insertion and reading");
+            rows[0].SetMeta("sort_keys",default);
+            Check(!rows[0].HasMeta("sort_keys")&&rows[0].GetMeta("sort_keys",7).AsInt32()==7,"nil clears named metadata");
+            rows[^1].MoveAfter(rows[0]);rows[0].MoveAfter(rows[^3]);
+            Check(root.GetChild(0)==rows[^1]&&root.GetChild(8)==rows[0]&&rows[0].GetIndex()==8,"move-after handles both reorder directions");
+            rows[^2].Select(1);report.EnsureCursorIsVisible();
+            Check(report.GetScroll().X>0&&report.GetScroll().Y>0&&report.GetSelected()==rows[^2],"ensuring cursor visibility scrolls to the selected cell");
+        }
+        Console.WriteLine("PASS standalone tabs, tab icons, tree row metadata, ordering and cursor scrolling");
+        {
             var mask=new Bitmap();mask.Create(new(4,2));mask.SetBit(0,0,true);mask.SetBit(3,1,true);
             var button=new TextureButton{Position=new(8,10),Size=new(40,20),TextureClickMask=mask,StretchMode=TextureButton.StretchModeEnum.Scale};
             Check(button.HasPoint(13,14)&&!button.HasPoint(23,14)&&button.HasPoint(43,25),"scaled click mask uses local texel coordinates");
