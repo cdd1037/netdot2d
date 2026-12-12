@@ -2,7 +2,7 @@ using NetDot2D.Pack;
 
 namespace NetDot2D.Cli.Authoring;
 
-internal sealed partial class SourceExporter(string project, string output)
+internal sealed partial class SourceExporter(string project, string output, PackInputs? inputs = null)
 {
     private readonly SortedDictionary<string,NodeRecord[]> _scenes = new(StringComparer.Ordinal);
     private readonly SortedSet<string> _references = new(StringComparer.Ordinal);
@@ -129,15 +129,12 @@ internal sealed partial class SourceExporter(string project, string output)
         if (!entry.StartsWith("uid://", StringComparison.Ordinal)) return entry;
 
         string? match = null;
-        var options = new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
-            IgnoreInaccessible = false
-        };
-        foreach (var file in Directory.EnumerateFiles(project, "*.tscn", options))
+        var candidates = MainSceneCandidates(project);
+        if (inputs is not null) inputs.UidCandidates = candidates;
+        foreach (var file in candidates)
         {
             string resource = "res://" + Path.GetRelativePath(project, file).Replace(Path.DirectorySeparatorChar, '/');
+            inputs?.Track(file);
             var header = GodotText.ReadSceneHeader(file, resource);
             if (header?.Header.GetValueOrDefault("uid")?.Data is not string uid || uid != entry)
                 continue;
@@ -148,11 +145,26 @@ internal sealed partial class SourceExporter(string project, string output)
         return match ?? throw new UsageException($"project.godot: no .tscn found for {entry}. {hint}");
     }
 
-    private string FilePath(string path)
+    internal static string[] MainSceneCandidates(string project) =>
+        Directory.EnumerateFiles(project, "*.tscn", new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false
+        }).Order(StringComparer.Ordinal).ToArray();
+
+    private bool HasImport(string file)
+    {
+        inputs?.Track(file + ".import");
+        return File.Exists(file + ".import");
+    }
+
+    private string FilePath(string path, bool binding = false)
     {
         if (!path.StartsWith("res://", StringComparison.Ordinal) || path.Contains('\\') ||
             path.AsSpan(6).Contains(':') || path[6..].Split('/').Any(p => p is "" or "." or ".."))
             throw new InvalidDataException($"Expected a canonical res:// resource path: {path}");
+        if (!binding) inputs?.Track(Path.Combine(project, path[6..]));
         // Do not resolve resources through project symlinks outside the source tree.
         var current = project;
         foreach (var part in path[6..].Split('/'))

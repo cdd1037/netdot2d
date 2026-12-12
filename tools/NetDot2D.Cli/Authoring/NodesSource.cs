@@ -219,7 +219,7 @@ internal sealed partial class SourceExporter
         string path=External(stream);
         var file=FilePath(path);
         var ext=Path.GetExtension(path).ToLowerInvariant();
-        var settings = File.Exists(file + ".import")
+        var settings = HasImport(file)
             ? GodotText.Read(FilePath(path+".import"), path+".import").FirstOrDefault(s=>s.Kind=="params")?.Properties : null;
         if (ext is ".ogg" or ".mp3")
         {

@@ -8,7 +8,10 @@ namespace NetDot2D.Cli.Authoring;
 
 internal sealed partial class SourceExporter
 {
-    private sealed record ScriptType(string Qualified, Dictionary<string,string> Exports);
+    private sealed record ScriptType(string Qualified, Dictionary<string,string> Exports)
+    {
+        public string Shape => JsonSerializer.Serialize(new { Qualified, Exports = Exports.OrderBy(x => x.Key, StringComparer.Ordinal) });
+    }
     private readonly Dictionary<string,ScriptType> _scriptTypes = new(StringComparer.Ordinal);
 
     private ScriptType Script(string path)
@@ -16,7 +19,18 @@ internal sealed partial class SourceExporter
         if (_scriptTypes.TryGetValue(path, out var cached)) return cached;
         if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"{path}: only C# scripts are supported");
-        var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(FilePath(path)), path:path);
+        var file = FilePath(path, binding: true);
+        var stamp = PackInputs.FileStamp.Read(file);
+        var script = ReadScript(file, path);
+        inputs?.TrackScript(file, stamp, script.Shape);
+        return _scriptTypes[path] = script;
+    }
+
+    internal static string ScriptShape(string file) => ReadScript(file, file).Shape;
+
+    private static ScriptType ReadScript(string file, string path)
+    {
+        var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file), path:path);
         if (tree.GetDiagnostics().FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error) is { } diagnostic)
             throw new InvalidDataException(diagnostic.ToString());
         var name = Path.GetFileNameWithoutExtension(path);
@@ -41,7 +55,7 @@ internal sealed partial class SourceExporter
                 foreach (var variable in field.Declaration.Variables)
                     exports.Add(variable.Identifier.ValueText, Kind(field.Declaration.Type));
         }
-        return _scriptTypes[path] = new(qualified,exports);
+        return new(qualified,exports);
         static string Kind(TypeSyntax syntax) => syntax.ToString().TrimEnd('?').Split('.').Last() switch
         {
             "int" or "Int32" => "Number",

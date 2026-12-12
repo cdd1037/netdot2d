@@ -45,6 +45,33 @@ internal sealed partial class Workspace
         if (!File.Exists(Path.Combine(project, "project.godot")))
             throw new UsageException($"No project.godot in {project}.");
         output = FullPath(output);
+        var libraries = native is null ? [] : Directory.EnumerateFiles(native)
+            .Where(x => Path.GetFileName(x).StartsWith("libSDL3.so", StringComparison.Ordinal) ||
+                Path.GetFileName(x) is "SDL3.dll" or "libSDL3.dylib").Order(StringComparer.Ordinal).ToArray();
+        var licenseDir = Path.Combine(native ?? package!, "licenses");
+        var licenses = notices && Directory.Exists(licenseDir)
+            ? Directory.GetFiles(licenseDir, "*.txt").Order(StringComparer.Ordinal).ToArray() : [];
+        string[] options = [typeof(Workspace).Module.ModuleVersionId.ToString(),
+            typeof(Godot.Image).Module.ModuleVersionId.ToString(),
+            typeof(NetDot2D.Native.BridgeContract).Module.ModuleVersionId.ToString(),
+            project, rid, exporter, bridge, scene ?? "", notices.ToString(), ..libraries, ..licenses];
+        bool validateEmbedded = embed && rid == host.Rid;
+        if (PackInputs.IsCurrent(project, output, options))
+        {
+            if (validateEmbedded)
+            {
+                var existing = PackArchive.Read(Path.Combine(output, "payload", PackArchive.DefaultFileName));
+                CheckEmbeddedReaders(bridge, existing.HasGroup("fonts"), existing.HasGroup("videos"));
+            }
+            Console.WriteLine("NetDot2D pack up to date");
+            return 0;
+        }
+
+        var inputs = new PackInputs { Options = options };
+        foreach (var file in new[] { Path.Combine(project, "project.godot"), Path.Combine(project, "netdot2d.json"), exporter, bridge }
+            .Concat(libraries).Concat(licenses))
+            inputs.Track(file);
+
         var parent = Path.GetDirectoryName(output) ?? throw new UsageException("Invalid intermediate directory.");
         var stage = Directory.CreateDirectory(Path.Combine(parent, $".prepare-{Guid.NewGuid():N}")).FullName;
         try
@@ -52,22 +79,21 @@ internal sealed partial class Workspace
             var payload = Directory.CreateDirectory(Path.Combine(stage, "payload")).FullName;
             var pack = Directory.CreateDirectory(Path.Combine(stage, "export")).FullName;
             SourceExporter.ConfigureBridge(exporter);
-            new SourceExporter(project, pack).Export(scene, GameSettings.Read(project).ExportArguments().ToArray());
-            if (embed && rid == host.Rid) CheckEmbeddedReaders(bridge, pack);
+            new SourceExporter(project, pack, inputs).Export(scene, GameSettings.Read(project).ExportArguments().ToArray());
+            if (validateEmbedded)
+                CheckEmbeddedReaders(bridge, HasAssets(pack, "fonts"), HasAssets(pack, "videos"));
             NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation);
             File.Move(Path.Combine(pack, "Bindings.g.cs"), Path.Combine(stage, "Bindings.g.cs"));
             var shaderSources = Path.Combine(pack, "shader-source");
             if (Directory.Exists(shaderSources)) Directory.Delete(shaderSources, recursive: true);
             File.Copy(bridge, Path.Combine(payload, Path.GetFileName(bridge)));
-            if (native is not null)
-                foreach (var library in Directory.EnumerateFiles(native).Where(x =>
-                    Path.GetFileName(x).StartsWith("libSDL3.so", StringComparison.Ordinal) ||
-                    Path.GetFileName(x) is "SDL3.dll" or "libSDL3.dylib"))
-                    File.Copy(library, Path.Combine(payload, Path.GetFileName(library)));
-            if (notices) PublishNotices.Write(payload, Path.Combine(native ?? package!, "licenses"), pack);
+            foreach (var library in libraries)
+                File.Copy(library, Path.Combine(payload, Path.GetFileName(library)));
+            if (notices) PublishNotices.Write(payload, licenseDir, pack);
             PackArchive.Write(pack, Path.Combine(payload, PackArchive.DefaultFileName));
             Directory.Delete(pack, recursive: true);
             ReplacePrepared(stage, output);
+            inputs.Save(output);
             return 0;
         }
         finally
@@ -76,13 +102,14 @@ internal sealed partial class Workspace
         }
     }
 
-    private static void CheckEmbeddedReaders(string bridge, string pack)
+    private static bool HasAssets(string pack, string group)
     {
-        static bool ContainsAssets(string directory) =>
-            Directory.Exists(directory) && Directory.EnumerateFiles(directory).Any();
+        var directory = Path.Combine(pack, group);
+        return Directory.Exists(directory) && Directory.EnumerateFiles(directory).Any();
+    }
 
-        bool fonts = ContainsAssets(Path.Combine(pack, "fonts"));
-        bool videos = ContainsAssets(Path.Combine(pack, "videos"));
+    private static void CheckEmbeddedReaders(string bridge, bool fonts, bool videos)
+    {
         if (!fonts && !videos) return;
         var library = NativeLibrary.Load(bridge);
         try

@@ -182,6 +182,12 @@ internal sealed class PackArchive
         return new(path, open, entries);
     }
 
+    internal bool HasGroup(string group)
+    {
+        string prefix = group + "/";
+        return _entries.Keys.Any(name => name.StartsWith(prefix, StringComparison.Ordinal));
+    }
+
     internal bool TryGet(string name, out (long Offset, long Length) entry) => _entries.TryGetValue(name, out entry);
 
     internal Stream Open(string name)

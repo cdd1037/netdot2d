@@ -27,7 +27,7 @@ internal sealed partial class SourceExporter
             throw new InvalidDataException($"{path}: unsupported source image");
         float scale = 1;
         bool fixAlpha = true;
-        if (File.Exists(file + ".import"))
+        if (HasImport(file))
         {
             var settings = GodotText.Read(FilePath(path + ".import"), path + ".import");
             var importer = settings.FirstOrDefault(s => s.Kind == "remap")?.Properties.GetValueOrDefault("importer");

@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/../../.." && pwd)"
+w="$(mktemp -d)"
+trap 'rm -rf "$w"' EXIT
+game="$w/Game With Spaces"
+mkdir -p "$game"
+export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
+
+cat >"$game/Game.csproj" <<MSBUILD
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <Import Project="$root/src/NetDot2D.Game.props" />
+</Project>
+MSBUILD
+cat >"$game/project.godot" <<'GODOT'
+config_version=5
+[application]
+run/main_scene="uid://main"
+GODOT
+cat >"$game/Main.tscn" <<'SCENE'
+[gd_scene load_steps=2 format=3 uid="uid://main"]
+[ext_resource type="Script" path="res://Main.cs" id="1"]
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+SCENE
+cat >"$game/Main.cs" <<'CS'
+using Godot;
+public partial class Main : Node2D
+{
+    public override void _Ready()
+    {
+        GD.Print("BEFORE_EDIT");
+        GetTree()!.Quit();
+    }
+}
+CS
+dotnet build "$root/tools/NetDot2D.Cli" -c Release -m:1 -p:UseSharedCompilation=false
+cli="$root/tools/NetDot2D.Cli/bin/Release/net10.0/NetDot2D.Cli.dll"
+props=(-p:UseSharedCompilation=false "-p:NetDot2DCli=$cli")
+if [[ -n "${NETDOT2D_TEST_BRIDGE_DIR:-}" ]]; then
+    props+=("-p:NetDot2DNativeDir=$NETDOT2D_TEST_BRIDGE_DIR")
+fi
+build() { dotnet build "$game/Game.csproj" -m:1 "${props[@]}" "$@" >"$w/build.log" 2>&1 || { cat "$w/build.log"; return 1; }; }
+hit() { grep -q 'NetDot2D pack up to date' "$w/build.log"; ! grep -q 'SOURCE PACK' "$w/build.log"; }
+miss() { grep -q 'SOURCE PACK' "$w/build.log"; ! grep -q 'NetDot2D pack up to date' "$w/build.log"; }
+pack="$game/obj/Debug/net10.0/netdot2d/payload/pack.ndpack"
+
+build
+miss
+stamp="$(stat -c '%i %y' "$pack")"
+build
+hit
+sed -i 's/BEFORE_EDIT/AFTER_EDIT/' "$game/Main.cs"
+timeout 45 dotnet run --no-restore --verbosity normal --project "$game/Game.csproj" "${props[@]}" >"$w/build.log" 2>&1 || { cat "$w/build.log"; exit 1; }
+hit
+grep -Fxq 'AFTER_EDIT' "$w/build.log"
+dotnet publish "$game/Game.csproj" -c Debug -m:1 "${props[@]}" -o "$w/publish" >"$w/build.log" 2>&1 || { cat "$w/build.log"; exit 1; }
+hit
+cmp "$pack" "$w/publish/pack.ndpack"
+test "$(stat -c '%i %y' "$pack")" = "$stamp"
+
+# A binding-signature change cannot reuse an archive written for another script ID.
+sed -i '/using Godot;/a namespace Game;' "$game/Main.cs"
+build
+miss
+test "$(stat -c '%i %y' "$pack")" != "$stamp"
+
+# Adding a UID candidate, including a duplicate, must invalidate the scene search.
+cp "$game/Main.tscn" "$game/Duplicate.tscn"
+if dotnet build "$game/Game.csproj" -m:1 "${props[@]}" >"$w/build.log" 2>&1; then
+    echo 'Unexpectedly built despite duplicate scene UID' >&2
+    exit 1
+fi
+grep -q 'uid://main matches' "$w/build.log"
+rm "$game/Duplicate.tscn"
+build
+hit
+
+printf '{"textures":["res://art.png"]}\n' >"$game/netdot2d.json"
+printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==' | base64 -d >"$game/art.png"
+build
+miss
+palette="$(sha256sum "$pack")"
+printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==' | base64 -d >"$game/art.png"
+build
+miss
+test "$(sha256sum "$pack")" != "$palette"
+printf '[params]\nprocess/fix_alpha_border=false\n' >"$game/art.png.import"
+build
+miss
+rm "$game/art.png.import"
+build
+miss
+
+mv "$game/art.png" "$w/art.png"
+if dotnet build "$game/Game.csproj" -m:1 "${props[@]}" >"$w/build.log" 2>&1; then
+    echo 'Unexpectedly reused the pack after a required asset was removed' >&2
+    exit 1
+fi
+rm "$game/netdot2d.json"
+build
+miss
+
+rm "$pack"
+build
+miss
+dotnet clean "$game/Game.csproj" -m:1 "${props[@]}" >/dev/null
+test ! -e "$pack"
+build -p:NetDot2DEmbedPack=true
+miss
+test ! -e "$game/bin/Debug/net10.0/pack.ndpack"
+stamp="$(stat -c '%i %y' "$pack")"
+build
+hit
+test -s "$game/bin/Debug/net10.0/pack.ndpack"
+build -p:NetDot2DEmbedPack=true
+hit
+test ! -e "$game/bin/Debug/net10.0/pack.ndpack"
+test "$(stat -c '%i %y' "$pack")" = "$stamp"
+echo 'PASS game build/run/publish reuse the pack for body edits; binding, UID, texture, import, deletion and clean invalidate'

@@ -34,6 +34,7 @@
           Command="dotnet &quot;$(_NetDot2DExporter)&quot; dev prepare &quot;$(NetDot2DProjectDir)&quot; &quot;$(_NetDot2DPrepared)&quot; --rid &quot;$(_NetDot2DEffectiveRid)&quot; $(_NetDot2DNativeArgs) $(_NetDot2DSceneArg) $(_NetDot2DNoticeArg) $(_NetDot2DEmbedArg)" />
     <ItemGroup>
       <Compile Include="$(_NetDot2DPrepared)/Bindings.g.cs" Visible="false" />
+      <FileWrites Include="$(_NetDot2DPrepared)/**/*" />
       <!-- Native binaries are eligible for the .NET SDK bundle; game assets stay next to the executable. -->
       <_NetDot2DNativePayload Include="$(_NetDot2DPrepared)/payload/*.dll;$(_NetDot2DPrepared)/payload/*.so;$(_NetDot2DPrepared)/payload/*.so.*;$(_NetDot2DPrepared)/payload/*.dylib" />
       <_NetDot2DManifestPack Include="$(_NetDot2DPrepared)/payload/pack.ndpack" Condition="'$(NetDot2DEmbedPack)' == 'true'" />

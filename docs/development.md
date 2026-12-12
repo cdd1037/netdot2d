@@ -102,6 +102,10 @@ Windows 和 Linux 的玩家仍需可用的 Vulkan 驱动。macOS 可以提供系
 
 
 
+### 增量素材打包
+
+`dotnet run`、`dotnet build` 和 `dotnet publish` 会复用游戏项目 `obj` 下与当前构建配置和目标平台对应的 `pack.ndpack`。只改 C# 方法体或普通成员时仍会正常编译 C#，不会重做场景导出、素材转换或 shader 编译。场景依赖的文件新增、修改或删除，或者场景绑定用到的脚本类型和 `[Export]` 声明变化时，才重新准备。旁置和内嵌共用这份包。首次构建、切换到没有缓存的配置，或 `dotnet clean` 后也会重建。
+
 ### 可选内嵌素材包
 
 默认仍将 `pack.ndpack` 放在程序旁边。设置游戏项目的 `NetDot2DEmbedPack=true` 则把同一份包编成 .NET 嵌入资源，不再输出重复的旁置包。程序启动时优先使用显式指定的包，其次使用嵌入资源；不混合读取两个包。离屏诊断可用 `Game capture - frame.ppm` 选择嵌入包。
