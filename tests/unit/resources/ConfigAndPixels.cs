@@ -57,11 +57,22 @@ internal static partial class UnitChecks
                 config.GetValue("display","position").AsVector2()==new Vector2(3.5f,-.25f),"typed config values");
             Check(config.Parse("[display]\nskin=4\nunsupported=Array([])")==Error.ParseError&&
                 config.GetValue("display","skin").AsInt32()==3,"failed parse is atomic");
+            Check(config.Parse("""
+                [display]
+                skin=4
+                broken="\uD800"
+                """)==Error.ParseError&&config.GetValue("display","skin").AsInt32()==3,
+                "an invalid escaped surrogate returns a parse error without changing existing settings");
             config.SetValue("display","sound",default);
             config.SetValue("window","size",new Vector2I(640,460));
             Check(config.GetValue("display","sound",true).AsBool()&&!config.HasSectionKey("display","sound"),"remove key and fallback");
             var target=Path.Combine(folder.FullName,"settings.cfg");
             Check(config.Save("res://cannot-write.cfg")==Error.FileNoPermission&&config.Save(target)==Error.Ok,"safe config save");
+            var saved=File.ReadAllBytes(target);
+            config.SetValue("window","invalid",new Vector2(float.NaN,float.PositiveInfinity));
+            Check(config.Save(target)==Error.InvalidParameter&&saved.AsSpan().SequenceEqual(File.ReadAllBytes(target)),
+                "an unreadable vector is rejected before replacing a valid saved configuration");
+            config.SetValue("window","invalid",default);
             using var fresh=new ConfigFile();
             fresh.SetValue("window","remember",true);
             Check(fresh.Load("res://settings.cfg")==Error.Ok&&fresh.GetValue("window","size").AsVector2I()==new Vector2I(640,460)&&

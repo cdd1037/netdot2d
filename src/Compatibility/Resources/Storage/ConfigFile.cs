@@ -154,7 +154,9 @@ public sealed class ConfigFile:GodotObject,IDisposable
             value=json.RootElement.GetString()!;
             return true;
         }
-        catch(JsonException){return false;}
+        // System.Text.Json may accept an escaped surrogate while parsing, then
+        // reject it when materializing the string. Both are configuration errors.
+        catch(Exception e) when(e is JsonException or InvalidOperationException){return false;}
     }
 
     private static bool DecodeValue(ReadOnlySpan<char> raw,out Variant value)
@@ -197,9 +199,16 @@ public sealed class ConfigFile:GodotObject,IDisposable
         Variant.Type.Int=>value.AsInt64().ToString(Invariant),
         Variant.Type.Float=>EncodeReal(value.AsDouble()),
         Variant.Type.Vector2I=>FormattableString.Invariant($"Vector2i({value.AsVector2I().X}, {value.AsVector2I().Y})"),
-        Variant.Type.Vector2=>FormattableString.Invariant($"Vector2({value.AsVector2().X:R}, {value.AsVector2().Y:R})"),
+        Variant.Type.Vector2=>EncodeVector2(value.AsVector2()),
         _=>throw new InvalidDataException($"Unsupported ConfigFile value {value.VariantType}")
     };
+
+    private static string EncodeVector2(Vector2 value)
+    {
+        if(!float.IsFinite(value.X)||!float.IsFinite(value.Y))
+            throw new InvalidDataException("Non-finite ConfigFile vector component");
+        return FormattableString.Invariant($"Vector2({value.X:R}, {value.Y:R})");
+    }
 
     private static string EncodeReal(double value)
     {
