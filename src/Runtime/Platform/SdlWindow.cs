@@ -2,20 +2,29 @@ using Godot;
 
 namespace NetDot2D.Runtime;
 
-internal sealed unsafe class SdlWindow(nint host,Assets assets):IWindowBackend
+internal sealed unsafe class SdlWindow(nint host,Assets assets,Func<long> frame):IWindowBackend
 {
     private readonly record struct State(Vector2I Position,Vector2I Size,Vector2I BorderStart,Vector2I BorderEnd,
         Window.ModeEnum Mode,bool Focus,int Id);
+    private (Vector2I Size,long Frame)? _requestedSize;
+    private Vector2I _minimumSize;
     private State Read()
     {
         var fields=stackalloc int[11];
         Gpu.s2_window_read(host,fields);
-        return new(new(fields[0],fields[1]),new(fields[2],fields[3]),new(fields[4],fields[5]),new(fields[6],fields[7]),
+        var size=new Vector2I(fields[2],fields[3]);
+        // Scripts can resize-and-center synchronously, while the renderer still
+        // follows SDL's confirmed pixel extent. Don't keep a prediction if a WM
+        // constrains or rejects the request.
+        if(_requestedSize is {} request&&request.Frame==frame())size=request.Size;
+        return new(new(fields[0],fields[1]),size,new(fields[4],fields[5]),new(fields[6],fields[7]),
             (Window.ModeEnum)fields[8],fields[9]!=0,fields[10]);
     }
-    private void Apply(int op,int a,int b,string name)
+    private int Apply(int op,int a,int b,string name)
     {
-        if(Gpu.s2_window_write(host,op,a,b)==0)throw Gpu.Fail(name);
+        int result=Gpu.s2_window_write(host,op,a,b);
+        if(result==0)throw Gpu.Fail(name);
+        return result;
     }
     public string Driver=>Gpu.String(Gpu.s2_window_string(host,0));
     public string Title
@@ -29,7 +38,8 @@ internal sealed unsafe class SdlWindow(nint host,Assets assets):IWindowBackend
         set
         {
             if(value.X<1||value.Y<1)throw new ArgumentOutOfRangeException(nameof(value));
-            Apply(1,value.X,value.Y,"window size");
+            int result=Apply(1,value.X,value.Y,"window size");
+            _requestedSize=result==2?(value.Max(_minimumSize),frame()):null;
         }
     }
     public Vector2I Position {get=>Read().Position;set=>Apply(0,value.X,value.Y,"window position");}
@@ -41,6 +51,7 @@ internal sealed unsafe class SdlWindow(nint host,Assets assets):IWindowBackend
             if(value is <Window.ModeEnum.Windowed or >Window.ModeEnum.ExclusiveFullscreen)
                 throw new ArgumentOutOfRangeException(nameof(value));
             Apply(2,(int)value,0,"window mode");
+            _requestedSize=null;
         }
     }
     public Vector2I DecoratedSize {get{var s=Read();return s.BorderStart+s.Size+s.BorderEnd;}}
@@ -58,7 +69,12 @@ internal sealed unsafe class SdlWindow(nint host,Assets assets):IWindowBackend
     {
         var rect=stackalloc int[4];return Gpu.s2_window_screen_info(host,screen,rect);
     }
-    public void SetMinimumSize(Vector2I size)=>Apply(4,size.X,size.Y,"minimum window size");
+    public void SetMinimumSize(Vector2I size)
+    {
+        Apply(4,size.X,size.Y,"minimum window size");
+        _minimumSize=size;
+        _requestedSize=null;
+    }
     public void SetResizable(bool enabled)=>Apply(5,enabled?1:0,0,"window resize policy");
     public void SetFocusable(bool enabled)=>Apply(6,enabled?1:0,0,"window focus policy");
     public void Raise()=>Apply(7,0,0,"raise window");

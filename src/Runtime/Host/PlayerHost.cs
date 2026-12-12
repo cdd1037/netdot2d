@@ -122,7 +122,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
 #endif
             if(live)
             {
-                var backend=new SdlWindow(_gpu,_assets);
+                var backend=new SdlWindow(_gpu,_assets,NativeWindowFrame);
                 _tree.Root.Backend=backend;
                 _x11Focus=backend.Driver=="x11";
                 _rootWindowId=(uint)_tree.Root.GetWindowId();

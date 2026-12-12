@@ -30,6 +30,7 @@ internal static partial class UnitChecks
         InputEdges(state);
         ScenePathUsesResourceCache();
         NodePathLookup();
+        WideChildNameIndex();
         SceneQueryAndGroupApis();
         SceneInputSubscriptions();
         ListAndOptionQueries();

@@ -204,8 +204,14 @@ NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
             if(driver&&(!strcmp(driver,"offscreen")||!strcmp(driver,"wayland")))return 1;
             ok=SDL_SetWindowPosition(h->window,a,b);break;
         }
-        case 1:
-            ok=SDL_SetWindowSize(h->window,a,b);break;
+        case 1: {
+            bool sync=h->boot_active||
+                (SDL_GetWindowFlags(h->window)&(SDL_WINDOW_HIDDEN|SDL_WINDOW_FULLSCREEN|SDL_WINDOW_MAXIMIZED|SDL_WINDOW_MINIMIZED));
+            ok=SDL_SetWindowSize(h->window,a,b);
+            // Value 2 is an accepted request, not an OS-confirmed extent.
+            if(ok&&!sync)return 2;
+            break;
+        }
         case 2:
             if(a<0||a>4)return SDL_SetError("Invalid window mode");
             if(a>=3){

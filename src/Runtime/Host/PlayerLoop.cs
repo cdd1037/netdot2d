@@ -6,7 +6,8 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
-    private long _lastFrameTick;
+    private long _lastFrameTick,_nativeWindowFrame;
+    private long NativeWindowFrame()=>_nativeWindowFrame;
     private bool _explicitEventPump,_liveFrameActive,_nativeQuit;
     private ExceptionDispatchInfo? _liveFrameError;
 
@@ -47,6 +48,7 @@ internal sealed unsafe partial class PlayerHost
     private void RunFrame()
     {
         if(_tree!.QuitRequested||_nativeQuit)return;
+        _nativeWindowFrame++;
 #if NETDOT2D_AUDIO
         _audio?.PumpSignals();
 #endif

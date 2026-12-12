@@ -91,6 +91,39 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS allocation-free node paths, owner lookup and tree edits");
     }
 
+    private static void WideChildNameIndex()
+    {
+        using var tree=new SceneTree(_=>null);
+        var root=new Node{Name="Root"};
+        var front=new Node{Name="Front"};
+        var back=new Node{Name="Back"};
+        root.AddChild(front,@internal:Node.InternalMode.Front);
+        root.AddChild(back,@internal:Node.InternalMode.Back);
+        for(int i=0;i<40;i++)root.AddChild(new Node{Name=$"Cell{i}"});
+        tree.Start(root);
+        var first=root.GetNode("Cell0");
+        var last=root.GetNode("Cell39");
+        Check(front.GetIndex()==0&&back.GetIndex()==0&&back.GetIndex(true)==41&&last.GetIndex()==39,
+            "wide add preserves front/public/back partitions and indices");
+        last.Name="Cell0";
+        Check(root.GetNode("Cell0")==first&&!root.HasNode("Cell39"),"renaming updates the wide name index");
+        root.MoveChild(last,0);
+        Check(root.GetNode("Cell0")==last&&last.GetIndex()==0,"duplicate names follow current sibling order");
+        root.RemoveChild(last);
+        Check(root.GetNode("Cell0")==first,"removing the first duplicate reveals the other child");
+        var peer=new Node{Name="Peer"};root.AddChild(peer);
+        peer.AddChild(last);first.Reparent(peer);
+        Check(!root.HasNode("Cell0")&&peer.GetNode("Cell0")==last&&peer.GetNode("Cell02")==first,
+            "reparenting drops the old name and uses the target parent's collision rules");
+        root.AddChild(new Node{Name="Cell0"});
+        Check(root.HasNode("Cell0")&&root.GetChild(-1,true)==back,"vacant names can be reused");
+        for(int i=0;i<2000;i++)Check(root.HasNode("Cell20")&&!root.HasNode("Cell39"),"wide index lookup warm-up");
+        long bytes=GC.GetAllocatedBytesForCurrentThread();
+        for(int i=0;i<4000;i++)Check(root.HasNode("Cell20")&&!root.HasNode("Cell39"),"wide index lookup");
+        Check(GC.GetAllocatedBytesForCurrentThread()==bytes,"span lookup in the wide name index allocates nothing");
+        Console.WriteLine("PASS wide scene name index after rename, reorder, remove, and reparent");
+    }
+
     private sealed class ExitLifecycleProbe : Node
     {
         public int Enters,Exits;

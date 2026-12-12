@@ -85,7 +85,7 @@ internal sealed unsafe partial class PlayerHost
             ?Gpu.s2_open_alpha_child(parent,node.Title,position.X,position.Y,size.X,size.Y,node.Borderless?1:0)
             :Gpu.s2_open_child(parent,node.Title,position.X,position.Y,size.X,size.Y,node.Borderless?1:0);
         if(child.Handle==0)throw Gpu.Fail("create child window");
-        var backend=new SdlWindow(child.Handle,_assets);
+        var backend=new SdlWindow(child.Handle,_assets,NativeWindowFrame);
         node.Backend=backend;
         node.ApplyNativeFlags();
         if(node.Exclusive&&node.Transient&&!backend.SetModal(true))

@@ -74,8 +74,12 @@ public partial class BehaviorProbe:Node
         if(!_requested&&File.Exists(Path.Combine(Work,"resize")))
         {
             _requested=true;
-            GetWindow()!.Size=new(4200,180);
+            var root=GetWindow()!;
+            root.Size=new(4200,180);
             _child!.Size=new(210,4200);
+            if(root.Size!=new Vector2I(4200,180)||_child.Size!=new Vector2I(210,4200)||
+                root.GetSizeWithDecorations().X<4200||_child.GetSizeWithDecorations().Y<4200)
+                throw new InvalidOperationException("new sizes must be visible to same-frame resize-and-center code");
         }
         if(_requested&&++_frames==8)
         {
@@ -84,8 +88,13 @@ public partial class BehaviorProbe:Node
             Console.WriteLine("LARGE WINDOWS OK");
             _nested!.QueueFree();
             _view!.QueueFree();
-            GetWindow()!.Size=new(250,180);
-            _child!.Size=new(190,160);
+            var root=GetWindow()!;
+            root.Size=new(350,200);
+            root.Size=new(250,180);
+            _child!.MinSize=new(190,150);
+            _child.Size=new(100,160);
+            if(root.Size!=new Vector2I(250,180)||_child.Size!=new Vector2I(190,160))
+                throw new InvalidOperationException("the latest request and minimum client size must apply to same-frame reads");
         }
         if(_requested&&_frames==16)
         {

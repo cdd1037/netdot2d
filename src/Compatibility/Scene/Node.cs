@@ -6,7 +6,21 @@ public partial class Node:GodotObject
     public const int NotificationApplicationResumed=2014,NotificationApplicationPaused=2015;
     public const int NotificationWMWindowFocusIn=1004,NotificationWMWindowFocusOut=1005;
     public virtual void _Notification(int what){}
-    public string Name {get;set;}="";
+    private string _name="";
+    public string Name
+    {
+        get=>_name;
+        set
+        {
+            if(_name==value)return;
+            var old=_name;_name=value;
+            if(Parent is {} parent&&parent._childrenByName is not null)
+            {
+                parent.UnindexChildName(old);
+                parent.IndexChildName(this);
+            }
+        }
+    }
     public Node? Owner {get;set;}
     public bool UniqueNameInOwner {get;set;}
     internal SceneTree? Tree;
@@ -166,9 +180,7 @@ public partial class Node:GodotObject
     public int GetIndex(bool includeInternal=false)
     {
         if(Parent is null)return -1;
-        var children=includeInternal?Parent.Children:Parent._children.Where(c=>c._internal==_internal).ToArray();
-        for(int i=0;i<children.Count;i++)if(children[i]==this)return i;
-        return -1;
+        return includeInternal?FrameSiblingOrder:FrameSiblingOrder-Parent.FindInternalBoundary(InternalOrder(_internal));
     }
     public bool IsAncestorOf(Node node)
     {
@@ -178,12 +190,13 @@ public partial class Node:GodotObject
     public void MoveChild(Node child,int index)
     {
         if(child.Parent!=this)throw new InvalidOperationException("not a child");
-        int first=_children.FindIndex(n=>n._internal==child._internal);
-        int count=_children.Count(n=>n._internal==child._internal);
+        int order=InternalOrder(child._internal);
+        int first=FindInternalBoundary(order);
+        int count=FindInternalBoundary(order+1)-first;
         if(index<0)index+=count;
         if(index==count)index--;
         if((uint)index>=(uint)count)throw new ArgumentOutOfRangeException(nameof(index));
-        int oldIndex=_children.IndexOf(child),newIndex=first+index;
+        int oldIndex=child.FrameSiblingOrder,newIndex=first+index;
         if(newIndex==oldIndex)return;
         _children.RemoveAt(oldIndex);_children.Insert(newIndex,child);
         UpdateFrameSiblingOrder(Math.Min(oldIndex,newIndex));
@@ -203,6 +216,46 @@ public partial class Node:GodotObject
     public IReadOnlyList<Node> Children=>_snapshot??=_children.ToArray();
     private Node[]? _snapshot;
     private readonly List<Node> _children=[];
+    // Small UI branches keep the simple list. Wide branches allocate the
+    // name index once. A null entry marks a duplicate introduced by renaming.
+    private const int ChildNameIndexThreshold=16;
+    private Dictionary<string,Node?>? _childrenByName;
+
+    private Dictionary<string,Node?>? ChildNameIndex()
+    {
+        if(_childrenByName is null&&_children.Count>=ChildNameIndexThreshold)
+        {
+            _childrenByName=new(_children.Count,StringComparer.Ordinal);
+            foreach(var child in _children)IndexChildName(child);
+        }
+        return _childrenByName;
+    }
+    private void IndexChildName(Node child)
+    {
+        if(_childrenByName is {} index&&child.Name is {} name&&!index.TryAdd(name,child))
+            index[name]=null;
+    }
+    private void UnindexChildName(string? name)
+    {
+        if(name is null||_childrenByName is not {} index||!index.TryGetValue(name,out var old))return;
+        if(old is not null){index.Remove(name);return;}
+        // Duplicate names are rare and must still resolve in sibling order.
+        Node? remaining=null;
+        foreach(var child in _children)
+        {
+            if(child.Name!=name)continue;
+            if(remaining is not null)return; // Still ambiguous.
+            remaining=child;
+        }
+        if(remaining is null)index.Remove(name);
+        else index[name]=remaining;
+    }
+    private bool HasChildName(string name)
+    {
+        if(ChildNameIndex() is {} index)return index.ContainsKey(name);
+        foreach(var child in _children)if(child.Name==name)return true;
+        return false;
+    }
     private bool _removingChild;
     internal bool ExitingTree {get;set;}
     internal bool ReadyNotified,ReadyInTree;
@@ -212,28 +265,52 @@ public partial class Node:GodotObject
     internal void NotifyReady()=>Ready?.Invoke();
     public void Attach(string name,Node? parent)
     {
-        if(Freed||Parent is not null||Tree is not null||string.IsNullOrEmpty(name)||name.Contains('/')||
-           parent?._children.Any(c=>c.Name==name)==true)
+        ValidateAttachment(name,parent);
+        if(parent?.HasChildName(name)==true)
+            throw new InvalidOperationException($"Invalid child name or attachment: {name}");
+        AttachValidated(name,parent);
+    }
+    private void ValidateAttachment(string name,Node? parent)
+    {
+        if(Freed||Parent is not null||Tree is not null||string.IsNullOrEmpty(name)||name.Contains('/'))
             throw new InvalidOperationException($"Invalid child name or attachment: {name}");
         for(var p=parent;p is not null;p=p.Parent)if(p==this)throw new InvalidOperationException("node cycle");
-        Name=name;Parent=parent;
-        if(parent is not null)
-        {
-            int next=parent._children.FindIndex(c=>InternalOrder(c._internal)>InternalOrder(_internal));
-            if(next<0){FrameSiblingOrder=parent._children.Count;parent._children.Add(this);}
-            else {parent._children.Insert(next,this);parent.UpdateFrameSiblingOrder(next);}
-            parent.InvalidateChildren();
-        }
     }
+    private void AttachValidated(string name,Node? parent)
+    {
+        Name=name;Parent=parent;
+        if(parent is null)return;
+
+        int next=parent.FindInternalBoundary(InternalOrder(_internal)+1);
+        if(next==parent._children.Count){FrameSiblingOrder=next;parent._children.Add(this);}
+        else {parent._children.Insert(next,this);parent.UpdateFrameSiblingOrder(next);}
+        parent.IndexChildName(this);
+        parent.InvalidateChildren();
+    }
+    // Children are partitioned into Front, public, and Back. Ordinary appends
+    // don't walk the existing siblings to find the end of their partition.
+    private int FindInternalBoundary(int order)
+    {
+        int lo=0,hi=_children.Count;
+        if(hi==0||InternalOrder(_children[hi-1]._internal)<order)return hi;
+        while(lo<hi)
+        {
+            int m=lo+(hi-lo)/2;
+            if(InternalOrder(_children[m]._internal)<order)lo=m+1;
+            else hi=m;
+        }
+        return lo;
+    }
+
     private static int InternalOrder(InternalMode mode)=>mode==InternalMode.Front?0:mode==InternalMode.Disabled?1:2;
     public void AddChild(Node child,bool forceReadableName=false,InternalMode @internal=InternalMode.Disabled)
     {
         ArgumentNullException.ThrowIfNull(child);
         string name=string.IsNullOrEmpty(child.Name)?child.GetType().Name:child.Name;
+        child.ValidateAttachment(name,this);
         string unique=name;
-        for(int n=2;_children.Any(c=>c.Name==unique);n++)unique=$"{name}{n}";
-        if(child.Parent is not null||child.Tree is not null||child.Freed)throw new InvalidOperationException("child already attached or freed");
-        child._internal=@internal;child.Attach(unique,this);
+        for(int n=2;HasChildName(unique);n++)unique=$"{name}{n}";
+        child._internal=@internal;child.AttachValidated(unique,this);
         if(Tree is {} tree)
         {
             SceneLifecycle.SelectWindowSurfaces(child,tree);
@@ -303,8 +380,10 @@ public partial class Node:GodotObject
             }
             finally{_removingChild=false;}
         }
-        int index=_children.IndexOf(child);
-        if(index>=0){_children.RemoveAt(index);UpdateFrameSiblingOrder(index);}
+        int index=child.FrameSiblingOrder;
+        _children.RemoveAt(index);
+        UnindexChildName(child.Name);
+        UpdateFrameSiblingOrder(index);
         child.Parent=null;InvalidateChildren();
         if(tree is not null)child.NotifyBranchExited();
         return true;
@@ -336,7 +415,7 @@ public partial class Node:GodotObject
             }
         }
         foreach(var child in Children){child.Parent=null;child.Release();}
-        _children.Clear();_snapshot=null;_publicChildren=null;Freed=true;Queued=false;
+        _children.Clear();_childrenByName=null;_snapshot=null;_publicChildren=null;Freed=true;Queued=false;
         OnNodeFreed();
     }
     public T? GetNodeOrNull<T>(string path) where T:Node=>FindNode(path) as T;
@@ -377,8 +456,13 @@ public partial class Node:GodotObject
     }
     private Node? FindDirectChild(ReadOnlySpan<char> name)
     {
-        // The tree cannot change during this synchronous lookup. Use the ordered list
-        // directly so renames and reparenting need no separate index or invalidation.
+        if(ChildNameIndex() is {} index)
+        {
+            var lookup=index.GetAlternateLookup<ReadOnlySpan<char>>();
+            if(!lookup.TryGetValue(name,out var indexed))return null;
+            if(indexed is not null)return indexed;
+        }
+        // A rename may introduce duplicate names; the first sibling still wins.
         foreach(var child in _children)
             if(child.Name is {} childName&&name.SequenceEqual(childName))return child;
         return null;
