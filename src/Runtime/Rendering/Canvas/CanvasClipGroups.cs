@@ -9,7 +9,7 @@ internal sealed unsafe partial class PlayerHost
 
     // A rounded panel can isolate a contiguous draw group without reading or replacing
     // the main canvas. Unsupported ordering/materials keep the existing rectangular clip.
-    private bool TryPaintClipGroup(Control owner,ref int index,float* rect,float* paint,float* affine,ref UiRect? activeClip)
+    private bool TryPaintClipGroup(CanvasItem[] order,Control owner,ref int index,float* rect,float* paint,float* affine,ref UiRect? activeClip)
     {
         if(!_assets.HasRoundedMask||!InCurrentSurface(owner)||!owner.IsVisibleInTree()||
             owner.ResolveMaterial() is not (null or CanvasItemMaterial {BlendMode:CanvasItemMaterial.BlendModeEnum.Mix}))
@@ -29,16 +29,17 @@ internal sealed unsafe partial class PlayerHost
             if(item.ClipChildren!=CanvasItem.ClipChildrenMode.Disabled)return false;
         int last=index;
         bool gap=false,hasChild=false;
-        for(int k=0;k<_ordered.Length;k++)
+        for(int k=0;k<order.Length;k++)
         {
-            var node=_ordered[k];
+            var node=order[k];
             if(k==index||!InCurrentSurface(node))continue;
             if(!owner.IsAncestorOf(node))
             {
                 if(k>index)gap=true;
                 continue;
             }
-            if(node is not CanvasItem child||!child.IsVisibleInTree())continue;
+            if(!node.IsVisibleInTree())continue;
+            var child=node;
             if(k<index||gap||child is BackBufferCopy {CopyMode:not BackBufferCopy.CopyModeEnum.Disabled}||
                 child.ClipChildren!=CanvasItem.ClipChildrenMode.Disabled||
                 child.ResolveMaterial() is not (null or CanvasItemMaterial
@@ -85,7 +86,7 @@ internal sealed unsafe partial class PlayerHost
         {
             var shifted=surface with {Origin=surface.Origin-new Vector2(x,y)};
             int first=owner.ClipChildren==CanvasItem.ClipChildrenMode.Only?index+1:index;
-            for(int k=first;k<=last;k++)PaintCanvasItem(_ordered[k],shifted,rect,paint,affine,ref groupClip);
+            for(int k=first;k<=last;k++)PaintCanvasItem(order[k],shifted,rect,paint,affine,ref groupClip);
             FlushCanvasQuads();
             if(Gpu.s2_clip_group_end(_gpu)==0)throw Gpu.Fail("end clip group");
         }

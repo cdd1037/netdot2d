@@ -31,6 +31,7 @@ internal static partial class UnitChecks
         ScenePathUsesResourceCache();
         NodePathLookup();
         SceneQueryAndGroupApis();
+        SceneInputSubscriptions();
         ListAndOptionQueries();
         SceneExitLifecycle();
         SceneLifecycleCallbackOrder();

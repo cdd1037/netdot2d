@@ -68,6 +68,13 @@ public partial class Control:CanvasItem
         Anchors=geometry.anchors;Offsets=geometry.offsets;
         UpdateAnchoredGeometry();
     }
+    internal void InitializeAnchoredGeometry()
+    {
+        if(Parent is not Container&&Parent is not Window {ManagedEmbedded:true}&&
+            this is not ScrollBar {ManagedByOwner:true})
+            Layout2D.ArrangeAnchored(this,AnchorSpace);
+    }
+
     private void UpdateAnchoredGeometry()
     {
         if(Parent is not Container)

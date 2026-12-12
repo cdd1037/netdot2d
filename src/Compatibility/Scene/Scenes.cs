@@ -142,6 +142,7 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     public static SceneTree? Active {get;private set;}
     public Window Root {get;}
     internal FrameUpdateRegistry FrameUpdates {get;}=new();
+    internal SceneInputRegistry InputUpdates {get;}=new();
     internal Action<Window,InputEvent,bool>? WindowInputPushed {get;set;}
     internal Window? ResizingEmbeddedWindow {get;set;}
     internal Action<Window>? NativeWindowEntered {get;set;}
@@ -282,7 +283,7 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     public event Action<Node>? NodeAdded,NodeRemoved;
     internal void NotifyNodeAdded(Node node)=>NodeAdded?.Invoke(node);
     internal void NotifyNodeRemoved(Node node)=>NodeRemoved?.Invoke(node);
-    public Action<Node>? PrepareAttach{get;set;}
+    internal Action<Control>? PrepareControl{get;set;}
     public Func<IAudioHost>? AudioHostFactory {get;set;}
     internal IAudioHost? InitializedAudioHost {get;set;}
     internal Func<string>? AudioDriverName {get;set;}
@@ -436,8 +437,8 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     public void Dispose()
     {
         if(IsDisposed)return;
-        Root.Release();_pending?.Release();FrameUpdates.Clear();
-        IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;WindowInputPushed=null;ResizingEmbeddedWindow=null;
+        Root.Release();_pending?.Release();FrameUpdates.Clear();InputUpdates.Clear();
+        IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;WindowInputPushed=null;PrepareControl=null;ResizingEmbeddedWindow=null;
         foreach(var wait in _frameWaiters)wait.TrySetCanceled();
         _frameWaiters.Clear();
         foreach(var wait in _postDrawWaiters)wait.TrySetCanceled();

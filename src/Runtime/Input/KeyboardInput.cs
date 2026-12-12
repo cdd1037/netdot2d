@@ -20,7 +20,7 @@ internal sealed unsafe partial class PlayerHost
     private void DispatchRawRelease(InputEventKey release)
     {
         InputViewport.BeginInput();
-        DispatchNodeInput(release,InputPhase.Raw);
+        DispatchNodeInput(release,InputWork.Raw);
     }
     private void DispatchKey(int key,int physical,int flags,uint unicode,bool down)
     {
@@ -54,7 +54,7 @@ internal sealed unsafe partial class PlayerHost
         DispatchWindowInput(view,@event);
         if(view is Window {FullscreenShortcutEnabled:true} window &&
             @event.IsActionPressed("ui_toggle_fullscreen"))window.ToggleFullscreen();
-        DispatchNodeInput(@event,InputPhase.Raw);
+        DispatchNodeInput(@event,InputWork.Raw);
         if(!view.IsInputHandled()&&down&&@event.Keycode==Godot.Key.Escape&&view.GuiIsDragging())
         {FinishGuiDrag();view.SetInputAsHandled();}
         if(!view.IsInputHandled())
@@ -71,9 +71,9 @@ internal sealed unsafe partial class PlayerHost
             return true;
         }
         RefreshTree();
-        DispatchNodeInput(@event,InputPhase.Shortcut);
-        DispatchNodeInput(@event,InputPhase.UnhandledKey);
-        DispatchNodeInput(@event,InputPhase.Unhandled);
+        DispatchNodeInput(@event,InputWork.Shortcut);
+        DispatchNodeInput(@event,InputWork.UnhandledKey);
+        DispatchNodeInput(@event,InputWork.Unhandled);
         return view.IsInputHandled();
     }
     private static bool IsUiAcceptKey(Godot.Key code)=>code is Godot.Key.Enter or Godot.Key.KpEnter or Godot.Key.Space;

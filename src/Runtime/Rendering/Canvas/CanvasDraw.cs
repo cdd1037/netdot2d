@@ -14,6 +14,11 @@ internal sealed unsafe partial class PlayerHost
     private bool ReadsCanvas(Node node)=>InCurrentSurface(node)&&node is CanvasItem item&&item.IsVisibleInTree()&&
         (item is BackBufferCopy {CopyMode:not BackBufferCopy.CopyModeEnum.Disabled}||
          item.ResolveMaterial() is ShaderMaterial {Shader.ScreenSampler:>=0});
+    private bool HasScreenReader(CanvasItem[] order)
+    {
+        foreach(var item in order)if(ReadsCanvas(item))return true;
+        return false;
+    }
     private void RequireOffscreen()
     {
         if(_canvasFormat!=0)throw new OffscreenCanvasRequired();
@@ -421,14 +426,15 @@ internal sealed unsafe partial class PlayerHost
 #if NETDOT2D_TEXT
         _text?.Prepare();
 #endif
+        var order=_paintOrder.GetValueOrDefault(_activeViewport?.Node??InputViewport)??[];
         bool direct=capture==null&&_gpu==_rootGpu&&!_forceOffscreenCanvas&&
-            _tree?.Root.TransparentBg!=true&&!Array.Exists(_ordered,ReadsCanvas);
+            _tree?.Root.TransparentBg!=true&&!HasScreenReader(order);
         if(Gpu.s2_begin_v2(_gpu,direct?1:0)==0)throw Gpu.Fail("begin");
         _canvasFormat=Gpu.s2_canvas_format(_gpu);
         _drawingSurface=true;
         try
         {
-            try{PaintCanvas();}
+            try{PaintCanvas(order);}
             catch(OffscreenCanvasRequired) when(_canvasFormat!=0)
             {
                 // A draw callback may introduce a screen reader after preflight.
@@ -436,7 +442,7 @@ internal sealed unsafe partial class PlayerHost
                 _quadCount=0;
                 if(Gpu.s2_resume_offscreen(_gpu)==0)throw Gpu.Fail("restart canvas offscreen");
                 _canvasFormat=0;
-                PaintCanvas();
+                PaintCanvas(order);
             }
             FlushCanvasQuads();
             if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");
@@ -456,7 +462,7 @@ internal sealed unsafe partial class PlayerHost
         }
     }
 
-    private void PaintCanvas()
+    private void PaintCanvas(CanvasItem[] order)
     {
         UiRect? activeClip=null;
         SetClip(null,ref activeClip);
@@ -464,11 +470,11 @@ internal sealed unsafe partial class PlayerHost
         float* paint=stackalloc float[PaintLength];
         float* affine=stackalloc float[6];
         var surface=_surface.Transform;
-        for(int i=0;i<_ordered.Length;i++)
+        for(int i=0;i<order.Length;i++)
         {
-            if(_ordered[i] is Control {ClipChildren:not CanvasItem.ClipChildrenMode.Disabled} owner
-                &&TryPaintClipGroup(owner,ref i,rect,paint,affine,ref activeClip))continue;
-            PaintCanvasItem(_ordered[i],surface,rect,paint,affine,ref activeClip);
+            if(order[i] is Control {ClipChildren:not CanvasItem.ClipChildrenMode.Disabled} owner
+                &&TryPaintClipGroup(order,owner,ref i,rect,paint,affine,ref activeClip))continue;
+            PaintCanvasItem(order[i],surface,rect,paint,affine,ref activeClip);
         }
     }
 

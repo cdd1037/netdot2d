@@ -14,20 +14,27 @@ internal sealed partial class PlayerHost
     private readonly Dictionary<SubViewport,OffscreenViewport> _offscreenViewports=[];
     private OffscreenViewport? _activeViewport;
     private SubViewport[] _viewportNodes=[];
+    private CanvasItem[] _viewportTextureConsumers=[];
+    private readonly List<SubViewport> _detachedViewports=[];
+    private readonly HashSet<SubViewport> _visibleViewportTextures=[];
+
+    private void RetireDetachedViewport(Node node)
+    {
+        if(node is SubViewport view)_detachedViewports.Add(view);
+    }
 
     private void PaintOffscreenViewports()
     {
-        foreach(var stale in _offscreenViewports.Keys.Where(v=>v.GetTree()!=_tree).ToArray())
-        {
-            RetireViewport(_offscreenViewports[stale]);
-            _offscreenViewports.Remove(stale);
-        }
+        foreach(var stale in _detachedViewports)
+            if(stale.GetTree()!=_tree&&_offscreenViewports.Remove(stale,out var target))RetireViewport(target);
+        _detachedViewports.Clear();
         if(_viewportNodes.Length==0)return;
 
-        var visibleTextures=new HashSet<SubViewport>();
-        foreach(var node in _nodes)
+        var visibleTextures=_visibleViewportTextures;
+        visibleTextures.Clear();
+        foreach(var node in _viewportTextureConsumers)
         {
-            if(node is not CanvasItem {Visible:true} canvas||!canvas.IsVisibleInTree()||node.GetViewport() is SubViewport)continue;
+            if(!node.Visible||!node.IsVisibleInTree()||node.GetViewport() is SubViewport)continue;
             if(node.NativeWindowOwner() is {Visible:false})continue;
             var source=node switch
             {
@@ -91,5 +98,7 @@ internal sealed partial class PlayerHost
     {
         foreach(var target in _offscreenViewports.Values)RetireViewport(target);
         _offscreenViewports.Clear();
+        _detachedViewports.Clear();
+        _visibleViewportTextures.Clear();
     }
 }

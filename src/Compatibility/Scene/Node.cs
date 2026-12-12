@@ -188,6 +188,7 @@ public partial class Node:GodotObject
         _children.RemoveAt(oldIndex);_children.Insert(newIndex,child);
         UpdateFrameSiblingOrder(Math.Min(oldIndex,newIndex));
         Tree?.FrameUpdates.OrderChanged();
+        Tree?.InputUpdates.OrderChanged();
         InvalidateChildren();Tree?.Changed();
     }
     private void UpdateFrameSiblingOrder(int start)
@@ -237,7 +238,6 @@ public partial class Node:GodotObject
         {
             SceneLifecycle.SelectWindowSurfaces(child,tree);
             tree.Changed();
-            tree.PrepareAttach?.Invoke(child);
             SceneLifecycle.Start(child,tree);
         }
     }
@@ -411,16 +411,6 @@ public partial class Node:GodotObject
     public virtual void _ShortcutInput(InputEvent @event){}
     public virtual void _UnhandledKeyInput(InputEvent @event){}
     public virtual void _UnhandledInput(InputEvent @event){}
-    private bool _processShortcuts=true,_processUnhandledKeys=true;
-    public void SetProcessShortcutInput(bool enable)=>_processShortcuts=enable;
-    public void SetProcessUnhandledKeyInput(bool enable)=>_processUnhandledKeys=enable;
-    public bool IsProcessingShortcutInput()=>_processShortcuts;
-    public bool IsProcessingUnhandledKeyInput()=>_processUnhandledKeys;
-    public bool IsProcessingInput(){return _processInput;}
-    public bool IsProcessingUnhandledInput(){return _processUnhandledInput;}
-    private bool _processInput=true,_processUnhandledInput=true;
-    public void SetProcessInput(bool enable)=>_processInput=enable;
-    public void SetProcessUnhandledInput(bool enable)=>_processUnhandledInput=enable;
     private int _processPriority;
     public int ProcessPriority
     {

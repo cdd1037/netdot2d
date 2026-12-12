@@ -37,6 +37,13 @@ internal static class SceneLifecycle
         if(node is CanvasItem canvas)canvas.QueueRedraw();
         node.RegisterGroups(tree,true);
         node.RefreshFrameUpdates();
+        node.RefreshInputRegistration();
+        if(node is Control control)
+        {
+            tree.PrepareControl?.Invoke(control);
+            control.InitializeAnchoredGeometry();
+        }
+        if(node.Tree!=tree)return;
         node.OnEnteringTree();
         node._EnterTree();
         if(node.Tree!=tree)return;
@@ -80,6 +87,7 @@ internal static class SceneLifecycle
             tree.NotifyNodeRemoved(node);
             node.RegisterGroups(tree,false);
             tree.FrameUpdates.Update(node,FrameWork.None);
+            tree.InputUpdates.Update(node,InputWork.None);
             node.Tree=null;node.SurfaceViewport=null;node.ReadyInTree=false;
             node.LeaveAncestorScopes();
         }

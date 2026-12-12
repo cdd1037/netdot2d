@@ -89,10 +89,10 @@ internal sealed partial class PlayerHost
             viewport.MousePosition=mapped.Position;
             viewport.BeginInput();
             if(TrySwitchMenu(mapped)){viewport.SetInputAsHandled();return;}
-            DispatchNodeInput(mapped,InputPhase.Raw);
+            DispatchNodeInput(mapped,InputWork.Raw);
             if(!viewport.IsInputHandled())DispatchGuiMouse(mapped);
             else if(mapped is InputEventMouseButton {Pressed:false} released)CancelMouseRelease(released,mapped.Position);
-            if(!viewport.IsInputHandled())DispatchNodeInput(mapped,InputPhase.Unhandled);
+            if(!viewport.IsInputHandled())DispatchNodeInput(mapped,InputWork.Unhandled);
         });
         return true;
     }

@@ -10,7 +10,9 @@ public partial class BehaviorProbe:Node
     private bool _requested,_finished,_resumed;
     private int _frames;
     private Stopwatch? _watch;
-    private Window? _child;
+    private Window? _child,_nested;
+    private SubViewportContainer? _container;
+    private SubViewport? _view;
 
     private sealed class Hint(string tag):ColorRect
     {
@@ -42,13 +44,13 @@ public partial class BehaviorProbe:Node
         root.Title="BehaviorRoot";
         root.Position=new(20,20);
         AddChild(TestHint("root"));
-        var container=new SubViewportContainer {Position=new(145,12),Size=new(85,68),Stretch=true};
-        var view=new SubViewport{Size=new(85,68)};
+        var container=_container=new SubViewportContainer {Position=new(145,12),Size=new(85,68),Stretch=true};
+        var view=_view=new SubViewport{Size=new(85,68)};
         view.AddChild(TestHint("subview"));
         container.AddChild(view);AddChild(container);
         var child=_child=new Window{Title="BehaviorChild",ForceNative=true,Position=new(410,30),Size=new(200,140),Visible=false};
         child.AddChild(TestHint("child"));
-        var nested=new Window{Title="BehaviorNested",ForceNative=true,Position=new(650,70),Size=new(170,110),Visible=false};
+        var nested=_nested=new Window{Title="BehaviorNested",ForceNative=true,Position=new(650,70),Size=new(170,110),Visible=false};
         nested.AddChild(TestHint("nested"));
         child.AddChild(nested);AddChild(child);child.Show();nested.Show();
         Console.WriteLine("WINDOWS READY");
@@ -80,6 +82,23 @@ public partial class BehaviorProbe:Node
             CheckSize(GetWindow()!,4200,180);
             CheckSize(_child!,210,4200);
             Console.WriteLine("LARGE WINDOWS OK");
+            _nested!.QueueFree();
+            _view!.QueueFree();
+            GetWindow()!.Size=new(250,180);
+            _child!.Size=new(190,160);
+        }
+        if(_requested&&_frames==16)
+        {
+            CheckSize(GetWindow()!,250,180);
+            CheckSize(_child!,190,160);
+            if(!_nested!.IsFreed||!_view!.IsFreed)throw new InvalidOperationException("surface did not retire");
+            var replacement=new SubViewport {Size=new(85,68)};
+            replacement.AddChild(TestHint("replacement"));
+            _container!.AddChild(replacement);
+        }
+        if(_requested&&_frames==25)
+        {
+            Console.WriteLine("SURFACES REPLACED");
             GetTree()!.Quit();
         }
     }

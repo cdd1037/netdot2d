@@ -11,7 +11,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private readonly nint _white;
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TileMapLayer,TileLayerState> _tiles=new();
     private Node[] _nodes=[];
-    private Node[] _ordered=[];
+    private Dictionary<Viewport,CanvasItem[]> _paintOrder=[];
+    private bool _refreshingTree;
     private BaseButton? _armed,_keyArmed;
     private readonly UiFocus _mainFocus=new([]);
     private readonly ActionState _input;
@@ -132,11 +133,13 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tooltipDelay=double.IsFinite(pack.TooltipDelay)?Math.Clamp(pack.TooltipDelay,0,10):.5;
             _tree.NodeRemoved+=ReleaseSolidBatch;
             _tree.NodeRemoved+=ReleaseTileOverrides;
+            _tree.NodeRemoved+=RetireDetachedViewport;
             _tree.WindowInputPushed=PushWindowInput;
             _tree.Root.ForceDragRequested=BeginForcedDrag;
             _tree.Root.HoveredControl=()=>HoveredIn(_tree.Root);
             _tree.Root.FocusOwner=()=>_mainFocus.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
-            _tree.PrepareAttach=_=>RefreshTree();
+            _mainFocus.PrepareNavigation=SyncInputLayout;
+            _tree.PrepareControl=BindControl;
             _tree.Start(scenes.CreateEntry());
             if(live)
             {
@@ -160,25 +163,52 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             (common.Caption is {} caption&&(includeEmptyButtonCaptions||caption.Text.Length!=0||r.Kind is not ("Button" or "CheckBox"))||
                 common.Theme is not null||common.Overrides?.Any(o=>o.Kind=="font")==true));
 
+    private void BindControl(Control control)
+    {
+        var view=control.GetViewport();
+        var focus=view switch
+        {
+            SubViewport offscreen=>offscreen.InputFocus,
+            Window window when _childWindows.TryGetValue(window,out var child)=>child.Focus,
+            _=>_mainFocus,
+        };
+        focus.PrepareNavigation??=_mainFocus.PrepareNavigation;
+        control.UiFocus=focus;
+#if NETDOT2D_TEXT
+        if(control is Label label)_text?.BindDynamic(label);
+#endif
+    }
+
     private void RefreshTree()
     {
-        if(_sceneRevision==_tree!.Revision)return;
-        _sceneRevision=_tree.Revision;
+        if(_refreshingTree||_sceneRevision==_tree!.Revision)return;
+        _refreshingTree=true;
+        try { RebuildTreeCaches(); }
+        finally { _refreshingTree=false; }
+    }
+
+    private void RebuildTreeCaches()
+    {
+        _sceneRevision=_tree!.Revision;
         var nodes=new List<Node>();
         static void Flatten(Node n,List<Node> into){into.Add(n);foreach(var c in n.Children)Flatten(c,into);}
         foreach(var child in _tree.Root.Children)Flatten(child,nodes);
         _nodes=nodes.ToArray();
         _viewportNodes=_nodes.OfType<SubViewport>().ToArray();
-        var paintNodes=new List<Node>(nodes.Count);
+        _viewportTextureConsumers=_nodes.OfType<CanvasItem>()
+            .Where(item=>item is SubViewportContainer or TextureRect or Sprite2D).ToArray();
+        var paintNodes=new List<CanvasItem>();
         static bool Behind(Node n)=>n is CanvasItem {ShowBehindParent:true,Parent:CanvasItem};
-        static void FlattenPaint(Node n,List<Node> into)
+        static void FlattenPaint(Node n,List<CanvasItem> into)
         {
             foreach(var child in n.Children)if(Behind(child))FlattenPaint(child,into);
-            into.Add(n);
+            if(n is CanvasItem item)into.Add(item);
             foreach(var child in n.Children)if(!Behind(child))FlattenPaint(child,into);
         }
         foreach(var child in _tree.Root.Children)FlattenPaint(child,paintNodes);
-        _ordered=paintNodes.OrderBy(Layer).ThenBy(CanvasZ).ToArray();
+        _paintOrder=paintNodes.Where(item=>item.ProspectiveViewport() is not null)
+            .GroupBy(item=>item.ProspectiveViewport()!)
+            .ToDictionary(group=>group.Key,group=>group.OrderBy(Layer).ThenBy(CanvasZ).ToArray());
         var focusGroups=_nodes.OfType<Control>().ToLookup(c=>c.ProspectiveViewport());
         _mainFocus.Rebind(focusGroups[_tree.Root].ToArray());
         foreach(var child in _childWindows.Values.ToArray())child.Focus.Rebind(focusGroups[child.Node].ToArray());
@@ -195,10 +225,6 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         if(_drag!=null&&!_nodes.Contains(_drag))_drag=null;
         if(_barDrag is {} bar&&!_nodes.Contains(bar.Owner))_barDrag=null;
         if(_standaloneDrag is {} standalone&&!_nodes.Contains(standalone.Bar))_standaloneDrag=null;
-#if NETDOT2D_TEXT
-        if(_text is {} text)
-            foreach(var label in _nodes.OfType<Label>())text.BindDynamic(label);
-#endif
         Layout2D.Arrange(_tree.Root,_tree.ViewportSize);
         _layoutRevision=Control.LayoutRevision;
     }

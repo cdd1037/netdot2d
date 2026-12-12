@@ -96,7 +96,7 @@ internal sealed unsafe partial class PlayerHost
             _tree.CloseEmbeddedPopupOutside(point))
         {view.SetInputAsHandled();return;}
         if(!globalOnly)DispatchWindowInput(view,@event);
-        DispatchNodeInput(@event,InputPhase.Raw);
+        DispatchNodeInput(@event,InputWork.Raw);
         if(globalOnly||_activeChild is null&&GuiDragInput(@event,view.IsInputHandled()))return;
         if(!view.IsInputHandled())
         {
@@ -113,7 +113,7 @@ internal sealed unsafe partial class PlayerHost
         if(!view.IsInputHandled())
         {
             RefreshTree();
-            DispatchNodeInput(@event,InputPhase.Unhandled);
+            DispatchNodeInput(@event,InputWork.Unhandled);
         }
     }
     private void DispatchWindowInput(Viewport view,InputEvent input)
@@ -134,21 +134,21 @@ internal sealed unsafe partial class PlayerHost
         ReleaseMouseFocus(button.ButtonIndex);
         if(button.ButtonIndex==MouseButton.Left)EndLeft(point,false);
     }
-    private enum InputPhase { Raw,Shortcut,UnhandledKey,Unhandled }
-    private void DispatchNodeInput(InputEvent @event,InputPhase phase)
+    private void DispatchNodeInput(InputEvent @event,InputWork phase)
     {
-        var nodes=_nodes;var view=InputViewport;
-        for(int i=nodes.Length-1;i>=0&&!view.IsInputHandled();i--)
+        var view=InputViewport;var tree=_tree!;
+        foreach(var member in tree.InputUpdates.Snapshot(phase))
         {
-            var node=nodes[i];
-            if(node.GetTree()!=_tree||!node.CanProcess()||!InCurrentSurface(node))continue;
-            if(!_tree!.AllowsModalInput(node))continue;
+            if(view.IsInputHandled())break;
+            var node=member.Node;
+            if((member.Work&phase)==0||node.Tree!=tree||!node.CanProcess()||!InCurrentSurface(node)||
+                !tree.AllowsModalInput(node))continue;
             switch(phase)
             {
-                case InputPhase.Raw when node.IsProcessingInput():node._Input(@event);break;
-                case InputPhase.Shortcut when node.IsProcessingShortcutInput():node._ShortcutInput(@event);break;
-                case InputPhase.UnhandledKey when node.IsProcessingUnhandledKeyInput():node._UnhandledKeyInput(@event);break;
-                case InputPhase.Unhandled when node.IsProcessingUnhandledInput():node._UnhandledInput(@event);break;
+                case InputWork.Raw:node._Input(@event);break;
+                case InputWork.Shortcut:node._ShortcutInput(@event);break;
+                case InputWork.UnhandledKey:node._UnhandledKeyInput(@event);break;
+                case InputWork.Unhandled:node._UnhandledInput(@event);break;
             }
         }
     }
@@ -167,11 +167,15 @@ internal sealed unsafe partial class PlayerHost
         if(!InputViewport.GetVisibleRect().HasPoint(point))return null;
         // Godot GUI picking is tree order, independent of the canvas item's render Z.
         Control? best=null;int layer=int.MinValue;
-        for(int i=_nodes.Length-1;i>=0;i--)
-            if(_nodes[i] is Control c&&InCurrentSurface(c)&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
+        var controls=_focus.Controls;
+        for(int i=controls.Count-1;i>=0;i--)
+        {
+            var c=controls[i];
+            if(InCurrentSurface(c)&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
                 c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer&&!IsTooltipBranch(c)&&
                 (_tree!.AllowsModalInput(c)||openMenu is not null&&c is MenuButton candidate&&candidate.CanSwitchFrom(openMenu)))
             {best=c;layer=Layer(c);}
+        }
         return best;
     }
     private Control? ReleaseMouseFocus(MouseButton button)

@@ -11,6 +11,10 @@ public partial class StartupProbe:Control
             throw new TimeoutException(signal);
     }
 
+    private sealed class InputListener(Action pressed):Node
+    {
+        public override void _Input(InputEvent input){if(input is InputEventKey {Pressed:true,Keycode:Key.F9})pressed();}
+    }
     private ColorRect? _display;
     private Vector2I _size;
     private int _frames;
@@ -68,6 +72,18 @@ public partial class StartupProbe:Control
             if(_scaleInChild)paint.DrawRect(new(10,10,10,10),new Color(1,0,1));
         };
         child.AddChild(paint);
+        var hits=0;
+        var input=new InputListener(()=>hits++);
+        AddChild(input);
+        var focus=new Button{FocusMode=Control.FocusModeEnum.All};
+        AddChild(focus);
+        focus.GrabFocus();
+        if(window.GuiGetFocusOwner()!=focus)throw new InvalidOperationException("new control must support focus during Ready");
+        window.PushInput(new InputEventKey{Keycode=Key.F9,Pressed=true},true);
+        input.SetProcessInput(false);
+        window.PushInput(new InputEventKey{Keycode=Key.F9,Pressed=true},true);
+        if(hits!=1)throw new InvalidOperationException("live input subscriptions during Ready");
+        focus.Free();
         child.Show();
         Console.WriteLine($"READY FINISH {window.Size.X}x{window.Size.Y}");
     }

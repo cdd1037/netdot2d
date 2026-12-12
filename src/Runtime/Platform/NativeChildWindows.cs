@@ -36,7 +36,7 @@ internal sealed unsafe partial class PlayerHost
         var owner=window.Parent?.NativeWindowOwner() is {} parent?_childWindows.GetValueOrDefault(parent):null;
         var child=new ChildWindow(window,owner);
         _childWindows.Add(window,child);
-        child.Focus.Rebind(_nodes.OfType<Control>().Where(c=>c.NativeWindowOwner()==window).ToArray());
+        child.Focus.PrepareNavigation=_mainFocus.PrepareNavigation;
         window.FocusOwner=()=>child.Focus.Focused is { } c&&c.IsVisibleInTree()&&c.IsInsideTree()?c:null;
         window.HoveredControl=()=>_pointerChild==child?_hovered.LastOrDefault(c=>c.IsInsideTree()&&c.IsVisibleInTree()):null;
         if(!live)return;

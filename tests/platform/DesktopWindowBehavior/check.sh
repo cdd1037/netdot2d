@@ -65,11 +65,17 @@ tip(){
     wait_for grep -Fxq "TIP $tag" "$work/windows.log"
     wait_for magenta_at "$id" "$((x+14))" "$((y+20))"
 }
+root_id=$(xdotool search --onlyvisible --name '^BehaviorRoot$' | head -1)
+subview_painted(){
+    [[ $(import -window "$root_id" -crop '1x1+168+35' -format '%[pixel:p{0,0}]' info: 2>/dev/null) == 'srgb(64,102,64)' ]]
+}
+wait_for subview_painted
 tip BehaviorRoot root 35 24
 tip BehaviorRoot subview 165 28
 tip BehaviorChild child 35 24
 tip BehaviorNested nested 35 24
 touch "$work/resize"
 wait_for grep -Fxq 'LARGE WINDOWS OK' "$work/windows.log"
+wait_for grep -Fxq 'SURFACES REPLACED' "$work/windows.log"
 wait "$app"; app=
 echo "PASS tooltips in root, SubViewport and nested native windows; large desktop windows keep the right viewport"
