@@ -206,7 +206,8 @@ internal sealed partial class SourceExporter
         return new(parent,node.Name,kind,scriptName,position[0],position[1],width,height,layer,texture,centered,fields,material,
             audio,ui,label,asNode?new(rotation,scale[0],scale[1],skew):null,camera,Timer:timer,ProcessMode:process,Owner:owner,
             Unique:unique,Z:z,TextureFilter:filter,BehindParent:behind,ZRelative:zRelative,Hframes:hframes,Vframes:vframes,Frame:frame,
-            FileDialog:dialog,TextureRepeat:repeat,SpriteOffsetX:spriteOffset[0],SpriteOffsetY:spriteOffset[1],Node2DVisible:visible,BackBuffer:buffer);
+            FileDialog:dialog,TextureRepeat:repeat,SpriteOffsetX:spriteOffset[0],SpriteOffsetY:spriteOffset[1],Node2DVisible:visible,BackBuffer:buffer,
+            Groups:node.Groups.Count==0?null:node.Groups.Order(StringComparer.Ordinal).ToArray());
     }
 
     private static float[] Color(Value? raw) => raw?.AsCall("Color",4).Args.Select(v=>v.Float()).ToArray() ?? [1,1,1,1];

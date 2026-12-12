@@ -9,7 +9,7 @@ public class ItemList:Control
     {
         public string Text=text,Tooltip="";
         public Texture2D? Icon=icon;
-        public bool Selectable=selectable,Disabled,Selected;
+        public bool Selectable=selectable,Disabled,Selected,TooltipEnabled=true;
         public Variant Metadata;
     }
     private readonly List<Item> _items=[];
@@ -110,8 +110,27 @@ public class ItemList:Control
         var size=FixedIconSize.X>0&&FixedIconSize.Y>0?new Vector2(FixedIconSize.X,FixedIconSize.Y):icon.GetSize();
         return size.Y>rowHeight-4?size*(Math.Max(0,rowHeight-4)/size.Y):size;
     }
-    public void SetItemTooltip(int index,string tooltip)=>_items[index].Tooltip=tooltip;
+    public void SetItemTooltip(int index,string tooltip)=>_items[index<0?_items.Count+index:index].Tooltip=tooltip;
     public string GetItemTooltip(int index)=>_items[index].Tooltip;
+    public bool IsItemTooltipEnabled(int index)=>Valid(index)&&_items[index].TooltipEnabled;
+    public void SetItemTooltipEnabled(int index,bool enable)
+    {
+        if(index<0)index+=ItemCount;
+        _items[index].TooltipEnabled=enable;
+    }
+    protected virtual bool UseItemTextAsTooltip=>true;
+    public override string _GetTooltip(Vector2 atPosition)
+    {
+        int index=GetItemAtPosition(atPosition,exact:true);
+        if(index>=0)
+        {
+            var item=_items[index];
+            if(!item.TooltipEnabled)return "";
+            if(item.Tooltip.Length!=0)return item.Tooltip;
+            if(UseItemTextAsTooltip&&item.Text.Length!=0)return item.Text;
+        }
+        return base._GetTooltip(atPosition);
+    }
     public void SetItemDisabled(int index,bool disabled){_items[index].Disabled=disabled;QueueRedraw();}
     public void SetItemSelectable(int index,bool selectable){_items[index].Selectable=selectable;QueueRedraw();}
     public bool IsItemDisabled(int index)=>_items[index].Disabled;

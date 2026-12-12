@@ -136,21 +136,10 @@ internal sealed class FrameUpdatePhase(bool physics)
     }
 
     private Entry Snapshot(FrameRegistration r)=>physics?new(r,r.FixedScript,r.FixedInternal):new(r,r.IdleScript,r.IdleInternal);
-    private static int FixedOrder(Entry a,Entry b)=>CompareTreeOrder(a.Node,b.Node);
+    private static int FixedOrder(Entry a,Entry b)=>Node.CompareTreeOrder(a.Node,b.Node);
     private static int IdleOrder(Entry a,Entry b)
     {
         int order=a.Node.ProcessPriority.CompareTo(b.Node.ProcessPriority);
-        return order!=0?order:CompareTreeOrder(a.Node,b.Node);
-    }
-    private static int CompareTreeOrder(Node a,Node b)
-    {
-        if(ReferenceEquals(a,b))return 0;
-        int leftDepth=a.FrameDepth,rightDepth=b.FrameDepth;
-        int depthOrder=leftDepth.CompareTo(rightDepth);
-        while(leftDepth>rightDepth){a=a.Parent!;leftDepth--;}
-        while(rightDepth>leftDepth){b=b.Parent!;rightDepth--;}
-        if(ReferenceEquals(a,b))return depthOrder; // ancestor precedes descendants
-        while(!ReferenceEquals(a.Parent,b.Parent)){a=a.Parent!;b=b.Parent!;}
-        return a.FrameSiblingOrder.CompareTo(b.FrameSiblingOrder);
+        return order!=0?order:Node.CompareTreeOrder(a.Node,b.Node);
     }
 }

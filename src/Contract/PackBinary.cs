@@ -111,15 +111,18 @@ public static partial class PackBinary
             return value;
         }
 
-        private uint UInt()
+        public ulong WideMask(int bits)=>ReadUInt(bits);
+        private uint UInt()=>(uint)ReadUInt(32);
+
+        private ulong ReadUInt(int bits)
         {
-            uint value = 0;
-            for (int shift = 0; shift <= 28; shift += 7)
+            ulong value = 0;
+            for (int shift = 0; shift < bits; shift += 7)
             {
                 byte b = Byte();
-                if (shift == 28 && b > 15)
-                    break;
-                value |= (uint)(b & 127) << shift;
+                int remaining = bits - shift;
+                if (remaining <= 7 && b >= (1 << remaining)) break;
+                value |= (ulong)(b & 127) << shift;
                 if (b < 128)
                 {
                     if (shift > 0 && b == 0) break;
@@ -231,7 +234,7 @@ public static partial class PackBinary
             Bytes(bytes);
         }
 
-        public void UInt(uint value)
+        public void UInt(ulong value)
         {
             while (value >= 128)
             {

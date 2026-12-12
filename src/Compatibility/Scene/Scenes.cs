@@ -86,7 +86,7 @@ public readonly record struct Callable(Action Handler)
     }
     public void CallDeferred()=>(SceneTree.Active??throw new InvalidOperationException("no active tree")).Defer(Handler);
 }
-public sealed class SceneTree : GodotObject,IDisposable
+public sealed partial class SceneTree : GodotObject,IDisposable
 {
     private readonly Func<string,PackedScene?> _loader;
     private readonly Func<string,Texture2D?>? _loadTexture;
@@ -274,7 +274,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     public SceneTree(Func<string,PackedScene?> loader,Func<string,Texture2D?>? loadTexture=null,Func<string,Shader?>? loadShader=null)
     {
         _loader=loader;_loadTexture=loadTexture;_loadShader=loadShader;Active=this;
-        Root=new(){Name="root",Tree=this,ReadyInTree=true};
+        Root=new(){Name="root",Tree=this,ReadyInTree=true,ReadyNotified=true};
     }
     public void Quit(int exitCode=0){QuitRequested=true;ExitCode=exitCode;}
     public Func<FileDialogRequest,Action<FileDialogResult>,bool>? ShowNativeFileDialog {get;set;}

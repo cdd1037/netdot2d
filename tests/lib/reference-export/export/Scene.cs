@@ -4,6 +4,7 @@ using System.Reflection;
 
 public partial class Export
 {
+    private readonly Dictionary<Node,HashSet<string>> _authoredGroups=new();
     private NodeRecord[] ExportScene(string path)
     {
         if(!path.StartsWith("res://",StringComparison.Ordinal)||!path.EndsWith(".tscn",StringComparison.Ordinal))
@@ -13,6 +14,7 @@ public partial class Export
         var root=scene.Instantiate();
         try
         {
+            _authoredGroups.Clear();
             CheckProperties(scene.GetState(),root,new());_nodes.Clear();_indices.Clear();Visit(root,-1,path);
             BindViewportTextures(root,path);
             BindConnections(path);
@@ -40,7 +42,7 @@ public partial class Export
             }
         }
     }
-    private static void CheckProperties(SceneState s,Node root,HashSet<(ulong,ulong)> seen)
+    private void CheckProperties(SceneState s,Node root,HashSet<(ulong,ulong)> seen)
     {
         if(!seen.Add((s.GetInstanceId(),root.GetInstanceId())))return;
         if(s.GetBaseSceneState() is { } b)CheckProperties(b,root,seen);
@@ -48,6 +50,11 @@ public partial class Export
         {
             var path=s.GetNodePath(i);
             var node=root.GetNodeOrNull<Node>(path)??throw new InvalidDataException($"{s.GetPath()}:{path}: missing node");
+            foreach(var group in s.GetNodeGroups(i))
+            {
+                if(!_authoredGroups.TryGetValue(node,out var saved))_authoredGroups[node]=saved=new(StringComparer.Ordinal);
+                saved.Add(group.ToString());
+            }
             if(s.GetNodeInstance(i) is { } p)CheckProperties(p.GetState(),node,seen);
             for(int j=0;j<s.GetNodePropertyCount(i);j++)
             {
@@ -181,7 +188,8 @@ public partial class Export
             Window:kind=="Window"&&n is Window win?ReadWindow(win,here):null,
             OffscreenViewport:n is SubViewport viewport?new(viewport.Size.X,viewport.Size.Y,viewport.TransparentBg,(int)viewport.RenderTargetUpdateMode,viewport.GuiDisableInput):null,
             ViewportDisplay:n is SubViewportContainer display?new(display.Stretch,display.StretchShrink):null,
-            BackBuffer:n is BackBufferCopy copy?new((int)copy.CopyMode,copy.Rect.Position.X,copy.Rect.Position.Y,copy.Rect.Size.X,copy.Rect.Size.Y):null));
+            BackBuffer:n is BackBufferCopy copy?new((int)copy.CopyMode,copy.Rect.Position.X,copy.Rect.Position.Y,copy.Rect.Size.X,copy.Rect.Size.Y):null,
+            Groups:_authoredGroups.GetValueOrDefault(n)?.Order(StringComparer.Ordinal).ToArray()));
         foreach(var child in n.GetChildren())Visit(child,index,here);
     }
     private void BindViewportTextures(Node root,string scene)

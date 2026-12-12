@@ -15,6 +15,7 @@ internal sealed class AuthoredNode(string name, string kind, string at)
     public AuthoredNode? Owner { get; set; }
     public Dictionary<string,AuthoredValue> Properties { get; } = new(StringComparer.Ordinal);
     public List<AuthoredNode> Children { get; } = [];
+    public HashSet<string> Groups { get; } = new(StringComparer.Ordinal);
 
     public AuthoredNode Find(string path, Value at)
     {
@@ -89,7 +90,7 @@ internal sealed partial class SourceExporter
                 if (section.Kind is "" or "gd_scene" or "ext_resource" or "sub_resource") continue;
                 if (section.Kind != "node") throw new InvalidDataException($"{section.At}: unsupported [{section.Kind}]");
                 foreach (var attr in section.Header.Keys)
-                    if (attr is not ("name" or "type" or "parent" or "owner" or "instance" or "index" or "unique_id"))
+                    if (attr is not ("name" or "type" or "parent" or "owner" or "instance" or "index" or "unique_id" or "groups"))
                         throw new InvalidDataException($"{section.At}: unsupported node attribute {attr}");
 
                 var nameValue = section.Need("name");
@@ -128,6 +129,16 @@ internal sealed partial class SourceExporter
                             parent.Children.Insert(i, node);
                         }
                         else parent.Children.Add(node);
+                    }
+                }
+                if (section.Header.GetValueOrDefault("groups") is { } groups)
+                {
+                    if (groups.Data is not Value[] names) throw groups.Error("expected a group name array");
+                    foreach (var value in names)
+                    {
+                        string group = value.Text();
+                        if (group.Length == 0) throw value.Error("empty group name");
+                        node.Groups.Add(group);
                     }
                 }
                 foreach (var (key,value) in section.Properties) node.Properties[key] = new(value, doc);

@@ -129,7 +129,7 @@ public static partial class PackBinary
 
     private static NodeRecord ReadNodeRecord(Reader r)
     {
-        uint mask = r.Mask(32);
+        ulong mask = r.WideMask(33);
         return new(
             r.Int(),
             r.String(),
@@ -174,12 +174,13 @@ public static partial class PackBinary
             (mask & (1u << 28)) != 0 ? ReadSubViewportRecord(r) : null,
             (mask & (1u << 29)) != 0 ? ReadSubViewportContainerRecord(r) : null,
             (mask & (1u << 30)) != 0 ? r.Int() : null,
-            (mask & (1u << 31)) != 0 ? ReadBackBufferRecord(r) : null);
+            (mask & (1u << 31)) != 0 ? ReadBackBufferRecord(r) : null,
+            (mask & (1ul << 32)) != 0 ? r.Array(static x=>x.String()) : null);
     }
 
     private static void WriteNodeRecord(Writer w, NodeRecord v)
     {
-        uint mask = 0;
+        ulong mask = 0;
         if (v.Material is not null) mask |= 1u << 0;
         if (v.Audio is not null) mask |= 1u << 1;
         if (v.Ui is not null) mask |= 1u << 2;
@@ -212,6 +213,7 @@ public static partial class PackBinary
         if (v.ViewportDisplay is not null) mask |= 1u << 29;
         if (v.ViewportTexture is not null) mask |= 1u << 30;
         if (v.BackBuffer is not null) mask |= 1u << 31;
+        if (v.Groups is {Length:>0}) mask |= 1ul << 32;
         w.UInt(mask);
         w.Int(v.Parent);
         w.String(v.Name);
@@ -253,6 +255,7 @@ public static partial class PackBinary
         if ((mask & (1u << 29)) != 0) WriteSubViewportContainerRecord(w, v.ViewportDisplay!);
         if ((mask & (1u << 30)) != 0) w.Int(v.ViewportTexture.GetValueOrDefault());
         if ((mask & (1u << 31)) != 0) WriteBackBufferRecord(w, v.BackBuffer!);
+        if ((mask & (1ul << 32)) != 0) w.Array(v.Groups!, static (x, item)=>x.String(item));
     }
 
     private static BackBufferRecord ReadBackBufferRecord(Reader r)

@@ -38,6 +38,7 @@ public class PopupMenu:ItemList
         }
     }
     public bool IsItemSeparator(int i)=>_separators.Contains(i);
+    protected override bool UseItemTextAsTooltip=>false;
     protected override bool HasVariableRows=>_separators.Count!=0;
     protected override float ItemRowHeight(int index,float standard)
     {

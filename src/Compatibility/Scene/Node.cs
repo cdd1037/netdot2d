@@ -154,9 +154,9 @@ public partial class Node:GodotObject
     private Node[]? _publicChildren;
     public IReadOnlyList<Node> GetChildren(bool includeInternal=false)=>includeInternal?Children:(_publicChildren??=_children.Where(c=>c._internal==InternalMode.Disabled).ToArray());
     public int GetChildCount(bool includeInternal=false)=>GetChildren(includeInternal).Count;
-    public Node GetChild(int index)
+    public Node GetChild(int index,bool includeInternal=false)
     {
-        var children=GetChildren();
+        var children=GetChildren(includeInternal);
         return children[index<0?children.Count+index:index];
     }
     public int GetIndex(bool includeInternal=false)
@@ -191,7 +191,7 @@ public partial class Node:GodotObject
         for(int i=start;i<_children.Count;i++)_children[i].FrameSiblingOrder=i;
     }
     private void InvalidateChildren(){_snapshot=null;_publicChildren=null;if(this is TabContainer tabs)tabs.PagesChanged();}
-    public T GetChild<T>(int index) where T:Node=>(T)GetChild(index);
+    public T GetChild<T>(int index,bool includeInternal=false) where T:Node=>(T)GetChild(index,includeInternal);
     public Node? Parent {get;private set;}
     public Node? GetParent()=>Parent;
     public T? GetParent<T>() where T:Node=>Parent as T;
@@ -201,7 +201,8 @@ public partial class Node:GodotObject
     private bool _removingChild;
     internal bool ExitingTree {get;set;}
     internal bool ReadyNotified,ReadyInTree;
-    public bool IsNodeReady()=>ReadyInTree;
+    public bool IsNodeReady()=>ReadyInTree&&ReadyNotified;
+    public void RequestReady()=>ReadyNotified=false;
     public event Action? Ready;
     internal void NotifyReady()=>Ready?.Invoke();
     public void Attach(string name,Node? parent)
@@ -338,8 +339,23 @@ public partial class Node:GodotObject
     public T GetNode<T>(string path) where T:Node=>(T)(FindNode(path)??throw new KeyNotFoundException(path));
     private Node? FindNode(string path)
     {
+        if(string.IsNullOrEmpty(path))return null;
         Node? node=this;
-        var remaining=path.AsSpan(0,path.Length);
+        var remaining=path.AsSpan();
+        int property=remaining.IndexOf(':');
+        if(property>=0)remaining=remaining[..property];
+        if(remaining.IsEmpty)return null;
+        if(remaining[0]=='/')
+        {
+            if(Tree is not {} tree)return null;
+            node=tree.Root;
+            remaining=remaining[1..];
+            int slash=remaining.IndexOf('/');
+            var name=slash<0?remaining:remaining[..slash];
+            if(!name.SequenceEqual(node.Name))return null;
+            if(slash<0)return node;
+            remaining=remaining[(slash+1)..];
+        }
         while(node is not null)
         {
             int slash=remaining.IndexOf('/');

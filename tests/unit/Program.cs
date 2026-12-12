@@ -30,6 +30,8 @@ internal static partial class UnitChecks
         InputEdges(state);
         ScenePathUsesResourceCache();
         NodePathLookup();
+        SceneQueryAndGroupApis();
+        ListAndOptionQueries();
         SceneExitLifecycle();
         SceneLifecycleCallbackOrder();
         ProcessOrder(state);

@@ -35,6 +35,7 @@ internal static class SceneLifecycle
         if(node is CanvasItem item)item.PrepareVisibility();
         if(node is Camera2D camera)node.GetViewport()?.AddCamera(camera);
         if(node is CanvasItem canvas)canvas.QueueRedraw();
+        node.RegisterGroups(tree,true);
         node.RefreshFrameUpdates();
         node.OnEnteringTree();
         node._EnterTree();
@@ -77,6 +78,7 @@ internal static class SceneLifecycle
             if(node is Control control)control.ReleaseFocus();
             if(node is Camera2D camera)node.GetViewport()?.RemoveCamera(camera);
             tree.NotifyNodeRemoved(node);
+            node.RegisterGroups(tree,false);
             tree.FrameUpdates.Update(node,FrameWork.None);
             node.Tree=null;node.SurfaceViewport=null;node.ReadyInTree=false;
             node.LeaveAncestorScopes();

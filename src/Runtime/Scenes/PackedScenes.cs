@@ -96,6 +96,8 @@ internal sealed partial class SceneBinder
             if(r.Owner>=i||r.Owner< -1)throw new InvalidDataException("invalid scene owner");
             if(r.Owner>=0)n.Owner=nodes[r.Owner];
             n.UniqueNameInOwner=r.Unique;
+            if(r.Groups is {} groups)
+                foreach(var group in groups)n.AddToGroup(group,persistent:true);
             ApplyProperties(n,r);
             nodes.Add(n);
         }

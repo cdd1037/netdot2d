@@ -62,6 +62,19 @@ public class OptionButton:Button
     public void SetItemId(int index,int id)=>_menu.SetItemId(index,id);
     public void SetItemDisabled(int index,bool disabled)=>_menu.SetItemDisabled(index,disabled);
     public bool IsItemDisabled(int index)=>_menu.IsItemDisabled(index);
+    public void AddSeparator(string text=""){_menu.AddSeparator(text);InvalidateLayout();}
+    public bool IsItemSeparator(int index)=>_menu.IsItemSeparator(index);
+    public bool HasSelectableItems()=>GetSelectableItem()>=0;
+    public int GetSelectableItem(bool fromLast=false)
+    {
+        for(int step=0;step<ItemCount;step++)
+        {
+            int index=fromLast?ItemCount-1-step:step;
+            if(_menu.IsItemSelectable(index)&&!_menu.IsItemDisabled(index)&&!_menu.IsItemSeparator(index))return index;
+        }
+        return -1;
+    }
+    public Variant GetSelectedMetadata()=>_selected<0?default:GetItemMetadata(_selected);
     public int GetSelectedId()=>_selected<0?-1:GetItemId(_selected);
     public void SetItemMetadata(int index,Variant metadata)=>_menu.SetItemMetadata(index,metadata);
     public Variant GetItemMetadata(int index)=>_menu.GetItemMetadata(index);
