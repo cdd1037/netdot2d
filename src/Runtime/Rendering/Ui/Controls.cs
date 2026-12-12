@@ -4,13 +4,6 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
-    private static Vector2 FitSliderIcon(Texture2D icon,int max)
-    {
-        var size=icon.GetSize();
-        float extent=MathF.Max(size.X,size.Y);
-        if(max>0&&extent>max)size*=max/extent;
-        return new(MathF.Round(size.X,MidpointRounding.AwayFromZero),MathF.Round(size.Y,MidpointRounding.AwayFromZero));
-    }
     private readonly bool _forceSplitTextureTiles=Environment.GetEnvironmentVariable("NETDOT2D_FORCE_SPLIT_TEXTURE_TILES")=="1";
     private static Color Grey(float v)=>new(v,v,v);
     private void PaintControl(Control control,Transform2D surface,float* rect,float* paint,float* affine)
@@ -168,7 +161,7 @@ internal sealed unsafe partial class PlayerHost
             case ColorRect color:Rect(0,0,size.X,size.Y,color.Color);break;
             case PanelContainer container:PaintBox(container.Style,new(Vector2.Zero,size));break;
             case Panel panel:
-                if(panel.FindStyleBox("panel") is {} panelStyle)PaintBox(panelStyle,new(Vector2.Zero,size));
+                if(panel.PanelStyle is {} panelStyle)PaintBox(panelStyle,new(Vector2.Zero,size));
                 else Rect(0,0,size.X,size.Y,panel.Background);
                 break;
             case TextureRect {Texture:{} tex} image:
@@ -294,68 +287,53 @@ internal sealed unsafe partial class PlayerHost
             case Slider s:
             {
                 bool highlighted=s.Editable&&(s.IsHovered()||s.HasFocus()||s==_drag);
-                if(s.FindStyleBox("slider") is {} trackStyle&&s.GrabberIcon(highlighted) is {} grabber)
+                var track=s.FindStyleBox("slider");
+                var fillStyle=(highlighted?s.FindStyleBox("grabber_area_highlight"):null)??s.FindStyleBox("grabber_area");
+                var grabber=s.GrabberIcon(highlighted);
+                var grabSize=s.GrabberSize(grabber);
+                bool vertical=s.Vertical;
+                float along=vertical?size.Y:size.X,across=vertical?size.X:size.Y;
+                float grabAxis=vertical?grabSize.Y:grabSize.X,grabCross=vertical?grabSize.X:grabSize.Y;
+                var trackMin=track?.GetMinimumSize()??new Vector2(5,5);
+                float thickness=vertical?trackMin.X:trackMin.Y;
+                float start=MathF.Floor((across-thickness)/2);
+                float travel=Math.Max(0,along-(s.CenterGrabber?0:grabAxis));
+                float knob=(float)(vertical?1-s.Ratio:s.Ratio);
+                float center=knob*travel+(s.CenterGrabber?0:grabAxis/2);
+                Rect2 Along(float at,float crossAt,float length,float wide)=>vertical?
+                    new(crossAt,at,wide,length):new(at,crossAt,length,wide);
+                void Fill(Rect2 box,StyleBox? style,Color fallback)
                 {
-                    bool vertical=s.Vertical;
-                    int along=(int)(vertical?size.Y:size.X),across=(int)(vertical?size.X:size.Y);
-                    var trackSize=trackStyle.GetMinimumSize();
-                    int thickness=(int)(vertical?trackSize.X:trackSize.Y);
-                    var grabSize=FitSliderIcon(grabber,s.GetThemeConstant("grabber_max_size"));
-                    int grabAxis=(int)(vertical?grabSize.Y:grabSize.X),grabCross=(int)(vertical?grabSize.X:grabSize.Y);
-                    int half=grabAxis/2,shift=s.CenterGrabber?half:0,area=along-(s.CenterGrabber?0:grabAxis);
-                    double sliderRatio=s.Ratio;
-                    int start=(across-thickness)/2;
-                    Rect2 Along(int at,int crossAt,int length,int wide)=>vertical?
-                        new(crossAt,at,wide,length):new(at,crossAt,length,wide);
-                    PaintBox(trackStyle,Along(0,vertical?across/2-thickness/2:start,along,thickness));
-                    var fillStyle=(highlighted?s.FindStyleBox("grabber_area_highlight"):null)??s.FindStyleBox("grabber_area");
-                    if(fillStyle is not null)
+                    if(style is not null)PaintBox(style,box);
+                    else if(box.HasArea())Rect(box.Position.X,box.Position.Y,box.Size.X,box.Size.Y,fallback);
+                }
+
+                Fill(Along(0,start,along,thickness),track,Grey(.21f));
+                Fill(Along(vertical?center:0,start,vertical?along-center:center,thickness),fillStyle,new(.30f,.59f,.80f));
+                if(s.TickCount>1)
+                {
+                    var tick=s.FindThemeIcon("tick");
+                    var dim=tick is null?(vertical?new Vector2(3,1):new Vector2(1,3)):
+                        Slider.FitThemeIcon(tick,s.GetThemeConstant("tick_max_size"));
+                    float axis=vertical?dim.Y:dim.X,crossSize=vertical?dim.X:dim.Y;
+                    float offset=s.GetThemeConstant("tick_offset");
+                    for(int i=s.TicksOnBorders?0:1;i<s.TickCount-(s.TicksOnBorders?0:1);i++)
                     {
-                        double length=area*sliderRatio+half-shift;
-                        int end=vertical?(int)Math.Round(length,MidpointRounding.AwayFromZero):(int)length;
-                        int at=vertical?(int)Math.Round(along-length,MidpointRounding.AwayFromZero):0;
-                        PaintBox(fillStyle,Along(at,start,end,thickness));
-                    }
-                    if(s.TickCount>1&&s.FindThemeIcon("tick") is {} tick)
-                    {
-                        var dim=FitSliderIcon(tick,s.GetThemeConstant("tick_max_size"));
-                        int axis=(int)(vertical?dim.Y:dim.X),crossSize=(int)(vertical?dim.X:dim.Y);
-                        int offset=s.GetThemeConstant("tick_offset");
-                        for(int i=s.TicksOnBorders?0:1;i<s.TickCount-(s.TicksOnBorders?0:1);i++)
+                        float at=MathF.Floor(i*travel/(s.TickCount-1)+(s.CenterGrabber?0:grabAxis/2)-axis/2);
+                        if(s.TicksPosition is Slider.TickPosition.BottomRight or Slider.TickPosition.Both)Tick(start+thickness+offset);
+                        if(s.TicksPosition is Slider.TickPosition.TopLeft or Slider.TickPosition.Both)Tick(start-offset-crossSize);
+                        if(s.TicksPosition==Slider.TickPosition.Center)Tick(MathF.Floor((across-crossSize)/2));
+                        void Tick(float crossAt)
                         {
-                            int at=(int)(i*(double)area/(s.TickCount-1)+(grabAxis-axis)/2-shift);
-                            if(s.TicksPosition is Slider.TickPosition.BottomRight or Slider.TickPosition.Both)Tick(start+thickness+offset,crossSize);
-                            if(s.TicksPosition is Slider.TickPosition.TopLeft or Slider.TickPosition.Both)Tick(start-offset,-crossSize);
-                            if(s.TicksPosition==Slider.TickPosition.Center)Tick((across-crossSize)/2+offset,crossSize);
-                            void Tick(int crossAt,int wide)
-                            {
-                                var r=Along(at,crossAt,axis,wide);
-                                Rect(r.Position.X,r.Position.Y,r.Size.X,r.Size.Y,Colors.White,viewTexture:tick);
-                            }
+                            var box=Along(at,crossAt,axis,crossSize);
+                            if(tick is not null)Rect(box.Position.X,box.Position.Y,box.Size.X,box.Size.Y,Colors.White,viewTexture:tick);
+                            else Fill(box,null,Grey(.64f));
                         }
                     }
-                    int grabAt=(int)(vertical?along-sliderRatio*area-grabAxis+shift:sliderRatio*area-shift);
-                    int grabAcross=across/2-grabCross/2+s.GetThemeConstant("grabber_offset");
-                    var box=Along(grabAt,grabAcross,grabAxis,grabCross);
-                    Rect(box.Position.X,box.Position.Y,box.Size.X,box.Size.Y,Colors.White,viewTexture:grabber);
-                    break;
                 }
-                float span=s.Vertical?size.Y:size.X;
-                float cross=s.Vertical?size.X:size.Y;
-                float handle=Math.Min(span,s.GrabberSpan);
-                float knob=(float)(s.Vertical?1-s.Ratio:s.Ratio);
-                float mark=s.CenterGrabber?knob*span:knob*(span-handle)+handle/2;
-                void Slide(float at,float across,float length,float thickness,Color tint)
-                {
-                    if(s.Vertical)Rect(across,at,thickness,length,tint);
-                    else Rect(at,across,length,thickness,tint);
-                }
-                Slide(0,(cross-5)/2,span,5,Grey(.21f));
-                Slide(s.Vertical?mark:0,(cross-5)/2,s.Vertical?span-mark:mark,5,new(.30f,.59f,.80f));
-                if(s.TickCount>1)
-                    for(int i=s.TicksOnBorders?0:1;i<s.TickCount-(s.TicksOnBorders?0:1);i++)
-                        Slide(i*span/(s.TickCount-1),cross-4,1,3,Grey(.64f));
-                Slide(mark-handle/2,0,handle,cross,Grey(s.Editable?s.HasFocus()?.86f:.69f:.43f));
+                var grab=Along(MathF.Floor(center-grabAxis/2),MathF.Floor((across-grabCross)/2)+s.GetThemeConstant("grabber_offset"),grabAxis,grabCross);
+                if(grabber is not null)Rect(grab.Position.X,grab.Position.Y,grab.Size.X,grab.Size.Y,Colors.White,viewTexture:grabber);
+                else Fill(grab,null,Grey(s.Editable?highlighted?.86f:.69f:.43f));
                 break;
             }
             case ProgressBar progress:

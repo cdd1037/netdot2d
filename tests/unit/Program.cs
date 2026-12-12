@@ -18,6 +18,7 @@ internal static partial class UnitChecks
         EmbeddedMenuWindowFocusSignals();
         ThemeScopesAndSlider();
         BuiltInThemeAndLabel();
+        ThemedSurfaces();
         SourceDialogControls();
         ThemedControlMinimums();
         CenterContainerLayout();

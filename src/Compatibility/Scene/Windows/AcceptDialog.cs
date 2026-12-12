@@ -3,12 +3,19 @@ namespace Godot;
 /// <summary>An embedded modal window that uses the player's single SDL window.</summary>
 public class AcceptDialog:Window
 {
-    private readonly ColorRect _background=new() {Color=new(.10f,.12f,.16f)};
+    private readonly WindowPanel _background;
+    private sealed class DialogButton(AcceptDialog dialog):Button
+    {
+        internal override Vector2 Intrinsic=>base.Intrinsic.Max(new(
+            Math.Max(0,dialog.GetThemeConstant("buttons_min_width")),
+            Math.Max(0,dialog.GetThemeConstant("buttons_min_height"))));
+    }
     private readonly Label _title=new() {HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,MouseFilter=Control.MouseFilterEnum.Ignore};
     private readonly RichTextLabel _message=new() {ScrollActive=false,MouseFilter=Control.MouseFilterEnum.Ignore,
         AutowrapMode=TextServer.AutowrapMode.WordSmart};
-    private readonly HBoxContainer _buttons=new() {Alignment=BoxContainer.AlignmentMode.Center,Separation=12};
-    private readonly Button _ok=new() {Name="OK",Text="OK",CustomMinimumSize=new(86,28)};
+    private readonly HBoxContainer _buttons=new() {Alignment=BoxContainer.AlignmentMode.Center};
+    private int _buttonGap=-1;
+    private readonly Button _ok;
     private Control? _restoreFocus;
     private Vector2I _minimumRequest;
     private bool _visible;
@@ -36,6 +43,8 @@ public class AcceptDialog:Window
     public event Action<StringName>? CustomAction;
     public AcceptDialog()
     {
+        _background=new(this);
+        _ok=new DialogButton(this){Name="OK",Text="OK"};
         Exclusive=true;
         Title="Alert!";
         _message.Visible=false;
@@ -48,7 +57,7 @@ public class AcceptDialog:Window
     public Button GetOkButton()=>_ok;
     public Button AddButton(string text,bool right=false,string action="")
     {
-        var button=new Button {Text=text,CustomMinimumSize=new(86,28)};
+        var button=new DialogButton(this){Text=text};
         _buttons.AddChild(button);
         if(!right)_buttons.MoveChild(button,0);
         button.Pressed+=()=>CustomAction?.Invoke(new StringName(action));
@@ -56,7 +65,7 @@ public class AcceptDialog:Window
     }
     public Button AddCancelButton(string text)
     {
-        var cancel=new Button {Name="Cancel",Text=text,CustomMinimumSize=new(86,28)};
+        var cancel=new DialogButton(this){Name="Cancel",Text=text};
         _buttons.AddChild(cancel);cancel.Pressed+=Cancel;
         return cancel;
     }
@@ -121,35 +130,39 @@ public class AcceptDialog:Window
     internal void ArrangeEmbedded(Vector2 viewport,Func<Control,Vector2> measure,Action<Control,Vector2,Vector2> arrange)
     {
         if(!_visible)return;
-        const int padding=12;const float title=28,footer=42;
+        float title=FrameHeaderHeight;
+        var style=_background.PanelStyle;
+        var offset=style?.GetOffset()??default;
+        var margins=style?.GetMinimumSize()??default;
+        int gap=Math.Max(0,GetThemeConstant("buttons_separation"));
+        if(_buttonGap!=gap)
+        {
+            _buttonGap=gap;
+            _buttons.AddThemeConstantOverride("separation",gap);
+        }
         var body=GetChildren().OfType<Control>().Where(c=>c.Visible).ToArray();
-        Vector2 minimum=new(180,100);
-        float messageHeight=0;
-        if(_message.Visible)
-        {
-            messageHeight=MathF.Min(72,_message.GetContentHeight());
-            if(body.Length>0)messageHeight+=6;
-            minimum=new(MathF.Max(minimum.X,MathF.Min(530,_message.GetContentWidth())+2*padding),
-                MathF.Max(minimum.Y,title+footer+messageHeight+padding));
-        }
-        foreach(var control in body)
-        {
-            var min=measure(control);
-            minimum=new(MathF.Max(minimum.X,min.X+2*padding),MathF.Max(minimum.Y,min.Y+title+footer+padding+messageHeight));
-        }
-        minimum=new(MathF.Max(minimum.X,measure(_buttons).X+2*padding),minimum.Y);
-        var client=new Vector2(MathF.Min(viewport.X,MathF.Max(minimum.X,_minimumRequest.X)),
-            MathF.Min(MathF.Max(1,viewport.Y-title),MathF.Max(minimum.Y,_minimumRequest.Y)));
+        var buttonSize=measure(_buttons);
+        float messageHeight=_message.Visible?MathF.Min(72,_message.GetContentHeight()):0;
+        float messageGap=_message.Visible&&body.Length>0?6:0;
+        Vector2 bodySize=default;
+        foreach(var control in body)bodySize=bodySize.Max(measure(control));
+        float messageWidth=_message.Visible?MathF.Min(530,_message.GetContentWidth()):0;
+        Vector2 minimum=(new Vector2(MathF.Max(buttonSize.X,MathF.Max(messageWidth,bodySize.X)),
+            buttonSize.Y+gap+messageHeight+messageGap+bodySize.Y)+margins).Max(new(180,100));
+        var client=minimum.Max(_minimumRequest).Min(new(viewport.X,MathF.Max(1,viewport.Y-title)));
         var size=client+new Vector2(0,title);
         var at=new Vector2(MathF.Floor((viewport.X-size.X)/2),MathF.Floor((viewport.Y-size.Y)/2));
-        var width=MathF.Max(0,size.X-2*padding);
+        var content=at+new Vector2(offset.X,title+offset.Y);
+        var inner=(client-margins).Max(Vector2.Zero);
+        float buttonsY=MathF.Max(0,inner.Y-buttonSize.Y);
+        float bodyTop=messageHeight+messageGap;
         ScreenBox=new(at,size);
         arrange(_background,at,size);
         arrange(_title,at,new(size.X,title));
-        if(_message.Visible)arrange(_message,at+new Vector2(padding,title+padding),new(width,messageHeight));
-        foreach(var control in body)arrange(control,at+new Vector2(padding,title+padding+messageHeight),
-            new(width,MathF.Max(0,size.Y-title-padding-footer-messageHeight)));
-        arrange(_buttons,at+new Vector2(padding,MathF.Max(0,size.Y-footer)),new(width,34));
+        if(_message.Visible)arrange(_message,content,new(inner.X,messageHeight));
+        foreach(var control in body)
+            arrange(control,content+new Vector2(0,bodyTop),new(inner.X,MathF.Max(0,buttonsY-gap-bodyTop)));
+        arrange(_buttons,content+new Vector2(0,buttonsY),new(inner.X,buttonSize.Y));
     }
 
 }

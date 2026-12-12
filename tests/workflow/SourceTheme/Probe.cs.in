@@ -19,5 +19,23 @@ public partial class SourceThemeProbe : Control
         GD.Print($"THEME overrides {check.GetThemeIcon("checked")?.GetWidth()}/{check.GetThemeStylebox("disabled").GetMargin(Side.Left)}/{check.GetThemeConstant("marker")}/{check.GetThemeFont("font").ResourcePath}");
         check.RemoveThemeConstantOverride("marker");
         GD.Print($"THEME type fallback {check.GetThemeConstant("marker")}");
+
+        // Partial style overrides and script-created widgets must be drawn with
+        // their live theme, not with a fallback selected by unrelated theme keys.
+        var track=new HSlider {Position=new(14,158),Size=new(100,17),Value=0};
+        track.AddThemeStyleboxOverride("slider",new StyleBoxFlat {BgColor=new Color(1,0,1),
+            ContentMarginTop=3,ContentMarginBottom=3});
+        AddChild(track);
+        var shadow=new Label {Text="你好",Position=new(137,155),Size=new(85,34)};
+        shadow.AddThemeFontSizeOverride("font_size",14);
+        shadow.AddThemeColorOverride("font_color",new Color(1,0,0));
+        shadow.AddThemeColorOverride("font_shadow_color",new Color(0,1,1));
+        shadow.AddThemeConstantOverride("shadow_offset_x",34);
+        shadow.AddThemeConstantOverride("shadow_offset_y",0);
+        AddChild(shadow);
+        var progress=new ProgressBar {Position=new(227,154),Size=new(85,26),Value=64};
+        progress.AddThemeColorOverride("font_color",new Color(1,0,1));
+        progress.AddThemeFontSizeOverride("font_size",14);
+        AddChild(progress);
     }
 }

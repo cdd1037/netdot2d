@@ -30,6 +30,35 @@ public sealed class Theme:GodotObject
         }
         if((start.GetTree()??SceneTree.Active)?.ProjectTheme is {} project)yield return project;
     }
+    // Theme names are native classes, not names of attached game scripts.
+    private static readonly Dictionary<Type,string[]> NativeClasses=[];
+    internal static string[] NativeTypes(Node node)
+    {
+        var actual=node.GetType();
+        if(NativeClasses.TryGetValue(actual,out var cached))return cached;
+        var boundary=node is Window?typeof(Window):typeof(Control);
+        var types=new List<string>();
+        for(Type? type=actual;type is not null&&boundary.IsAssignableFrom(type);type=type.BaseType)
+            if(type.Assembly==typeof(Control).Assembly)types.Add(type.Name);
+        return NativeClasses[actual]=types.ToArray();
+    }
+    internal static IEnumerable<(Theme Theme,string Type)> Candidates(Node node,string? variation,StringName requested=default)
+    {
+        var types=NativeTypes(node);
+        bool own=string.IsNullOrEmpty(requested.Value)||requested.Value==variation||requested.Value==types[0];
+        var themes=Scope(node).Append(BuiltInTheme.Instance);
+        var variationOwner=own&&!string.IsNullOrEmpty(variation)?
+            themes.FirstOrDefault(theme=>theme.VariationBase(variation) is not null):null;
+        foreach(var theme in themes)
+        {
+            if(variationOwner is not null)
+                for(string? type=variation;type is not null&&type!=types[0];type=variationOwner.VariationBase(type))
+                    yield return(theme,type);
+            int start=own?0:Array.IndexOf(types,requested.Value);
+            if(start<0)yield return(theme,requested.Value);
+            else for(int i=start;i<types.Length;i++)yield return(theme,types[i]);
+        }
+    }
     public Theme Duplicate(bool deep=false)
     {
         if(deep)throw new NotSupportedException("Deep Theme duplication is not supported");

@@ -15,9 +15,15 @@ public class ItemList:Control
     private readonly List<Item> _items=[];
     private readonly VScrollBar _scroll=new() { ManagedByOwner=true, Visible=false };
     private int _current=-1,_anchor=-1;
+    private Vector2? _pointerPosition;
     private int FontSize=>GetThemeFontSize("font_size");
     private long _themeLayout=-1;
-    protected const float Padding=4;
+    private const float FallbackMargin=4;
+    private StyleBox? ListStyle=>FindStyleBox("panel");
+    private Vector2 PanelOrigin=>ListStyle?.GetOffset()??new(FallbackMargin,FallbackMargin);
+    private Vector2 PanelMargins=>ListStyle?.GetMinimumSize()??new(2*FallbackMargin,2*FallbackMargin);
+    protected float PanelMargin(Side side)=>ListStyle?.GetMargin(side)??FallbackMargin;
+    private Rect2 ContentBox=>new(PanelOrigin,(Size-PanelMargins).Max(Vector2.Zero));
     public SelectModeEnum SelectMode {get;set;}
     public bool AllowReselect {get;set;}
     public bool AllowRmbSelect {get;set;}
@@ -33,6 +39,7 @@ public class ItemList:Control
         _scroll.ValueChanged+=_=>QueueRedraw();
         Resized+=LayoutItems;
         FocusEntered+=QueueRedraw; FocusExited+=QueueRedraw;
+        MouseExited+=()=>{_pointerPosition=null;QueueRedraw();};
     }
     protected float RowHeight
     {
@@ -64,13 +71,21 @@ public class ItemList:Control
         }
         return ItemCount;
     }
-    public float ContentHeight=>RowTop(ItemCount,RowHeight)+2*Padding;
-    private float RowWidth=>MathF.Max(0,Size.X-2*Padding-(_scroll.Visible?_scroll.Thickness:0));
+    public float ContentHeight=>RowTop(ItemCount,RowHeight)+PanelMargins.Y;
+    private Rect2 RowBox
+    {
+        get
+        {
+            var content=ContentBox;
+            return new(content.Position,new Vector2(MathF.Max(0,content.Size.X-(_scroll.Visible?_scroll.Thickness:0)),content.Size.Y));
+        }
+    }
     private void LayoutItems()
     {
-        float width=Math.Min(Size.X,_scroll.Thickness);
-        _scroll.Place(new(Size.X-width,0,width,Size.Y));
-        _scroll.Page=Math.Max(0,Size.Y-2*Padding);
+        var content=ContentBox;
+        float width=Math.Min(content.Size.X,_scroll.Thickness);
+        _scroll.Place(new(content.End.X-width,content.Position.Y,width,content.Size.Y));
+        _scroll.Page=content.Size.Y;
         _scroll.MaxValue=RowTop(ItemCount,RowHeight);
         bool show=_scroll.Page>0&&_scroll.ScrollLimit>0;
         _scroll.Visible=show;
@@ -103,8 +118,8 @@ public class ItemList:Control
     public Texture2D? GetItemIcon(int index)=>_items[index].Icon;
     public void SetItemIcon(int index,Texture2D? icon){_items[index].Icon=icon;QueueRedraw();}
     protected virtual float LeadingItemInset(int index)=>0;
-    protected virtual (float Start,float End) ItemHorizontalInsets=>(Padding+2,Padding+2);
-    protected virtual float ItemIconGap=>4;
+    protected virtual (float Start,float End) ItemHorizontalInsets=>(PanelMargin(Side.Left)+2,PanelMargin(Side.Right)+2);
+    protected virtual float ItemIconGap=>Math.Max(0,FindThemeConstant("icon_margin")??4);
     protected Vector2 MeasureItemIcon(Texture2D icon,float rowHeight)
     {
         var size=FixedIconSize.X>0&&FixedIconSize.Y>0?new Vector2(FixedIconSize.X,FixedIconSize.Y):icon.GetSize();
@@ -149,13 +164,15 @@ public class ItemList:Control
     {
         if(!Valid(index))return default;
         float standard=RowHeight;
-        return new(Padding,Padding+RowTop(index,standard),RowWidth,ItemRowHeight(index,standard));
+        var box=RowBox;
+        return new(box.Position.X,box.Position.Y+RowTop(index,standard),box.Size.X,ItemRowHeight(index,standard));
     }
     public int GetItemAtPosition(Vector2 atPosition,bool exact=false)
     {
         if(ItemCount==0)return -1;
-        if(exact&&!new Rect2(Padding,Padding,RowWidth,Math.Max(0,Size.Y-2*Padding)).HasPoint(atPosition))return -1;
-        int index=RowAt(atPosition.Y-Padding+(float)_scroll.Value,RowHeight);
+        var box=RowBox;
+        if(exact&&!box.HasPoint(atPosition))return -1;
+        int index=RowAt(atPosition.Y-box.Position.Y+(float)_scroll.Value,RowHeight);
         return exact?(Valid(index)?index:-1):Math.Clamp(index,0,ItemCount-1);
     }
     public void EnsureCurrentIsVisible()
@@ -168,6 +185,13 @@ public class ItemList:Control
     }
     public override void _GuiInput(InputEvent input)
     {
+        if(input is InputEventMouseMotion motion)
+        {
+            var previous=_pointerPosition is {} point?GetItemAtPosition(point,true):-1;
+            _pointerPosition=motion.Position;
+            if(previous!=GetItemAtPosition(motion.Position,true))QueueRedraw();
+            return;
+        }
         if(input is InputEventMouseButton {Pressed:true} mouse)
         {
             if(mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
@@ -240,6 +264,20 @@ public class ItemList:Control
         _items[index].Selected=on;MultiSelected?.Invoke(index,on);
     }
 
+    protected virtual StyleBox? ItemHighlight(bool selected,bool hovered)
+    {
+        if(hovered&&selected&&HasFocus()&&FindStyleBox("hovered_selected_focus") is {} combinedFocus)return combinedFocus;
+        if(hovered&&selected&&FindStyleBox("hovered_selected") is {} combined)return combined;
+        if(!selected)return hovered?FindStyleBox("hovered"):null;
+        return (HasFocus()?FindStyleBox("selected_focus"):null)??FindStyleBox("selected");
+    }
+    protected virtual Color ItemTextColor(bool disabled,bool selected,bool hovered)
+    {
+        if(disabled)return FindThemeColor("font_disabled_color")??new Color(.55f,.55f,.55f);
+        var ink=selected?GetThemeColor("font_selected_color"):GetThemeColor("font_color");
+        return hovered?FindThemeColor(selected?"font_hovered_selected_color":"font_hovered_color")??ink:ink;
+    }
+
     internal override void DrawBuiltIn()
     {
         if(_themeLayout!=Godot.Theme.VisualRevision){_themeLayout=Godot.Theme.VisualRevision;LayoutItems();}
@@ -248,24 +286,24 @@ public class ItemList:Control
         else DrawRect(bounds,new Color(.105f,.13f,.16f));
         float offset=(float)_scroll.Value,standard=RowHeight;
         var font=FindThemeFont();
+        var box=RowBox;
+        int hover=_pointerPosition is {} pointer?GetItemAtPosition(pointer,true):-1;
         var (start,end)=ItemHorizontalInsets;
         float right=Size.X-end-(_scroll.Visible?_scroll.Thickness:0);
         float iconGap=ItemIconGap;
         int first=Math.Max(0,RowAt(offset,standard));
-        float top=Padding+RowTop(first,standard)-offset;
+        float top=box.Position.Y+RowTop(first,standard)-offset;
         for(int i=first;i<ItemCount;i++)
         {
-            float y=HasVariableRows?top:Padding+i*standard-offset;
-            if(y>=Size.Y-Padding)break;
+            float y=HasVariableRows?top:box.Position.Y+i*standard-offset;
+            if(y>=box.End.Y)break;
             float row=ItemRowHeight(i,standard);
             top+=row;
             var item=_items[i];float x=start+LeadingItemInset(i);
-            if(item.Selected)
-            {
-                var highlight=new Rect2(Padding,y,RowWidth,row);
-                if(FindStyleBox(HasFocus()?"selected_focus":"selected") is {} selection)DrawStyleBox(selection,highlight);
-                else DrawRect(highlight,new Color(.22f,.36f,.5f));
-            }
+            bool hovered=i==hover;
+            var highlight=new Rect2(box.Position.X,y,box.Size.X,row);
+            if(ItemHighlight(item.Selected,hovered) is {} selection)DrawStyleBox(selection,highlight);
+            else if(item.Selected)DrawRect(highlight,new Color(.22f,.36f,.5f));
             if(item.Icon is {} icon&&icon.GetWidth()>0&&icon.GetHeight()>0)
             {
                 var iconSize=MeasureItemIcon(icon,row);
@@ -280,7 +318,7 @@ public class ItemList:Control
                 if(text.Length==0)continue;
                 float baseline=y+(row-font.GetHeight(FontSize))/2+font.GetAscent(FontSize);
                 DrawString(font,new(x,baseline),text,width:available,fontSize:FontSize,
-                    modulate:item.Disabled?new Color(.55f,.55f,.55f):GetThemeColor(item.Selected?"font_selected_color":"font_color"));
+                    modulate:ItemTextColor(item.Disabled,item.Selected,hovered));
             }
         }
     }

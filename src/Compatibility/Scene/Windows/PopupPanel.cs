@@ -3,7 +3,7 @@ namespace Godot;
 /// <summary>Transient embedded window inside the same SDL window, with outside-click and Escape dismissal.</summary>
 public class PopupPanel : Window
 {
-    private readonly Panel _back=new() {Name="PopupPanelBackground",MouseFilter=Control.MouseFilterEnum.Stop};
+    private readonly WindowPanel _back;
     private Rect2I _request;
     private Control? _returnFocus;
     private bool _shown;
@@ -13,7 +13,11 @@ public class PopupPanel : Window
     public override Vector2I Position {get=>new((int)ScreenBox.Position.X,(int)ScreenBox.Position.Y);set{_request=new(value,_request.Size);Control.InvalidateLayout(this);}}
     public event Action? AboutToPopup,PopupHide;
     public override event Action? VisibilityChanged;
-    public PopupPanel()=>AddChild(_back,@internal:InternalMode.Front);
+    public PopupPanel()
+    {
+        _back=new(this){Name="PopupPanelBackground",MouseFilter=Control.MouseFilterEnum.Stop};
+        AddChild(_back,@internal:InternalMode.Front);
+    }
     public override bool IsEmbedded()=>true;
     public override void Popup(Rect2I rect=default)
     {
@@ -59,17 +63,17 @@ public class PopupPanel : Window
     {
         if(!_shown)return;
         var body=GetChildren().OfType<Control>().Where(c=>c.Visible).ToArray();
+        var style=_back.PanelStyle;
+        var margins=style?.GetMinimumSize()??default;
         Vector2 size=new(Math.Max(1,_request.Size.X),Math.Max(1,_request.Size.Y));
-        foreach(var item in body)
-        {
-            var min=measure(item);size=new(Math.Max(size.X,min.X),Math.Max(size.Y,min.Y));
-        }
+        foreach(var item in body)size=size.Max(measure(item)+margins);
         size=new(Math.Min(size.X,viewport.X),Math.Min(size.Y,viewport.Y));
         Vector2 pos=new(Math.Clamp(_request.Position.X,0,Math.Max(0,viewport.X-size.X)),
             Math.Clamp(_request.Position.Y,0,Math.Max(0,viewport.Y-size.Y)));
         ScreenBox=new(pos,size);
-        _back.Theme=(Parent as Control)?.NearestTheme();
         arrange(_back,pos,size);
-        foreach(var item in body)arrange(item,pos,size);
+        var clientPosition=pos+(style?.GetOffset()??default);
+        var clientSize=(size-margins).Max(Vector2.Zero);
+        foreach(var item in body)arrange(item,clientPosition,clientSize);
     }
 }

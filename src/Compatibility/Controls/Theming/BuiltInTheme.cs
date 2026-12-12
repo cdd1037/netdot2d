@@ -11,6 +11,15 @@ internal static class BuiltInTheme
         theme.SetConstant("side_margin","TabContainer",8);
         theme.SetConstant("icon_h_separation","Tree",4);
         AddTooltip(theme);
+        theme.SetStylebox("panel",nameof(AcceptDialog),new StyleBoxFlat
+        {
+            BgColor=new(.10f,.12f,.16f),ContentMarginLeft=12,ContentMarginTop=12,ContentMarginRight=12,ContentMarginBottom=8
+        });
+        theme.SetConstant("buttons_separation",nameof(AcceptDialog),12);
+        theme.SetConstant("title_height",nameof(AcceptDialog),28);
+        theme.SetConstant("buttons_min_width",nameof(AcceptDialog),86);
+        theme.SetConstant("buttons_min_height",nameof(AcceptDialog),28);
+        theme.SetStylebox("panel",nameof(PopupPanel),new StyleBoxFlat{BgColor=new(.18f,.18f,.18f)});
         AddLineEdit(theme);
         SpinBoxTheme.AddDefaults(theme);
         return theme;

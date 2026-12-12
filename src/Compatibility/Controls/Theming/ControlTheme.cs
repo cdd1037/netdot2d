@@ -61,37 +61,10 @@ public partial class Control
     private IEnumerable<Theme> ThemesInScope()=>Godot.Theme.Scope(this);
     internal Theme? NearestTheme()=>ThemesInScope().FirstOrDefault();
 
-    // Godot theme names are native classes, not the name of an attached C# script.
-    private static readonly Dictionary<Type,string[]> NativeTypes=[];
-    private string[] NativeThemeTypes()
-    {
-        var actual=GetType();
-        if(NativeTypes.TryGetValue(actual,out var names))return names;
-        var types=new List<string>();
-        for(Type? type=actual;type is not null&&typeof(Control).IsAssignableFrom(type);type=type.BaseType)
-            if(type.Assembly==typeof(Control).Assembly)types.Add(type.Name);
-        return NativeTypes[actual]=types.ToArray();
-    }
     private bool HasLocalThemeScope(StringName requested)=>
-        string.IsNullOrEmpty(requested.Value)||requested.Value==_themeVariation||requested.Value==NativeThemeTypes()[0];
+        string.IsNullOrEmpty(requested.Value)||requested.Value==_themeVariation||requested.Value==Godot.Theme.NativeTypes(this)[0];
     private IEnumerable<(Theme Theme,string Type)> ThemeCandidates(StringName requested=default)
-    {
-        var types=NativeThemeTypes();
-        var own=HasLocalThemeScope(requested);
-        var themes=ThemesInScope().Append(BuiltInTheme.Instance);
-        Theme? variationOwner=null;
-        if(own&&!string.IsNullOrEmpty(_themeVariation))
-            variationOwner=themes.FirstOrDefault(theme=>theme.VariationBase(_themeVariation) is not null);
-        foreach(var theme in themes)
-        {
-            if(variationOwner is not null)
-                for(string? type=_themeVariation;type is not null&&type!=types[0];type=variationOwner.VariationBase(type))
-                    yield return(theme,type);
-            int start=own?0:Array.IndexOf(types,requested.Value);
-            if(start<0)yield return(theme,requested.Value);
-            else for(int i=start;i<types.Length;i++)yield return(theme,types[i]);
-        }
-    }
+        =>Godot.Theme.Candidates(this,_themeVariation,requested);
     public StyleBox? FindStyleBox(string name,StringName type=default)
     {
         if(HasLocalThemeScope(type)&&_localStyle?.TryGetValue(name,out var local)==true)return local;

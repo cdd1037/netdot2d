@@ -94,9 +94,8 @@ public class PopupMenu:ItemList
     {
         get
         {
-            var panel=FindStyleBox("panel");
-            return ((panel?.GetMargin(Side.Left)??Padding)+(FindThemeConstant("item_start_padding")??2),
-                (panel?.GetMargin(Side.Right)??Padding)+(FindThemeConstant("item_end_padding")??2));
+            return (PanelMargin(Side.Left)+(FindThemeConstant("item_start_padding")??2),
+                PanelMargin(Side.Right)+(FindThemeConstant("item_end_padding")??2));
         }
     }
     protected override float ItemIconGap=>Math.Max(0,FindThemeConstant("h_separation")??4);
@@ -126,6 +125,11 @@ public class PopupMenu:ItemList
         _ids.Add(id<0?index:id);
     }
     public new void Clear(){base.Clear();_ids.Clear();_separators.Clear();_checkable.Clear();_checked.Clear();_radio.Clear();_requestedFocus=-1;}
+    // PopupMenu uses its current keyboard or mouse focus as the highlighted row.
+    protected override StyleBox? ItemHighlight(bool selected,bool hovered)=>selected?FindStyleBox("hover"):null;
+    protected override Color ItemTextColor(bool disabled,bool selected,bool hovered)=>disabled?
+        base.ItemTextColor(true,false,false):
+        (selected?FindThemeColor("font_hover_color"):null)??GetThemeColor("font_color");
     internal override void DrawBuiltIn()
     {
         base.DrawBuiltIn();
@@ -305,6 +309,7 @@ public class PopupMenu:ItemList
         {
             int hit=GetItemAtPosition(motion.Position,true);
             if(hit>=0&&!IsItemDisabled(hit)&&IsItemSelectable(hit))Select(hit);
+            else DeselectAll();
             return;
         }
         if(input is InputEventKey {Pressed:true,Keycode:Key.Up or Key.Down} key&&ItemCount>0)

@@ -68,7 +68,11 @@ public static class Colors
 }
 
 public class ColorRect:Control { public Color Color {get;set;}=Colors.White; }
-public class Panel:Control { public Color Background {get;set;}=new(.18f,.18f,.18f); }
+public class Panel:Control
+{
+    public Color Background {get;set;}=new(.18f,.18f,.18f);
+    internal virtual StyleBox? PanelStyle=>FindStyleBox("panel");
+}
 public class TextureRect:Control
 {
     public enum ExpandModeEnum { KeepSize,IgnoreSize,FitWidth,FitWidthProportional,FitHeight,FitHeightProportional }
@@ -238,13 +242,27 @@ public class Slider(bool vertical=false):Range
     public float GrabberSpan {get;set;}=12;
     internal Texture2D? GrabberIcon(bool highlighted)=>FindThemeIcon(!Editable?"grabber_disabled":
         highlighted?"grabber_highlight":"grabber")??FindThemeIcon("grabber");
-    internal float GrabberAxis(Texture2D? icon)=>icon is null?GrabberSpan:Vertical?icon.GetHeight():icon.GetWidth();
+    internal Vector2 GrabberSize(Texture2D? icon)=>icon is not null?
+        FitThemeIcon(icon,GetThemeConstant("grabber_max_size")):
+        Vertical?new(Size.X,GrabberSpan):new(GrabberSpan,Size.Y);
+    internal float GrabberAxis(Texture2D? icon)
+    {
+        var size=GrabberSize(icon);
+        return Vertical?size.Y:size.X;
+    }
+    internal static Vector2 FitThemeIcon(Texture2D icon,int max)
+    {
+        var size=icon.GetSize();
+        float extent=MathF.Max(size.X,size.Y);
+        if(max>0&&extent>max)size*=max/extent;
+        return new(MathF.Round(size.X,MidpointRounding.AwayFromZero),MathF.Round(size.Y,MidpointRounding.AwayFromZero));
+    }
     internal override Vector2 Intrinsic
     {
         get
         {
             var track=FindStyleBox("slider")?.GetMinimumSize()??default;
-            var grab=FindThemeIcon("grabber")?.GetSize()??default;
+            var grab=FindThemeIcon("grabber") is {} icon?GrabberSize(icon):default;
             return Vertical?new(MathF.Max(track.X,grab.X),track.Y):new(track.X,MathF.Max(track.Y,grab.Y));
         }
     }
@@ -300,6 +318,19 @@ public class ProgressBar:Range
     private double _progress;
     public bool Indeterminate {get=>_indeterminate;set{if(_indeterminate!=value){_indeterminate=value;_progress=0;RefreshFrameUpdates();QueueRedraw();}}}
     public ProgressBar()=>Step=.01;
+    protected override void OnValueStored()=>QueueRedraw();
+    internal override void DrawBuiltIn()
+    {
+        if(!ShowPercentage||Indeterminate||Size.X<=0||Size.Y<=0||FindThemeFont() is not {} font)return;
+        int point=GetThemeFontSize("font_size");
+        string caption=Math.Round(Ratio*100,MidpointRounding.AwayFromZero)
+            .ToString(System.Globalization.CultureInfo.InvariantCulture)+"%";
+        var baseline=new Vector2(0,MathF.Floor((Size.Y-font.GetHeight(point))*.5f)+font.GetAscent(point));
+        if(GetThemeConstant("outline_size") is >0 and var outline)
+            DrawStringOutline(font,baseline,caption,HorizontalAlignment.Center,Size.X,point,Math.Min(32,outline),
+                GetThemeColor("font_outline_color"));
+        DrawString(font,baseline,caption,HorizontalAlignment.Center,Size.X,point,GetThemeColor("font_color"));
+    }
     internal override FrameWork InternalFrameWork=>Indeterminate?FrameWork.IdleInternal:FrameWork.None;
     internal override void UpdateInternalFrame(double delta,double rawDelta,bool physics)=>AdvanceIndeterminate(delta);
     internal void AdvanceIndeterminate(double dt)

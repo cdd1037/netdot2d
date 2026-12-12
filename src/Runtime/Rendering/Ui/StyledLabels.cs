@@ -24,7 +24,9 @@ internal sealed unsafe partial class TextHost
             s.OutlineSize,s.OutlineColor,s.ShadowSize,s.ShadowOffset,s.ShadowColor);
         return new(label.GetThemeFont("font"),label.GetThemeFontSize("font_size"),label.FindThemeConstant("line_spacing")??3,
             label.GetThemeColor("font_color"),label.GetThemeConstant("outline_size"),
-            label.FindThemeColor("font_outline_color")??Colors.Transparent,0,Vector2.One,
+            label.FindThemeColor("font_outline_color")??Colors.Transparent,
+            label.GetThemeConstant("shadow_outline_size"),
+            new(label.FindThemeConstant("shadow_offset_x")??1,label.FindThemeConstant("shadow_offset_y")??1),
             label.FindThemeColor("font_shadow_color")??Colors.Transparent);
     }
     public void BindDynamic(Label label)
@@ -164,7 +166,8 @@ internal sealed unsafe partial class TextHost
                 _=>0
             };
             var at=offset+new Vector2(x,y);
-            Layer(s.ShadowColor,at+s.ShadowOffset,s.ShadowSize);
+            if(s.ShadowSize>0)Layer(s.ShadowColor,at+s.ShadowOffset,s.ShadowSize);
+            Layer(s.ShadowColor,at+s.ShadowOffset,0);
             if(label.LabelSettings is {} settings)
                 foreach(var shadow in settings.StackedShadows.Reverse())Layer(shadow.Color,at+shadow.Offset,0);
             if(s.OutlineSize>0)Layer(s.OutlineColor,at,s.OutlineSize);

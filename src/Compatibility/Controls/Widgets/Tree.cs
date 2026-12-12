@@ -846,10 +846,22 @@ public class Tree:Control
                 }
                 if(!_hideFolding&&c==0&&item.GetChildCount()>0)
                 {
-                    float a=x+(depth+1)*itemMargin-11,b=y+height/2;
-                    for(int j=0;j<4;j++)
-                        if(item.Collapsed)DrawRect(new(a+j,b-3+j,1,Math.Max(1,7-j*2)),Colors.White);
-                        else DrawRect(new(a+j,b-2+j,Math.Max(1,7-j*2),1),Colors.White);
+                    if(FindThemeIcon(item.Collapsed?"arrow_collapsed":"arrow") is {} fold)
+                    {
+                        var size=fold.GetSize();
+                        if(size.X>0&&size.Y>0&&itemMargin>0)
+                        {
+                            size*=Math.Min(1,Math.Min(itemMargin/size.X,height/size.Y));
+                            DrawTextureRect(fold,new(x+depth*itemMargin+(itemMargin-size.X)/2,y+(height-size.Y)/2,size.X,size.Y),false);
+                        }
+                    }
+                    else
+                    {
+                        float a=x+(depth+1)*itemMargin-11,b=y+height/2;
+                        for(int j=0;j<4;j++)
+                            if(item.Collapsed)DrawRect(new(a+j,b-3+j,1,Math.Max(1,7-j*2)),Colors.White);
+                            else DrawRect(new(a+j,b-2+j,Math.Max(1,7-j*2),1),Colors.White);
+                    }
                 }
                 if(cell is not null)
                 {

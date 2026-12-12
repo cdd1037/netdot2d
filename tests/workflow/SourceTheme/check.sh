@@ -34,6 +34,11 @@ assert p(40, 45) in ((127,31,63),(128,32,64)), p(40, 45)
 assert p(160, 30)[0]>240 and p(160, 30)[1]<40, p(160, 30)
 assert any(p(x,y)[1]>128 for x in range(20,140) for y in range(80,110)), "override font tint"
 assert any(p(x,y)[0]>128 for x in range(156,299) for y in range(80,110)), "project font tint"
+assert p(38,166)==(255,0,255), "slider track without a custom grabber"
+assert any(p(x,y)[1]>128 and p(x,y)[2]>128 and p(x,y)[0]<80
+    for x in range(172,205) for y in range(155,177)), "label uses theme shadow offset"
+assert any(p(x,y)[0]>140 and p(x,y)[2]>140 and p(x,y)[1]<80
+    for x in range(239,302) for y in range(155,178)), "dynamic percentage uses tint"
 PY
 if [[ -n "${GODOT:-}" ]]; then
     dotnet build "$project/NetDot2D.Demo.csproj" -m:1 -p:UseSharedCompilation=false
