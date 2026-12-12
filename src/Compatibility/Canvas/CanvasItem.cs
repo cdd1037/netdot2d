@@ -43,7 +43,8 @@ public partial class CanvasItem:Node
         internal bool PreserveSubpixelX {get;init;}
     }
     public readonly record struct Rectangle(Rect2 Rect,Color Color,bool Filled,float Width,Texture2D? Texture=null,Rect2? Source=null,
-        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null,bool Tile=false,StyleBoxTexture.NinePatch? Patch=null,Lazy<IReadOnlyList<StyleBoxTexture.Slice>>? PatchSlices=null,bool ThinStroke=false,StyleBoxFlat? RoundedStyle=null);
+        bool FilterClip=false,CanvasText? Text=null,Transform2D? LocalTransform=null,SolidVertex[]? Geometry=null,Vector2[]? TextureMask=null,bool Tile=false,StyleBoxTexture.NinePatch? Patch=null,Lazy<IReadOnlyList<StyleBoxTexture.Slice>>? PatchSlices=null,bool ThinStroke=false,StyleBoxFlat? RoundedStyle=null,TextureRepeatEnum RepeatOverride=TextureRepeatEnum.ParentNode);
+    [ThreadStatic] internal static CanvasItem? CurrentItemDrawn;
     private Transform2D? _drawTransform;
     private bool _dirty=true,_drawing;
     private long _themeStamp=-1;
@@ -306,7 +307,7 @@ public partial class CanvasItem:Node
                 }
                 break;
             case StyleBoxEmpty:break;
-            default:styleBox.DrawCustom(rect,(image,dest,source,color,clip)=>RecordTexture(image,dest,source,color,clip));break;
+            default:styleBox.DrawCustom(this,rect,(image,dest,source,color,clip,repeat)=>RecordTexture(image,dest,source,color,clip,repeatOverride:repeat),(r,c)=>DrawRect(r,c));break;
         }
     }
     public void DrawRect(Rect2 rect,Color color,bool filled=true,float width=-1,bool antialiased=false)
@@ -355,16 +356,16 @@ public partial class CanvasItem:Node
         if(transpose)throw new NotSupportedException("transposed DrawTextureRectRegion");
         RecordTexture(texture,rect,srcRect,modulate,clipUv);
     }
-    private void RecordTexture(Texture2D texture,Rect2 rect,Rect2? source,Color? modulate,bool clip,bool tile=false)
+    private void RecordTexture(Texture2D texture,Rect2 rect,Rect2? source,Color? modulate,bool clip,bool tile=false,TextureRepeatEnum repeatOverride=TextureRepeatEnum.ParentNode)
     {
         // Late atlases only become visible when the owning canvas does another _Draw.
         if(!clip&&texture is not AtlasTexture&&source is {} unbounded)
         {
             if(rect.HasArea()&&unbounded.HasArea())
-                (_rectangles??=[]).Add(new(rect,modulate??Colors.White,true,0,texture,unbounded,LocalTransform:_drawTransform,Tile:tile));
+                (_rectangles??=[]).Add(new(rect,modulate??Colors.White,true,0,texture,unbounded,LocalTransform:_drawTransform,Tile:tile,RepeatOverride:repeatOverride));
         }
         else if(TextureRegions.Resolve(texture,rect,source,clip,out var image,out var dest,out var region,out bool filterClip))
-            (_rectangles??=[]).Add(new(dest,modulate??Colors.White,true,0,image,region,filterClip,LocalTransform:_drawTransform));
+            (_rectangles??=[]).Add(new(dest,modulate??Colors.White,true,0,image,region,filterClip,LocalTransform:_drawTransform,RepeatOverride:repeatOverride));
     }
     public long DrawRevision {get;private set;}
     public IReadOnlyList<Rectangle> DrawList()
@@ -372,12 +373,14 @@ public partial class CanvasItem:Node
         if(!_dirty&&_themeStamp==Theme.VisualRevision)return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
         _themeStamp=Theme.VisualRevision;DrawRevision++;
         _dirty=false;_rectangles?.Clear();_drawClips?.Clear();_drawTransform=null;_drawing=true;
+        var previous=CurrentItemDrawn;
+        CurrentItemDrawn=this;
         try
         {
             DrawBuiltIn();_Notification(NotificationDraw);Draw?.Invoke();_Draw();
             _drawTransform=null;DrawBuiltInOverlay();
         }
-        finally{_drawing=false;}
+        finally{CurrentItemDrawn=previous;_drawing=false;}
         return (IReadOnlyList<Rectangle>?)_rectangles??Array.Empty<Rectangle>();
     }
 }

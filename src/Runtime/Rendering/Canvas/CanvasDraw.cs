@@ -179,7 +179,7 @@ internal sealed unsafe partial class PlayerHost
                 rect[0]=p.X;rect[1]=p.Y;rect[2]=s.X;rect[3]=s.Y;
                 if(cmd.TextureMask is {} mask)
                     DrawMaskedQuad(item,texture,mask,rect,cmd.Color*modulation,affine);
-                else SubmitTexture(program,item,texture,cmd.Source,cmd.FilterClip,rect,paint,affine,cmd.Tile);
+                else SubmitTexture(program,item,texture,cmd.Source,cmd.FilterClip,rect,paint,affine,cmd.Tile,cmd.RepeatOverride);
             }
             else if(cmd.Filled)Draw(p.X,p.Y,s.X,s.Y);
             else
@@ -283,10 +283,10 @@ internal sealed unsafe partial class PlayerHost
     private void DrawAffine(nint program,CanvasItem item,nint texture,float* rect,float* paint,float* affine)=>
         DrawShaderQuad(program,item,texture,rect,paint,affine,null,null,false);
 
-    private void DrawShaderQuad(nint program,CanvasItem item,nint primary,float* rect,float* paint,float* affine,float* uv,float* clip,bool linear,bool tile=false,int textureWidth=0,int textureHeight=0)
+    private void DrawShaderQuad(nint program,CanvasItem item,nint primary,float* rect,float* paint,float* affine,float* uv,float* clip,bool linear,bool tile=false,int textureWidth=0,int textureHeight=0,CanvasItem.TextureRepeatEnum repeatOverride=default)
     {
         int flags=(int)paint[PaintFlags];
-        var repeat=tile?CanvasItem.TextureRepeatEnum.Enabled:item.ResolveTextureRepeat();
+        var repeat=tile?CanvasItem.TextureRepeatEnum.Enabled:repeatOverride!=default?repeatOverride:item.ResolveTextureRepeat();
         if(flags==0&&QueueCanvasQuad(program,primary,rect,paint,affine,uv,clip,linear,repeat,textureWidth,textureHeight))return;
         FlushCanvasQuads(); // Custom programs and screen snapshots form an ordering barrier.
         if((flags&(ExtraSamplers|CanvasBuiltins))!=0)
@@ -311,7 +311,7 @@ internal sealed unsafe partial class PlayerHost
                 else handles[i]=textures[i] is {} texture?_assets.Get(texture):_white;
                 if(filters[i])bits|=1u<<i;
             }
-            if((flags&CanvasBuiltins)!=0||tile)
+            if((flags&CanvasBuiltins)!=0||repeat is CanvasItem.TextureRepeatEnum.Enabled or CanvasItem.TextureRepeatEnum.Mirror)
             {
                 if(Gpu.s2_draw_canvas_v2(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0,
                     (flags&VectorUniforms)!=0?1:0,handles,textures.Length,bits,(int)repeat)==0)
@@ -329,7 +329,7 @@ internal sealed unsafe partial class PlayerHost
         else if((flags&VectorUniforms)!=0)Gpu.s2_draw_vectors(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0);
         else Gpu.s2_draw_region(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0);
     }
-    private void SubmitTexture(nint program,CanvasItem item,Texture2D texture,Rect2? source,bool filterClip,float* rect,float* paint,float* affine,bool tile=false)
+    private void SubmitTexture(nint program,CanvasItem item,Texture2D texture,Rect2? source,bool filterClip,float* rect,float* paint,float* affine,bool tile=false,CanvasItem.TextureRepeatEnum repeatOverride=default)
     {
         bool linear=item.UsesLinearTextureFilter();
         if(texture is ViewportTexture viewport)
@@ -362,7 +362,7 @@ internal sealed unsafe partial class PlayerHost
         if(texture is not AtlasTexture&&source is null&&!linear)
         {
             DrawShaderQuad(program,item,_assets.Get(texture),rect,paint,affine,null,null,false,tile,
-                texture.GetWidth(),texture.GetHeight());return;
+                texture.GetWidth(),texture.GetHeight(),repeatOverride);return;
         }
         if(texture is AtlasTexture)
         {
@@ -384,7 +384,7 @@ internal sealed unsafe partial class PlayerHost
             clip[2]=(region.End.X-x)/w;clip[3]=(region.End.Y-y)/h;
         }
         var handle=_assets.Get(texture);
-        DrawShaderQuad(program,item,handle,rect,paint,affine,uv,clip,linear,tile,w,h);
+        DrawShaderQuad(program,item,handle,rect,paint,affine,uv,clip,linear,tile,w,h,repeatOverride);
     }
 
     private void CopyBackBuffer(BackBufferCopy copy,Transform2D surface)

@@ -67,6 +67,8 @@ public sealed class TreeItem:GodotObject
     public TreeItem[] GetChildren()=>_children.ToArray();
     public TreeItem? GetChild(int index)=>index<0||index>=_children.Count?null:_children[index];
     public TreeItem? GetFirstChild()=>GetChild(0);
+    public TreeItem? GetNext()=>Parent?.GetChild(SiblingIndex+1);
+    public TreeItem? GetPrev()=>Parent?.GetChild(SiblingIndex-1);
     public int GetChildCount()=>_children.Count;
     public void SetText(int column,string text){At(column).Text=text;Owner.ColumnMinimumChanged();}
     public string GetText(int column)=>GetCell(column)?.Text??"";
@@ -152,6 +154,7 @@ public class Tree:Control
     private Font? _geometryCaptionFont,_geometryProjectFont;
     private float _scrollX,_scrollY;
     private int _hoveredHeader=-1,_pressedHeader=-1;
+    private Vector2? _hoverPosition;
     private readonly HScrollBar _hScroll=new(){ManagedByOwner=true,Visible=false};
     private readonly VScrollBar _vScroll=new(){ManagedByOwner=true,Visible=false};
     internal int Generation {get;private set;}
@@ -163,7 +166,11 @@ public class Tree:Control
         _hScroll.ValueChanged+=value=>{_scrollX=(float)value;QueueRedraw();};
         _vScroll.ValueChanged+=value=>{_scrollY=(float)value;QueueRedraw();};
         Resized+=()=>Measure();
-        MouseExited+=()=>{if(_hoveredHeader>=0){_hoveredHeader=-1;QueueRedraw();}};
+        MouseExited+=()=>
+        {
+            if(_hoverPosition is null&&_hoveredHeader<0)return;
+            _hoverPosition=null;_hoveredHeader=-1;QueueRedraw();
+        };
         FocusEntered+=QueueRedraw;FocusExited+=()=>{_shiftAnchor=_deferredSelection=null;_pressedHeader=-1;QueueRedraw();};
     }
     public int Columns
@@ -556,7 +563,10 @@ public class Tree:Control
         if(input is InputEventMouse mouse)
         {
             int hovered=HeaderAt(g,mouse.Position);
-            if(_hoveredHeader!=hovered){_hoveredHeader=hovered;QueueRedraw();}
+            bool rowChanged=_hoverPosition is not {} previous || RowAtPoint(g,previous)!=RowAtPoint(g,mouse.Position) ||
+                (_mode!=SelectModeEnum.Row&&ColAt(g,previous.X+_scrollX)!=ColAt(g,mouse.Position.X+_scrollX));
+            _hoverPosition=mouse.Position;
+            if(rowChanged||_hoveredHeader!=hovered){_hoveredHeader=hovered;QueueRedraw();}
         }
         if(input is InputEventKey {Pressed:false,Keycode:Key.Shift})_shiftAnchor=null;
         if(input is InputEventMouseButton b)
@@ -787,12 +797,31 @@ public class Tree:Control
         float innerTop=Math.Max(0,FindThemeConstant("inner_item_margin_top")??0);
         float innerBottom=Math.Max(0,FindThemeConstant("inner_item_margin_bottom")??0);
         int first=Math.Max(0,RowAtOffset(g,_scrollY));
+        int hoverRow=-1,hoverColumn=-1;
+        if(_hoverPosition is {} pointer)
+        {
+            hoverRow=RowAtPoint(g,pointer);
+            hoverColumn=ColAt(g,pointer.X+_scrollX);
+            if(hoverColumn<0)hoverRow=-1;
+        }
+        bool focused=HasFocus();
+        var selectedStyle=(focused?FindStyleBox("selected_focus"):null)??FindStyleBox("selected");
+        var hoverSelected=(focused?FindStyleBox("hovered_selected_focus"):FindStyleBox("hovered_selected"))??selectedStyle;
+        var hoverStyle=FindStyleBox("hovered");
+        var selectedInk=GetThemeColor("font_selected_color");
+        var defaultInk=GetThemeColor("font_color");
+        var hoverInk=FindThemeColor("font_hovered_color")??defaultInk;
+        var hoverSelectedInk=FindThemeColor("font_hovered_selected_color")??selectedInk;
+        float rowWidth=g.Widths.Sum();
         for(int i=first;i<rows.Count;i++)
         {
             var (item,depth)=rows[i];
             float height=g.RowOffsets[i+1]-g.RowOffsets[i];
             float y=g.Header+g.RowOffsets[i]-_scrollY;if(y>=g.Header+g.BodyHeight)break;
             float x=-_scrollX;
+            StyleBox? rowStyle=_mode!=SelectModeEnum.Row?null:
+                item==_selected?(i==hoverRow?hoverSelected:selectedStyle):i==hoverRow?hoverStyle:null;
+            if(rowStyle is not null)DrawStyleBox(rowStyle,new(x,y,rowWidth,height));
             for(int c=0;c<Columns;)
             {
                 var cell=item.GetCell(c);
@@ -806,9 +835,13 @@ public class Tree:Control
                 }
                 float indent=c==0?depth*itemMargin+(_hideFolding?separation:itemMargin):separation;
                 if(cell?.Background is {} tint)DrawRect(new(x,y,w,height),tint,!cell.BackgroundOutline);
-                bool selected=item.IsSelected(c);
-                if(selected)
-                    DrawRect(new(x,y,w,height),FindThemeColor("selection_color")??new Color(.23f,.36f,.51f));
+                bool selected=item.IsSelected(c),hovered=i==hoverRow&&(_mode==SelectModeEnum.Row||hoverColumn>=c&&hoverColumn<end);
+                if(rowStyle is null)
+                {
+                    var style=selected?(hovered?hoverSelected:selectedStyle):hovered?hoverStyle:null;
+                    if(style is not null)DrawStyleBox(style,new(x,y,w,height));
+                    else if(selected)DrawRect(new(x,y,w,height),FindThemeColor("selection_color")??new Color(.23f,.36f,.51f));
+                }
                 if(!_hideFolding&&c==0&&item.GetChildCount()>0)
                 {
                     float a=x+(depth+1)*itemMargin-11,b=y+height/2;
@@ -838,7 +871,7 @@ public class Tree:Control
                     }
                     if(cell.Mode!=TreeItem.TreeCellMode.Icon)
                         Text(cell.Text,left,top,available,contentHeight,cell.Align,
-                            cell.Tint??GetThemeColor(selected?"font_selected_color":"font_color"),cell.Font,cell.FontSize,cell.Overrun);
+                            cell.Tint??(selected?(hovered?hoverSelectedInk:selectedInk):hovered?hoverInk:defaultInk),cell.Font,cell.FontSize,cell.Overrun);
                 }
                 if(_mode==SelectModeEnum.Multi&&item==_selected&&c==_selectedColumn&&HasFocus())
                     DrawRect(new(x,y,w,height),FindThemeColor("font_color")??Colors.White,false,1);
@@ -857,6 +890,7 @@ public class Tree:Control
     }
     internal override void DrawBuiltInOverlay()
     {
+        if(HasFocus()&&FindStyleBox("focus") is {} focus)DrawStyleBox(focus,new(Vector2.Zero,Size));
         if(!_titles)return;
         var g=Measure();
         int headerStart=DrawCommandCount;

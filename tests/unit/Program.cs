@@ -22,6 +22,7 @@ internal static partial class UnitChecks
         ThemedControlMinimums();
         CenterContainerLayout();
         ContainerMinimumQueries();
+        CustomStylesAndUiQueries();
         FractionalGridTracks();
         PopupSeparatorRows();
         SpinBoxThemeStates();

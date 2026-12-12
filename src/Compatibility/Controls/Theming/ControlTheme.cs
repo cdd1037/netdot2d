@@ -30,6 +30,23 @@ public partial class Control
     public void RemoveThemeFontOverride(StringName name){if(_localFont?.Remove(name.Value)==true)NotifyThemeChanged(false);}
     public void RemoveThemeFontSizeOverride(StringName name){if(_localSize?.Remove(name.Value)==true)NotifyThemeChanged(false);}
 
+    public bool HasThemeStyleboxOverride(StringName name)=>_localStyle?.ContainsKey(name.Value)==true;
+    public bool HasThemeIconOverride(StringName name)=>_localIcon?.ContainsKey(name.Value)==true;
+    public bool HasThemeColorOverride(StringName name)=>_localColor?.ContainsKey(name.Value)==true;
+    public bool HasThemeConstantOverride(StringName name)=>_localConstant?.ContainsKey(name.Value)==true;
+    public bool HasThemeFontOverride(StringName name)=>_localFont?.ContainsKey(name.Value)==true;
+    public bool HasThemeFontSizeOverride(StringName name)=>HasLocalFontSize(name.Value);
+
+    public bool HasThemeStylebox(StringName name,StringName type=default)=>FindStyleBox(name.Value,type) is not null;
+    public bool HasThemeColor(StringName name,StringName type=default)=>FindThemeColor(name.Value,type).HasValue;
+    public bool HasThemeConstant(StringName name,StringName type=default)=>FindThemeConstant(name.Value,type).HasValue;
+    public bool HasThemeFont(StringName name,StringName type=default)=>
+        (HasLocalThemeScope(type)&&HasThemeFontOverride(name))||
+        ThemeCandidates(type).Any(pair=>pair.Theme.FindFont(name.Value,pair.Type) is not null);
+    public bool HasThemeFontSize(StringName name,StringName type=default)=>
+        (HasLocalThemeScope(type)&&HasThemeFontSizeOverride(name))||
+        ThemeCandidates(type).Any(pair=>pair.Theme.FindSize(name.Value,pair.Type).HasValue);
+
     private void NotifyThemeChanged(bool inherited)
     {
         Godot.Theme.Invalidate();

@@ -18,14 +18,14 @@ internal sealed unsafe partial class PlayerHost
         var global=control.GlobalPosition;var size=control.Size;
         var p=CanvasPipeline(control,paint);
         var modulation=control.ResolveModulation();
-        void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null,bool clipUv=false,bool repeat=false)
+        void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null,bool clipUv=false,bool repeat=false,CanvasItem.TextureRepeatEnum repeatOverride=default)
         {
             if(w==0||h==0)return;
             rect[0]=x;rect[1]=y;rect[2]=w;rect[3]=h;
             SetTint(paint,tint*modulation);
             WriteAffine(surface,affine);
             if(viewTexture is null)DrawAffine(p,control,texture==0?_white:texture,rect,paint,affine);
-            else SubmitTexture(p,control,viewTexture,source,clipUv,rect,paint,affine,repeat);
+            else SubmitTexture(p,control,viewTexture,source,clipUv,rect,paint,affine,repeat,repeatOverride);
         }
         void PaintRepeated(Texture2D texture,Vector2 sourceSize,bool flipH,bool flipV,bool flipWhole=false)
         {
@@ -101,8 +101,9 @@ internal sealed unsafe partial class PlayerHost
                     break;
                 case StyleBoxEmpty:break;
                 default:
-                    box.DrawCustom(destination,(texture,draw,source,tint,clip)=>
-                        Rect(draw.Position.X,draw.Position.Y,draw.Size.X,draw.Size.Y,tint,viewTexture:texture,source:source,clipUv:clip));
+                    box.DrawCustom(control,destination,(texture,draw,source,tint,clip,repeat)=>
+                        Rect(draw.Position.X,draw.Position.Y,draw.Size.X,draw.Size.Y,tint,viewTexture:texture,source:source,clipUv:clip,repeatOverride:repeat),
+                        (draw,tint)=>Rect(draw.Position.X,draw.Position.Y,draw.Size.X,draw.Size.Y,tint));
                     break;
             }
         }

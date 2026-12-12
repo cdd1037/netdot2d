@@ -3,6 +3,15 @@ namespace Godot;
 public abstract class BoxContainer(bool vertical):Container
 {
     public bool Vertical {get;}=vertical;
+    public Control AddSpacer(bool begin)
+    {
+        var spacer=new Control{MouseFilter=MouseFilterEnum.Ignore};
+        if(Vertical)spacer.SizeFlagsVertical=SizeFlags.ExpandFill;
+        else spacer.SizeFlagsHorizontal=SizeFlags.ExpandFill;
+        AddChild(spacer);
+        if(begin)MoveChild(spacer,0);
+        return spacer;
+    }
     public enum AlignmentMode { Begin,Center,End }
     private AlignmentMode _alignment;
     public AlignmentMode Alignment

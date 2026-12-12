@@ -40,6 +40,8 @@ internal sealed unsafe partial class TextHost
         }
         return result;
     }
+    private static readonly string[] WindowsSymbolFallbacks=["Segoe UI Symbol","Segoe UI"];
+    private static readonly string[] LinuxSymbolFallbacks=["Noto Sans Symbols 2","Noto Sans Symbols2","DejaVu Sans"];
     private FontFile? BuildSystemFont(SystemFont font)
     {
         List<nint> handles=[];
@@ -66,6 +68,18 @@ internal sealed unsafe partial class TextHost
             path.Remove(node);
         }
         Visit(font,0);
+        // Do not change the primary face or its metrics. These cover symbols absent from
+        // some CJK fonts and are only consulted after the requested and project faces.
+        if(font.AllowSystemFallback)
+        {
+            var families=OperatingSystem.IsWindows()?WindowsSymbolFallbacks:
+                OperatingSystem.IsLinux()?LinuxSymbolFallbacks:[];
+            foreach(var family in families)
+            {
+                if(handles.Count>=32)break;
+                if(SystemFontCatalog.Find(family,weight:font.FontWeight) is {} face)Add(OpenInstalled(face,font));
+            }
+        }
         if(handles.Count==0)return null;
         string key=string.Join(',',handles);
         if(_fontChains.TryGetValue(key,out var cached))return cached;
