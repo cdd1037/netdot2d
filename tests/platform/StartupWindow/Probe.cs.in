@@ -38,6 +38,16 @@ public partial class StartupProbe:Control
         Console.WriteLine($"READY RESIZED {window.Size.X}x{window.Size.Y}");
         WaitFor("render");
         AddChild(_display=new ColorRect{Position=Vector2.Zero,Size=new(1000,1000),Color=new Color(0,1,0)});
+        var child=new Window{Title="StartupScaleChild",Visible=false,ForceNative=true,Position=new(4,4)};
+        AddChild(child);
+        void Follow()
+        {
+            int width=(int)Math.Round(window.GetStretchTransform().Scale.X*80);
+            child.Size=new(width,120);
+        }
+        window.SizeChanged+=Follow;
+        Follow();
+        child.Show();
         Console.WriteLine($"READY FINISH {window.Size.X}x{window.Size.Y}");
     }
 }

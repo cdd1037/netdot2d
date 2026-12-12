@@ -331,6 +331,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     }
     private void RecalculateCanvas()
     {
+        var previous=_rootSurface;
+        var previousScale=_tree?.Root.StretchTransform.Scale;
         var canvas=_canvas;
         int wantedX=_baseWidth,wantedY=_baseHeight;
         if(_tree?.Root is {} root)
@@ -349,10 +351,20 @@ internal sealed unsafe partial class PlayerHost : IDisposable
 #if NETDOT2D_TEXT
         if(_text is {} text)text.RasterScale=_surface.TextScale;
 #endif
-        if(_tree is {} tree&&tree.ViewportSize!=_surface.LogicalSize)
+        if(_tree is {} tree)
         {
-            tree.ViewportSize=_surface.LogicalSize;
-            Layout2D.Arrange(tree.Root,tree.ViewportSize);
+            if(tree.ViewportSize!=_surface.LogicalSize)
+            {
+                tree.ViewportSize=_surface.LogicalSize;
+                Layout2D.Arrange(tree.Root,tree.ViewportSize);
+            }
+            else if(previous.Width!=_rootSurface.Width||previous.Height!=_rootSurface.Height||
+                    previousScale!=tree.Root.StretchTransform.Scale)
+            {
+                // Godot reports changes to the rendered viewport as well as the logical canvas.
+                // Let handlers query the new stretch after a fixed-canvas window resize.
+                tree.Root.EmitSizeChanged();
+            }
         }
         RefreshHover(force:true);
     }

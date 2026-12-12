@@ -19,6 +19,8 @@ boot_splash/show_image=false
 [display]
 window/size/viewport_width=120
 window/size/viewport_height=82
+window/stretch/mode="canvas_items"
+window/stretch/aspect="ignore"
 GODOT
 check_scene "$p/Entry.tscn" res://StartupProbe.cs Entry Control
 check_build_bridge "$work/native" --embed-sdl --profile full
@@ -60,6 +62,7 @@ wait_for pixel_is 300 200 'srgb(51,102,153)'
 touch "$work/render"
 wait_for pixel_is 300 200 'srgb(0,255,0)'
 echo "PASS visible startup background at initial size and after resize, then game content"
+child=$(xdotool search --onlyvisible --name '^StartupScaleChild$' | head -1)
 
 # Exercise the ordinary event pump through successive X11 resize requests.
 # A manual border drag on Windows additionally exercises its modal event loop.
@@ -68,5 +71,8 @@ for geometry in '390 250' '450 290'; do
     xdotool windowsize "$id" "$width" "$height"
     wait_for grep -Fxq "LIVE FRAME ${width}x${height}" "$work/startup.log"
     wait_for pixel_is 300 200 'srgb(255,255,0)'
+    xdotool getwindowgeometry --shell "$child" >"$work/child-geometry"
+    grep -Fxq "WIDTH=$((width*80/120))" "$work/child-geometry"
 done
 echo "PASS processing and rendered frames continue at intermediate live window sizes"
+echo "PASS an open native child follows the root stretch signal without changing the logical canvas"
