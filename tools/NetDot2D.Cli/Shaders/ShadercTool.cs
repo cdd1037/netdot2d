@@ -44,12 +44,15 @@ internal static class ShadercTool
         return file.Length <= MaxBytes && Convert.ToHexStringLower(SHA256.HashData(file)) == asset.Sha256;
     }
 
-    public static string InstalledLibrary()
+    public static string EnsureLibrary(CancellationToken cancellation)
     {
         var asset = Current();
         var path = asset.InstalledPath;
-        if (!Matches(path, asset))
-            throw new ToolException($"Compiling shader source requires shaderc for {asset.Rid}. Run 'dev shaders setup' first.");
+        if (Matches(path, asset)) return path;
+        if (Environment.GetEnvironmentVariable("NETDOT2D_SHADERC_AUTO_DOWNLOAD") == "0")
+            throw new ToolException($"Compiling shader source requires shaderc {Version} for {asset.Rid}. " +
+                $"Automatic download is disabled. Run 'dev shaders setup {asset.Archive}' to install a downloaded archive.");
+        Install(asset, path, null, cancellation).GetAwaiter().GetResult();
         return path;
     }
 
@@ -63,6 +66,12 @@ internal static class ShadercTool
             return;
         }
 
+        await Install(asset, path, localZip, cancellation);
+    }
+
+    private static async Task Install(Asset asset, string path, string? localZip, CancellationToken cancellation)
+    {
+        if (localZip is null) Console.WriteLine($"Downloading shaderc {Version} for {asset.Rid}...");
         using var archive = localZip is null
             ? new ZipArchive(new MemoryStream(await Download(asset, cancellation)))
             : ZipFile.OpenRead(localZip);
@@ -80,8 +89,15 @@ internal static class ShadercTool
             if (!Matches(temp, asset))
                 throw new ToolException($"SHA-256 mismatch for {asset.Library}; shaderc was not installed.");
             // Publish the verified binary atomically, never leaving a partial cache entry.
-            if (!Matches(path, asset))
-                File.Move(temp, path, overwrite: true);
+            try
+            {
+                if (!Matches(path, asset))
+                    File.Move(temp, path, overwrite: true);
+            }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && Matches(path, asset))
+            {
+                // Another build installed the same verified library first.
+            }
         }
         finally { File.Delete(temp); }
         Console.WriteLine($"Installed shaderc {Version} for {asset.Rid}.");

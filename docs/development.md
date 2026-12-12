@@ -75,7 +75,7 @@
 
 交叉打包不是日常开发检查。只有要检查目标平台的包结构时，才显式运行 `check probe PlayerRelease --windows`，或 `check probe PlayerRelease --macos /path/to/libMoltenVK.dylib`。这两项在 Linux x64 上检查打包文件，不在 Windows 或 macOS 上运行游戏。`check release` 是 Linux 上的运行时对照，不会触发交叉打包。
 
-首次编译外置着色器前运行 `dotnet tool run netdot2d dev shaders setup`（从引擎源码使用时，换成相应的入口前缀）。它只从 [GitHub Release](https://github.com/cdd1037/netdot2d/releases/tag/shaderc-2.23.0) 下载当前平台的固定版本（Windows x64、Linux x64、macOS ARM64），校验后安装到用户数据目录。离线时也可在另一台机器下载对应 ZIP，再执行 `dev shaders setup ZIP`。正常编译只读本地，不自动联网，也不依赖系统已装的 shaderc。
+第一次实际编译外置着色器时，导出器自动从 [GitHub Release](https://github.com/cdd1037/netdot2d/releases/tag/shaderc-2.23.0) 下载并校验当前构建主机的固定版本，缓存到用户数据目录。没有外置 shader、资源包仍有效或工具已安装时，不为 shaderc 联网；发布产物不携带它。离线构建或禁网 CI 可设环境变量 `NETDOT2D_SHADERC_AUTO_DOWNLOAD=0`；有外置 shader 时可先用 `dev shaders setup ZIP` 预置已下载的对应平台 ZIP。游戏宿主可直接用 NuGet 包内的导出器运行该命令：`dotnet "<NuGet 缓存>/netdot2d/<版本>/tools/net10.0/NetDot2D.Cli.dll" dev shaders setup ZIP`。
 
 维护内置着色器时，修改模板后运行 `dev shaders rebuild tools/NetDot2D.Cli/Shaders/Builtins.zip` 并提交归档。用 `check probe BuiltinShaders` 验证。单独编译已有导出包的着色器用 `dev shaders PACK`。
 

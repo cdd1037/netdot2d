@@ -8,7 +8,8 @@ internal sealed unsafe class Shaderc : IDisposable
     private const int Performance = 2; // shaderc_optimization_level_performance
     // Keep the native module loaded for the CLI process. Some builds register
     // thread-local cleanup that is unsafe after an explicit unload.
-    private static readonly Lazy<nint> Library = new(() => NativeLibrary.Load(ShadercTool.InstalledLibrary()));
+    private static readonly Lock LibraryLock = new();
+    private static nint _library;
     private nint _compiler, _performance;
     private readonly delegate* unmanaged[Cdecl]<nint, void> _optionsRelease;
     private readonly delegate* unmanaged[Cdecl]<nint, void> _compilerRelease;
@@ -18,10 +19,18 @@ internal sealed unsafe class Shaderc : IDisposable
     private readonly delegate* unmanaged[Cdecl]<nint, nuint> _length;
     private readonly delegate* unmanaged[Cdecl]<nint, void> _resultRelease;
 
-    public Shaderc()
+    public Shaderc(CancellationToken cancellation)
     {
         nint library;
-        try { library = Library.Value; }
+        try
+        {
+            lock (LibraryLock)
+            {
+                if (_library == 0)
+                    _library = NativeLibrary.Load(ShadercTool.EnsureLibrary(cancellation));
+                library = _library;
+            }
+        }
         catch (Exception e) when (e is DllNotFoundException or BadImageFormatException)
         { throw new ToolException($"Could not load the installed shaderc: {e.Message}"); }
 

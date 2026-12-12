@@ -28,7 +28,7 @@ internal static class ShaderPack
             }
 
         // Built-in SPIR-V is already prepared. Only source shaders need the compiler on this machine.
-        using var compiler = shaders.Count == 0 ? null : new Shaderc();
+        using var compiler = shaders.Count == 0 ? null : new Shaderc(token);
         var programs = Directory.CreateDirectory(output ?? Path.Combine(root, "programs")).FullName;
         using var data = typeof(ShaderPack).Assembly.GetManifestResourceStream(BuiltinResource)
             ?? throw new ToolException("Missing built-in shader archive.");
@@ -72,7 +72,7 @@ internal static class ShaderPack
         ninePatch.Stages.Add("fragment",(CanvasGlsl.Template("nine_patch_fragment"),1));
         ninePatch.Helpers.Add(("s2_patch_axis",CanvasGlsl.Template("nine_patch_helpers")));
 
-        using var compiler = new Shaderc();
+        using var compiler = new Shaderc(token);
         using var bytes = new MemoryStream();
         using (var archive = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
             foreach (string key in BuiltinKeys)
