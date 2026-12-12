@@ -204,7 +204,8 @@ NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
             if(driver&&(!strcmp(driver,"offscreen")||!strcmp(driver,"wayland")))return 1;
             ok=SDL_SetWindowPosition(h->window,a,b);break;
         }
-        case 1:ok=SDL_SetWindowSize(h->window,a,b);break;
+        case 1:
+            return SDL_SetWindowSize(h->window,a,b)&&SDL_SyncWindow(h->window)&&present_boot_color(h);
         case 2:
             if(a<0||a>4)return SDL_SetError("Invalid window mode");
             if(a>=3){
@@ -223,7 +224,7 @@ NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
                 if(!(SDL_GetWindowFlags(h->window)&SDL_WINDOW_FULLSCREEN)||
                    (SDL_GetWindowFullscreenMode(h->window)!=NULL)!=(a==4))
                     return SDL_SetError("The window backend did not enter the requested fullscreen mode");
-                return 1;
+                return present_boot_color(h);
             }
             if(SDL_GetWindowFlags(h->window)&SDL_WINDOW_FULLSCREEN){
                 if(!SDL_SetWindowFullscreen(h->window,false)||!SDL_SyncWindow(h->window)||
@@ -241,13 +242,11 @@ NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
         case 4:ok=SDL_SetWindowMinimumSize(h->window,a,b);break;
         case 5:ok=SDL_SetWindowResizable(h->window,a!=0);break;
         case 6:ok=SDL_SetWindowFocusable(h->window,a!=0);break;
-        case 7:
-            if(h->show_on_first_present)return 1;
-            ok=SDL_RaiseWindow(h->window);break;
+        case 7:ok=SDL_RaiseWindow(h->window);break;
         case 8:ok=SDL_SetWindowModal(h->window,a!=0);break;
         default:return 0;
     }
-    return ok&&SDL_SyncWindow(h->window);
+    return ok&&SDL_SyncWindow(h->window)&&(operation!=2||present_boot_color(h));
 }
 NETDOT2D_API void s2_global_mouse(float *xy){SDL_GetGlobalMouseState(xy,xy+1);}
 NETDOT2D_API void s2_warp_mouse(Host*h,float x,float y){if(h->window)SDL_WarpMouseInWindow(h->window,x,y);}

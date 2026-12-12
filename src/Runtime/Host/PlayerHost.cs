@@ -49,8 +49,9 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
             a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code,b.Modifiers)).ToArray())));
         _loop=new(pack.PhysicsHz);Input.UseState(_input);
-        // Live mode 2 leaves the OS window hidden while the entry scene applies its placement.
-        _gpu=_rootGpu=Gpu.s2_open(pack.Width,pack.Height,live?2:0);
+        if(pack.BootColor is {} boot&&(boot.Length!=4||Array.Exists(boot,c=>!float.IsFinite(c))))
+            throw new InvalidDataException("invalid boot splash color");
+        _gpu=_rootGpu=OpenRoot(pack,live);
         if(_gpu==0)throw Gpu.Fail("open");
         _assets=new(_gpu,files);
         _assets.BeforeTextureChange=texture=>
@@ -261,6 +262,15 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _tree.Flush();
         RefreshTree();
     }
+    private static nint OpenRoot(ScenePack pack,bool live)
+    {
+        if(!live)return Gpu.s2_open(pack.Width,pack.Height,0);
+        static uint Byte(float v)=>(uint)MathF.Round(Math.Clamp(v,0,1)*255);
+        uint rgb=pack.BootColor is [var r,var g,var b,_]?(Byte(r)<<16)|(Byte(g)<<8)|Byte(b):0x242424;
+        try { return Gpu.s2_open_with_boot_color(pack.Width,pack.Height,rgb); }
+        catch(EntryPointNotFoundException) { return Gpu.s2_open(pack.Width,pack.Height,1); }
+    }
+
     public void Resize(int width,int height)=>ResizeOutput(width,height,width,height);
     private void ResizeOutput(int width,int height,int pointsX,int pointsY)
     {

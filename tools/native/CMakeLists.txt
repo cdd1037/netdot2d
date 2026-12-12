@@ -63,7 +63,17 @@ set(native "${root}/src/native")
 include(NativeSourcesResolver.cmake)
 include(NativeSdl.cmake)
 find_package(Threads REQUIRED)
-add_library(netdot2d SHARED "${native}/gpu.c" "${native}/window.c")
+add_library(netdot2d SHARED "${native}/gpu.c" "${native}/window.c" "${native}/boot_background.c")
+if(WIN32)
+  target_link_libraries(netdot2d PRIVATE comctl32 gdi32 user32)
+elseif(netdot2d_linux)
+  # Keep X11 optional for builds that do not use SDL's X11 video driver.
+  find_path(NETDOT2D_X11_INCLUDE_DIR X11/Xlib.h)
+  if(NETDOT2D_X11_INCLUDE_DIR)
+    target_include_directories(netdot2d PRIVATE "${NETDOT2D_X11_INCLUDE_DIR}")
+    target_compile_definitions(netdot2d PRIVATE NETDOT2D_BOOT_X11=1)
+  endif()
+endif()
 target_compile_definitions(netdot2d PRIVATE
   NETDOT2D_AUDIO=$<BOOL:${NETDOT2D_AUDIO}>
   NETDOT2D_TEXT=$<BOOL:${NETDOT2D_TEXT}>

@@ -34,6 +34,7 @@
 ```
 
 若宿主和 `project.godot` 在同一目录，省略 `NetDot2DProjectDir` 和显式脚本绑定项即可；项目已有入口时，把 `NetDot2DAutoEntryPoint` 设为 `false`，再从自己的入口调用 `NetDot2D.Runtime.Bindings.Run(args)`。如需生成项目，可从引擎源码执行 `dotnet run --project tools/NetDot2D.Cli -- init /path/to/game --version VERSION`，这不会改动 Godot 的项目文件。
+启动时主窗口先绘制 `application/boot_splash/bg_color`，不等待入口场景的第一帧；启动底色独立于游戏的默认清屏色。目前仅绘制底色，不绘制 Godot 启动画面图片。
 
 运行和发布由游戏项目决定；可直接用自己的 `.sln`、`.pubxml`、`PublishAot`、`PublishTrimmed`、项目引用和目标。引擎贡献者需测试未打包源码时，可在类似 [样例宿主](../samples/Host/Game.csproj) 的单独项目导入源码 targets，而不是同时引用 NuGet。源代码导出器由同一次 .NET 还原和构建处理，不会复制到游戏输出。
 

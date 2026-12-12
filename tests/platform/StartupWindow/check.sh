@@ -14,6 +14,8 @@ cat >"$p/project.godot" <<'GODOT'
 config_version=5
 [application]
 run/main_scene="res://Entry.tscn"
+boot_splash/bg_color=Color(0.2, 0.4, 0.6, 1)
+boot_splash/show_image=false
 [display]
 window/size/viewport_width=120
 window/size/viewport_height=82
@@ -28,17 +30,33 @@ cat >"$p/Game.csproj" <<XML
 XML
 dotnet build "$p/Game.csproj" -m:1
 check_runtime_path "$work/native"
-SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy "$p/bin/Debug/net10.0/Game" >"$work/startup.log" 2>&1 & app=$!
-for _ in {1..160}; do grep -Fq 'READY INIT' "$work/startup.log" && break; kill -0 "$app" 2>/dev/null || break; sleep .02; done
-cat "$work/startup.log"
-grep -Fq 'READY INIT' "$work/startup.log"
-if xdotool search --onlyvisible --name '^StartupScaleProbe$' >/dev/null 2>&1; then
-    echo "FAIL: the window is visible during initial layout"
-    exit 1
-fi
-id=$(timeout 5 xdotool search --sync --onlyvisible --name '^StartupScaleProbe$' | head -1)
-grep -Fq 'READY FINISH 360x240' "$work/startup.log"
-xdotool getwindowgeometry --shell "$id" >"$work/geometry"
-grep -Fxq WIDTH=360 "$work/geometry"
-grep -Fxq HEIGHT=240 "$work/geometry"
-echo "PASS startup window first becomes visible at the final client size"
+STARTUP_PROBE_DIR="$work" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy "$p/bin/Debug/net10.0/Game" >"$work/startup.log" 2>&1 & app=$!
+wait_for(){
+    for _ in {1..120}; do
+        if "$@"; then return 0; fi
+        kill -0 "$app" 2>/dev/null || break
+        sleep .03
+    done
+    cat "$work/startup.log"
+    echo "Timed out: $*" >&2
+    return 1
+}
+pixel_is(){
+    local x=$1 y=$2 expected=$3
+    [[ $(import -window "$id" -crop "1x1+$x+$y" -format '%[pixel:p{0,0}]' info: 2>/dev/null) == "$expected" ]]
+}
+geometry_is(){
+    xdotool getwindowgeometry --shell "$id" >"$work/geometry"
+    grep -Fxq "WIDTH=$1" "$work/geometry" && grep -Fxq "HEIGHT=$2" "$work/geometry"
+}
+wait_for grep -Fq 'READY INIT' "$work/startup.log"
+id=$(xdotool search --onlyvisible --name '^StartupScaleProbe$' | head -1)
+geometry_is 120 82
+wait_for pixel_is 20 20 'srgb(51,102,153)'
+touch "$work/resize"
+wait_for grep -Fq 'READY RESIZED 360x240' "$work/startup.log"
+wait_for geometry_is 360 240
+wait_for pixel_is 300 200 'srgb(51,102,153)'
+touch "$work/render"
+wait_for pixel_is 300 200 'srgb(0,255,0)'
+echo "PASS visible startup background at initial size and after resize, then game content"

@@ -7,7 +7,7 @@ public static partial class PackBinary
 {
     private static ScenePack ReadScenePack(Reader r)
     {
-        uint mask = r.Mask(18);
+        uint mask = r.Mask(19);
         return new(
             ScenePack.CurrentVersion,
             r.Int(),
@@ -30,7 +30,8 @@ public static partial class PackBinary
             (mask & (1u << 14)) == 0,
             (mask & (1u << 15)) != 0 ? r.Array(static x => x.Float()) : null,
             (mask & (1u << 16)) != 0 ? r.Map(static x => x.String()) : null,
-            (mask & (1u << 17)) == 0);
+            (mask & (1u << 17)) == 0,
+            (mask & (1u << 18)) != 0 ? r.Array(static x => x.Float()) : null);
     }
 
     private static void WriteScenePack(Writer w, ScenePack v)
@@ -54,6 +55,7 @@ public static partial class PackBinary
         if (v.ClearColor is not null) mask |= 1u << 15;
         if (v.Videos is not null) mask |= 1u << 16;
         if (!v.FullscreenShortcutEnabled) mask |= 1u << 17;
+        if (v.BootColor is not null) mask |= 1u << 18;
         w.UInt(mask);
         w.Int(v.Width);
         w.Int(v.Height);
@@ -74,6 +76,7 @@ public static partial class PackBinary
         if ((mask & (1u << 13)) != 0) w.Double(v.TooltipDelay);
         if ((mask & (1u << 15)) != 0) w.Array(v.ClearColor!, static (x, item) => x.Float(item));
         if ((mask & (1u << 16)) != 0) w.Map(v.Videos!, static (x,item)=>x.String(item));
+        if ((mask & (1u << 18)) != 0) w.Array(v.BootColor!, static (x, item) => x.Float(item));
     }
 
     private static ProjectFontRecord ReadProjectFontRecord(Reader r)

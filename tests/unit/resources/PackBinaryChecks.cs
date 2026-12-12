@@ -28,6 +28,7 @@ internal static partial class UnitChecks
             EmbedSubwindows = false,
             FullscreenShortcutEnabled = false,
             ClearColor = [.13f,.15f,.13f,1],
+            BootColor = [.2f,.4f,.6f,1],
             Actions = [],
             Scenes = new() { ["z"] = [node], ["a"] = [] },
             ProjectTheme = new(null, null, 18, [new("Control", "panel", "style", Style: new("Flat", [1, 2, 3, 4], Center: false, AntiAliasing: false, AntiAliasingSize: .5f, CornerDetail: 3))]),
@@ -38,6 +39,7 @@ internal static partial class UnitChecks
         var c = copy.Nodes.Single();
         Check(copy is { Version: ScenePack.CurrentVersion, UserData: "", EntryScene: null, Actions.Length: 0, EmbedSubwindows: false, FullscreenShortcutEnabled: false }
             && copy.ClearColor!.SequenceEqual(pack.ClearColor!)
+            && copy.BootColor!.SequenceEqual(pack.BootColor!)
             && copy.Scenes!["a"].Length == 0 && copy.Scenes["z"].Single().Name == "根"
             && copy.ProjectTheme!.Items.Single().Style is { Center: false, Margins.Length: 4, AntiAliasing: false, AntiAliasingSize: .5f, CornerDetail: 3 }, "binary scene shape");
         Check(c is { Name: "根", Script: null, Owner: int.MinValue, Z: int.MaxValue, ViewportTexture: 0, BackBuffer.Height: 5 }
@@ -79,7 +81,7 @@ internal static partial class UnitChecks
         Reject(() => PackBinary.ReadShader(new MemoryStream(scene)), "wrong pack type");
         Reject(() => PackBinary.ReadShader(new MemoryStream([.. shaderBytes, 0])), "trailing data");
         Reject(() => PackBinary.ReadScene(new MemoryStream([.. minimal.AsSpan(0, 4), 0, 0, 0, 0xff, 0xff, 0x7f])), "oversized node array");
-        Reject(() => PackBinary.ReadScene(new MemoryStream([.. minimal.AsSpan(0, 4), 0x80, 0x80, 4])), "unknown scene option");
+        Reject(() => PackBinary.ReadScene(new MemoryStream([.. minimal.AsSpan(0, 4), 0x80, 0x80, 0x20])), "unknown scene option");
         Reject(() => PackBinary.ReadScene(new MemoryStream([.. minimal.AsSpan(0, 4), 0x80, 0])), "overlong varint");
         Reject(() => PackBinary.ReadShader(new MemoryStream([.. shaderBytes.AsSpan(0, 4), 0, 0, 1, 1, 0])), "unbound string reference");
         Reject(() => PackBinary.ReadShader(new MemoryStream([.. shaderBytes.AsSpan(0, 4), 0, 0, 1, 4, 0xff, 0])), "corrupt UTF-8");

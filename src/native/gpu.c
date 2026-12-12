@@ -54,6 +54,7 @@ NETDOT2D_API void s2_close(Host *h){
         if(h->claimed)SDL_ReleaseWindowFromGPUDevice(h->gpu,h->window);
         if(!h->shared_device)SDL_DestroyGPUDevice(h->gpu);
     }
+    remove_boot_background(h);
     destroy_window(h);
     if(!h->shared_device)SDL_Quit();
     free(h);
@@ -64,7 +65,25 @@ static SDL_GPUTexture *create_canvas_target(SDL_GPUDevice *gpu,int w,int h){
         .width=w,.height=h,.layer_count_or_depth=1,.num_levels=1};
     return SDL_CreateGPUTexture(gpu,&t);
 }
-NETDOT2D_API Host *s2_open(int w,int h,int live){
+bool present_boot_color(Host *h){
+    if(!h->boot_active)return true;
+    uint32_t rgb=h->boot_rgb;
+    SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(h->gpu);
+    if(!cmd)return false;
+    SDL_GPUTexture *swap=NULL;
+    uint32_t w,h_pixels;
+    if(!SDL_WaitAndAcquireGPUSwapchainTexture(cmd,h->window,&swap,&w,&h_pixels)){
+        SDL_CancelGPUCommandBuffer(cmd);return false;
+    }
+    if(!swap){SDL_CancelGPUCommandBuffer(cmd);return true;}
+    SDL_GPUColorTargetInfo color={.texture=swap,.load_op=SDL_GPU_LOADOP_CLEAR,.store_op=SDL_GPU_STOREOP_STORE,
+        .clear_color={(float)((rgb>>16)&255)/255,(float)((rgb>>8)&255)/255,(float)(rgb&255)/255,1}};
+    SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(cmd,&color,1,NULL);
+    if(!pass){SDL_SubmitGPUCommandBuffer(cmd);return false;}
+    SDL_EndGPURenderPass(pass);
+    return SDL_SubmitGPUCommandBuffer(cmd);
+}
+static Host *open_host(int w,int h,bool live,const uint32_t *boot_color){
     Host *a=calloc(1,sizeof *a);
     if(!a){SDL_OutOfMemory();return NULL;}
     a->width=w;a->height=h;
@@ -74,17 +93,23 @@ NETDOT2D_API Host *s2_open(int w,int h,int live){
     if(!SDL_GetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH))
         SDL_SetHintWithPriority(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH,"1",SDL_HINT_DEFAULT);
     if(!SDL_Init(SDL_INIT_VIDEO))goto error;
-    a->show_on_first_present=live==2;
     if(live){
         SDL_WindowFlags flags=SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY;
-        if(a->show_on_first_present)flags|=SDL_WINDOW_HIDDEN;
+        // Install the OS background before mapping, not after loading the scene.
+        if(boot_color)flags|=SDL_WINDOW_HIDDEN;
         if(!(a->window=SDL_CreateWindow("NetDot2D SDL3 GPU",w,h,flags)))goto error;
+        if(boot_color){
+            a->boot_active=true;a->boot_rgb=*boot_color;
+            install_boot_background(a,*boot_color);
+            if(!SDL_ShowWindow(a->window))goto error;
+        }
     }
     a->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,false,"vulkan");
     if(!a->gpu)goto error;
     if(a->window){
         if(!SDL_ClaimWindowForGPUDevice(a->gpu,a->window))goto error;
         a->claimed=true;
+        if(!present_boot_color(a))goto error;
     }
     if(!(a->target=create_canvas_target(a->gpu,w,h)))goto error;
     SDL_GPUSamplerCreateInfo s={.min_filter=SDL_GPU_FILTER_NEAREST,.mag_filter=SDL_GPU_FILTER_NEAREST,
@@ -100,6 +125,8 @@ error: {
     char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }}
+NETDOT2D_API Host *s2_open(int w,int h,int live){return open_host(w,h,live!=0,NULL);}
+NETDOT2D_API Host *s2_open_with_boot_color(int w,int h,uint32_t rgb){return open_host(w,h,true,&rgb);}
 NETDOT2D_API int s2_resize(Host *a,int w,int h);
 static Host *shared_host(Host *root){
     Host *a=calloc(1,sizeof *a);
@@ -256,7 +283,7 @@ static bool begin_canvas_pass(Host *a){
 NETDOT2D_API int s2_begin_v2(Host *a,int allow_direct){
     if(!(a->command=SDL_AcquireGPUCommandBuffer(a->gpu)))return 0;
     a->swap=NULL;a->direct=false;a->canvas_format=SDL_GPU_TEXTUREFORMAT_INVALID;
-    if(allow_direct&&a->window&&!a->show_on_first_present&&!a->shared_device&&!a->transparent_target){
+    if(allow_direct&&a->window&&!a->shared_device&&!a->transparent_target){
         SDL_GPUTextureFormat fmt=SDL_GetGPUSwapchainTextureFormat(a->gpu,a->window);
         if(fmt==SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM||fmt==SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM){
             if(!SDL_WaitAndAcquireGPUSwapchainTexture(a->command,a->window,&a->swap,&a->swap_width,&a->swap_height)){
@@ -582,13 +609,8 @@ static int end_canvas(Host *a,uint8_t *rgba){
         }
         return download_rgba(a,a->command,a->target,a->width,a->height,rgba);
     }
+    bool presenting=a->direct&&a->swap;
     if(a->window&&!a->direct){
-        // Opening and sizing are hidden; reveal only when the first frame is
-        // recorded and ready to blit. Do not acquire a hidden swapchain.
-        if(a->show_on_first_present){
-            if(!SDL_ShowWindow(a->window)){SDL_CancelGPUCommandBuffer(a->command);return 0;}
-            a->show_on_first_present=false;
-        }
         SDL_GPUTexture *swap=a->swap;uint32_t w=a->swap_width,h=a->swap_height;
         if(!swap&&!SDL_WaitAndAcquireGPUSwapchainTexture(a->command,a->window,&swap,&w,&h)){
             SDL_CancelGPUCommandBuffer(a->command);return 0;
@@ -597,9 +619,15 @@ static int end_canvas(Host *a,uint8_t *rgba){
             SDL_GPUBlitInfo b={.source={.texture=a->target,.w=a->width,.h=a->height},.destination={.texture=swap,.w=w,.h=h},
                 .load_op=SDL_GPU_LOADOP_DONT_CARE,.filter=SDL_GPU_FILTER_NEAREST};
             SDL_BlitGPUTexture(a->command,&b);
+            presenting=true;
         }
     }
-    return SDL_SubmitGPUCommandBuffer(a->command);
+    bool submitted=SDL_SubmitGPUCommandBuffer(a->command);
+    if(submitted&&presenting&&a->boot_active){
+        a->boot_active=false;
+        remove_boot_background(a);
+    }
+    return submitted;
 }
 NETDOT2D_API int s2_end(Host *a,uint8_t *rgba){
     int ok=end_canvas(a,rgba);

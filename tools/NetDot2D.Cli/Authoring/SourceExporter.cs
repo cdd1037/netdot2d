@@ -112,6 +112,7 @@ internal sealed partial class SourceExporter(string project, string output, Pack
             EmbedSubwindows: Setting("display", "window/subwindows/embed_subwindows")?.Bool() ?? true,
             AudioBuses: _videoBuses,
             Videos: _videos.Count==0?null:_videos.ToDictionary(),
+            BootColor: Setting("application", "boot_splash/bg_color") is { } boot ? Color(boot) : null,
             ClearColor: Setting("rendering", "environment/defaults/default_clear_color") is { } clear ? Color(clear) : null,
             FullscreenShortcutEnabled:Setting("display","window/size/enable_toggle_fullscreen_shortcut")?.Bool()??true);
         WriteBindings(pack);

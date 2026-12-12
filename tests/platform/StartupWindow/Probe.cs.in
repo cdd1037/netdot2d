@@ -1,17 +1,26 @@
 using Godot;
 using System.Threading;
 using System;
+using System.IO;
 public partial class StartupProbe:Control
 {
+    private static void WaitFor(string signal)
+    {
+        string path=Path.Combine(Environment.GetEnvironmentVariable("STARTUP_PROBE_DIR")!,signal);
+        if(!SpinWait.SpinUntil(()=>File.Exists(path),TimeSpan.FromSeconds(15)))
+            throw new TimeoutException(signal);
+    }
+
     public override void _Ready()
     {
         var window=GetWindow()!;
         window.Title="StartupScaleProbe";
         Console.WriteLine("READY INIT");
-        Thread.Sleep(650);
+        WaitFor("resize");
         window.Size=new(360,240);
+        Console.WriteLine($"READY RESIZED {window.Size.X}x{window.Size.Y}");
+        WaitFor("render");
         AddChild(new ColorRect{Position=Vector2.Zero,Size=new(1000,1000),Color=new Color(0,1,0)});
-        Thread.Sleep(350);
         Console.WriteLine($"READY FINISH {window.Size.X}x{window.Size.Y}");
     }
 }

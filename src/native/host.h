@@ -11,6 +11,9 @@ typedef struct {
     bool shared_device,transparent_target,composited_alpha;
     float clear_r,clear_g,clear_b;
     SDL_Window *window;
+    void *boot_background;
+    uint32_t boot_rgb;
+    bool boot_active;
     SDL_GPUTexture *target,*screen_snapshot,*clip_group;
     uint32_t clip_width,clip_height,canvas_width,canvas_height;
     SDL_Rect canvas_scissor;
@@ -24,7 +27,7 @@ typedef struct {
     SDL_GPUCommandBuffer *command;
     SDL_GPURenderPass *pass;
     uint32_t width,height;
-    bool claimed,direct,show_on_first_present;
+    bool claimed,direct;
     SDL_GPUTexture *swap;
     uint32_t swap_width,swap_height;
     SDL_GPUTextureFormat canvas_format;
@@ -33,6 +36,9 @@ typedef struct {
     int cursor_shape;
 } Host;
 
+bool present_boot_color(Host *h);
+void install_boot_background(Host *h,uint32_t rgb);
+void remove_boot_background(Host *h);
 void destroy_window(Host *h);
 NETDOT2D_API int s2_window_write(Host *h,int operation,int a,int b);
 NETDOT2D_API void s2_window_read(Host *h,int *state);
