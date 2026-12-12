@@ -125,6 +125,8 @@ public sealed class SceneTree : GodotObject,IDisposable
     public static SceneTree? Active {get;private set;}
     public Window Root {get;}
     internal FrameUpdateRegistry FrameUpdates {get;}=new();
+    internal Action<Window,InputEvent,bool>? WindowInputPushed {get;set;}
+    internal Window? ResizingEmbeddedWindow {get;set;}
     internal Action<Window>? NativeWindowEntered {get;set;}
     internal Action<Window>? NativeWindowExited {get;set;}
     public PopupMenu? ActivePopup {get;internal set;}
@@ -409,7 +411,7 @@ public sealed class SceneTree : GodotObject,IDisposable
     {
         if(IsDisposed)return;
         Root.Release();_pending?.Release();FrameUpdates.Clear();
-        IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;
+        IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;WindowInputPushed=null;ResizingEmbeddedWindow=null;
         foreach(var wait in _frameWaiters)wait.TrySetCanceled();
         _frameWaiters.Clear();
         foreach(var wait in _postDrawWaiters)wait.TrySetCanceled();

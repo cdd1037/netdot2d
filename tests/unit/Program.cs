@@ -12,6 +12,7 @@ internal static partial class UnitChecks
         PackTextureCodec();
         var state=new ActionState([new("go",.2f,[new(1,68),new(0,4194321)]),new("fire",.2f,[new(2,1)])]);
         WindowCoordinates();
+        WindowPushedInputAndResize();
         FullscreenShortcut();
         EmbeddedWindowFocusSignals();
         ThemeScopesAndSlider();

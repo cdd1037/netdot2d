@@ -1,0 +1,31 @@
+using Godot;
+
+public partial class Main:Control
+{
+    public override void _Ready()
+    {
+        var window=GetWindow()!;
+        var box=GetNode<ColorRect>("Box");
+        int received=0;
+        box.GuiInput+=input=>
+        {
+            if(input is InputEventMouseMotion {WindowId:27,ShiftPressed:true,ButtonMask:MouseButtonMask.Middle})
+                received++;
+        };
+        using var motion=new InputEventMouseMotion
+        {
+            WindowId=27,Position=new(20,20),GlobalPosition=new(20,20),
+            ShiftPressed=true,ButtonMask=MouseButtonMask.Middle
+        };
+        window.PushInput(motion,true);
+        if(window.GuiGetHoveredControl()!=box||received!=1)throw new System.Exception("synthetic mouse reached neither hover nor control");
+        box.Hide();
+        window.PushInput(motion,true);
+        if(window.GuiGetHoveredControl()!=null||received!=1)throw new System.Exception("hidden box still hovered");
+        box.Show();
+        window.PushInput(motion,true);
+        if(window.GuiGetHoveredControl()!=box||received!=2)throw new System.Exception("restored box not hovered");
+        if(motion.Position!=new Vector2(20,20))throw new System.Exception("viewport modified caller input");
+        GD.Print("PUSH_INPUT_HOVER_OK");
+    }
+}

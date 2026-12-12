@@ -26,6 +26,41 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS embedded focus signals and reentrant focus restoration");
     }
 
+    private static void WindowPushedInputAndResize()
+    {
+        using var tree=new SceneTree(_=>null){ViewportSize=new(640,480)};
+        var scene=new Control();
+        var window=new Window{Size=new(180,120),Position=new(30,40),MinSize=new(80,60)};
+        var popup=new PopupPanel();
+        scene.AddChild(window);scene.AddChild(popup);tree.Start(scene);
+        int pushes=0;
+        tree.WindowInputPushed=(target,input,local)=>
+        {
+            Check(target==tree.Root&&local&&input is InputEventMouseMotion {WindowId:3,Position:{X:10,Y:20}},
+                "pushed event retains window ID and explicit local coordinates");
+            pushes++;
+        };
+        using(var move=new InputEventMouseMotion {WindowId=3,Position=new(10,20)})tree.Root.PushInput(move,true);
+        Check(pushes==1,"viewport push reaches the input host");
+        popup.PopupOnParent(new(20,30,100,90));
+        Check(popup.Visible&&popup.Position==new Vector2I(20,30)&&popup.Size==new Vector2I(100,90),
+            "popup uses parent canvas coordinates");
+        popup.Hide();
+        tree.Root.MousePosition=new(30,40);
+        window.StartResize(DisplayServer.WindowResizeEdge.TopLeft);
+        Check(tree.ResizingEmbeddedWindow==window,"embedded resize captures pointer beyond previous bounds");
+        tree.Root.MousePosition=new(400,400);
+        window.DispatchWindowInput(new InputEventMouseMotion {ButtonMask=MouseButtonMask.Left});
+        Check(window.Size==new Vector2I(80,60)&&window.Position==new Vector2I(130,100),
+            "top-left resize enforces minimum size and anchors the opposite corner");
+        window.DispatchWindowInput(new InputEventMouseButton {ButtonIndex=MouseButton.Left});
+        Check(tree.ResizingEmbeddedWindow is null,"left release ends resize capture");
+        window.Unresizable=true;
+        window.StartResize(DisplayServer.WindowResizeEdge.BottomRight);
+        Check(tree.ResizingEmbeddedWindow is null,"unresizable window cannot begin resize");
+        Console.WriteLine("PASS viewport input hook, parent-relative popup and embedded resize bounds");
+    }
+
     private static void WindowCoordinates()
     {
         {

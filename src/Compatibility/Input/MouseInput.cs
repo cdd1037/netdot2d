@@ -3,7 +3,7 @@ namespace Godot;
 public enum MouseButton { None,Left,Right,Middle,WheelUp,WheelDown,WheelLeft,WheelRight,Xbutton1,Xbutton2 }
 [Flags]
 public enum MouseButtonMask { Left=1,Right=2,Middle=4,MbXbutton1=128,MbXbutton2=256 }
-public class InputEvent:GodotObject
+public class InputEvent:Resource
 {
     public const int DeviceIdEmulation=-1;
     public int Device {get;set;}
@@ -27,6 +27,7 @@ public class InputEventJoypadButton:InputEvent
 }
 public class InputEventMouse:InputEventWithModifiers
 {
+    public int WindowId {get;set;}
     public Vector2 Position {get;set;}
     public Vector2 GlobalPosition {get;set;}
     public MouseButtonMask ButtonMask {get;set;}

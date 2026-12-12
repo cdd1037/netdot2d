@@ -52,15 +52,43 @@ internal sealed unsafe partial class PlayerHost
         Layout2D.Arrange(_tree!.Root,_tree.ViewportSize);
         _layoutRevision=Control.LayoutRevision;
     }
-    private void DispatchMouse(InputEventMouse @event,Vector2 point,int mods,bool globalOnly=false)
+    private void PushWindowInput(Window window,InputEvent input,bool inLocalCoords)
+    {
+        if(_tree is not {} tree||window.GetTree()!=tree||!window.Visible||!tree.AllowsModalInput(window))return;
+        var owner=window.UsesNativeSurface?window:window.Parent?.NativeWindowOwner()??tree.Root;
+        var child=_childWindows.GetValueOrDefault(owner);
+        if(owner!=tree.Root&&child is not {Shown:true})return;
+        using var surface=new SurfaceScope(this,child?.Handle??_rootGpu,child?.Surface??_rootSurface,child?.Pixels??_rootPixels,child,null);
+        var previousViewport=_inputSubview;
+        _inputSubview=null;
+        try
+        {
+            if(input is InputEventMouse mouse)
+            {
+                var inCanvas=inLocalCoords||window!=owner?mouse:mouse.LocalTo(owner.GetStretchTransform().AffineInverse());
+                var point=window==owner?inCanvas.Position:inCanvas.Position+window.Position;
+                if(window!=owner&&tree.EmbeddedAt(point)!=window)return;
+                if(_pointerChild!=child){ClearHover();_pointerChild=child;}
+                DispatchMouse(ReferenceEquals(inCanvas,mouse)?mouse.LocalTo(Vector2.Zero):inCanvas,point,0,injected:true);
+            }
+            else if(input is InputEventKey key)DispatchKeyToViewport(key);
+            else throw new NotSupportedException($"Window.PushInput does not handle {input.GetType().Name}");
+        }
+        finally{_inputSubview=previousViewport;}
+    }
+    private void DispatchMouse(InputEventMouse @event,Vector2 point,int mods,bool globalOnly=false,bool injected=false)
     {
         SyncInputLayout();
         var view=InputViewport;
         view.MousePosition=@event.Position=@event.GlobalPosition=point;
         if(!globalOnly)TrackHover(_windowPixels.ToPoints(_surface.Transform*point));
-        @event.ButtonMask=_input.MouseMask;
-        @event.ShiftPressed=(mods&1)!=0;@event.CtrlPressed=(mods&2)!=0;
-        @event.AltPressed=(mods&4)!=0;@event.MetaPressed=(mods&8)!=0;
+        if(!injected)
+        {
+            if(view is Window window)@event.WindowId=window.GetWindowId();
+            @event.ButtonMask=_input.MouseMask;
+            @event.ShiftPressed=(mods&1)!=0;@event.CtrlPressed=(mods&2)!=0;
+            @event.AltPressed=(mods&4)!=0;@event.MetaPressed=(mods&8)!=0;
+        }
         view.BeginInput();
         if(!globalOnly&&view==_tree?.Root&&@event is InputEventMouseButton {Pressed:true}&&
             _tree.CloseEmbeddedPopupOutside(point))
@@ -89,12 +117,13 @@ internal sealed unsafe partial class PlayerHost
     private void DispatchWindowInput(Viewport view,InputEvent input)
     {
         if(view is not Window physical||_tree is not {} tree)return;
-        var target=physical==tree.Root?(input is InputEventMouse mouse?tree.EmbeddedAt(mouse.Position):tree.FocusedEmbeddedWindow)??physical:physical;
+        var target=physical==tree.Root?(input is InputEventMouse mouse?(tree.ResizingEmbeddedWindow??tree.EmbeddedAt(mouse.Position)):tree.FocusedEmbeddedWindow)??physical:physical;
         if(!tree.AllowsModalInput(target))return;
         if(target==physical){target.DispatchWindowInput(input);return;}
         target.BeginInput();
         var local=input is InputEventMouse pointer?
             pointer.LocalTo(new Transform2D(0,-(Vector2)target.Position)):input;
+        if(local is InputEventMouse localMouse)target.MousePosition=localMouse.Position;
         target.DispatchWindowInput(local);
         if(target.IsInputHandled())physical.SetInputAsHandled();
     }

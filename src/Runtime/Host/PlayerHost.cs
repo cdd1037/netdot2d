@@ -19,8 +19,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private int _width,_height;
     private readonly int _baseWidth,_baseHeight;
     private readonly CanvasRecord? _canvas;
-    private CanvasSurface _surface;
-    private WindowPixels _windowPixels=new(Vector2.One);
+    private CanvasSurface _surface,_rootSurface;
+    private WindowPixels _windowPixels=new(Vector2.One),_rootPixels=new(Vector2.One);
     private uint _rootWindowId;
     private Vector2 WindowToCanvas(Vector2 point)=>_surface.ToLogical(_windowPixels.ToPixels(point));
     private SceneTree? _tree;
@@ -45,7 +45,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         if(pack.ClearColor is {} color&&(color.Length!=4||Array.Exists(color,c=>!float.IsFinite(c))))
             throw new InvalidDataException("invalid project clear color");
         _baseWidth=_width=pack.Width;_baseHeight=_height=pack.Height;_canvas=pack.Canvas;
-        _surface=CanvasSurface.Fit(_canvas,_baseWidth,_baseHeight,_width,_height);
+        _rootSurface=_surface=CanvasSurface.Fit(_canvas,_baseWidth,_baseHeight,_width,_height);
         _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
             a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code,b.Modifiers)).ToArray())));
         _loop=new(pack.PhysicsHz);Input.UseState(_input);
@@ -129,6 +129,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tooltipDelay=double.IsFinite(pack.TooltipDelay)?Math.Clamp(pack.TooltipDelay,0,10):.5;
             _tree.NodeRemoved+=ReleaseSolidBatch;
             _tree.NodeRemoved+=ReleaseTileOverrides;
+            _tree.WindowInputPushed=PushWindowInput;
             _tree.Root.ForceDragRequested=BeginForcedDrag;
             _tree.Root.HoveredControl=()=>HoveredIn(_tree.Root);
             _tree.Root.FocusOwner=()=>_mainFocus.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
@@ -259,7 +260,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         if(!resized&&_windowPixels==scale)return;
         if(resized&&Gpu.s2_resize(_gpu,width,height)==0)throw Gpu.Fail("resize");
         _width=width;_height=height;
-        _windowPixels=scale;
+        _rootPixels=_windowPixels=scale;
         _lastTextArea=null;
         RecalculateCanvas();
     }
@@ -279,6 +280,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _surface=_surface with {LogicalSize=_surface.LogicalSize/window.ContentScaleFactor};
             SetStretch(window,_surface,_windowPixels);
         }
+        _rootSurface=_surface;
 #if NETDOT2D_TEXT
         if(_text is {} text)text.RasterScale=_surface.TextScale;
 #endif

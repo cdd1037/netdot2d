@@ -55,6 +55,12 @@ public partial class Window
         if(rect!=default){Size=rect.Size;Position=rect.Position;}
         Show();Raise();
     }
+    public void PopupOnParent(Rect2I parentRect)
+    {
+        if(!IsEmbedded()&&Parent?.GetWindow() is {} parent)
+            parentRect=new(parentRect.Position+parent.Position,parentRect.Size);
+        Popup(parentRect);
+    }
     public virtual void PopupCentered(Vector2I minSize=default)
     {
         if(minSize!=default)Size=minSize;
@@ -117,7 +123,7 @@ public partial class Window
     }
     internal void RemoveEmbedded()
     {
-        _drag=null;
+        _drag=null;EndManualResize();
         if(ManagedEmbedded)Tree?.RemoveEmbedded(this);
     }
     private void ClearEmbeddedChrome()

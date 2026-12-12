@@ -133,14 +133,72 @@ public partial class Window:Viewport
     public Vector2I GetPositionWithDecorations()=>Backend?.DecoratedPosition??Position-new Vector2I(0,FrameHeaderHeight);
     public Vector2I GetSizeWithDecorations()=>Backend?.DecoratedSize??Size+new Vector2I(0,FrameHeaderHeight);
     private (Vector2 Mouse,Vector2I Window)? _manualDrag;
+    private (Vector2 Mouse,Vector2I Position,Vector2I Size,DisplayServer.WindowResizeEdge Edge)? _manualResize;
     public void StartDrag()
     {
         if(!Visible)return;
+        EndManualResize();
         if(Backend is {} native)_manualDrag=(native.GlobalMousePosition,Position);
         else if(ManagedEmbedded&&Tree is {} tree)_manualDrag=(tree.Root.MousePosition,Position);
     }
+    public void PushInput(InputEvent @event,bool inLocalCoords=false)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        ObjectDisposedException.ThrowIf(@event.Disposed,@event);
+        Tree?.WindowInputPushed?.Invoke(this,@event,inLocalCoords);
+    }
+    public void StartResize(DisplayServer.WindowResizeEdge edge)
+    {
+        if(edge is <DisplayServer.WindowResizeEdge.TopLeft or >DisplayServer.WindowResizeEdge.BottomRight)
+            throw new ArgumentOutOfRangeException(nameof(edge));
+        if(!Visible||Unresizable||Mode!=ModeEnum.Windowed)return;
+        if(Backend is {} native)_manualResize=(native.GlobalMousePosition,Position,Size,edge);
+        else if(ManagedEmbedded&&Tree is {} tree)
+        {
+            tree.ResizingEmbeddedWindow?.EndManualResize();
+            tree.ResizingEmbeddedWindow=this;
+            _manualResize=(tree.Root.MousePosition,Position,Size,edge);
+        }
+        else return;
+        _manualDrag=null;
+    }
+    private void EndManualResize()
+    {
+        _manualResize=null;
+        if(Tree is {} tree&&tree.ResizingEmbeddedWindow==this)tree.ResizingEmbeddedWindow=null;
+    }
+    private void UpdateManualResize(InputEvent input)
+    {
+        if(_manualResize is not {} resize||input is not InputEventMouse mouse)return;
+        if(!Visible||Unresizable||Mode!=ModeEnum.Windowed||(mouse.ButtonMask&MouseButtonMask.Left)==0)
+        {EndManualResize();return;}
+        if(mouse is not InputEventMouseMotion)return;
+        var global=Backend?.GlobalMousePosition??Tree?.Root.MousePosition??mouse.GlobalPosition;
+        var d=(Vector2I)(global-resize.Mouse).Round();
+        var min=MinSize.Max(new Vector2I(1,1));
+        var (x,y)=resize.Position;
+        var (w,h)=resize.Size;
+        switch(resize.Edge)
+        {
+            case DisplayServer.WindowResizeEdge.TopLeft or DisplayServer.WindowResizeEdge.Left or DisplayServer.WindowResizeEdge.BottomLeft:
+                var nextW=Math.Max(min.X,w-d.X);x+=w-nextW;w=nextW;break;
+            case DisplayServer.WindowResizeEdge.TopRight or DisplayServer.WindowResizeEdge.Right or DisplayServer.WindowResizeEdge.BottomRight:
+                w=Math.Max(min.X,w+d.X);break;
+        }
+        switch(resize.Edge)
+        {
+            case DisplayServer.WindowResizeEdge.TopLeft or DisplayServer.WindowResizeEdge.Top or DisplayServer.WindowResizeEdge.TopRight:
+                var nextH=Math.Max(min.Y,h-d.Y);y+=h-nextH;h=nextH;break;
+            case DisplayServer.WindowResizeEdge.BottomLeft or DisplayServer.WindowResizeEdge.Bottom or DisplayServer.WindowResizeEdge.BottomRight:
+                h=Math.Max(min.Y,h+d.Y);break;
+        }
+        Vector2I size=new(w,h), position=new(x,y);
+        if(Size!=size)Size=size;
+        if(Position!=position)Position=position;
+    }
     internal void DispatchWindowInput(InputEvent input)
     {
+        UpdateManualResize(input);
         if(_manualDrag is {} drag&&input is InputEventMouse mouse)
         {
             if((mouse.ButtonMask&MouseButtonMask.Left)==0)_manualDrag=null;
@@ -274,7 +332,7 @@ public partial class Window:Viewport
     }
     public void NotifyFocus(bool entered)
     {
-        if(entered)FocusEntered?.Invoke();else FocusExited?.Invoke();
+        if(entered)FocusEntered?.Invoke();else{_manualDrag=null;EndManualResize();FocusExited?.Invoke();}
     }
     protected void NotifyCloseRequested()=>CloseRequested?.Invoke();
     public virtual void RequestClose()
@@ -286,6 +344,7 @@ public partial class Window:Viewport
 
 public static class DisplayServer
 {
+    public enum WindowResizeEdge { TopLeft,Top,TopRight,Left,Right,BottomLeft,Bottom,BottomRight }
     public enum HandleType { DisplayHandle,WindowHandle,WindowView,OpenGLContext,EglDisplay,EglConfig }
     private static IWindowBackend? Backend=>SceneTree.Active?.Root.Backend;
     private static IWindowBackend? AtWindow(int id)=>Backend is {} b&&(id==0||id==b.Id)?b:null;
