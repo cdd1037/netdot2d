@@ -10,9 +10,22 @@ internal static class BuiltInTheme
         var theme=new Theme();
         theme.SetConstant("side_margin","TabContainer",8);
         theme.SetConstant("icon_h_separation","Tree",4);
+        AddTooltip(theme);
         AddLineEdit(theme);
         SpinBoxTheme.AddDefaults(theme);
         return theme;
+    }
+
+    private static void AddTooltip(Theme theme)
+    {
+        theme.SetTypeVariation("TooltipPanel",nameof(PopupPanel));
+        theme.SetStylebox("panel","TooltipPanel",new StyleBoxFlat
+        {
+            BgColor=new(0,0,0,.5f),ContentMarginLeft=8,ContentMarginRight=8,
+            ContentMarginTop=2,ContentMarginBottom=2,
+        });
+        theme.SetTypeVariation("TooltipLabel",nameof(Label));
+        theme.SetColor("font_color","TooltipLabel",new(.875f,.875f,.875f));
     }
 
     private static void AddLineEdit(Theme theme)

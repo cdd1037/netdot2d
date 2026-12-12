@@ -5,6 +5,7 @@ namespace NetDot2D.Runtime;
 internal sealed unsafe partial class PlayerHost
 {
     private double _tooltipDelay=.5,_tooltipTime;
+    private bool _tooltipSuppressed;
     private Control? _tooltipTarget;
     private Vector2 _tooltipAt;
     private string _tooltipValue="";
@@ -54,6 +55,7 @@ internal sealed unsafe partial class PlayerHost
             if(bounds!=_tooltipBounds)PlaceTooltip(shown,owner,point,bounds);
             return;
         }
+        if(_tooltipSuppressed)return;
         _tooltipTime+=Math.Clamp(delta,0,.25);
         if(_tooltipTime<_tooltipDelay)return;
         var content=target._MakeCustomTooltip(caption);
@@ -63,25 +65,24 @@ internal sealed unsafe partial class PlayerHost
             ResetTooltip();
             return;
         }
-        var layer=new CanvasLayer {Name="TooltipLayer",Layer=9_500};
-        var frame=new PanelContainer {Name="TooltipFrame",Theme=target.NearestTheme(),MouseFilter=Control.MouseFilterEnum.Ignore,
-            MouseBehaviorRecursive=Control.MouseBehaviorRecursiveEnum.Disabled,ClipContents=true};
-        if(content is null)
-        {
-            frame.AddThemeStyleboxOverride("panel",new StyleBoxFlat
-            {
-                BgColor=new(.10f,.11f,.15f,.98f),BorderColor=new(.4f,.43f,.51f),
-                BorderWidthTop=1,BorderWidthLeft=1,BorderWidthBottom=1,BorderWidthRight=1,
-                ContentMarginTop=5,ContentMarginBottom=5,ContentMarginLeft=8,ContentMarginRight=8
-            });
-            content=new Label {Text=caption,MouseFilter=Control.MouseFilterEnum.Ignore};
-        }
-        else
+        if(content is not null)
         {
             if(content.GetParent() is not null||content.IsFreed)
                 throw new InvalidOperationException("a custom tooltip must return a new unattached Control");
-            frame.AddThemeStyleboxOverride("panel",new StyleBoxEmpty());
+            if(!content.Visible)
+            {
+                content.Free();
+                _tooltipSuppressed=true;
+                return;
+            }
         }
+        var layer=new CanvasLayer {Name="TooltipLayer",Layer=9_500};
+        // The visual parent is an overlay, but the theme still comes from the
+        // hovered control and its ancestors, including across a SubViewport.
+        var frame=new PanelContainer {Name="TooltipFrame",ThemeParent=target,ThemeTypeVariation="TooltipPanel",
+            MouseFilter=Control.MouseFilterEnum.Ignore,MouseBehaviorRecursive=Control.MouseBehaviorRecursiveEnum.Disabled,
+            ClipContents=true};
+        content??=new Label {Text=caption,ThemeTypeVariation="TooltipLabel",MouseFilter=Control.MouseFilterEnum.Ignore};
         // Render in the window that owns the pointer, with placement in its logical canvas.
         // A SubViewport still queries the control in that view's coordinates.
         _tooltipLayer=layer;_tooltipFrame=frame;
@@ -103,7 +104,7 @@ internal sealed unsafe partial class PlayerHost
     }
     private void ResetTooltip()
     {
-        _tooltipTarget=null;_tooltipOwner=null;_tooltipFrame=null;_tooltipTime=0;_tooltipValue="";
+        _tooltipTarget=null;_tooltipOwner=null;_tooltipFrame=null;_tooltipTime=0;_tooltipValue="";_tooltipSuppressed=false;
         if(_tooltipLayer is not {} layer)return;
         _tooltipLayer=null;layer.Free();
     }

@@ -14,7 +14,8 @@ public partial class Control
     public Theme? Theme {get=>_theme;set{if(_theme!=value){_theme=value;NotifyThemeChanged(true);}}}
     public StringName ThemeTypeVariation
     {get=>new(_themeVariation??"");set{if(_themeVariation!=value.Value){_themeVariation=value.Value;NotifyThemeChanged(false);}}}
-    public bool UsesThemedText=>_localFont is not null||_localSize is not null||_localColor is not null||NearestTheme() is not null;
+    public bool UsesThemedText=>_localFont is not null||_localSize is not null||_localColor is not null||
+        (_themeVariation is {Length:>0}&&BuiltInTheme.Instance.VariationBase(_themeVariation) is not null)||NearestTheme() is not null;
 
     public void AddThemeStyleboxOverride(StringName name,StyleBox value){(_localStyle??=[])[name.Value]=value;NotifyThemeChanged(false);}
     public void AddThemeIconOverride(StringName name,Texture2D value){(_localIcon??=[])[name.Value]=value;NotifyThemeChanged(false);}
@@ -77,10 +78,11 @@ public partial class Control
     {
         var types=NativeThemeTypes();
         var own=HasLocalThemeScope(requested);
+        var themes=ThemesInScope().Append(BuiltInTheme.Instance);
         Theme? variationOwner=null;
         if(own&&!string.IsNullOrEmpty(_themeVariation))
-            variationOwner=ThemesInScope().FirstOrDefault(theme=>theme.VariationBase(_themeVariation) is not null);
-        foreach(var theme in ThemesInScope().Append(BuiltInTheme.Instance))
+            variationOwner=themes.FirstOrDefault(theme=>theme.VariationBase(_themeVariation) is not null);
+        foreach(var theme in themes)
         {
             if(variationOwner is not null)
                 for(string? type=_themeVariation;type is not null&&type!=types[0];type=variationOwner.VariationBase(type))

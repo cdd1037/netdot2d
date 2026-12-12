@@ -23,7 +23,9 @@ window/size/viewport_width=240
 window/size/viewport_height=140
 [gui]
 timers/tooltip_delay_sec=0.15
+theme/custom_font="res://font.ttf"
 GODOT
+cp "$root/samples/assets/NetDot2D-CJK-Test.ttf" "$p/font.ttf"
 check_scene "$p/Entry.tscn" res://BehaviorProbe.cs Entry Node
 check_build_bridge "$work/native" --embed-sdl --profile full
 cat >"$p/Game.csproj" <<XML
@@ -63,17 +65,32 @@ tip(){
     id=$(xdotool search --onlyvisible --name "^$title$" | head -1)
     xdotool windowfocus --sync "$id" mousemove --sync --window "$id" "$x" "$y"
     wait_for grep -Fxq "TIP $tag" "$work/windows.log"
-    wait_for magenta_at "$id" "$((x+14))" "$((y+20))"
+    wait_for magenta_at "$id" "$((x+22))" "$((y+22))"
 }
 root_id=$(xdotool search --onlyvisible --name '^BehaviorRoot$' | head -1)
 subview_painted(){
     [[ $(import -window "$root_id" -crop '1x1+168+35' -format '%[pixel:p{0,0}]' info: 2>/dev/null) == 'srgb(64,102,64)' ]]
 }
 wait_for subview_painted
+xdotool windowfocus --sync "$root_id" mousemove --sync --window "$root_id" 96 24
+themed_tip(){
+    [[ $(import -window "$root_id" -crop '1x1+110+44' -format '%[pixel:p{0,0}]' info: 2>/dev/null) == 'srgb(255,255,225)' ]]
+}
+wait_for themed_tip
 tip BehaviorRoot root 35 24
 tip BehaviorRoot subview 165 28
 tip BehaviorChild child 35 24
 tip BehaviorNested nested 35 24
+child_id=$(xdotool search --onlyvisible --name '^BehaviorChild$' | head -1)
+hidden_tip_pixel(){
+    import -window "$child_id" -crop '1x1+115+42' -format '%[pixel:p{0,0}]' info: 2>/dev/null
+}
+before=$(hidden_tip_pixel)
+xdotool windowfocus --sync "$child_id" mousemove --sync --window "$child_id" 101 21
+wait_for grep -Fxq 'HIDDEN TIP REQUEST' "$work/windows.log"
+sleep .25
+[[ $(hidden_tip_pixel) == "$before" ]]
+[[ $(grep -Fxc 'HIDDEN TIP REQUEST' "$work/windows.log") == 1 ]]
 touch "$work/resize"
 wait_for grep -Fxq 'LARGE WINDOWS OK' "$work/windows.log"
 wait_for grep -Fxq 'SURFACES REPLACED' "$work/windows.log"

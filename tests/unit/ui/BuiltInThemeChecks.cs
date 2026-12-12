@@ -46,6 +46,24 @@ internal static partial class UnitChecks
         spin.GetLineEdit().AddThemeStyleboxOverride("normal",empty);
         Check(ReferenceEquals(spin.GetLineEdit().GetThemeStylebox("normal"),empty),
             "an explicit empty style box overrides a built-in field frame");
+        var tooltip=new PanelContainer{ThemeTypeVariation="TooltipPanel"};
+        var hint=new Label{ThemeTypeVariation="TooltipLabel"};
+        tooltip.AddChild(hint);
+        scene.Root.AddChild(tooltip);
+        Check(tooltip.Style is StyleBoxFlat{BgColor.A:.5f}&&hint.UsesThemedText&&hint.GetThemeColor("font_color")==new Color(.875f,.875f,.875f),
+            "default tooltip panel and text use built-in variations");
+        var tooltipTheme=new Theme();
+        var pale=new StyleBoxFlat{BgColor=new Color("ffffe1")};
+        tooltipTheme.SetStylebox("panel","TooltipPanel",pale);
+        tooltipTheme.SetColor("font_color","Label",Colors.White);
+        tooltipTheme.SetColor("font_color","TooltipLabel",Colors.Black);
+        tooltipTheme.SetFontSize("font_size","TooltipLabel",12);
+        row.Theme=tooltipTheme;
+        var trigger=new Control{Theme=new Theme()};
+        row.AddChild(trigger);
+        tooltip.ThemeParent=trigger;
+        Check(ReferenceEquals(tooltip.Style,pale)&&hint.GetThemeColor("font_color")==Colors.Black&&hint.GetThemeFontSize("font_size")==12,
+            "built-in tooltip variation names resolve in the full hovered control theme ancestry without project registration");
         Console.WriteLine("PASS centralized theme fallbacks, layout defaults and override precedence");
     }
 }

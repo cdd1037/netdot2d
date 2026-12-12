@@ -26,6 +26,15 @@ public partial class BehaviorProbe:Node
         }
     }
 
+    private sealed class HiddenTip : ColorRect
+    {
+        public override Control _MakeCustomTooltip(string text)
+        {
+            Console.WriteLine("HIDDEN TIP REQUEST");
+            return new Label{Text=text,Visible=false};
+        }
+    }
+
     private static Hint TestHint(string name)=>new(name){Size=new(80,65),Color=new Color(.25f,.4f,.25f),TooltipText=name};
 
     public override void _Ready()
@@ -47,12 +56,20 @@ public partial class BehaviorProbe:Node
         root.Title="BehaviorRoot";
         root.Position=new(20,20);
         AddChild(TestHint("root"));
+        var theme=new Theme();
+        theme.SetStylebox("panel","TooltipPanel",new StyleBoxFlat {BgColor=new Color("ffffe1"),
+            ContentMarginLeft=8,ContentMarginTop=4,ContentMarginRight=8,ContentMarginBottom=4});
+        theme.SetColor("font_color","TooltipLabel",Colors.Black);
+        var themed=new Control{Theme=theme,MouseFilter=Control.MouseFilterEnum.Ignore};
+        themed.AddChild(new ColorRect{Position=new(85,10),Size=new(50,65),TooltipText="Save",Theme=new Theme()});
+        AddChild(themed);
         var container=_container=new SubViewportContainer {Position=new(145,12),Size=new(85,68),Stretch=true};
         var view=_view=new SubViewport{Size=new(85,68)};
         view.AddChild(TestHint("subview"));
         container.AddChild(view);AddChild(container);
         var child=_child=new Window{Title="BehaviorChild",ForceNative=true,Position=new(410,30),Size=new(200,140),Visible=false};
         child.AddChild(TestHint("child"));
+        child.AddChild(new HiddenTip{Position=new(90,10),Size=new(45,40),TooltipText="Hidden"});
         var nested=_nested=new Window{Title="BehaviorNested",ForceNative=true,Position=new(650,70),Size=new(170,110),Visible=false};
         nested.AddChild(TestHint("nested"));
         child.AddChild(nested);AddChild(child);child.Show();nested.Show();
