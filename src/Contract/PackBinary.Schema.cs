@@ -102,18 +102,29 @@ public static partial class PackBinary
 
     private static CanvasRecord ReadCanvasRecord(Reader r)
     {
-        uint mask = r.Mask(1);
-        return new(
-            r.Bool(),
-            (mask & (1u << 0)) != 0);
+        uint mask = r.Mask(3);
+        bool keep = r.Bool();
+        return new(mask switch
+        {
+            0 => keep ? CanvasAspect.Keep : CanvasAspect.Ignore,
+            1 => CanvasAspect.Expand,
+            2 => CanvasAspect.KeepWidth,
+            4 => CanvasAspect.KeepHeight,
+            _ => throw new InvalidDataException("conflicting canvas aspect flags"),
+        });
     }
 
     private static void WriteCanvasRecord(Writer w, CanvasRecord v)
     {
-        uint mask = 0;
-        if (v.Expand != false) mask |= 1u << 0;
-        w.UInt(mask);
-        w.Bool(v.KeepAspect);
+        w.UInt(v.Aspect switch
+        {
+            CanvasAspect.Ignore or CanvasAspect.Keep => 0u,
+            CanvasAspect.Expand => 1u,
+            CanvasAspect.KeepWidth => 2u,
+            CanvasAspect.KeepHeight => 4u,
+            _ => throw new InvalidDataException("invalid canvas aspect"),
+        });
+        w.Bool(v.Aspect == CanvasAspect.Keep);
     }
 
     private static NodeRecord ReadNodeRecord(Reader r)

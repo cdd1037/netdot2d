@@ -11,6 +11,13 @@ internal static partial class UnitChecks
         Check(defaults is { PhysicsHz: 60, TooltipDelay: .5, EmbedSubwindows: true, Nodes.Length: 0, Actions: null, Scenes: null },
             "scene default and absent values");
 
+        foreach(var aspect in Enum.GetValues<CanvasAspect>())
+        {
+            var canvas=min with { Canvas=new(aspect) };
+            Check(PackBinary.ReadScene(new MemoryStream(Encode(canvas,PackBinary.WriteScene))).Canvas==canvas.Canvas,
+                $"scene canvas aspect round trip: {aspect}");
+        }
+
         var track = new ValueTrackRecord("根", "position", true, true, [new(.5, -2, 3, Ease: .75f)], Kind: 2);
         var clip = new TrackClipRecord("walk", 1, 0, [track]);
         var node = new NodeRecord(-1, "根", "Control", null, 0, 0, 320, 180, 0, null, true,

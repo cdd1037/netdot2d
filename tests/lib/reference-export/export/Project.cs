@@ -18,10 +18,17 @@ public partial class Export
         if(ProjectSettings.GetSetting(prefix+"scale").AsDouble()!=1)
             throw new InvalidDataException($"project.godot:{prefix}scale: only 1 is supported");
         if(mode=="disabled")return null;
-        if(mode!="canvas_items"||aspect is not ("keep" or "ignore" or "expand")||
+        if(mode!="canvas_items"||aspect is not ("keep" or "ignore" or "expand" or "keep_width" or "keep_height")||
            ProjectSettings.GetSetting(prefix+"scale_mode").AsString()!="fractional")
-            throw new InvalidDataException($"project.godot:{prefix}: only canvas_items with keep, ignore or expand, and fractional scaling, is supported");
-        return new(aspect=="keep",aspect=="expand");
+            throw new InvalidDataException($"project.godot:{prefix}: only canvas_items with fractional scaling is supported");
+        return new(aspect switch
+        {
+            "keep" => CanvasAspect.Keep,
+            "keep_width" => CanvasAspect.KeepWidth,
+            "keep_height" => CanvasAspect.KeepHeight,
+            "expand" => CanvasAspect.Expand,
+            _ => CanvasAspect.Ignore,
+        });
     }
     private static ActionRecord[] ReadActions()
     {

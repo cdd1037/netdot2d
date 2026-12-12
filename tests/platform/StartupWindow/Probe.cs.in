@@ -14,10 +14,18 @@ public partial class StartupProbe:Control
     private ColorRect? _display;
     private Vector2I _size;
     private int _frames;
+    private Control? _childPaint;
+    private bool _tryScaleInChild,_scaleInChild;
 
     public override void _Process(double delta)
     {
         if(_display is null)return;
+        string command=Path.Combine(Environment.GetEnvironmentVariable("STARTUP_PROBE_DIR")!,"scale-in-child");
+        if(!_tryScaleInChild&&File.Exists(command))
+        {
+            _tryScaleInChild=true;
+            _childPaint!.QueueRedraw();
+        }
         var size=GetWindow()!.Size;
         if(size!=_size){_size=size;_frames=0;}
         if(++_frames==4&&size.X!=360)
@@ -47,6 +55,19 @@ public partial class StartupProbe:Control
         }
         window.SizeChanged+=Follow;
         Follow();
+        var paint=_childPaint=new Control{Size=new(100,100)};
+        paint.Draw+=()=>
+        {
+            if(_tryScaleInChild&&!_scaleInChild)
+            {
+                _scaleInChild=true;
+                window.SizeChanged-=Follow; // Leave the child output unchanged in this phase.
+                window.ContentScaleFactor=2;
+                Console.WriteLine("SCALED IN CHILD DRAW");
+            }
+            if(_scaleInChild)paint.DrawRect(new(10,10,10,10),new Color(1,0,1));
+        };
+        child.AddChild(paint);
         child.Show();
         Console.WriteLine($"READY FINISH {window.Size.X}x{window.Size.Y}");
     }

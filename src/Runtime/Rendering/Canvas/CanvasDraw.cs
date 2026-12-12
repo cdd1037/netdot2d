@@ -415,6 +415,7 @@ internal sealed unsafe partial class PlayerHost
         if(w>0&&h>0&&Gpu.s2_copy_screen(_gpu,x,y,w,h,0)==0)throw Gpu.Fail("copy viewport region");
     }
 
+    private bool _drawingSurface;
     private void Paint(byte* capture)
     {
 #if NETDOT2D_TEXT
@@ -424,6 +425,7 @@ internal sealed unsafe partial class PlayerHost
             _tree?.Root.TransparentBg!=true&&!Array.Exists(_ordered,ReadsCanvas);
         if(Gpu.s2_begin_v2(_gpu,direct?1:0)==0)throw Gpu.Fail("begin");
         _canvasFormat=Gpu.s2_canvas_format(_gpu);
+        _drawingSurface=true;
         try
         {
             try{PaintCanvas();}
@@ -445,7 +447,13 @@ internal sealed unsafe partial class PlayerHost
             Gpu.s2_abort_frame(_gpu);
             throw;
         }
-        finally{_canvasFormat=0;}
+        finally
+        {
+            _canvasFormat=0;
+            _drawingSurface=false;
+            if(_gpu==_rootGpu&&(_surface!=_rootSurface||_windowPixels!=_rootPixels))
+                UseSurface(_rootGpu,_rootSurface,_rootPixels,null,null);
+        }
     }
 
     private void PaintCanvas()

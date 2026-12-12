@@ -1,3 +1,4 @@
+using NetDot2D.Pack;
 using Godot;
 using NetDot2D.Runtime;
 
@@ -99,8 +100,8 @@ internal static partial class UnitChecks
     private static void WindowCoordinates()
     {
         {
-            var before=CanvasSurface.Fit(new(true),320,200,352,200);
-            var after=CanvasSurface.Fit(new(true),320,200,704,400);
+            var before=CanvasSurface.Fit(CanvasAspect.Keep,320,200,352,200);
+            var after=CanvasSurface.Fit(CanvasAspect.Keep,320,200,704,400);
             var oldPixels=WindowPixels.Measure(352,200,352,200);
             var newPixels=WindowPixels.Measure(704,400,352,200);
             var pointer=new Vector2(284,44);
@@ -109,10 +110,20 @@ internal static partial class UnitChecks
             Near(newPixels.ToPoints(after.Transform*new Vector2(268,44)),pointer,"IME and window coordinates invert draw position");
             var scaleOnly=WindowPixels.Measure(704,400,528,320);
             Near(after.ToLogical(scaleOnly.ToPixels(new(426,70.4f))),new(268,44),"nonuniform point scale with unchanged framebuffer");
-            var odd=CanvasSurface.Fit(new(true),320,200,705,400);
+            var odd=CanvasSurface.Fit(CanvasAspect.Keep,320,200,705,400);
             Near(odd.ToLogical(new(32,88)),new(-.5f,44),"last pixel of odd letterbox remains outside");
             Near(odd.ToLogical(new(33,88)),new(0,44),"first viewport pixel at odd letterbox edge");
         }
+        var wide=CanvasSurface.Fit(CanvasAspect.KeepHeight,320,200,640,240);
+        var wideBars=CanvasSurface.Fit(CanvasAspect.KeepWidth,320,200,640,240);
+        var tall=CanvasSurface.Fit(CanvasAspect.KeepWidth,320,200,480,480);
+        var tallBars=CanvasSurface.Fit(CanvasAspect.KeepHeight,320,200,480,480);
+        Check(wide is { Width:640,Height:240,LogicalSize:{X:533,Y:200},X:0}
+            &&wideBars is { Width:384,Height:240,LogicalSize:{X:320,Y:200},X:128 },
+            "keep-height expands only the width; keep-width pillarboxes a wide window");
+        Check(tall is { Width:480,Height:480,LogicalSize:{X:320,Y:320},Y:0 }
+            &&tallBars is { Width:480,Height:300,LogicalSize:{X:320,Y:200},Y:90 },
+            "keep-width expands only the height; keep-height letterboxes a tall window");
         Console.WriteLine("PASS window points, fractional DPI, stationary cursor and odd letterbox edges");
     }
 
@@ -126,7 +137,7 @@ internal static partial class UnitChecks
         var popup=new PopupPanel();var dialog=new AcceptDialog();
         native.AddChild(full);native.AddChild(close);native.AddChild(popup);native.AddChild(dialog);
         scene.Start(native);
-        native.NativeCanvasSize=CanvasSurface.Fit(new(false),550,570,825,855).LogicalSize;
+        native.NativeCanvasSize=CanvasSurface.Fit(CanvasAspect.Ignore,550,570,825,855).LogicalSize;
         full.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         close.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight);
         Near(full.Size,new(550,570),"immediate native canvas anchor");

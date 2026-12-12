@@ -76,3 +76,9 @@ for geometry in '390 250' '450 290'; do
 done
 echo "PASS processing and rendered frames continue at intermediate live window sizes"
 echo "PASS an open native child follows the root stretch signal without changing the logical canvas"
+
+touch "$work/scale-in-child"
+wait_for grep -Fxq "SCALED IN CHILD DRAW" "$work/startup.log"
+id=$child
+wait_for pixel_is 15 15 'srgb(255,0,255)'
+echo "PASS changing the root scale from a child draw does not corrupt the child canvas"

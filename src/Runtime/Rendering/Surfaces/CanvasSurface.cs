@@ -18,23 +18,39 @@ internal readonly record struct CanvasSurface(Vector2 LogicalSize,int X,int Y,in
     public float TextScale=>MathF.Max(ScaleX,ScaleY);
     public Transform2D Transform=>new(new(ScaleX,0),new(0,ScaleY),new(X,Y));
     public Vector2 ToLogical(Vector2 screen)=>new((screen.X-X)/ScaleX,(screen.Y-Y)/ScaleY);
-    public static CanvasSurface Fit(CanvasRecord? mode,int wantedX,int wantedY,int pixelsX,int pixelsY)
+    public Transform2D WindowTransform(WindowPixels pixels)
     {
-        if(mode is null)return new(new(pixelsX,pixelsY),0,0,pixelsX,pixelsY);
-        int w=pixelsX,h=pixelsY;
-        if(mode.Expand)
+        var local=Transform;
+        return new(pixels.ToPoints(local.X),pixels.ToPoints(local.Y),pixels.ToPoints(local.Origin));
+    }
+
+    public static CanvasSurface ForWindow(Window window,int width,int height,int unscaledWidth,int unscaledHeight)
+    {
+        var wanted=window.ContentScaleSize;
+        var canvas=window.ContentScaleMode==Window.ContentScaleModeEnum.Disabled||wanted.X<=0||wanted.Y<=0
+            ?new CanvasSurface(new(unscaledWidth,unscaledHeight),0,0,width,height)
+            :Fit((CanvasAspect)window.ContentScaleAspect,wanted.X,wanted.Y,width,height);
+        return canvas with {LogicalSize=canvas.LogicalSize/window.ContentScaleFactor};
+    }
+
+    public static CanvasSurface Fit(CanvasAspect? aspect,int wantedX,int wantedY,int pixelsX,int pixelsY)
+    {
+        if(aspect is null)return new(new(pixelsX,pixelsY),0,0,pixelsX,pixelsY);
+        int width=pixelsX,height=pixelsY;
+        if(aspect!=CanvasAspect.Ignore)
         {
-            int logicalX=wantedX,logicalY=wantedY;
-            long wide=(long)w*wantedY,tall=(long)h*wantedX;
-            if(wide>tall)logicalX=(int)(wide/h);
-            else if(tall>wide)logicalY=(int)(tall/w);
-            return new(new(logicalX,logicalY),0,0,w,h);
+            long wide=(long)width*wantedY,tall=(long)height*wantedX;
+            if(wide>tall)
+            {
+                if(aspect is CanvasAspect.KeepHeight or CanvasAspect.Expand)wantedX=(int)(wide/height);
+                else width=Math.Max(1,(int)(tall/wantedY));
+            }
+            else if(tall>wide)
+            {
+                if(aspect is CanvasAspect.KeepWidth or CanvasAspect.Expand)wantedY=(int)(tall/width);
+                else height=Math.Max(1,(int)(wide/wantedX));
+            }
         }
-        if(mode.KeepAspect)
-        {
-            if((long)w*wantedY>(long)h*wantedX)w=Math.Max(1,h*wantedX/wantedY);
-            else h=Math.Max(1,w*wantedY/wantedX);
-        }
-        return new(new(wantedX,wantedY),(pixelsX-w+1)/2,(pixelsY-h+1)/2,w,h);
+        return new(new(wantedX,wantedY),(pixelsX-width+1)/2,(pixelsY-height+1)/2,width,height);
     }
 }

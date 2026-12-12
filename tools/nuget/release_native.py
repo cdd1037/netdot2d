@@ -34,7 +34,8 @@ def assert_full_bridge(path):
         getattr(library, export)
     library.s2_abi_version.restype = ctypes.c_uint
     library.s2_capabilities.restype = ctypes.c_uint
-    if library.s2_abi_version() != 1 or library.s2_capabilities() & 7 != 7:
+    required = 1 | 2 | 4 | 16  # Audio, text, OGV, live window pump.
+    if library.s2_abi_version() != 1 or library.s2_capabilities() & required != required:
         raise RuntimeError(f"Unexpected native ABI or capabilities for {path}")
 
 

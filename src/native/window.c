@@ -205,7 +205,7 @@ NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
             ok=SDL_SetWindowPosition(h->window,a,b);break;
         }
         case 1:
-            return SDL_SetWindowSize(h->window,a,b)&&SDL_SyncWindow(h->window)&&present_boot_color(h);
+            ok=SDL_SetWindowSize(h->window,a,b);break;
         case 2:
             if(a<0||a>4)return SDL_SetError("Invalid window mode");
             if(a>=3){
@@ -224,7 +224,8 @@ NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
                 if(!(SDL_GetWindowFlags(h->window)&SDL_WINDOW_FULLSCREEN)||
                    (SDL_GetWindowFullscreenMode(h->window)!=NULL)!=(a==4))
                     return SDL_SetError("The window backend did not enter the requested fullscreen mode");
-                return present_boot_color(h);
+                if(!present_boot_color(h))SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,"NetDot2D boot redraw: %s",SDL_GetError());
+                return 1;
             }
             if(SDL_GetWindowFlags(h->window)&SDL_WINDOW_FULLSCREEN){
                 if(!SDL_SetWindowFullscreen(h->window,false)||!SDL_SyncWindow(h->window)||
@@ -246,7 +247,10 @@ NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
         case 8:ok=SDL_SetWindowModal(h->window,a!=0);break;
         default:return 0;
     }
-    return ok&&SDL_SyncWindow(h->window)&&(operation!=2||present_boot_color(h));
+    if(!ok||!SDL_SyncWindow(h->window))return 0;
+    if((operation==1||operation==2)&&!present_boot_color(h))
+        SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,"NetDot2D boot redraw: %s",SDL_GetError());
+    return 1;
 }
 NETDOT2D_API void s2_global_mouse(float *xy){SDL_GetGlobalMouseState(xy,xy+1);}
 NETDOT2D_API void s2_warp_mouse(Host*h,float x,float y){if(h->window)SDL_WarpMouseInWindow(h->window,x,y);}
@@ -303,7 +307,9 @@ NETDOT2D_API int s2_pump_live(void (*frame)(void *),void *context){
 }
 static int poll_window_event(Host *h,float *xy,int *codes,const char **text,uint32_t *window_id,bool pump){
     SDL_Event e;
-    while(pump?SDL_PollEvent(&e):SDL_PeepEvents(&e,1,SDL_GETEVENT,SDL_EVENT_FIRST,SDL_EVENT_LAST)>0){
+    for(;;){
+        int result=pump?SDL_PollEvent(&e):SDL_PeepEvents(&e,1,SDL_GETEVENT,SDL_EVENT_FIRST,SDL_EVENT_LAST);
+        if(result<=0)return result;
         if(e.type==SDL_EVENT_QUIT)return 1;
         *window_id=0;
         if(e.type>=SDL_EVENT_WINDOW_FIRST&&e.type<=SDL_EVENT_WINDOW_LAST)*window_id=e.window.windowID;
@@ -369,9 +375,7 @@ static int poll_window_event(Host *h,float *xy,int *codes,const char **text,uint
             return e.type==SDL_EVENT_MOUSE_BUTTON_DOWN?2:3;
         }
     }
-    return 0;
 }
-
 
 NETDOT2D_API int s2_poll_v9(Host *h,float *xy,int *codes,const char **text,uint32_t *window_id){
     return poll_window_event(h,xy,codes,text,window_id,true);

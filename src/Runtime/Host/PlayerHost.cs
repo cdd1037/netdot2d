@@ -1,8 +1,5 @@
 using Godot;
 using NetDot2D.Pack;
-using System.Runtime.CompilerServices;
-using System.Runtime.ExceptionServices;
-using System.Runtime.InteropServices;
 
 namespace NetDot2D.Runtime;
 
@@ -48,7 +45,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         if(pack.ClearColor is {} color&&(color.Length!=4||Array.Exists(color,c=>!float.IsFinite(c))))
             throw new InvalidDataException("invalid project clear color");
         _baseWidth=_width=pack.Width;_baseHeight=_height=pack.Height;_canvas=pack.Canvas;
-        _rootSurface=_surface=CanvasSurface.Fit(_canvas,_baseWidth,_baseHeight,_width,_height);
+        _rootSurface=_surface=CanvasSurface.Fit(_canvas?.Aspect,_baseWidth,_baseHeight,_width,_height);
         _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
             a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code,b.Modifiers)).ToArray())));
         _loop=new(pack.PhysicsHz);Input.UseState(_input);
@@ -102,8 +99,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             if(_canvas is {} startCanvas)
             {
                 _tree.Root.ContentScaleMode=Window.ContentScaleModeEnum.CanvasItems;
-                _tree.Root.ContentScaleAspect=startCanvas.Expand?Window.ContentScaleAspectEnum.Expand:
-                    startCanvas.KeepAspect?Window.ContentScaleAspectEnum.Keep:Window.ContentScaleAspectEnum.Ignore;
+                _tree.Root.ContentScaleAspect=(Window.ContentScaleAspectEnum)startCanvas.Aspect;
             }
             _tree.Root.ContentScaleChanged+=RecalculateCanvas;
 #if NETDOT2D_TEXT
@@ -206,98 +202,6 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         Layout2D.Arrange(_tree.Root,_tree.ViewportSize);
         _layoutRevision=Control.LayoutRevision;
     }
-    private long _lastFrameTick;
-    private bool _explicitEventPump=true,_liveFrameActive,_nativeQuit;
-    private ExceptionDispatchInfo? _liveFrameError;
-
-    public void Run()
-    {
-        var context=GCHandle.Alloc(this);
-        try
-        {
-            _lastFrameTick=System.Diagnostics.Stopwatch.GetTimestamp();
-            while(!_tree!.QuitRequested&&!_nativeQuit)
-            {
-                if(_explicitEventPump)
-                {
-                    try
-                    {
-                        if(Gpu.s2_pump_live(&OnLiveResize,GCHandle.ToIntPtr(context))==0)
-                            throw Gpu.Fail("pump live events");
-                    }
-                    catch(EntryPointNotFoundException) { _explicitEventPump=false; }
-                    _liveFrameError?.Throw();
-                }
-                RunFrame();
-            }
-        }
-        finally { context.Free(); }
-    }
-
-    [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
-    private static void OnLiveResize(nint context)
-    {
-        var host=(PlayerHost)GCHandle.FromIntPtr(context).Target!;
-        // A frame can itself make SDL window calls. Never run a frame recursively,
-        // and never let a managed exception escape through the native event pump.
-        if(host._liveFrameActive||host._liveFrameError is not null)return;
-        host._liveFrameActive=true;
-        try { host.RunFrame(); }
-        catch(Exception error) { host._liveFrameError=ExceptionDispatchInfo.Capture(error); }
-        finally { host._liveFrameActive=false; }
-    }
-
-    private void RunFrame()
-    {
-        if(_tree!.QuitRequested||_nativeQuit)return;
-        float* xy=stackalloc float[4];
-        int* code=stackalloc int[4];
-#if NETDOT2D_AUDIO
-        _audio?.PumpSignals();
-#endif
-        InChild(_keyboardChild,RefreshTextInput);
-        while(true)
-        {
-            // In SDL's modal drag callback only drain already queued events.
-            // Calling SDL_PollEvent there would try to pump OS messages again.
-            var e=(WindowEvent)(_explicitEventPump
-                ?Gpu.s2_poll_queued(_rootGpu,xy,code,out var utf8,out var windowId)
-                :Gpu.s2_poll_v9(_rootGpu,xy,code,out utf8,out windowId));
-            if(e==WindowEvent.None)break;
-            if(e==WindowEvent.Quit){_nativeQuit=true;return;}
-            ChildWindow? child=null;
-            if(windowId!=0&&windowId!=_rootWindowId&&!_childIds.TryGetValue(windowId,out child))continue;
-            if(child is null)DispatchWindowEvent(e,null,xy,code,utf8);
-            else InChild(child,()=>DispatchWindowEvent(e,child,xy,code,utf8));
-            DrainReleasedWindows();
-            if(_tree.QuitRequested)return;
-        }
-        FlushApplicationFocus();
-        _frames.Drain();
-        long now=System.Diagnostics.Stopwatch.GetTimestamp();
-        double elapsed=(now-_lastFrameTick)/(double)System.Diagnostics.Stopwatch.Frequency;
-        _lastFrameTick=now;
-        TickScene(elapsed);
-        if(_tree.Root.GuiIsDragging()&&!DragSourceIsAvailable())FinishGuiDrag();
-        SyncInputLayout();
-        InChild(_pointerChild,()=>
-        {
-            RefreshHover();
-            if(_activeChild is null&&_hoverSubviewContainer is null)TickTooltip(elapsed);
-            else ResetTooltip();
-            UpdateCursorShape();
-        });
-        DrainReleasedWindows();
-        PaintOffscreenViewports();
-        Paint(null);
-        PaintChildren();
-        FinishRenderFrame();
-    }
-    private void FinishRenderFrame()
-    {
-        _assets.CollectUnusedTextures();
-        _tree?.EmitPostDraw();
-    }
     private double _tileTime;
     private void TickScene(double elapsed)
     {
@@ -322,56 +226,38 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         if(width is <1 or >4096||height is <1 or >4096||pointsX<1||pointsY<1)return;
         var scale=WindowPixels.Measure(width,height,pointsX,pointsY);
         bool resized=_width!=width||_height!=height;
-        if(!resized&&_windowPixels==scale)return;
-        if(resized&&Gpu.s2_resize(_gpu,width,height)==0)throw Gpu.Fail("resize");
+        if(!resized&&_rootPixels==scale)return;
+        if(resized&&Gpu.s2_resize(_rootGpu,width,height)==0)throw Gpu.Fail("resize");
         _width=width;_height=height;
-        _rootPixels=_windowPixels=scale;
+        _rootPixels=scale;
         _lastTextArea=null;
         RecalculateCanvas();
     }
     private void RecalculateCanvas()
     {
+        var tree=_tree;
         var previous=_rootSurface;
-        var previousScale=_tree?.Root.StretchTransform.Scale;
-        var canvas=_canvas;
-        int wantedX=_baseWidth,wantedY=_baseHeight;
-        if(_tree?.Root is {} root)
+        var previousScale=tree?.Root.StretchTransform.Scale;
+        _rootSurface=tree is null
+            ?CanvasSurface.Fit(_canvas?.Aspect,_baseWidth,_baseHeight,_width,_height)
+            :CanvasSurface.ForWindow(tree.Root,_width,_height,_width,_height);
+        if(_gpu==_rootGpu&&!_drawingSurface)UseSurface(_rootGpu,_rootSurface,_rootPixels,null,null);
+        if(tree is not null)
         {
-            canvas=root.ContentScaleMode==Window.ContentScaleModeEnum.Disabled?null:
-                new(root.ContentScaleAspect==Window.ContentScaleAspectEnum.Keep,root.ContentScaleAspect==Window.ContentScaleAspectEnum.Expand);
-            if(root.ContentScaleSize is {X:>0,Y:>0} size){wantedX=size.X;wantedY=size.Y;}
-        }
-        _surface=CanvasSurface.Fit(canvas,wantedX,wantedY,_width,_height);
-        if(_tree?.Root is {} window)
-        {
-            _surface=_surface with {LogicalSize=_surface.LogicalSize/window.ContentScaleFactor};
-            SetStretch(window,_surface,_windowPixels);
-        }
-        _rootSurface=_surface;
-#if NETDOT2D_TEXT
-        if(_text is {} text)text.RasterScale=_surface.TextScale;
-#endif
-        if(_tree is {} tree)
-        {
-            if(tree.ViewportSize!=_surface.LogicalSize)
+            var stretch=_rootSurface.WindowTransform(_rootPixels);
+            tree.Root.StretchTransform=stretch;
+            if(tree.ViewportSize!=_rootSurface.LogicalSize)
             {
-                tree.ViewportSize=_surface.LogicalSize;
+                tree.ViewportSize=_rootSurface.LogicalSize;
                 Layout2D.Arrange(tree.Root,tree.ViewportSize);
             }
-            else if(previous.Width!=_rootSurface.Width||previous.Height!=_rootSurface.Height||
-                    previousScale!=tree.Root.StretchTransform.Scale)
+            else if(previous.Width!=_rootSurface.Width||previous.Height!=_rootSurface.Height||previousScale!=stretch.Scale)
             {
-                // Godot reports changes to the rendered viewport as well as the logical canvas.
-                // Let handlers query the new stretch after a fixed-canvas window resize.
+                // Handlers must see the updated stretch even when the logical canvas did not resize.
                 tree.Root.EmitSizeChanged();
             }
         }
-        RefreshHover(force:true);
-    }
-    private static void SetStretch(Window window,CanvasSurface surface,WindowPixels pixels)
-    {
-        var native=surface.Transform;
-        window.StretchTransform=new(pixels.ToPoints(native.X),pixels.ToPoints(native.Y),pixels.ToPoints(native.Origin));
+        if(_gpu==_rootGpu&&!_drawingSurface)RefreshHover(force:true);
     }
     private static int CanvasZ(Node n)=>n is CanvasItem c?c.ZIndex+(c.ZAsRelative&&n.Parent is CanvasItem p?CanvasZ(p):0):0;
     private static int Layer(Node n)=>n is AcceptDialog dialog?dialog.OverlayLayer:n is PopupPanel?9_000:n is Window {ManagedEmbedded:true} w?w.EmbeddedLayer:n is CanvasLayer l?l.Layer:n.Parent is {} p?Layer(p):0;

@@ -72,7 +72,7 @@ internal sealed partial class SourceExporter(string project, string output, Pack
         string aspect = Setting("display", prefix + "aspect")?.Text() ?? "keep";
         if ((Setting("display", prefix + "scale")?.Number() ?? 1) != 1 ||
             (Setting("display", prefix + "scale_mode")?.Text() ?? "fractional") != "fractional" ||
-            mode is not ("disabled" or "canvas_items") || aspect is not ("keep" or "ignore" or "expand"))
+            mode is not ("disabled" or "canvas_items") || aspect is not ("keep" or "ignore" or "expand" or "keep_width" or "keep_height"))
             throw new InvalidDataException("project.godot: unsupported stretch settings");
         var config = Setting("application", "config/name")?.Text() ?? "Unnamed Project";
         string safeName = string.Concat(config.Select(c => c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' || char.IsControl(c) ? '_' : c));
@@ -103,7 +103,14 @@ internal sealed partial class SourceExporter(string project, string output, Pack
 
         var pack = new ScenePack(ScenePack.CurrentVersion, width, height, nodes, ReadActions(settings),
             PhysicsHz: Setting("physics", "common/physics_ticks_per_second")?.Int() ?? 60,
-            Scenes: _scenes.ToDictionary(), Canvas: mode == "disabled" ? null : new(aspect == "keep", aspect == "expand"),
+            Scenes: _scenes.ToDictionary(), Canvas: mode == "disabled" ? null : new(aspect switch
+            {
+                "keep" => CanvasAspect.Keep,
+                "keep_width" => CanvasAspect.KeepWidth,
+                "keep_height" => CanvasAspect.KeepHeight,
+                "expand" => CanvasAspect.Expand,
+                _ => CanvasAspect.Ignore,
+            }),
             UserData: user, EntryScene: entry, ProjectFont: _font, ProjectTheme: projectTheme,
             Textures: _textures.Count == 0 ? null : _textures.ToDictionary(),
             Shaders: _shaders.Count == 0 ? null : _shaders.ToDictionary(),

@@ -15,7 +15,8 @@ public static class PackResourcePath
         !path.Contains('\\')&&!path.AsSpan(6).Contains(':')&&path[6..].Split('/').All(p=>p is not ("" or "." or ".."));
 }
 public sealed record ProjectFontRecord(string ResourcePath,string BasePath,string Asset,bool Variation,float[] Ascent,float[] Descent);
-public sealed record CanvasRecord(bool KeepAspect,bool Expand=false);
+public enum CanvasAspect { Ignore,Keep,KeepWidth,KeepHeight,Expand }
+public sealed record CanvasRecord(CanvasAspect Aspect);
 public sealed record NodeRecord(int Parent,string Name,string Kind,string? Script,float X,float Y,
     float Width,float Height,int Layer,string? Texture,bool Centered,Dictionary<string,ExportField> Fields,MaterialRecord? Material = null,AudioRecord? Audio = null,UiRecord? Ui=null,LabelRecord? Label=null,
     TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0,int Owner=-1,bool Unique=false,int Z=0,int TextureFilter=0,bool BehindParent=false,bool ZRelative=true,int Hframes=1,int Vframes=1,int Frame=0,FileDialogRecord? FileDialog=null,int TextureRepeat=0,PressedConnection[]? Pressed=null,AnimationTreeRecord? AnimationTree=null,float SpriteOffsetX=0,float SpriteOffsetY=0,bool Node2DVisible=true,WindowRecord? Window=null,SubViewportRecord? OffscreenViewport=null,SubViewportContainerRecord? ViewportDisplay=null,int? ViewportTexture=null,BackBufferRecord? BackBuffer=null);

@@ -6,7 +6,7 @@
 // Bump when changing the ABI incompatibly; adding exports doesn't require a bump.
 NETDOT2D_API uint32_t s2_abi_version(void){return 1;}
 NETDOT2D_API uint32_t s2_capabilities(void){
-    uint32_t features=0;
+    uint32_t features=16; // Explicit pump and modal resize ticks.
 #if NETDOT2D_AUDIO
     features|=1;
 #endif
@@ -66,7 +66,7 @@ static SDL_GPUTexture *create_canvas_target(SDL_GPUDevice *gpu,int w,int h){
     return SDL_CreateGPUTexture(gpu,&t);
 }
 bool present_boot_color(Host *h){
-    if(!h->boot_active)return true;
+    if(!h->boot_active||h->command)return true;
     uint32_t rgb=h->boot_rgb;
     SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(h->gpu);
     if(!cmd)return false;

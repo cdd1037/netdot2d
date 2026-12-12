@@ -12,17 +12,27 @@ internal sealed partial class PlayerHost
         {
             _host=host;
             _previous=(host._gpu,host._surface,host._windowPixels,host._activeChild,host._activeViewport);
-            Apply(gpu,canvas,pixels,child,viewport);
+            host.UseSurface(gpu,canvas,pixels,child,viewport);
         }
 
-        public void Dispose()=>Apply(_previous.Gpu,_previous.Canvas,_previous.Pixels,_previous.Child,_previous.Viewport);
-
-        private void Apply(nint gpu,CanvasSurface canvas,WindowPixels pixels,ChildWindow? child,OffscreenViewport? viewport)
+        public void Dispose()
         {
-            (_host._gpu,_host._surface,_host._windowPixels,_host._activeChild,_host._activeViewport)=(gpu,canvas,pixels,child,viewport);
-#if NETDOT2D_TEXT
-            if(_host._text is {} text)text.RasterScale=canvas.TextScale;
-#endif
+            var (gpu,canvas,pixels,child,viewport)=_previous;
+            if(viewport is null)
+            {
+                // Scene callbacks inside a child pass can resize the owner (or vice versa).
+                // Resume the current surface, not the size at scope entry.
+                (canvas,pixels)=child is null?(_host._rootSurface,_host._rootPixels):(child.Surface,child.Pixels);
+            }
+            _host.UseSurface(gpu,canvas,pixels,child,viewport);
         }
+    }
+
+    private void UseSurface(nint gpu,CanvasSurface canvas,WindowPixels pixels,ChildWindow? child,OffscreenViewport? viewport)
+    {
+        (_gpu,_surface,_windowPixels,_activeChild,_activeViewport)=(gpu,canvas,pixels,child,viewport);
+#if NETDOT2D_TEXT
+        if(_text is {} text)text.RasterScale=canvas.TextScale;
+#endif
     }
 }

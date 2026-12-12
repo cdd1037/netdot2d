@@ -119,18 +119,13 @@ internal sealed unsafe partial class PlayerHost
     {
         if(w is <1 or >4096||h is <1 or >4096||pointsX<1||pointsY<1)return;
         var node=child.Node;
-        var mode=node.ContentScaleMode==Window.ContentScaleModeEnum.CanvasItems&&node.ContentScaleSize is {X:>0,Y:>0}
-            ?new NetDot2D.Pack.CanvasRecord(node.ContentScaleAspect==Window.ContentScaleAspectEnum.Keep,
-                node.ContentScaleAspect==Window.ContentScaleAspectEnum.Expand):null;
-        var next=mode is null?new CanvasSurface(new(pointsX,pointsY),0,0,w,h):
-            CanvasSurface.Fit(mode,node.ContentScaleSize.X,node.ContentScaleSize.Y,w,h);
-        next=next with {LogicalSize=next.LogicalSize/node.ContentScaleFactor};
+        var next=CanvasSurface.ForWindow(node,w,h,pointsX,pointsY);
         if(child.Width==w&&child.Height==h&&child.PointsX==pointsX&&child.PointsY==pointsY&&child.Surface==next)return;
         if((child.Width!=w||child.Height!=h)&&Gpu.s2_resize(child.Handle,w,h)==0)throw Gpu.Fail("resize child");
         child.Width=w;child.Height=h;child.PointsX=pointsX;child.PointsY=pointsY;
         child.Pixels=WindowPixels.Measure(w,h,pointsX,pointsY);child.Surface=next;
         node.NativeCanvasSize=next.LogicalSize;
-        SetStretch(node,next,child.Pixels);
+        node.StretchTransform=next.WindowTransform(child.Pixels);
         Control.InvalidateLayout();
         node.EmitSizeChanged();
     }

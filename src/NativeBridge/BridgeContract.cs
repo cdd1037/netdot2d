@@ -9,7 +9,9 @@ internal static partial class BridgeContract
     private const uint FullFeatures=1|2|4; // Audio, text, OGV
 
     private const uint VulkanWindowAlpha=8;
+    private const uint LiveWindowPump=16;
 
+    internal static bool SupportsLiveWindowPump() => (s2_capabilities() & LiveWindowPump) != 0;
     internal static bool SupportsVulkanWindowAlpha() => (s2_capabilities() & VulkanWindowAlpha) != 0;
 
     internal static void OverridePath(string fullPath)
