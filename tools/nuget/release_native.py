@@ -24,6 +24,7 @@ EXPORTS = (
     "s2_audio_open", "s2_vorbis_open", "s2_font_open_file",
     "s2_mp3_open", "s2_jpeg_decode", "s2_webp_decode", "s2_svg_decode",
     "s2_ogv_open_v2", "s2_font_open_reader", "s2_ogv_open_reader",
+    "s2_font_with_system_fallback",
 )
 
 

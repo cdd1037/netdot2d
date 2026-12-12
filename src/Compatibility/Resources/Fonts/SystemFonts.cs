@@ -96,7 +96,11 @@ public sealed class SystemFont():Font("")
     internal static Func<SystemFont,Font?>? ResolveBackend {get;set;}
     public string[] FontNames {get=>_names.ToArray();set{_names=value?.ToArray()??[];Revision++;}}
     public Font[] Fallbacks {get=>_fallbacks.ToArray();set{_fallbacks=value?.ToArray()??[];Revision++;}}
-    public bool AllowSystemFallback {get=>_allowSystemFallback;set{_allowSystemFallback=value;Revision++;}}
+    public bool AllowSystemFallback
+    {
+        get=>_allowSystemFallback;
+        set{if(_allowSystemFallback!=value){_allowSystemFallback=value;Revision++;Theme.Invalidate();}}
+    }
     internal string[] Names=>_names;
     internal Font[] ExplicitFallbacks=>_fallbacks;
     private Font? Resolve()=>ResolveBackend?.Invoke(this)??_fallbacks.FirstOrDefault(f=>f is FontFile);

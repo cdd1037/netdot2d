@@ -301,6 +301,8 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
         foreach(var s in _labels.Values)if(s.Texture!=0)assets.ReleaseTexture(s.Texture);
         if(SystemFont.ResolveBackend==_systemResolver)SystemFont.ResolveBackend=null;
         if(FontVariation.MeasureBackend==MeasureVariation)FontVariation.MeasureBackend=null;
+        foreach(var (raw,wrapped) in _systemFallbackWrappers)
+            if(raw!=wrapped)FontNative.s2_font_close(wrapped);
         for(int i=_systemHandles.Count-1;i>=0;i--)FontNative.s2_font_close(_systemHandles[i]);
         foreach(nint f in _fonts.Values)FontNative.s2_font_close(f);
         foreach(var reader in _fontReaders)reader.Dispose();

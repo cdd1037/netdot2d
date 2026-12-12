@@ -7,9 +7,22 @@
 #include <hb.h>
 #include <hb-ft.h>
 #include "io_slice.h"
+#include "text_system.h"
+#include <SDL3/SDL_atomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+enum {MAX_FALLBACK_CACHE=256,MAX_FALLBACK_FACES=16,MAX_FALLBACK_BYTES=32*1024*1024,
+      MAX_ALL_FALLBACK_BYTES=128*1024*1024,MAX_CLUSTER_BYTES=64};
+static SDL_AtomicInt total_fallback_bytes;
+
+typedef struct FallbackCache {
+    struct {char text[MAX_CLUSTER_BYTES];int length,index;} clusters[MAX_FALLBACK_CACHE];
+    struct {SystemFontMatch match;struct TextFont *face;} fonts[MAX_FALLBACK_FACES];
+    unsigned used;
+    int bytes;
+} FallbackCache;
 
 typedef struct TextFont {
     FT_Library lib;
@@ -23,10 +36,19 @@ typedef struct TextFont {
     int load_flags,subpixel;
     struct TextFont **faces;
     int count;
+    FallbackCache *fallback;
+    char locale[86];
+    int use_system_fallback,fallback_cost;
+    float fallback_scale;
 } TextFont;
 
 NETDOT2D_API void s2_font_close(TextFont *f){
     if(!f)return;
+    if(f->fallback){
+        for(unsigned i=0;i<f->fallback->used;i++)s2_font_close(f->fallback->fonts[i].face);
+        free(f->fallback);
+    }
+    if(f->fallback_cost)SDL_AddAtomicInt(&total_fallback_bytes,-f->fallback_cost);
     if(f->buffer)hb_buffer_destroy(f->buffer);
     if(f->font)hb_font_destroy(f->font);
     if(f->face)FT_Done_Face(f->face);
@@ -112,7 +134,7 @@ static int subpixel_grid(const TextFont *f){
 }
 /* A chain borrows immutable face identities; the caller owns their lifetimes. */
 NETDOT2D_API TextFont *s2_font_chain(TextFont *const *faces,int count){
-    if(!faces||count<2||count>32)return NULL;
+    if(!faces||count<1||count>32)return NULL;
     for(int i=0;i<count;i++)if(!faces[i]||!faces[i]->face)return NULL;
     TextFont *f=calloc(1,sizeof *f);
     if(!f)return NULL;
@@ -125,9 +147,21 @@ NETDOT2D_API TextFont *s2_font_chain(TextFont *const *faces,int count){
     f->count=count;
     return f;
 }
+// Keep this wrapper separate: the same explicit face can also be used with
+// system fallback disabled, and a chain borrows rather than owns those faces.
+NETDOT2D_API TextFont *s2_font_with_system_fallback(TextFont *base,const char *locale){
+    if(!base||base->use_system_fallback)return NULL;
+    TextFont *f=s2_font_chain(base->count?base->faces:&base,base->count?base->count:1);
+    if(!f)return NULL;
+    f->use_system_fallback=1;
+    if(locale&&strlen(locale)<sizeof f->locale)strcpy(f->locale,locale);
+    f->point=base->count?base->faces[0]->point:base->point;
+    return f;
+}
 NETDOT2D_API int s2_font_size(TextFont *f,int point){
     if(f->count){
         for(int i=0;i<f->count;i++)if(!s2_font_size(f->faces[i],point))return 0;
+        f->point=point;
         return 1;
     }
     if(f->point==point)return 1;
@@ -241,12 +275,78 @@ static unsigned cluster_end(const hb_glyph_info_t *input,unsigned from,unsigned 
     while(end<count&&(attaches(input[end].codepoint)||input[end-1].codepoint==0x200d))end++;
     return end;
 }
-static TextFont *choose(TextFont *f,const hb_glyph_info_t *input,unsigned from,unsigned end){
-    for(int i=0;i<f->count;i++){
-        unsigned at=from;
-        while(at<end&&(is_ignorable(input[at].codepoint)||FT_Get_Char_Index(f->faces[i]->face,input[at].codepoint)))at++;
-        if(at==end)return f->faces[i];
+static int covers(TextFont *face,const hb_glyph_info_t *input,unsigned from,unsigned end){
+    for(unsigned i=from;i<end;i++)
+        if(!is_ignorable(input[i].codepoint)&&!FT_Get_Char_Index(face->face,input[i].codepoint))return 0;
+    return 1;
+}
+
+static int add_system_face(TextFont *f,const char *text,int bytes,const hb_glyph_info_t *input,unsigned from,unsigned end){
+    FallbackCache *cache=f->fallback;
+    uint32_t chars[MAX_CLUSTER_BYTES];
+    int count=0;
+    for(unsigned i=from;i<end;i++)
+        if(!is_ignorable(input[i].codepoint))chars[count++]=input[i].codepoint;
+    if(!count)return -1;
+    TextFont *base=f->faces[0];
+    SystemFontMatch match={.scale=1};
+    if(!netdot2d_system_font(base->face->family_name,f->locale,
+        !!(base->face->style_flags&FT_STYLE_FLAG_BOLD),!!(base->face->style_flags&FT_STYLE_FLAG_ITALIC),
+        text,bytes,chars,count,&match))return -1;
+    if(!(match.scale>=.25f&&match.scale<=4.f))match.scale=1.f;
+    for(unsigned i=0;i<cache->used;i++){
+        const SystemFontMatch *known=&cache->fonts[i].match;
+        if(match.index==known->index&&match.scale==known->scale&&
+           !strcmp(match.path,known->path)&&!strcmp(match.postscript,known->postscript))
+            return covers(cache->fonts[i].face,input,from,end)?(int)i:-1;
     }
+    int limit=SDL_min(MAX_FALLBACK_BYTES-cache->bytes,MAX_ALL_FALLBACK_BYTES-SDL_GetAtomicInt(&total_fallback_bytes));
+    if(cache->used>=MAX_FALLBACK_FACES||limit<=0)return -1;
+    int size=f->point,read=0;
+    TextFont *face=s2_font_open_file(match.path,size,match.index<0?0:match.index,limit,&read);
+    if(match.index<0&&face){
+        // Core Text returns a named TTC face. FreeType needs its collection index.
+        FT_Long faces=face->face->num_faces;
+        for(int j=1;;j++){
+            const char *name=FT_Get_Postscript_Name(face->face);
+            if(name&&!strcmp(name,match.postscript))break;
+            s2_font_close(face);face=NULL;
+            if(j>=faces||j>=64)break;
+            face=s2_font_open_file(match.path,size,j,limit,&read);
+            if(!face)break;
+        }
+    }
+    if(!face)return -1;
+    if(!covers(face,input,from,end)){s2_font_close(face);return -1;}
+    face->fallback_cost=read;
+    if(SDL_AddAtomicInt(&total_fallback_bytes,read)>MAX_ALL_FALLBACK_BYTES-read){s2_font_close(face);return -1;}
+    s2_font_system_profile(face,base->load_flags==FT_LOAD_NO_BITMAP,base->subpixel);
+    face->fallback_scale=match.scale;
+    unsigned slot=cache->used++;
+    cache->fonts[slot].match=match;cache->fonts[slot].face=face;cache->bytes+=read;
+    return (int)slot;
+}
+static TextFont *system_face(TextFont *f,const char *text,int bytes,const hb_glyph_info_t *input,unsigned from,unsigned end){
+    if(!f->use_system_fallback||bytes<=0||bytes>MAX_CLUSTER_BYTES||end-from>MAX_CLUSTER_BYTES)return NULL;
+    FallbackCache *cache=f->fallback;
+    if(!cache&&!(f->fallback=cache=calloc(1,sizeof *cache)))return NULL;
+    uint32_t hash=2166136261u;
+    for(int i=0;i<bytes;i++)hash=(hash^(unsigned char)text[i])*16777619u;
+    unsigned slot=hash%MAX_FALLBACK_CACHE;
+    if(cache->clusters[slot].length!=bytes||memcmp(cache->clusters[slot].text,text,bytes)){
+        cache->clusters[slot].index=add_system_face(f,text,bytes,input,from,end);
+        memcpy(cache->clusters[slot].text,text,bytes);cache->clusters[slot].length=bytes;
+    }
+    int index=cache->clusters[slot].index;
+    return index<0?NULL:cache->fonts[index].face;
+}
+
+static TextFont *choose(TextFont *f,const hb_glyph_info_t *input,unsigned from,unsigned end,
+    unsigned count,const char *utf8,int bytes){
+    for(int i=0;i<f->count;i++)if(covers(f->faces[i],input,from,end))return f->faces[i];
+    int start=(int)input[from].cluster,stop=end<count?(int)input[end].cluster:bytes;
+    TextFont *fallback=system_face(f,utf8+start,stop-start,input,from,end);
+    if(fallback)return fallback;
     // Keep a partially covered cluster intact rather than splitting its combining marks.
     for(int i=0;i<f->count;i++)if(FT_Get_Char_Index(f->faces[i]->face,input[from].codepoint))return f->faces[i];
     return f->faces[0];
@@ -268,18 +368,20 @@ static int layout(TextFont *f,const char *utf8,int n,int limit,int* advance,
     const hb_glyph_info_t *input=hb_buffer_get_glyph_infos(f->buffer,&count);
     if(!count)return 0;
     unsigned at=0,next=cluster_end(input,0,count);
-    TextFont *face=choose(f,input,at,next);
+    TextFont *face=choose(f,input,at,next,count,utf8,n);
     int missing=0;
     while(at<count){
         unsigned end=next;
         TextFont *following=NULL;
         while(end<count){
             next=cluster_end(input,end,count);
-            following=choose(f,input,end,next);
+            following=choose(f,input,end,next,count,utf8,n);
             if(following!=face)break;
             end=next;
         }
         int begin=(int)input[at].cluster, stop=end<count?(int)input[end].cluster:n;
+        if(face->fallback_scale>0&&!s2_font_size(face,SDL_max(1,(int)(f->point*face->fallback_scale+.5f))))
+            return -1;
         shape(face,utf8+begin,stop-begin);
         int used;
         unsigned len=fit(face,limit<0?-1:limit-*advance,&used,embolden);

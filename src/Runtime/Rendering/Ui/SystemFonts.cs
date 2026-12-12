@@ -9,11 +9,31 @@ internal sealed unsafe partial class TextHost
     private const int MaxSystemFaces=64,MaxSystemFile=32*1024*1024,MaxSystemBytes=128*1024*1024;
     private int _installedBytes;
     private readonly Dictionary<(string Path,int Index,bool NoBitmaps,TextServer.SubpixelPositioning Subpixel),nint> _installed=[];
-    private readonly Dictionary<string,FontFile> _fontChains=new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Chain,bool Fallback),FontFile> _fontChains=[];
     private readonly List<nint> _systemHandles=[];
     private sealed record Resolution(int Revision,FontFile? Font);
     private readonly ConditionalWeakTable<SystemFont,Resolution> _systemResolved=new();
     private Func<SystemFont,Font?>? _systemResolver;
+    private readonly Dictionary<nint,nint> _systemFallbackWrappers=[];
+    private bool _hasSystemFallbackExport=true;
+
+    private nint WithSystemFallback(nint native)
+    {
+        if(native==0||!_hasSystemFallbackExport)return native;
+        if(_systemFallbackWrappers.TryGetValue(native,out var result))return result;
+        if(_systemFallbackWrappers.Count>=128)return native;
+        try
+        {
+            var wrapped=FontNative.s2_font_with_system_fallback(native,System.Globalization.CultureInfo.CurrentUICulture.Name);
+            return _systemFallbackWrappers[native]=wrapped!=0?wrapped:native;
+        }
+        catch(EntryPointNotFoundException)
+        {
+            // Source builds can still use the last published native pack.
+            _hasSystemFallbackExport=false;
+            return native;
+        }
+    }
     private nint OpenInstalled(SystemFontCatalog.Face face,SystemFont font)
     {
         var key=(face.Path,face.Index,font.DisableEmbeddedBitmaps,font.SubpixelPositioning);
@@ -40,8 +60,6 @@ internal sealed unsafe partial class TextHost
         }
         return result;
     }
-    private static readonly string[] WindowsSymbolFallbacks=["Segoe UI Symbol","Segoe UI"];
-    private static readonly string[] LinuxSymbolFallbacks=["Noto Sans Symbols 2","Noto Sans Symbols2","DejaVu Sans"];
     private FontFile? BuildSystemFont(SystemFont font)
     {
         List<nint> handles=[];
@@ -68,20 +86,8 @@ internal sealed unsafe partial class TextHost
             path.Remove(node);
         }
         Visit(font,0);
-        // Do not change the primary face or its metrics. These cover symbols absent from
-        // some CJK fonts and are only consulted after the requested and project faces.
-        if(font.AllowSystemFallback)
-        {
-            var families=OperatingSystem.IsWindows()?WindowsSymbolFallbacks:
-                OperatingSystem.IsLinux()?LinuxSymbolFallbacks:[];
-            foreach(var family in families)
-            {
-                if(handles.Count>=32)break;
-                if(SystemFontCatalog.Find(family,weight:font.FontWeight) is {} face)Add(OpenInstalled(face,font));
-            }
-        }
         if(handles.Count==0)return null;
-        string key=string.Join(',',handles);
+        var key=(string.Join(',',handles),font.AllowSystemFallback);
         if(_fontChains.TryGetValue(key,out var cached))return cached;
         if(_fontChains.Count>=128)return _projectFace;
         nint native=handles[0];
@@ -98,7 +104,7 @@ internal sealed unsafe partial class TextHost
             Size(native,size);
             FontNative.s2_font_metrics(native,out int asc,out int desc);
             return (asc,desc);
-        });
+        },font.AllowSystemFallback);
     }
 }
 #endif

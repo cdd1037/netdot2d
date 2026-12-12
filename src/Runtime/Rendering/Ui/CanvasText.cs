@@ -14,14 +14,16 @@ internal sealed unsafe partial class TextHost
     private readonly record struct RunKey(nint Font,string Text,int Size,int Raster,int Outline,int Embolden,int LogicalStrength,float Width,int XPhase);
     private sealed record Run(RunKey Key,nint Handle,Rect2 Box,float Advance,int Bytes);
 
-    private FontFile CreateFace(string path,nint font,Func<int,(float Ascent,float Descent)> metrics)
+    private FontFile CreateFace(string path,nint font,Func<int,(float Ascent,float Descent)> metrics,bool allowSystemFallback=true)
     {
-        var face=new FontFile(path,metrics,(text,point,width)=>
+        FontFile? face=null;
+        face=new FontFile(path,metrics,(text,point,width)=>
         {
-            Size(font,point);
+            var native=face!.AllowSystemFallback?WithSystemFallback(font):font;
+            Size(native,point);
             var bytes=Encoding.UTF8.GetBytes(text);
-            return MeasureFit(font,bytes,Limit(width))/64f;
-        });
+            return MeasureFit(native,bytes,Limit(width))/64f;
+        }){AllowSystemFallback=allowSystemFallback};
         _nativeFaces.Add(face,font);return face;
     }
     private static int Limit(float width)=>width<0?-1:(int)MathF.Floor(width*64);
@@ -33,9 +35,15 @@ internal sealed unsafe partial class TextHost
     private nint NativeFaceOrZero(Font face)
     {
         while(face is FontVariation wrapper)face=wrapper.BaseFont;
-        if(face is SystemFont system)return (ResolveSystem(system)??_projectFace) is {} resolved?
-            _nativeFaces.GetValueOrDefault(resolved):0;
-        return face is FontFile file?_nativeFaces.GetValueOrDefault(file):0;
+        bool allow=true;
+        if(face is SystemFont system)
+        {
+            allow=system.AllowSystemFallback;
+            face=ResolveSystem(system)??_projectFace!;
+        }
+        if(face is not FontFile file)return 0;
+        var raw=_nativeFaces.GetValueOrDefault(file);
+        return allow&&file.AllowSystemFallback?WithSystemFallback(raw):raw;
     }
     private nint GetNativeFace(Font face)=>NativeFaceOrZero(face) is var native&&native!=0?native:
         throw new InvalidDataException("text requires a font in this pack");

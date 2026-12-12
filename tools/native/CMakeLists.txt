@@ -71,7 +71,7 @@ target_compile_definitions(netdot2d PRIVATE
 if(MSVC)
   set_target_properties(netdot2d PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED TRUE)
 endif()
-if(NETDOT2D_SVG OR (NETDOT2D_TEXT AND NETDOT2D_NATIVE_DEPS STREQUAL "static"))
+if(NETDOT2D_SVG OR (NETDOT2D_TEXT AND (WIN32 OR NETDOT2D_NATIVE_DEPS STREQUAL "static")))
   enable_language(CXX)
   set_target_properties(netdot2d PROPERTIES LINKER_LANGUAGE CXX CXX_STANDARD 17)
   if(netdot2d_linux)

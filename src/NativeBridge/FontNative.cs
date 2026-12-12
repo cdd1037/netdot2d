@@ -27,4 +27,6 @@ internal static unsafe partial class FontNative
 {
     [LibraryImport(BridgeContract.LibraryName)] internal static partial void s2_font_system_profile(nint face,int noBitmaps,int subpixel);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_font_chain(nint* faces,int count);
+    [LibraryImport(BridgeContract.LibraryName,StringMarshalling=StringMarshalling.Utf8)]
+    internal static partial nint s2_font_with_system_fallback(nint font,string locale);
 }

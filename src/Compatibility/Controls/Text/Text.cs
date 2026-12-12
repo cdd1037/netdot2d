@@ -88,6 +88,12 @@ public abstract class Font(string path):Resource(path)
 }
 public sealed class FontFile(string path,Func<int,(float Ascent,float Descent)> metrics,Func<string,int,float,float> measure):Font(path)
 {
+    private bool _allowSystemFallback=true;
+    public bool AllowSystemFallback
+    {
+        get=>_allowSystemFallback;
+        set{if(_allowSystemFallback!=value){_allowSystemFallback=value;Theme.Invalidate();}}
+    }
     public override float GetAscent(int fontSize=16)=>metrics(fontSize).Ascent;
     public override float GetDescent(int fontSize=16)=>metrics(fontSize).Descent;
     protected override float Measure(string text,int fontSize,float width)=>measure(text,fontSize,width);
