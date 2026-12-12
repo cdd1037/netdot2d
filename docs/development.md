@@ -33,7 +33,7 @@
 </Project>
 ```
 
-宿主和 Godot 编辑器项目可以共用源码。宿主导入提供引擎项目引用、信号生成器和入口；在 MSBuild 构建时生成绑定，并将资源包和对应平台的原生桥纳入构建与发布输出。宿主可正常加入自己的 `.sln`。需要自己写入口时设置 `NetDot2DAutoEntryPoint=false`，再调用生成的 `NetDot2D.Runtime.Bindings.Run`。从其目录执行：
+宿主和 Godot 编辑器项目可以共用源码。宿主导入提供引擎项目引用、信号生成器和入口；在 MSBuild 构建时生成绑定，并将资源包和对应平台的原生桥纳入构建与发布输出。从源码接入时，导出器由同一次 .NET 还原和构建处理，不会复制到游戏输出；已安装的 CLI 直接使用随工具提供的导出器。宿主可正常加入自己的 `.sln`。需要自己写入口时设置 `NetDot2DAutoEntryPoint=false`，再调用生成的 `NetDot2D.Runtime.Bindings.Run`。从其目录执行：
 
 ```sh
 dotnet run --project Game.csproj

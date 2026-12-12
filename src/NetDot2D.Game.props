@@ -5,11 +5,17 @@
     <Nullable Condition="'$(Nullable)' == ''">enable</Nullable>
     <NetDot2DProjectDir Condition="'$(NetDot2DProjectDir)' == ''">$(MSBuildProjectDirectory)</NetDot2DProjectDir>
     <_NetDot2DEngineRoot>$(MSBuildThisFileDirectory)..</_NetDot2DEngineRoot>
+    <_NetDot2DBundledExporter>$([MSBuild]::NormalizePath('$(_NetDot2DEngineRoot)', '..', 'NetDot2D.Cli.dll'))</_NetDot2DBundledExporter>
     <_NetDot2DNativeVersion>$([System.IO.File]::ReadAllText('$(_NetDot2DEngineRoot)/tools/nuget/prebuilt-native-version.txt').Trim())</_NetDot2DNativeVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)Runtime/NetDot2D.Runtime.csproj"
                       AdditionalProperties="NetDot2DRuntimeLibrary=true;NetDot2DHostSample=$(NetDot2DHostSample);NetDot2DAudio=true;NetDot2DText=true;NetDot2DPrebuiltBridge=true" />
+    <!-- Only source checkouts build the host tool. It is not a game assembly or publish input. -->
+    <ProjectReference Include="$(_NetDot2DEngineRoot)/tools/NetDot2D.Cli/NetDot2D.Cli.csproj"
+                      Condition="'$(NetDot2DCli)' == '' and !Exists('$(_NetDot2DBundledExporter)')"
+                      ReferenceOutputAssembly="false" Private="false" OutputItemType="_NetDot2DBuiltExporter"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSelfContained;PublishAot;PublishTrimmed;PublishSingleFile;PublishReadyToRun;PublishProfile;PublishProfileFullPath;UseAppHost;OutputPath;OutDir;PublishDir;AssemblyName" />
     <!-- Use NuGet to restore the bridge; the exporter needs the host asset even when publishing a different RID. -->
     <PackageDownload Include="NetDot2D.Native" Version="[$(_NetDot2DNativeVersion)]" Condition="'$(NetDot2DNativeDir)' == ''" />
     <Compile Include="$(MSBuildThisFileDirectory)GameHost/Entry.cs" Link="NetDot2D.Entry.cs"

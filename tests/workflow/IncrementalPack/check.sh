@@ -36,13 +36,20 @@ public partial class Main : Node2D
     }
 }
 CS
-dotnet build "$root/tools/NetDot2D.Cli" -c Release -m:1 -p:UseSharedCompilation=false
-cli="$root/tools/NetDot2D.Cli/bin/Release/net10.0/NetDot2D.Cli.dll"
-props=(-p:UseSharedCompilation=false "-p:NetDot2DCli=$cli")
+props=(-p:UseSharedCompilation=false)
 if [[ -n "${NETDOT2D_TEST_BRIDGE_DIR:-}" ]]; then
     props+=("-p:NetDot2DNativeDir=$NETDOT2D_TEST_BRIDGE_DIR")
 fi
-build() { dotnet build "$game/Game.csproj" -m:1 "${props[@]}" "$@" >"$w/build.log" 2>&1 || { cat "$w/build.log"; return 1; }; }
+# Restore the game and its source exporter together. Later builds must not start another restore.
+dotnet restore "$game/Game.csproj" -m:1 "${props[@]}"
+build() {
+    dotnet build "$game/Game.csproj" --no-restore -m:1 "${props[@]}" "$@" >"$w/build.log" 2>&1 ||
+        { cat "$w/build.log"; return 1; }
+    if grep -Fq 'Determining projects to restore' "$w/build.log"; then
+        cat "$w/build.log"
+        return 1
+    fi
+}
 hit() { grep -q 'NetDot2D pack up to date' "$w/build.log"; ! grep -q 'SOURCE PACK' "$w/build.log"; }
 miss() { grep -q 'SOURCE PACK' "$w/build.log"; ! grep -q 'NetDot2D pack up to date' "$w/build.log"; }
 pack="$game/obj/Debug/net10.0/netdot2d/payload/pack.ndpack"
@@ -56,9 +63,12 @@ sed -i 's/BEFORE_EDIT/AFTER_EDIT/' "$game/Main.cs"
 timeout 45 dotnet run --no-restore --verbosity normal --project "$game/Game.csproj" "${props[@]}" >"$w/build.log" 2>&1 || { cat "$w/build.log"; exit 1; }
 hit
 grep -Fxq 'AFTER_EDIT' "$w/build.log"
-dotnet publish "$game/Game.csproj" -c Debug -m:1 "${props[@]}" -o "$w/publish" >"$w/build.log" 2>&1 || { cat "$w/build.log"; exit 1; }
+dotnet publish "$game/Game.csproj" --no-restore -c Debug -m:1 "${props[@]}" -o "$w/publish" >"$w/build.log" 2>&1 || { cat "$w/build.log"; exit 1; }
 hit
 cmp "$pack" "$w/publish/pack.ndpack"
+test ! -e "$game/bin/Debug/net10.0/NetDot2D.Cli.dll"
+test ! -e "$w/publish/NetDot2D.Cli.dll"
+! grep -Fq 'NetDot2D.Cli' "$w/publish/Game.deps.json"
 test "$(stat -c '%i %y' "$pack")" = "$stamp"
 
 # A binding-signature change cannot reuse an archive written for another script ID.
@@ -69,7 +79,7 @@ test "$(stat -c '%i %y' "$pack")" != "$stamp"
 
 # Adding a UID candidate, including a duplicate, must invalidate the scene search.
 cp "$game/Main.tscn" "$game/Duplicate.tscn"
-if dotnet build "$game/Game.csproj" -m:1 "${props[@]}" >"$w/build.log" 2>&1; then
+if dotnet build "$game/Game.csproj" --no-restore -m:1 "${props[@]}" >"$w/build.log" 2>&1; then
     echo 'Unexpectedly built despite duplicate scene UID' >&2
     exit 1
 fi
@@ -95,7 +105,7 @@ build
 miss
 
 mv "$game/art.png" "$w/art.png"
-if dotnet build "$game/Game.csproj" -m:1 "${props[@]}" >"$w/build.log" 2>&1; then
+if dotnet build "$game/Game.csproj" --no-restore -m:1 "${props[@]}" >"$w/build.log" 2>&1; then
     echo 'Unexpectedly reused the pack after a required asset was removed' >&2
     exit 1
 fi

@@ -1,5 +1,6 @@
 <Project>
   <Target Name="PrepareNetDot2DGame" BeforeTargets="AssignTargetPaths;CoreCompile;GetCopyToOutputDirectoryItems"
+          DependsOnTargets="ResolveProjectReferences"
           Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
     <Error Condition="!Exists('$(NetDot2DProjectDir)/project.godot')"
            Text="NetDot2DProjectDir must point to the directory containing project.godot." />
@@ -8,12 +9,8 @@
     <PropertyGroup>
       <_NetDot2DPrepared>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'netdot2d'))</_NetDot2DPrepared>
       <_NetDot2DExporter Condition="'$(NetDot2DCli)' != ''">$(NetDot2DCli)</_NetDot2DExporter>
-      <_NetDot2DBundledExporter>$([MSBuild]::NormalizePath('$(_NetDot2DEngineRoot)', '..', 'NetDot2D.Cli.dll'))</_NetDot2DBundledExporter>
       <_NetDot2DExporter Condition="'$(_NetDot2DExporter)' == '' and Exists('$(_NetDot2DBundledExporter)')">$(_NetDot2DBundledExporter)</_NetDot2DExporter>
-      <_NetDot2DExporterProject>$(_NetDot2DEngineRoot)/tools/NetDot2D.Cli/NetDot2D.Cli.csproj</_NetDot2DExporterProject>
-      <_NetDot2DExporterBuild Condition="'$(_NetDot2DExporter)' == ''">true</_NetDot2DExporterBuild>
-      <_NetDot2DExporterOutput>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'netdot2d-tool'))</_NetDot2DExporterOutput>
-      <_NetDot2DExporter Condition="'$(_NetDot2DExporterBuild)' == 'true'">$(_NetDot2DExporterOutput)/NetDot2D.Cli.dll</_NetDot2DExporter>
+      <_NetDot2DExporter Condition="'$(_NetDot2DExporter)' == ''">@(_NetDot2DBuiltExporter)</_NetDot2DExporter>
       <_NetDot2DEffectiveRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_NetDot2DEffectiveRid>
       <_NetDot2DEffectiveRid Condition="'$(_NetDot2DEffectiveRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_NetDot2DEffectiveRid>
       <_NetDot2DNativePackage Condition="'$(NuGetPackageRoot)' != ''">$([MSBuild]::NormalizePath('$(NuGetPackageRoot)', 'netdot2d.native', '$(_NetDot2DNativeVersion)'))</_NetDot2DNativePackage>
@@ -23,13 +20,10 @@
       <_NetDot2DNoticeArg Condition="'$(NetDot2DIncludeNotices)' == 'true'">--include-notices</_NetDot2DNoticeArg>
       <_NetDot2DEmbedArg Condition="'$(NetDot2DEmbedPack)' == 'true'">--embed-pack</_NetDot2DEmbedArg>
     </PropertyGroup>
-    <Error Condition="'$(_NetDot2DExporterBuild)' == 'true' and !Exists('$(_NetDot2DExporterProject)')"
-           Text="Cannot find the NetDot2D exporter. Import NetDot2D.Game.props from an engine checkout or run the installed tool." />
+    <Error Condition="!Exists('$(_NetDot2DExporter)')"
+           Text="Cannot find the NetDot2D exporter. Build the game project with its project references or set NetDot2DCli to a built NetDot2D.Cli.dll." />
     <Error Condition="'$(NetDot2DNativeDir)' == '' and !Exists('$(_NetDot2DNativePackage)')"
            Text="Restore NetDot2D.Native before building the game." />
-    <Exec Condition="'$(_NetDot2DExporterBuild)' == 'true'"
-          WorkingDirectory="$(_NetDot2DEngineRoot)"
-          Command="dotnet build &quot;$(_NetDot2DExporterProject)&quot; --nologo -c Release -m:1 -p:UseSharedCompilation=false -o &quot;$(_NetDot2DExporterOutput)&quot;" />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
           Command="dotnet &quot;$(_NetDot2DExporter)&quot; dev prepare &quot;$(NetDot2DProjectDir)&quot; &quot;$(_NetDot2DPrepared)&quot; --rid &quot;$(_NetDot2DEffectiveRid)&quot; $(_NetDot2DNativeArgs) $(_NetDot2DSceneArg) $(_NetDot2DNoticeArg) $(_NetDot2DEmbedArg)" />
     <ItemGroup>
