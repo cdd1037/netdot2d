@@ -38,7 +38,10 @@ public class Label : Control
     [System.Diagnostics.CodeAnalysis.AllowNull]
     public LabelSettings LabelSettings {get=>_settings!;set{if(_settings!=value){_settings=value;InvalidateLayout();}}}
     public Func<Vector2>? TextMinimum {get;set;}
-    internal override Vector2 Intrinsic=>TextMinimum?.Invoke()??default;
+    internal StyleBox? NormalStyle=>FindStyleBox("normal");
+    internal (Vector2 Offset,Vector2 Insets) StyleInsets=>
+        NormalStyle is {} box?(box.GetOffset(),box.GetMinimumSize()):default;
+    internal override Vector2 Intrinsic=>(TextMinimum?.Invoke()??default)+StyleInsets.Insets;
     public HorizontalAlignment HorizontalAlignment {get;set;}
     public VerticalAlignment VerticalAlignment {get;set;}
     public TextServer.AutowrapMode AutowrapMode {get=>_wrap;set{if(_wrap!=value){_wrap=value;InvalidateLayout();}}}

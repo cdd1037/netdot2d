@@ -136,7 +136,7 @@ public partial class RichTextLabel:Control
     {
         get
         {
-            var (offset,insets)=_fontFit.Enabled?TextFit.InsetsOf(this):default;
+            var (offset,insets)=TextFit.InsetsOf(this);
             return (offset,new(Math.Max(0,Size.X-insets.X),Math.Max(0,Size.Y-insets.Y)));
         }
     }
@@ -145,9 +145,10 @@ public partial class RichTextLabel:Control
     {
         get
         {
-            if(!_fontFit.Enabled)return _fit?new(_wrap==TextServer.AutowrapMode.Off?GetContentWidth():0,GetContentHeight()):default;
-            float height=FindThemeFont("normal_font")?.GetHeight(_fontFit.Lower)??_fontFit.Lower;
-            return TextFit.InsetsOf(this).Insets+new Vector2(_fit&&_wrap==TextServer.AutowrapMode.Off?GetContentWidth():0,height);
+            float width=_fit&&_wrap==TextServer.AutowrapMode.Off?GetContentWidth():0;
+            float height=_fontFit.Enabled?(FindThemeFont("normal_font")?.GetHeight(_fontFit.Lower)??_fontFit.Lower):
+                _fit?GetContentHeight():0;
+            return TextFit.InsetsOf(this).Insets+new Vector2(width,height);
         }
     }
     public string GetParsedText()=>GetDocument().Plain;
@@ -486,11 +487,11 @@ public partial class RichTextLabel:Control
 
     internal override void DrawBuiltIn()
     {
+        if(FindStyleBox("normal") is {} background)DrawStyleBox(background,new(default,Size));
         var doc=GetDocument();
         if(doc.Font is not {} font)return;
         float scroll=ScrollFor(doc);
         var (offset,area)=TextArea;
-        if(_fontFit.Enabled&&FindStyleBox("normal") is {} background)DrawStyleBox(background,new(default,Size));
         int from=_selectable?Math.Min(_anchor,_active):0,to=_selectable?Math.Max(_anchor,_active):0;
         var highlight=FindThemeColor("selection_color")??new Color(.2f,.44f,.68f,.8f);
         var shadow=FindThemeColor("font_shadow_color")??Colors.Transparent;

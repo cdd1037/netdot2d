@@ -59,7 +59,7 @@ internal sealed unsafe partial class TextHost
                     float spacing=label.LabelSettings?.LineSpacing??(label.FindThemeConstant("line_spacing")??3);
                     height=!label.ClipText&&label.MaxLinesVisible>0?Math.Min(height,(height+spacing)*label.MaxLinesVisible):1;
                 }
-                return new Vector2(1,MathF.Ceiling(height))+TextFit.InsetsOf(label).Insets;
+                return new Vector2(1,MathF.Ceiling(height));
             }
             if(!HasStyledLabelFont(label))
             {
@@ -82,12 +82,13 @@ internal sealed unsafe partial class TextHost
         };
     }
     public static bool HasStyledLabelFont(Label label)=>label.LabelSettings?.Font is not null||
-        (label.ResizeFontToFit||label.LabelSettings is not null||label.UsesThemedText)&&label.FindThemeFont() is not null;
+        (label.ResizeFontToFit||label.LabelSettings is not null||label.NormalStyle is not null||label.UsesThemedText)&&
+        label.FindThemeFont() is not null;
     private StyledLayout StyledLines(Label label,LabelLook styled)
     {
         Font font=styled.Font;
         var fit=label.FontFit;
-        var insets=fit.Enabled?TextFit.InsetsOf(label).Insets:default;
+        var insets=label.StyleInsets.Insets;
         var area=label.Size-insets;
         int width=Math.Max(0,(int)(fit.Enabled?area.X:MathF.Ceiling(area.X)));
         int height=fit.Enabled?Math.Max(0,(int)area.Y):0;
@@ -126,7 +127,7 @@ internal sealed unsafe partial class TextHost
         var layout=StyledLines(label,s);
         float height=layout.Font.GetHeight(layout.Size);
         float step=Math.Max(0,height+s.LineSpacing);
-        var (offset,insets)=label.ResizeFontToFit?TextFit.InsetsOf(label):default;
+        var (offset,insets)=label.StyleInsets;
         var area=label.Size-insets;
         int count=DisplayCount(label,layout.Lines.Count,height,step,area.Y);
         if(count==0)return;

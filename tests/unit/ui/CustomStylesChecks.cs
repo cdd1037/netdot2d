@@ -71,6 +71,21 @@ internal static partial class UnitChecks
                 (box.Vertical?after.SizeFlagsVertical:after.SizeFlagsHorizontal)==Control.SizeFlags.ExpandFill,
                 "spacers expand on their container axis and respect placement");
         }
-        Console.WriteLine("PASS scoped custom UI drawing, Tree styles and traversal, theme queries and spacers");
+        var label=new Label{ClipText=true,TextMinimum=()=>new(12,14)};
+        label.AddThemeStyleboxOverride("normal",new StyleBoxFlat
+        {ContentMarginLeft=2,ContentMarginTop=3,ContentMarginRight=4,ContentMarginBottom=5});
+        Near(label.GetMinimumSize(),new(18,22),"ordinary label reserves its style padding without auto-fit");
+        Near(label.StyleInsets.Offset,new(2,3),"label text starts inside the style padding");
+        label.ResizeFontToFit=true;
+        Near(label.GetMinimumSize(),new(18,22),"auto-fit does not add style padding twice");
+        label.RemoveThemeStyleboxOverride("normal");
+        Near(label.GetMinimumSize(),new(12,14),"removing the style restores the text minimum");
+        var rich=new RichTextLabel{Size=new(80,30)};
+        rich.AddThemeStyleboxOverride("normal",new StyleBoxFlat
+        {BgColor=Colors.Blue,ContentMarginLeft=2,ContentMarginTop=3,ContentMarginRight=4,ContentMarginBottom=5});
+        Near(rich.GetMinimumSize(),new(6,8),"ordinary rich label reserves style padding without auto-fit or a font");
+        Check(rich.DrawList().Any(r=>r.Color==Colors.Blue&&r.Rect.Size==rich.Size),
+            "empty ordinary rich label still paints its normal style");
+        Console.WriteLine("PASS scoped custom UI drawing, Tree styles and traversal, theme queries, spacers and label padding");
     }
 }

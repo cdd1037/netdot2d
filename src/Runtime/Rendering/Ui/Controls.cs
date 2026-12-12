@@ -131,6 +131,9 @@ internal sealed unsafe partial class PlayerHost
         };
         switch(control)
         {
+            case Label {NormalStyle:{} labelStyle}:
+                PaintBox(labelStyle,new(default,size));
+                break;
             case ScrollContainer sc:
                 for(int axis=0;axis<2;axis++)
                 {
@@ -386,7 +389,6 @@ internal sealed unsafe partial class PlayerHost
         {
             if(control is Label styled&&TextHost.HasStyledLabelFont(styled))
             {
-                if(styled.ResizeFontToFit&&styled.FindStyleBox("normal") is {} bg)PaintBox(bg,new(default,size));
                 text.DrawStyled(styled,surface,(bounds,tint,handle)=>Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle));
             }
             else if(control is Button {HasThemeCaption:true} button&&button.Text.Length>0&&button.FindThemeFont() is {} font)
