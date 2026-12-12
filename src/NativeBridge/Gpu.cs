@@ -63,6 +63,8 @@ internal static unsafe partial class Gpu
     [LibraryImport(BridgeContract.LibraryName)] internal static partial void s2_warp_mouse(nint h,float x,float y);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial int s2_window_icon(nint h,int w,int height,byte* rgba);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_window_handle(nint h);
+    [LibraryImport(BridgeContract.LibraryName)] internal static partial int s2_pump_live(delegate* unmanaged[Cdecl]<nint,void> frame,nint context);
+    [LibraryImport(BridgeContract.LibraryName)] internal static partial int s2_poll_queued(nint h,float* xy,int* codes,out nint text,out uint windowId);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial int s2_poll_v9(nint h,float* xy,int* codes,out nint text,out uint windowId);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_clipboard_get();
     [LibraryImport(BridgeContract.LibraryName)] internal static partial void s2_clipboard_free(nint text);

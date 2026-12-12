@@ -283,9 +283,27 @@ NETDOT2D_API int s2_text_area(Host *h,int x,int y,int height){
     SDL_Rect rect={(int)((int64_t)x*w/pw),(int)((int64_t)y*ht/ph),1,SDL_max(1,(int)((int64_t)height*ht/ph))};
     return SDL_SetTextInputArea(h->window,&rect,0);
 }
-NETDOT2D_API int s2_poll_v9(Host *h,float *xy,int *codes,const char **text,uint32_t *window_id){
+typedef struct {
+    void (*frame)(void *);
+    void *context;
+} LiveResize;
+static bool SDLCALL live_resize_tick(void *context,SDL_Event *event){
+    LiveResize *live=context;
+    // SDL sends these ticks from the main thread even while its OS event pump is blocked.
+    if(event->type==SDL_EVENT_WINDOW_EXPOSED&&event->window.data1==1&&SDL_IsMainThread())
+        live->frame(live->context);
+    return true;
+}
+NETDOT2D_API int s2_pump_live(void (*frame)(void *),void *context){
+    LiveResize live={frame,context};
+    if(!SDL_AddEventWatch(live_resize_tick,&live))return 0;
+    SDL_PumpEvents();
+    SDL_RemoveEventWatch(live_resize_tick,&live);
+    return 1;
+}
+static int poll_window_event(Host *h,float *xy,int *codes,const char **text,uint32_t *window_id,bool pump){
     SDL_Event e;
-    while(SDL_PollEvent(&e)){
+    while(pump?SDL_PollEvent(&e):SDL_PeepEvents(&e,1,SDL_GETEVENT,SDL_EVENT_FIRST,SDL_EVENT_LAST)>0){
         if(e.type==SDL_EVENT_QUIT)return 1;
         *window_id=0;
         if(e.type>=SDL_EVENT_WINDOW_FIRST&&e.type<=SDL_EVENT_WINDOW_LAST)*window_id=e.window.windowID;
@@ -352,4 +370,12 @@ NETDOT2D_API int s2_poll_v9(Host *h,float *xy,int *codes,const char **text,uint3
         }
     }
     return 0;
+}
+
+
+NETDOT2D_API int s2_poll_v9(Host *h,float *xy,int *codes,const char **text,uint32_t *window_id){
+    return poll_window_event(h,xy,codes,text,window_id,true);
+}
+NETDOT2D_API int s2_poll_queued(Host *h,float *xy,int *codes,const char **text,uint32_t *window_id){
+    return poll_window_event(h,xy,codes,text,window_id,false);
 }

@@ -11,6 +11,23 @@ public partial class StartupProbe:Control
             throw new TimeoutException(signal);
     }
 
+    private ColorRect? _display;
+    private Vector2I _size;
+    private int _frames;
+
+    public override void _Process(double delta)
+    {
+        if(_display is null)return;
+        var size=GetWindow()!.Size;
+        if(size!=_size){_size=size;_frames=0;}
+        if(++_frames==4&&size.X!=360)
+        {
+            _display.Color=new Color(1,1,0);
+            Console.WriteLine($"LIVE FRAME {size.X}x{size.Y}");
+        }
+        if(_frames==1)_display.Color=new Color(0,1,0);
+    }
+
     public override void _Ready()
     {
         var window=GetWindow()!;
@@ -20,7 +37,7 @@ public partial class StartupProbe:Control
         window.Size=new(360,240);
         Console.WriteLine($"READY RESIZED {window.Size.X}x{window.Size.Y}");
         WaitFor("render");
-        AddChild(new ColorRect{Position=Vector2.Zero,Size=new(1000,1000),Color=new Color(0,1,0)});
+        AddChild(_display=new ColorRect{Position=Vector2.Zero,Size=new(1000,1000),Color=new Color(0,1,0)});
         Console.WriteLine($"READY FINISH {window.Size.X}x{window.Size.Y}");
     }
 }

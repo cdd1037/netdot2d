@@ -60,3 +60,13 @@ wait_for pixel_is 300 200 'srgb(51,102,153)'
 touch "$work/render"
 wait_for pixel_is 300 200 'srgb(0,255,0)'
 echo "PASS visible startup background at initial size and after resize, then game content"
+
+# Exercise the ordinary event pump through successive X11 resize requests.
+# A manual border drag on Windows additionally exercises its modal event loop.
+for geometry in '390 250' '450 290'; do
+    read -r width height <<<"$geometry"
+    xdotool windowsize "$id" "$width" "$height"
+    wait_for grep -Fxq "LIVE FRAME ${width}x${height}" "$work/startup.log"
+    wait_for pixel_is 300 200 'srgb(255,255,0)'
+done
+echo "PASS processing and rendered frames continue at intermediate live window sizes"
