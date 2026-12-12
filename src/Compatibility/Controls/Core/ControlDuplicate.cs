@@ -3,8 +3,11 @@ namespace Godot;
 public partial class Control
 {
     /// <summary>Copy the declarative controls used as templates and drag previews. Script and event instances are not shared.</summary>
-    public Control Duplicate()
+    public Control Duplicate()=>Duplicate(0);
+    public Control Duplicate(int flags)
     {
+        if(flags!=0)throw new NotSupportedException($"Control duplicate flags {flags}");
+
         var copy=GetType()==typeof(Control)?new Control():this switch
         {
             Label l when l.GetType()==typeof(Label)=>new Label
@@ -12,6 +15,7 @@ public partial class Control
                 Text=l.Text,HorizontalAlignment=l.HorizontalAlignment,VerticalAlignment=l.VerticalAlignment,LabelSettings=l.LabelSettings,
                 AutowrapMode=l.AutowrapMode,ClipText=l.ClipText,TextOverrunBehavior=l.TextOverrunBehavior,MaxLinesVisible=l.MaxLinesVisible
             },
+            ColorRect rect when rect.GetType()==typeof(ColorRect)=>new ColorRect{Color=rect.Color},
             TextureRect t when t.GetType()==typeof(TextureRect)=>new TextureRect
                 {Texture=t.Texture,ExpandMode=t.ExpandMode,StretchMode=t.StretchMode,FlipH=t.FlipH,FlipV=t.FlipV},
             HBoxContainer h when h.GetType()==typeof(HBoxContainer)=>new HBoxContainer {Alignment=h.Alignment,Separation=h.Separation,ReverseSort=h.ReverseSort},

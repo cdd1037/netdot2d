@@ -44,13 +44,19 @@ internal static partial class UnitChecks
             picker.PopupCenteredRatio();picker.Hide();complete!(new([]));
             Check(cancels==1,"cancel signal");
             picker.FileMode=FileDialog.FileModeEnum.SaveFile;
+            Check(picker.Title=="Save a File","file mode supplies the default title");
+            picker.ModeOverridesTitle=false;
+            picker.Title="保存进度";
+            picker.FileMode=FileDialog.FileModeEnum.OpenDir;
+            picker.FileMode=FileDialog.FileModeEnum.SaveFile;
             picker.RootSubfolder=launchPack;
             picker.CurrentFile="new.sav";
             picker.CurrentDir=Path.GetDirectoryName(launchPack)!;
             string? selected=null;
             picker.FileSelected+=p=>selected=p;
             picker.PopupCentered();
-            Check(captured is {Save:true}&&captured.InitialDirectory==Path.Combine(launchPack,"new.sav"),"save request carries filename within root");
+            Check(captured is {Save:true,Title:"保存进度"}&&captured.InitialDirectory==Path.Combine(launchPack,"new.sav"),
+                "save request preserves explicit title when the mode is not allowed to override it");
             complete!(new([Path.Combine(launchPack,"..","outside.sav")]));
             Check(selected is null&&cancels==2,"reject out-of-root save target");
             picker.PopupCentered();complete!(new([Path.Combine(launchPack,"inside.sav")]));

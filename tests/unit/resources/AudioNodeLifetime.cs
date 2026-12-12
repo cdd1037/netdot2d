@@ -19,6 +19,16 @@ internal static partial class UnitChecks
 
     private static void AudioNodeLifetime()
     {
+        {
+            var volume=new AudioStreamPlayer();
+            volume.VolumeLinear=.5f;
+            Check(MathF.Abs(volume.VolumeDb-20*MathF.Log10(.5f))<.0001f&&MathF.Abs(volume.Gain-.5f)<.0001f,
+                "linear volume drives the mixer and keeps decibels synchronized");
+            volume.VolumeLinear=0;
+            Check(float.IsNegativeInfinity(volume.VolumeDb)&&volume.Gain==0,"linear zero mutes the audio player");
+            volume.VolumeDb=0;
+            Check(volume.VolumeLinear==1,"decibel volume updates the linear accessor");
+        }
         using var tree=new SceneTree(_=>null);
         var root=new Node();
         tree.Start(root);

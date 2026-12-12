@@ -25,7 +25,7 @@ public partial class Control:CanvasItem
     public enum FocusModeEnum { None,Click,All }
     public float[] Anchors {get;set;}=[0,0,0,0];
     public float[] Offsets {get;set;}=[0,0,0,0];
-    public enum LayoutPreset { TopRight=1,FullRect=15 }
+    public enum LayoutPreset { TopRight=1,BottomRight=3,Center=8,TopWide=10,FullRect=15 }
     public enum LayoutPresetMode { Minsize,KeepWidth,KeepHeight,KeepSize }
     public float AnchorLeft {get=>Anchors[0];set=>SetAnchor(0,value);}
     public float AnchorTop {get=>Anchors[1];set=>SetAnchor(1,value);}
@@ -53,21 +53,19 @@ public partial class Control:CanvasItem
     public void SetAnchorsAndOffsetsPreset(LayoutPreset preset,LayoutPresetMode resizeMode=LayoutPresetMode.Minsize,int margin=0)
     {
         if(!Enum.IsDefined(resizeMode))throw new ArgumentOutOfRangeException(nameof(resizeMode));
-        switch(preset)
+        var min=preset!=LayoutPreset.FullRect&&resizeMode!=LayoutPresetMode.KeepSize?GetCombinedMinimumSize():default;
+        float width=resizeMode is LayoutPresetMode.KeepWidth or LayoutPresetMode.KeepSize?Size.X:min.X;
+        float height=resizeMode is LayoutPresetMode.KeepHeight or LayoutPresetMode.KeepSize?Size.Y:min.Y;
+        (float[] anchors,float[] offsets) geometry=preset switch
         {
-            case LayoutPreset.FullRect:
-                Anchors=[0,0,1,1];
-                Offsets=[margin,margin,-(float)margin,-(float)margin];
-                break;
-            case LayoutPreset.TopRight:
-                var min=GetCombinedMinimumSize();
-                float width=resizeMode is LayoutPresetMode.KeepWidth or LayoutPresetMode.KeepSize?Size.X:min.X;
-                float height=resizeMode is LayoutPresetMode.KeepHeight or LayoutPresetMode.KeepSize?Size.Y:min.Y;
-                Anchors=[1,0,1,0];
-                Offsets=[-margin-width,margin,-(float)margin,margin+height];
-                break;
-            default:throw new NotSupportedException($"Control layout preset {preset}");
-        }
+            LayoutPreset.TopRight=>([1,0,1,0],[-margin-width,margin,-(float)margin,margin+height]),
+            LayoutPreset.BottomRight=>([1,1,1,1],[-margin-width,-margin-height,-(float)margin,-(float)margin]),
+            LayoutPreset.Center=>([.5f,.5f,.5f,.5f],[-width/2,-height/2,width/2,height/2]),
+            LayoutPreset.TopWide=>([0,0,1,0],[margin,margin,-(float)margin,margin+height]),
+            LayoutPreset.FullRect=>([0,0,1,1],[margin,margin,-(float)margin,-(float)margin]),
+            _=>throw new NotSupportedException($"Control layout preset {preset}")
+        };
+        Anchors=geometry.anchors;Offsets=geometry.offsets;
         UpdateAnchoredGeometry();
     }
     private void UpdateAnchoredGeometry()

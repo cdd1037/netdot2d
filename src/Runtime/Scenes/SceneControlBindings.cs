@@ -55,7 +55,8 @@ internal sealed partial class SceneBinder
     internal void BindFileDialog(FileDialog dialog,NodeRecord node)
     {
         if(node.FileDialog is not {} spec)return;
-        dialog.Title=spec.Title;dialog.FileMode=(FileDialog.FileModeEnum)spec.Mode;dialog.Access=(FileDialog.AccessEnum)spec.Access;
+        dialog.FileMode=(FileDialog.FileModeEnum)spec.Mode;dialog.Access=(FileDialog.AccessEnum)spec.Access;
+        if(!string.IsNullOrEmpty(spec.Title))dialog.Title=spec.Title;
         dialog.UseNativeDialog=spec.Native;dialog.Filters=spec.Filters;
     }
     internal void BindTree(Tree tree,NodeRecord node)

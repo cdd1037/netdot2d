@@ -45,7 +45,7 @@ public class SpinBox:Range
 
     private readonly LineEdit _entry=new() { Anchors=[0,0,1,1],MouseFilter=MouseFilterEnum.Pass,
         ThemeTypeVariation="SpinBoxInnerLineEdit" };
-    private string _format="",_pluralFormat="";
+    private string _format="",_pluralFormat="",_suffix="";
     private bool _typing,_applying;
     private Arrow _hovered,_pressed;
     public SpinBox()
@@ -82,6 +82,7 @@ public class SpinBox:Range
     public bool UpdateOnTextChanged {get;set;}
     public double CustomArrowStep {get;set;}
     public string Format {get=>_format;set{_format=value;WriteValue();}}
+    public string Suffix {get=>_suffix;set{_suffix=value??"";WriteValue();}}
     public string PluralFormat {get=>_pluralFormat;set{_pluralFormat=value;WriteValue();}}
     // The runtime does not yet load Godot translation catalogs.
     public AutoTranslateModeEnum FormatAutoTranslateMode {get;set;}=AutoTranslateModeEnum.Disabled;
@@ -127,8 +128,11 @@ public class SpinBox:Range
     private void WriteValue()
     {
         string formatted=FormatValue();
-        if(!_typing&&_format.Length!=0)
-            formatted=SpinBoxFormatting.Apply(_format,_pluralFormat,formatted,Value);
+        if(!_typing)
+        {
+            if(_format.Length!=0)formatted=SpinBoxFormatting.Apply(_format,_pluralFormat,formatted,Value);
+            else if(_suffix.Length!=0)formatted+=" "+_suffix;
+        }
         if(_entry.Text==formatted)return;
         _entry.Text=formatted;
         _entry.CaretColumn=Math.Min(_entry.Text.Length,formatted.Length);

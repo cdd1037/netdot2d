@@ -49,7 +49,13 @@ public sealed class Theme:GodotObject
     public void SetStylebox(StringName name,StringName type,StyleBox value){_styles[(type.Value,name.Value)]=value;Invalidate();}
     public void SetColor(StringName name,StringName type,Color value){_colors[(type.Value,name.Value)]=value;Invalidate();}
     public void SetConstant(StringName name,StringName type,int value){_constants[(type.Value,name.Value)]=value;Invalidate();}
-    public void SetIcon(StringName name,StringName type,Texture2D value){_icons[(type.Value,name.Value)]=value;Invalidate();}
+    public void SetIcon(StringName name,StringName type,Texture2D? value)
+    {
+        var key=(type.Value,name.Value);
+        if(value is null)_icons.Remove(key);else _icons[key]=value;
+        Invalidate();
+    }
+    public Texture2D? GetIcon(StringName name,StringName type)=>FindIcon(name.Value,type.Value);
     internal Texture2D? FindIcon(string name,string type)=>_icons.GetValueOrDefault((type,name));
     public void SetTypeVariation(StringName themeType,StringName baseType)
     {

@@ -8,14 +8,34 @@ public class FileDialog:Window
 {
     public enum FileModeEnum { OpenFile,OpenFiles,OpenDir,OpenAny,SaveFile }
     public enum AccessEnum { Resources,Userdata,Filesystem }
-    public FileModeEnum FileMode {get;set;}
+    private FileModeEnum _mode;
+    public bool ModeOverridesTitle {get;set;}=true;
+    public FileModeEnum FileMode
+    {
+        get=>_mode;
+        set
+        {
+            if(_mode==value)return;
+            _mode=value;
+            if(ModeOverridesTitle)Title=ModeTitle(value);
+        }
+    }
     public AccessEnum Access {get;set;}
     public bool UseNativeDialog {get;set;}
     public string[] Filters {get;set;}=[];
     public string CurrentDir {get;set;}="";
     public string CurrentFile {get;set;}="";
     public string RootSubfolder {get;set;}="";
-    public override string Title {get;set;}="";
+    public override string Title {get;set;}="Open a File";
+    private static string ModeTitle(FileModeEnum mode)=>mode switch
+    {
+        FileModeEnum.OpenFile=>"Open a File",
+        FileModeEnum.OpenFiles=>"Open File(s)",
+        FileModeEnum.OpenDir=>"Open a Directory",
+        FileModeEnum.OpenAny=>"Open a File or Directory",
+        FileModeEnum.SaveFile=>"Save a File",
+        _=>""
+    };
     public event Action<string>? FileSelected,DirSelected;
     public event Action<string[]>? FilesSelected;
     public event Action? Canceled;

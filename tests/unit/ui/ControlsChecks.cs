@@ -332,7 +332,13 @@ internal static partial class UnitChecks
         var style=new StyleBoxFlat();
         theme.SetStylebox("panel","Panel",style);
         theme.SetConstant("marker","Control",2);
+        using var glyph=new ImageTexture();
+        theme.SetIcon("radio_checked","CheckBox",glyph);
         var copy=theme.Duplicate();
+        Check(ReferenceEquals(copy.GetIcon("radio_checked","CheckBox"),glyph),"theme icon can be reused by another control");
+        copy.SetIcon("radio_checked","CheckBox",null);
+        Check(copy.GetIcon("radio_checked","CheckBox") is null&&ReferenceEquals(theme.GetIcon("radio_checked","CheckBox"),glyph),
+            "removing the copied icon leaves the template untouched");
         copy.SetConstant("marker","Control",8);
         Check(theme.GetConstant("marker","Control")==2&&ReferenceEquals(copy.GetStylebox("panel","Panel"),style),
             "shallow theme copies tables and shares style resources");
@@ -346,6 +352,18 @@ internal static partial class UnitChecks
         btn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight,Control.LayoutPresetMode.KeepSize,5);
         Near(btn.Position,new(195,5),"top right preset follows parent width");
         Near(btn.Size,new(40,20),"reset size uses combined minimum");
+        btn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center,Control.LayoutPresetMode.KeepSize);
+        Near(btn.Position,new(100,50),"center preset centers the existing size");
+        btn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight,Control.LayoutPresetMode.KeepSize,5);
+        Near(btn.Position,new(195,95),"bottom right preset follows both parent edges");
+        btn.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide,Control.LayoutPresetMode.KeepSize,5);
+        Near(btn.Position,new(5,5),"top-wide starts at the upper margin");
+        Near(btn.Size,new(230,20),"top-wide stretches across both horizontal margins");
+        var template=new HBoxContainer();
+        template.AddChild(new ColorRect{Color=Colors.Gray,CustomMinimumSize=new(1,0)});
+        var clone=template.Duplicate(0);
+        Check(clone.GetChild<ColorRect>(0) is {Color:var divider,CustomMinimumSize:var dividerSize}
+            &&divider==Colors.Gray&&dividerSize==new Vector2(1,0),"visual duplication preserves a colored separator");
         var focus=new UiFocus([btn]);
         focus.Attach();
         btn.GrabFocus(hideFocus:true);
@@ -557,6 +575,12 @@ internal static partial class UnitChecks
             spin.UpdateOnTextChanged=true;
             edit.SelectAll();edit.CommitText("999");
             Check(spin.Value==80&&changes.SequenceEqual(new[]{15.0,80.0}),"live typing obeys max range");
+            spin.Format="";
+            spin.Suffix="%";
+            edit.EditKey(new InputEventKey{Pressed=true,Keycode=Key.Enter});
+            Check(edit.Text=="80 %","suffix appears when the value is not being edited");
+            spin.Format="%s units";
+            Check(edit.Text=="80 units","an explicit format takes precedence over the suffix");
         }
         Console.WriteLine("PASS SpinBox range, dirty input, suffix, silent synchronization and live clamp");
         using(var listTree=new SceneTree(_=>null))

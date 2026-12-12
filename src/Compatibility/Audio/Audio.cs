@@ -147,6 +147,15 @@ public class AudioStreamPlayer:Node
         get=>_db;
         set{var gain=DecibelsToGain(value);_db=value;Volatile.Write(ref LinearVolume,gain);}
     }
+    public float VolumeLinear
+    {
+        get=>Volatile.Read(ref LinearVolume);
+        set
+        {
+            if(!float.IsFinite(value)||value<0)throw new ArgumentOutOfRangeException(nameof(value));
+            VolumeDb=value==0?float.NegativeInfinity:20*MathF.Log10(value);
+        }
+    }
     internal static float DecibelsToGain(float value)
     {
         if(float.IsNaN(value)||float.IsPositiveInfinity(value))throw new ArgumentOutOfRangeException(nameof(value));
