@@ -13,6 +13,9 @@ public partial class BehaviorProbe:Node
     private Window? _child,_nested;
     private SubViewportContainer? _container;
     private SubViewport? _view;
+    private ScrollContainer _rootLayout=null!,_childLayout=null!;
+    private int _rootSorts,_childSorts;
+    private readonly LabelSettings _sharedLabel=new();
 
     private sealed class Hint(string tag):ColorRect
     {
@@ -53,6 +56,8 @@ public partial class BehaviorProbe:Node
         var nested=_nested=new Window{Title="BehaviorNested",ForceNative=true,Position=new(650,70),Size=new(170,110),Visible=false};
         nested.AddChild(TestHint("nested"));
         child.AddChild(nested);AddChild(child);child.Show();nested.Show();
+        _rootLayout=WatchLayout(root,()=>_rootSorts++);
+        _childLayout=WatchLayout(child,()=>_childSorts++);
         Console.WriteLine("WINDOWS READY");
     }
 
@@ -108,8 +113,42 @@ public partial class BehaviorProbe:Node
         if(_requested&&_frames==25)
         {
             Console.WriteLine("SURFACES REPLACED");
+            _rootSorts=_childSorts=0;
+            _child!.Size=new(225,175);
+        }
+        if(_requested&&_frames==34)
+        {
+            CheckSize(_child!,225,175);
+            if(_rootSorts!=0||_childSorts==0||_childLayout.Size!=new Vector2(225,175))
+                throw new InvalidOperationException($"child resize: root sorts {_rootSorts}, child sorts {_childSorts}, child layout {_childLayout.Size}");
+            _rootSorts=_childSorts=0;
+            GetWindow()!.Size=new(280,185);
+        }
+        if(_requested&&_frames==43)
+        {
+            CheckSize(GetWindow()!,280,185);
+            if(_childSorts!=0||_rootSorts==0||_rootLayout.Size!=new Vector2(280,185))
+                throw new InvalidOperationException($"root resize: root sorts {_rootSorts}, child sorts {_childSorts}, root layout {_rootLayout.Size}");
+            _rootSorts=_childSorts=0;
+            _sharedLabel.FontSize=17;
+        }
+        if(_requested&&_frames==47)
+        {
+            if(_rootSorts==0||_childSorts==0)
+                throw new InvalidOperationException("shared label settings must invalidate both surfaces");
+            Console.WriteLine("WINDOW LAYOUT ISOLATED");
             GetTree()!.Quit();
         }
+    }
+
+    private ScrollContainer WatchLayout(Window window,Action sorted)
+    {
+        var observer=new ScrollContainer {MouseFilter=Control.MouseFilterEnum.Ignore,Visible=false};
+        observer.AddChild(new Label{Text="layout observer",LabelSettings=_sharedLabel});
+        window.AddChild(observer);
+        observer.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        observer.SortChildren+=sorted;
+        return observer;
     }
 
     private static void CheckSize(Window window,int width,int height)

@@ -338,7 +338,7 @@ public partial class Node:GodotObject
             foreach(var (node,owner) in retainedOwners)
                 if(node.Owner is null&&owner.IsAncestorOf(node))node.Owner=owner;
         ClearForeignOwners(this);
-        Control.InvalidateLayout();
+        Control.InvalidateSharedLayout();
 
         void RememberCommonOwners(Node node)
         {

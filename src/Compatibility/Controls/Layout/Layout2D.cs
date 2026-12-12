@@ -2,23 +2,29 @@ namespace Godot;
 
 public static partial class Layout2D
 {
-    public static void Arrange(Node root,Vector2 viewport)
+    public static void Arrange(Node root,Vector2 viewport)=>Arrange(root,viewport,false);
+    internal static void ArrangeSurface(Window window,Vector2 viewport)=>Arrange(window,viewport,true);
+    private static void Arrange(Node root,Vector2 viewport,bool singleSurface)
     {
         // A flow obtains its width from its parent; measured row height then travels back up.
         for(int pass=0;pass<4;pass++)
         {
             long before=HFlowContainer.WrapRevision;
-            Walk(root,viewport,false);
+            if(singleSurface)
+            {
+                foreach(var child in root.Children)Walk(child,viewport,false,singleSurface);
+            }
+            else Walk(root,viewport,false,singleSurface);
             if(before==HFlowContainer.WrapRevision)break;
         }
     }
-    private static void Walk(Node node,Vector2 space,bool boxManaged)
+    private static void Walk(Node node,Vector2 space,bool boxManaged,bool singleSurface)
     {
         if(node is PopupPanel popup)
         {
             popup.ArrangeEmbedded(popup.GetViewport()?.GetVisibleRect().Size??space,Measure,(control,at,size)=>
             {
-                control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true);
+                control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true,singleSurface);
             });
             return;
         }
@@ -26,28 +32,29 @@ public static partial class Layout2D
         {
             dialog.ArrangeEmbedded(dialog.GetViewport()?.GetVisibleRect().Size??space,Measure,(control,at,size)=>
             {
-                control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true);
+                control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true,singleSurface);
             });
             return;
         }
         if(node is SubViewport viewport)
         {
             var size=viewport.GetVisibleRect().Size;
-            foreach(var child in viewport.Children)Walk(child,size,false);
+            foreach(var child in viewport.Children)Walk(child,size,false,singleSurface);
             return;
         }
         if(node is Window {UsesNativeSurface:true} native)
         {
+            if(singleSurface)return;
             Vector2 dimensions=native.GetVisibleRect().Size;
-            if(native.Visible)foreach(var child in native.GetChildren())Walk(child,dimensions,false);
+            if(native.Visible)foreach(var child in native.GetChildren())Walk(child,dimensions,false,singleSurface);
             return;
         }
         if(node is Window {ManagedEmbedded:true} window)
         {
             window.ArrangeWindow((control,at,size)=>
             {
-                control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true);
-            },(child,size)=>Walk(child,size,false));
+                control.SetLayoutPosition(at);control.SetLayoutSize(size);Walk(control,size,true,singleSurface);
+            },(child,size)=>Walk(child,size,false,singleSurface));
             return;
         }
         if(node is Control c)
@@ -56,9 +63,9 @@ public static partial class Layout2D
             space=c.Size;
             if(c is SubViewportContainer container&&container.ChildViewport is {} rendered)
                 container.UpdateChildSize(rendered);
-            if(node is ScrollContainer scroll){SortScroll(scroll);scroll.NotifySortChildren();return;}
-            if(node is HSplitContainer split){SortSplit(split);return;}
-            if(node is HFlowContainer flow){SortFlow(flow);return;}
+            if(node is ScrollContainer scroll){SortScroll(scroll,singleSurface);scroll.NotifySortChildren();return;}
+            if(node is HSplitContainer split){SortSplit(split,singleSurface);return;}
+            if(node is HFlowContainer flow){SortFlow(flow,singleSurface);return;}
             if(node is TabContainer tabs)
             {
                 if(tabs.GetCurrentTabControl() is {} page)
@@ -68,15 +75,15 @@ public static partial class Layout2D
                     var header=new Vector2(0,tabs.HeaderHeight);
                     page.SetLayoutPosition(offset+new Vector2(0,tabs.ContentTop));
                     page.SetLayoutSize(Max(Measure(page),tabs.Size-margins-header));
-                    Walk(page,page.Size,true);
+                    Walk(page,page.Size,true,singleSurface);
                 }
-                foreach(var child in tabs.Children)if(child is not Control)Walk(child,tabs.Size,false);
+                foreach(var child in tabs.Children)if(child is not Control)Walk(child,tabs.Size,false,singleSurface);
                 return;
             }
-            if(node is BoxContainer box){Sort(box);return;}
-            if(node is MarginContainer or CenterContainer or GridContainer or PanelContainer){SortCommon(c);return;}
+            if(node is BoxContainer box){Sort(box,singleSurface);return;}
+            if(node is MarginContainer or CenterContainer or GridContainer or PanelContainer){SortCommon(c,singleSurface);return;}
         }
-        foreach(var child in node.Children)Walk(child,space,false);
+        foreach(var child in node.Children)Walk(child,space,false,singleSurface);
     }
     internal static void ArrangeAnchored(Control c,Vector2 space)
     {
@@ -130,20 +137,20 @@ public static partial class Layout2D
         var v=Point(main,cross,box.Vertical);
         return new(Math.Max(v.X,box.Minimum.X),Math.Max(v.Y,box.Minimum.Y));
     }
-    private static void SortSplit(HSplitContainer split)
+    private static void SortSplit(HSplitContainer split,bool singleSurface)
     {
         var panes=ChildrenOf(split).ToArray();
         if(panes.Length<2)
         {
             split.ClearGrip();
-            if(panes.Length==1)Place(panes[0],Vector2.Zero,split.Size);
+            if(panes.Length==1)Place(panes[0],Vector2.Zero,split.Size,singleSurface);
             return;
         }
         if(panes.Length>2)throw new NotSupportedException("only a two-pane HSplitContainer is supported");
         float left=split.Repartition(panes[0],panes[1],Measure(panes[0]).X,Measure(panes[1]).X);
         float rightStart=left+split.Separation;
-        Place(panes[0],Vector2.Zero,new(left,split.Size.Y));
-        Place(panes[1],new(rightStart,0),new(MathF.Max(0,split.Size.X-rightStart),split.Size.Y));
+        Place(panes[0],Vector2.Zero,new(left,split.Size.Y),singleSurface);
+        Place(panes[1],new(rightStart,0),new(MathF.Max(0,split.Size.X-rightStart),split.Size.Y),singleSurface);
     }
     private static Vector2 ScrollContent(ScrollContainer scroll)
     {
@@ -161,7 +168,7 @@ public static partial class Layout2D
         if(minY>0&&(ScrollContainer.Shows(h,c.X,scroll.Size.X)||h==ScrollContainer.ScrollMode.Reserve))minY+=scroll.HThickness+scroll.VSeparation;
         return new(minX,minY);
     }
-    private static void SortScroll(ScrollContainer scroll)
+    private static void SortScroll(ScrollContainer scroll,bool singleSurface)
     {
         scroll.SetExtents(ScrollContent(scroll));
         foreach(var child in ChildrenOf(scroll))
@@ -169,14 +176,14 @@ public static partial class Layout2D
             var m=Measure(child);
             var room=new Vector2((child.HorizontalFlags&2)!=0?Math.Max(m.X,scroll.ViewSize.X):m.X,
                 (child.VerticalFlags&2)!=0?Math.Max(m.Y,scroll.ViewSize.Y):m.Y);
-            Place(child,new(-scroll.ScrollHorizontal,-scroll.ScrollVertical),room);
+            Place(child,new(-scroll.ScrollHorizontal,-scroll.ScrollVertical),room,singleSurface);
         }
     }
     private static float Axis(Vector2 v,bool vertical)=>vertical?v.Y:v.X;
     private static Vector2 Point(float main,float cross,bool vertical)=>vertical?new(cross,main):new(main,cross);
     private static int Flags(Control c,bool vertical)=>vertical?c.VerticalFlags:c.HorizontalFlags;
 
-    private static void Sort(BoxContainer b)
+    private static void Sort(BoxContainer b,bool singleSurface)
     {
         var children=ChildrenOf(b);
         int count=children.Length;
@@ -216,10 +223,10 @@ public static partial class Layout2D
             var crossFit=Fit(cross,Axis(m,!b.Vertical),Flags(c,!b.Vertical));
             c.SetLayoutPosition(Point(cursor+mainFit.Offset,crossFit.Offset,b.Vertical));
             c.SetLayoutSize(Point(mainFit.Size,crossFit.Size,b.Vertical));
-            Walk(c,c.Size,true);
+            Walk(c,c.Size,true,singleSurface);
             cursor+=lengths[i]+b.Separation;
         }
-        foreach(var child in b.Children)if(child is not Control)Walk(child,b.Size,false);
+        foreach(var child in b.Children)if(child is not Control)Walk(child,b.Size,false,singleSurface);
     }
     private static (float Offset,float Size) Fit(float room,float min,int flags)=>(flags&1)!=0?(0,Math.Max(room,min)):
         (flags&8)!=0?(room-min,min):(flags&4)!=0?(MathF.Floor((room-min)/2),min):(0,min);

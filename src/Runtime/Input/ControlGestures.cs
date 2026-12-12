@@ -5,7 +5,6 @@ namespace NetDot2D.Runtime;
 internal sealed partial class PlayerHost
 {
     private Slider? _drag;
-    private long _layoutRevision=-1;
 
     private bool BeginLeft(Control target,Vector2 point)
     {

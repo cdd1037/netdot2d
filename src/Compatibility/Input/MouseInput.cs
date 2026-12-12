@@ -63,7 +63,7 @@ public class Viewport:Node
 {
     private bool _guiDisableInput;
     public bool GuiDisableInput
-    {get=>_guiDisableInput;set{if(_guiDisableInput!=value){_guiDisableInput=value;Control.InvalidateLayout();}}}
+    {get=>_guiDisableInput;set{if(_guiDisableInput!=value){_guiDisableInput=value;Control.InvalidateLayout(this);}}}
     private bool _inputHandled,_queryingDrag;
     private Variant _dragData;
     private Control? _pendingDragPreview;

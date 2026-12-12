@@ -27,7 +27,7 @@ public partial class Window
             if(_borderless==value)return;
             _borderless=value;NativeBorderChanged?.Invoke(!value);
             if(value&&ManagedEmbedded)SetChromeVisibility(false,false);
-            Control.InvalidateLayout();
+            Control.InvalidateLayout(this);
         }
     }
     public virtual bool Visible
@@ -44,7 +44,7 @@ public partial class Window
                 if(focus is not null&&IsAncestorOf(focus))focus.ReleaseFocus();
             }
             if(ManagedEmbedded||UsesNativeSurface)RefreshContentVisibility();
-            Control.InvalidateLayout();Tree?.Changed();VisibilityChanged?.Invoke();
+            Control.InvalidateLayout(this);Tree?.Changed();VisibilityChanged?.Invoke();
         }
     }
     public virtual event Action? VisibilityChanged;
@@ -87,12 +87,12 @@ public partial class Window
     {
         if(size.X<1||size.Y<1)throw new ArgumentOutOfRangeException(nameof(size));
         if(_embeddedSize==size)return;
-        _embeddedSize=size.Max(MinSize);Control.InvalidateLayout();EmitSizeChanged();
+        _embeddedSize=size.Max(MinSize);Control.InvalidateLayout(this);EmitSizeChanged();
     }
     private void SetEmbeddedPosition(Vector2I position)
     {
         if(_embeddedPosition==position)return;
-        _embeddedPosition=position;Control.InvalidateLayout();
+        _embeddedPosition=position;Control.InvalidateLayout(this);
     }
     private void SetEmbeddedTitle(string title)
     {

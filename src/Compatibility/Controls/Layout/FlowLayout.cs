@@ -2,7 +2,7 @@ namespace Godot;
 
 public static partial class Layout2D
 {
-    private static void SortFlow(HFlowContainer flow)
+    private static void SortFlow(HFlowContainer flow,bool singleSurface)
     {
         var children=ChildrenOf(flow);
         var minima=children.Select(Measure).Select(v=>new Vector2(MathF.Ceiling(v.X),MathF.Ceiling(v.Y))).ToArray();
@@ -30,12 +30,12 @@ public static partial class Layout2D
                 float assigned=minima[j].X;
                 if(weight>0&&(children[j].HorizontalFlags&2)!=0)
                     assigned+=MathF.Floor(extra*MathF.Max(0,children[j].Stretch)/weight);
-                Place(children[j],new(x,y),new(assigned,rowHeight));
+                Place(children[j],new(x,y),new(assigned,rowHeight),singleSurface);
                 x+=assigned+flow.HSeparation;
             }
             lines++;y+=rowHeight+(i<children.Length?flow.VSeparation:0);
         }
-        foreach(var child in flow.Children)if(child is not Control)Walk(child,flow.Size,false);
+        foreach(var child in flow.Children)if(child is not Control)Walk(child,flow.Size,false,singleSurface);
         flow.UpdateWrap(y,lines);
     }
 }

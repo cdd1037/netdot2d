@@ -15,6 +15,6 @@ public class HFlowContainer:Container
     {
         _lineCount=lines;
         if(MeasuredHeight==height)return;
-        MeasuredHeight=height;WrapRevision++;InvalidateLayout();
+        MeasuredHeight=height;WrapRevision++;
     }
 }

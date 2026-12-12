@@ -9,8 +9,8 @@ public class PopupPanel : Window
     private bool _shown;
     internal Rect2 ScreenBox {get;private set;}
     public override bool Visible {get=>_shown;set{if(value)Popup(_request);else Hide();}}
-    public override Vector2I Size {get=>new((int)ScreenBox.Size.X,(int)ScreenBox.Size.Y);set{_request=new(_request.Position,value);Control.InvalidateLayout();}}
-    public override Vector2I Position {get=>new((int)ScreenBox.Position.X,(int)ScreenBox.Position.Y);set{_request=new(value,_request.Size);Control.InvalidateLayout();}}
+    public override Vector2I Size {get=>new((int)ScreenBox.Size.X,(int)ScreenBox.Size.Y);set{_request=new(_request.Position,value);Control.InvalidateLayout(this);}}
+    public override Vector2I Position {get=>new((int)ScreenBox.Position.X,(int)ScreenBox.Position.Y);set{_request=new(value,_request.Size);Control.InvalidateLayout(this);}}
     public event Action? AboutToPopup,PopupHide;
     public override event Action? VisibilityChanged;
     public PopupPanel()=>AddChild(_back,@internal:InternalMode.Front);
@@ -30,7 +30,7 @@ public class PopupPanel : Window
             _shown=true;tree.ActivePopupPanel=this;RefreshContentVisibility();
             VisibilityChanged?.Invoke();
         }
-        Control.InvalidateLayout();tree.Changed();Layout2D.Arrange(tree.Root,tree.ViewportSize);
+        Control.InvalidateLayout(this);tree.Changed();Layout2D.Arrange(tree.Root,tree.ViewportSize);
     }
     public override void Hide()=>Dismiss(true);
     public override void RequestClose(){if(_shown){Hide();NotifyCloseRequested();}}
@@ -43,7 +43,7 @@ public class PopupPanel : Window
         _shown=false;RefreshContentVisibility();
         if(tree?.ActivePopupPanel==this)tree.ActivePopupPanel=null;
         RestoreModalFocus(focus,ref _returnFocus,restoreFocus);
-        Control.InvalidateLayout();tree?.Changed();VisibilityChanged?.Invoke();PopupHide?.Invoke();
+        Control.InvalidateLayout(this);tree?.Changed();VisibilityChanged?.Invoke();PopupHide?.Invoke();
     }
     public override void _Input(InputEvent input)
     {

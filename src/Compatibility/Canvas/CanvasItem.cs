@@ -121,7 +121,7 @@ public partial class CanvasItem:Node
     public enum ClipChildrenMode { Disabled,Only,AndDraw }
     private ClipChildrenMode _clipChildren;
     public ClipChildrenMode ClipChildren
-    {get=>_clipChildren;set{if(_clipChildren!=value){_clipChildren=value;Control.InvalidateLayout();}}}
+    {get=>_clipChildren;set{if(_clipChildren!=value){_clipChildren=value;Control.InvalidateLayout(this);}}}
     public enum OversamplingWithScaleEnum { Inherit,Disabled,Enabled }
     public OversamplingWithScaleEnum OversamplingWithScale {get;set;}
     public bool OversampleWithScale

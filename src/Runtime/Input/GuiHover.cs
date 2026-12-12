@@ -7,7 +7,8 @@ internal sealed unsafe partial class PlayerHost
     private Vector2? _hoverWindowPoint;
     private readonly List<Control> _hovered=[];
     private readonly List<Control> _nextHover=[];
-    private long _hoverLayout=-1,_hoverTree=-1;
+    private (ulong Owner,long Shared,long Local) _hoverLayout;
+    private long _hoverTree=-1;
 
     private void UpdateCursorShape()
     {
@@ -32,7 +33,8 @@ internal sealed unsafe partial class PlayerHost
     private void RefreshHover(bool force=false)
     {
         if(_hoverWindowPoint is not {} windowPoint||_tree is null)return;
-        long layout=Control.LayoutRevision,tree=_tree.Revision;
+        var layout=Control.LayoutStamp(_activeChild?.Node??_tree.Root);
+        long tree=_tree.Revision;
         if(!force&&layout==_hoverLayout&&tree==_hoverTree)return;
         _hoverLayout=layout;_hoverTree=tree;
         var point=WindowToCanvas(windowPoint);

@@ -45,13 +45,6 @@ internal sealed unsafe partial class PlayerHost
                 DispatchMouse(new InputEventMouseButton {ButtonIndex=button},InputViewport.MousePosition,0,globalOnly:true);
             }
     }
-    private void SyncInputLayout()
-    {
-        RefreshTree();
-        if(_layoutRevision==Control.LayoutRevision)return;
-        Layout2D.Arrange(_tree!.Root,_tree.ViewportSize);
-        _layoutRevision=Control.LayoutRevision;
-    }
     private void PushWindowInput(Window window,InputEvent input,bool inLocalCoords)
     {
         if(_tree is not {} tree||window.GetTree()!=tree||!window.Visible)return;

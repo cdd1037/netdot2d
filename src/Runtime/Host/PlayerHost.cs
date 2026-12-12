@@ -225,8 +225,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         if(_drag!=null&&!_nodes.Contains(_drag))_drag=null;
         if(_barDrag is {} bar&&!_nodes.Contains(bar.Owner))_barDrag=null;
         if(_standaloneDrag is {} standalone&&!_nodes.Contains(standalone.Bar))_standaloneDrag=null;
-        Layout2D.Arrange(_tree.Root,_tree.ViewportSize);
         _layoutRevision=Control.LayoutRevision;
+        ArrangeAllSurfaces();
     }
     private double _tileTime;
     private void TickScene(double elapsed)
@@ -274,12 +274,14 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             tree.Root.StretchTransform=stretch;
             if(tree.ViewportSize!=_rootSurface.LogicalSize)
             {
+                Control.InvalidateLayout(tree.Root);
                 tree.ViewportSize=_rootSurface.LogicalSize;
-                Layout2D.Arrange(tree.Root,tree.ViewportSize);
+                ArrangeRootSurface();
             }
             else if(previous.Width!=_rootSurface.Width||previous.Height!=_rootSurface.Height||previousScale!=stretch.Scale)
             {
                 // Handlers must see the updated stretch even when the logical canvas did not resize.
+                Control.InvalidateLayout(tree.Root);
                 tree.Root.EmitSizeChanged();
             }
         }

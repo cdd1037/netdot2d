@@ -77,5 +77,6 @@ tip BehaviorNested nested 35 24
 touch "$work/resize"
 wait_for grep -Fxq 'LARGE WINDOWS OK' "$work/windows.log"
 wait_for grep -Fxq 'SURFACES REPLACED' "$work/windows.log"
+wait_for grep -Fxq 'WINDOW LAYOUT ISOLATED' "$work/windows.log"
 wait "$app"; app=
 echo "PASS tooltips in root, SubViewport and nested native windows; large desktop windows keep the right viewport"

@@ -12,7 +12,7 @@ public sealed class Theme:GodotObject
     private Font? _defaultFont;
     private int _defaultSize;
     internal static long VisualRevision {get;private set;}
-    internal static void Invalidate(){VisualRevision++;Control.InvalidateLayout();}
+    internal static void Invalidate(){VisualRevision++;Control.InvalidateSharedLayout();}
     internal static IEnumerable<Theme> Scope(Node start)
     {
         for(Node? node=start;node is Control or Window;)

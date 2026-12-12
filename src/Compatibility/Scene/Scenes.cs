@@ -163,7 +163,7 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     {
         if(FocusedEmbeddedWindow==window)return;
         FocusedEmbeddedWindow=window;
-        Control.InvalidateLayout();Changed();
+        Control.InvalidateSharedLayout();Changed();
         if(_notifyingEmbeddedFocus)return;
         _notifyingEmbeddedFocus=true;
         try
@@ -222,7 +222,7 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     private void OrderDialogs()
     {
         for(int i=0;i<_dialogs.Count;i++)_dialogs[i].OverlayLayer=5_000+Math.Min(i,4_900);
-        Changed();Control.InvalidateLayout();
+        Changed();Control.InvalidateSharedLayout();
     }
     public bool AllowsModalInput(Node node)
     {

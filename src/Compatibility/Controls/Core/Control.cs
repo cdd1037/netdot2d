@@ -82,7 +82,21 @@ public partial class Control:CanvasItem
         InvalidateLayout();
     }
     public static long LayoutRevision {get;private set;}
-    internal static void InvalidateLayout()=>LayoutRevision++;
+    internal static long SharedLayoutRevision {get;private set;}
+    internal static Window? LayoutWindow(Node node)=>node.NativeWindowOwner()??node.GetTree()?.Root;
+    internal static (ulong Owner,long Shared,long Local) LayoutStamp(Node node)
+    {
+        var window=LayoutWindow(node);
+        return (window?.GetInstanceId()??0,SharedLayoutRevision,window?.LayoutRevision??0);
+    }
+    internal static void InvalidateSharedLayout()=>InvalidateLayout(null);
+    internal static void InvalidateLayout(Node? source)
+    {
+        LayoutRevision++;
+        if(source is not null&&LayoutWindow(source) is {} window)window.LayoutRevision++;
+        else SharedLayoutRevision++;
+    }
+    private protected void InvalidateLayout()=>InvalidateLayout(this);
     private Vector2 _minimum;
     public Vector2 Minimum {get=>_minimum;set{if(_minimum!=value){_minimum=value;InvalidateLayout();}}}
     private Vector2 _measuredMinimum,_signaledMinimum;

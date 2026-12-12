@@ -48,6 +48,7 @@ public partial class Window:Viewport
     private ContentScaleModeEnum _contentScaleMode;
     private ContentScaleAspectEnum _contentScaleAspect;
     private Vector2I _contentScaleSize;
+    internal long LayoutRevision;
     internal event Action? ContentScaleChanged;
     public event Action? DpiChanged;
     public event Action<InputEvent>? WindowInput;

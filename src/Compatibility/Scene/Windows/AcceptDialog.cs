@@ -22,12 +22,12 @@ public class AcceptDialog:Window
         set=>_message.AutowrapMode=value?TextServer.AutowrapMode.WordSmart:TextServer.AutowrapMode.Off;
     }
     public override string Title {get=>_title.Text;set=>_title.Text=value;}
-    public override Vector2I Size {get=>new((int)ScreenBox.Size.X,(int)ScreenBox.Size.Y);set{_minimumRequest=value;Control.InvalidateLayout();}}
+    public override Vector2I Size {get=>new((int)ScreenBox.Size.X,(int)ScreenBox.Size.Y);set{_minimumRequest=value;Control.InvalidateLayout(this);}}
     public override Vector2I Position {get=>new((int)ScreenBox.Position.X,(int)ScreenBox.Position.Y);set=>throw new NotSupportedException("use PopupCentered for an embedded dialog");}
     public string DialogText
     {
         get=>_message.Text;
-        set{_message.Text=value;_message.Visible=value.Length>0;Control.InvalidateLayout();}
+        set{_message.Text=value;_message.Visible=value.Length>0;Control.InvalidateLayout(this);}
     }
     public string OkButtonText {get=>_ok.Text;set=>_ok.Text=value;}
     public override bool Visible {get=>_visible;set{if(value)Show();else Hide();}}
@@ -77,7 +77,7 @@ public class AcceptDialog:Window
             if(_ok.Visible)_ok.GrabFocus();else _buttons.Children.OfType<Button>().FirstOrDefault(b=>b.Visible)?.GrabFocus();
             VisibilityChanged?.Invoke();
         }
-        else Control.InvalidateLayout();
+        else Control.InvalidateLayout(this);
     }
     public override void Hide()=>HideCore(true);
     private void HideCore(bool restore)

@@ -176,7 +176,7 @@ public sealed class ImageTexture:Texture2D
         var before=GetSize();
         ReplacePixels(image);
         AllocationRevision++;Revision++;
-        if(GetSize()!=before)Control.InvalidateLayout();
+        if(GetSize()!=before)Control.InvalidateSharedLayout();
     }
     private void ReplacePixels(Image image)
     {

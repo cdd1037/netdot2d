@@ -21,7 +21,7 @@ public class SubViewport:Viewport
                 throw new ArgumentOutOfRangeException(nameof(value),"SubViewport size must be 2–4096 pixels per axis");
             if(_size==value)return;
             _size=value;
-            Control.InvalidateLayout();EmitSizeChanged();
+            Control.InvalidateLayout(this);EmitSizeChanged();
         }
     }
 

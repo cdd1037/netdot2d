@@ -7,11 +7,11 @@ public sealed class LabelSettings : GodotObject,IDisposable
     private float _spacing=3;
     private int _outline;
     [System.Diagnostics.CodeAnalysis.AllowNull]
-    public Font Font {get=>_font!;set{if(_font!=value){_font=value;Control.InvalidateLayout();}}}
-    public int FontSize {get=>_size;set{if(_size!=value){_size=value;Control.InvalidateLayout();}}}
-    public float LineSpacing {get=>_spacing;set{if(_spacing!=value){_spacing=value;Control.InvalidateLayout();}}}
+    public Font Font {get=>_font!;set{if(_font!=value){_font=value;Control.InvalidateSharedLayout();}}}
+    public int FontSize {get=>_size;set{if(_size!=value){_size=value;Control.InvalidateSharedLayout();}}}
+    public float LineSpacing {get=>_spacing;set{if(_spacing!=value){_spacing=value;Control.InvalidateSharedLayout();}}}
     public Color FontColor {get;set;}=Colors.White;
-    public int OutlineSize {get=>_outline;set{if(_outline!=value){_outline=value;Control.InvalidateLayout();}}}
+    public int OutlineSize {get=>_outline;set{if(_outline!=value){_outline=value;Control.InvalidateSharedLayout();}}}
     public Color OutlineColor {get;set;}=Colors.White;
     public int ShadowSize {get;set;}=1;
     public Vector2 ShadowOffset {get;set;}=Vector2.One;

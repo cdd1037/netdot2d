@@ -150,7 +150,8 @@ public class Tree:Control
     private Font? _columnFont;
     private long _columnThemeStamp;
     private Vector2 _geometrySize;
-    private long _layoutStamp,_geometryThemeStamp;
+    private (ulong Owner,long Shared,long Local) _layoutStamp;
+    private long _geometryThemeStamp;
     private Font? _geometryCaptionFont,_geometryProjectFont;
     private float _scrollX,_scrollY;
     private int _hoveredHeader=-1,_pressedHeader=-1;
@@ -430,10 +431,11 @@ public class Tree:Control
     private Geometry Measure()
     {
         var projectFont=Tree?.ProjectFont??SceneTree.Active?.ProjectFont;
-        if(_geometry is {} cached&&_geometrySize==Size&&_layoutStamp==LayoutRevision&&
+        var layoutStamp=LayoutStamp(this);
+        if(_geometry is {} cached&&_geometrySize==Size&&_layoutStamp==layoutStamp&&
             _geometryThemeStamp==Godot.Theme.VisualRevision&&_geometryCaptionFont==CaptionFont&&_geometryProjectFont==projectFont)
             return cached;
-        _geometrySize=Size;_layoutStamp=LayoutRevision;_geometryThemeStamp=Godot.Theme.VisualRevision;
+        _geometrySize=Size;_layoutStamp=layoutStamp;_geometryThemeStamp=Godot.Theme.VisualRevision;
         _geometryCaptionFont=CaptionFont;_geometryProjectFont=projectFont;
         var font=FindThemeFont();
         float fontHeight=MathF.Ceiling(font?.GetHeight(FontSize)??FontSize);

@@ -14,6 +14,7 @@ internal sealed unsafe partial class PlayerHost
         public nint Handle;
         public uint Id;
         public int Width,Height,PointsX,PointsY;
+        public long LayoutRevision=-1;
         public Action? ResizeForContentScale;
         public CanvasSurface Surface;
         public WindowPixels Pixels=new(Vector2.One);
@@ -126,7 +127,7 @@ internal sealed unsafe partial class PlayerHost
         child.Pixels=WindowPixels.Measure(w,h,pointsX,pointsY);child.Surface=next;
         node.NativeCanvasSize=next.LogicalSize;
         node.StretchTransform=next.WindowTransform(child.Pixels);
-        Control.InvalidateLayout();
+        Control.InvalidateLayout(node);
         node.EmitSizeChanged();
     }
     private void UnregisterChild(Window window)

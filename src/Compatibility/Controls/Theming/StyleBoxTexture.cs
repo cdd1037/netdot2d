@@ -23,7 +23,7 @@ public class StyleBoxTexture:StyleBox
     public void SetTextureMargin(Side side,float size)
     {
         if(!float.IsFinite(size)||size<0)throw new ArgumentOutOfRangeException(nameof(size));
-        if(_margins[(int)side]!=size){_margins[(int)side]=size;Control.InvalidateLayout();}
+        if(_margins[(int)side]!=size){_margins[(int)side]=size;Control.InvalidateSharedLayout();}
     }
     public void SetExpandMargin(Side side,float size)
     {

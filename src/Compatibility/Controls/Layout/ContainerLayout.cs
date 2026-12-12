@@ -51,28 +51,28 @@ public static partial class Layout2D
         int rest=(int)MathF.Floor(space-baseSize*count);
         for(int i=0;i<tracks.Length;i++)if(flex[i])tracks[i]=baseSize+(rest-->0?1:0);
     }
-    private static void Place(Control child,Vector2 at,Vector2 room)
+    private static void Place(Control child,Vector2 at,Vector2 room,bool singleSurface)
     {
         var min=Measure(child);
         var x=Fit(room.X,min.X,child.HorizontalFlags);
         var y=Fit(room.Y,min.Y,child.VerticalFlags);
         child.SetLayoutPosition(at+new Vector2(x.Offset,y.Offset));
         child.SetLayoutSize(new(x.Size,y.Size));
-        Walk(child,child.Size,true);
+        Walk(child,child.Size,true,singleSurface);
     }
-    private static void SortCommon(Control parent)
+    private static void SortCommon(Control parent,bool singleSurface)
     {
         var children=ChildrenOf(parent);
         if(parent is MarginContainer m)
         {
             var room=parent.Size-m.MarginSize;
-            foreach(var child in children)Place(child,new(m.MarginLeft,m.MarginTop),room);
+            foreach(var child in children)Place(child,new(m.MarginLeft,m.MarginTop),room,singleSurface);
         }
         else if(parent is PanelContainer panel)
         {
             var style=panel.Style;
             var room=parent.Size-style.GetMinimumSize();
-            foreach(var child in children)Place(child,style.GetOffset(),room);
+            foreach(var child in children)Place(child,style.GetOffset(),room,singleSurface);
         }
         else if(parent is CenterContainer c)
         {
@@ -80,7 +80,7 @@ public static partial class Layout2D
             {
                 var min=Measure(child);
                 var at=((c.UseTopLeft?default:parent.Size)-min)*.5f;
-                Place(child,new(MathF.Floor(at.X),MathF.Floor(at.Y)),min);
+                Place(child,new(MathF.Floor(at.X),MathF.Floor(at.Y)),min,singleSurface);
             }
         }
         else if(parent is GridContainer g&&children.Length!=0)
@@ -93,10 +93,10 @@ public static partial class Layout2D
             {
                 int a=i%g.Columns,b=i/g.Columns;
                 if(a==0&&b>0){left=0;top+=row[b-1]+g.VSeparation;}
-                Place(children[i],new(left,top),new(col[a],row[b]));
+                Place(children[i],new(left,top),new(col[a],row[b]),singleSurface);
                 left+=col[a]+g.HSeparation;
             }
         }
-        foreach(var child in parent.Children)if(child is not Control)Walk(child,parent.Size,false);
+        foreach(var child in parent.Children)if(child is not Control)Walk(child,parent.Size,false,singleSurface);
     }
 }
