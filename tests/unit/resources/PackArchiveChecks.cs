@@ -31,6 +31,18 @@ internal static partial class UnitChecks
                 try { a.Seek(1,SeekOrigin.End); throw new InvalidOperationException("out-of-range archive seek succeeded"); }
                 catch(IOException) { }
             }
+            var resource=PackArchive.ReadEmbedded(()=>new MemoryStream(bytes,writable:false));
+            Check(resource.Path is null,"manifest resources do not have a physical path");
+            using(var a=resource.Open("video/一.ogv"))
+            using(var b=resource.Open("video/二.ogv"))
+                Check(a.ReadByte()==1&&b.ReadByte()==42&&a.Seek(-1,SeekOrigin.End)==3&&a.ReadByte()==4&&a.ReadByte()==-1,
+                    "embedded resources keep independent bounded cursors");
+            Check(LaunchOptions.Parse([],tmp.FullName,hasEmbeddedPack:true).Pack==LaunchOptions.EmbeddedPack,
+                "manifest pack wins over an adjacent archive");
+            Check(LaunchOptions.Parse([output],tmp.FullName,hasEmbeddedPack:true).Pack==output,
+                "explicit pack overrides manifest resource");
+            Check(LaunchOptions.Parse(["capture","-","out"],tmp.FullName,hasEmbeddedPack:true).Pack==LaunchOptions.EmbeddedPack,
+                "capture can select the manifest pack");
             using(var zero=archive.Open("zero"))
                 Check(zero.Length==0&&zero.ReadByte()==-1,"empty archive entry");
             Check(!archive.TryGet("../missing",out _),"archive lookup does not traverse paths");

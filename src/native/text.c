@@ -54,14 +54,16 @@ static unsigned long read_font(FT_Stream stream,unsigned long offset,
     f->file_position+=(Sint64)read;
     return (unsigned long)read;
 }
-static TextFont *open_font(const char *path,Sint64 offset,Sint64 region,int point,int index,int limit,int *bytes){
-    if(!path||point<=0||index<0||limit<=0||!bytes)return NULL;
-    *bytes=0;
+/* Takes ownership of the SDL stream, even when opening the face fails. */
+static TextFont *open_font_stream(SDL_IOStream *io,Sint64 offset,Sint64 length,int point,int index,int limit,int *bytes){
+    if(bytes)*bytes=0;
+    if(!io)return NULL;
+    if(point<=0||index<0||limit<=0||!bytes||length<=0||length>limit){
+        SDL_CloseIO(io);return NULL;
+    }
     TextFont *f=calloc(1,sizeof *f);
-    if(!f)return NULL;
-    Sint64 length;
-    f->file=open_file_slice(path,offset,region,&length);
-    if(!f->file||length<=0||length>limit)goto fail;
+    if(!f){SDL_CloseIO(io);return NULL;}
+    f->file=io;
     f->file_base=offset;
     f->stream.size=(unsigned long)length;
     f->stream.descriptor.pointer=f;
@@ -79,12 +81,20 @@ static TextFont *open_font(const char *path,Sint64 offset,Sint64 region,int poin
 fail:
     s2_font_close(f);return NULL;
 }
+static TextFont *open_font(const char *path,Sint64 offset,Sint64 region,int point,int index,int limit,int *bytes){
+    Sint64 length=0;
+    SDL_IOStream *io=open_file_slice(path,offset,region,&length);
+    return open_font_stream(io,offset,length,point,index,limit,bytes);
+}
 NETDOT2D_API TextFont *s2_font_open_file(const char *path,int point,int index,int limit,int *bytes){
     return open_font(path,0,-1,point,index,limit,bytes);
 }
 NETDOT2D_API TextFont *s2_font_open_slice(const char *path,Sint64 offset,Sint64 length,int point,int index,int limit,int *bytes){
     if(length<=0)return NULL;
     return open_font(path,offset,length,point,index,limit,bytes);
+}
+NETDOT2D_API TextFont *s2_font_open_reader(NetDot2DReadAt read_at,void *context,Sint64 length,int point,int index,int limit,int *bytes){
+    return open_font_stream(open_reader_slice(read_at,context,length),0,length,point,index,limit,bytes);
 }
 NETDOT2D_API void s2_font_system_profile(TextFont *f,int disable_bitmaps,int subpixel){
     if(!f||!f->face)return;

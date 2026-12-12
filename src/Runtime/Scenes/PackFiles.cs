@@ -18,12 +18,18 @@ internal sealed class PackFiles
         }
     }
 
+    public PackFiles(Func<Stream> openEmbedded)
+    {
+        _archive = PackArchive.ReadEmbedded(openEmbedded);
+        Directory = AppContext.BaseDirectory;
+    }
+
     public bool IsArchive => _archive is not null;
     public string PhysicalPath(string key) => Path.Combine(Directory, key);
     public bool Exists(string key) => _archive is null ? File.Exists(PhysicalPath(key)) : _archive.TryGet(key, out _);
     public Stream Open(string key) => _archive is null ? File.OpenRead(PhysicalPath(key)) : _archive.Open(key);
     public (string Path, long Offset, long Length)? FindSlice(string key) =>
-        _archive is not null && _archive.TryGet(key, out var entry) ? (_archive.Path, entry.Offset, entry.Length) : null;
+        _archive?.Path is { } path && _archive.TryGet(key, out var entry) ? (path, entry.Offset, entry.Length) : null;
 
     public byte[] ReadAllBytes(string key)
     {

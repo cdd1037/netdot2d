@@ -1,5 +1,6 @@
 using NetDot2D.Cli.Authoring;
 using NetDot2D.Pack;
+using System.Runtime.InteropServices;
 
 namespace NetDot2D.Cli;
 
@@ -12,7 +13,7 @@ internal sealed partial class Workspace
         if (args is not [var project, var output, ..])
             throw new UsageException("dev prepare requires a Godot project and an intermediate directory.");
         string? rid = null, package = null, native = null, scene = null;
-        bool notices = false;
+        bool notices = false, embed = false;
         for (int i = 2; i < args.Length; i++)
             switch (args[i])
             {
@@ -21,6 +22,7 @@ internal sealed partial class Workspace
                 case "--native-dir" when native is null: native = CommandArgs.Value(args, ref i); break;
                 case "--scene" when scene is null: scene = CommandArgs.Value(args, ref i); break;
                 case "--include-notices" when !notices: notices = true; break;
+                case "--embed-pack" when !embed: embed = true; break;
                 default: throw new UsageException($"Unknown or duplicate prepare option: {args[i]}.");
             }
 
@@ -51,6 +53,7 @@ internal sealed partial class Workspace
             var pack = Directory.CreateDirectory(Path.Combine(stage, "export")).FullName;
             SourceExporter.ConfigureBridge(exporter);
             new SourceExporter(project, pack).Export(scene, GameSettings.Read(project).ExportArguments().ToArray());
+            if (embed && rid == host.Rid) CheckEmbeddedReaders(bridge, pack);
             NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation);
             File.Move(Path.Combine(pack, "Bindings.g.cs"), Path.Combine(stage, "Bindings.g.cs"));
             var shaderSources = Path.Combine(pack, "shader-source");
@@ -71,6 +74,24 @@ internal sealed partial class Workspace
         {
             if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true);
         }
+    }
+
+    private static void CheckEmbeddedReaders(string bridge, string pack)
+    {
+        static bool ContainsAssets(string directory) =>
+            Directory.Exists(directory) && Directory.EnumerateFiles(directory).Any();
+
+        bool fonts = ContainsAssets(Path.Combine(pack, "fonts"));
+        bool videos = ContainsAssets(Path.Combine(pack, "videos"));
+        if (!fonts && !videos) return;
+        var library = NativeLibrary.Load(bridge);
+        try
+        {
+            if ((fonts && !NativeLibrary.TryGetExport(library, "s2_font_open_reader", out _)) ||
+                (videos && !NativeLibrary.TryGetExport(library, "s2_ogv_open_reader", out _)))
+                throw new UsageException("Embedded fonts or OGV video need a newer native bridge. Build a full bridge with OGV support and set NetDot2DNativeDir.");
+        }
+        finally { NativeLibrary.Free(library); }
     }
 
     private static void ReplacePrepared(string stage, string output)

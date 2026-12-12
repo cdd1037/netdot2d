@@ -9,6 +9,7 @@ namespace NetDot2D.Runtime;
 internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDisposable
 {
     private readonly Dictionary<string,nint> _fonts=[];
+    private readonly List<NativeReadStream> _fontReaders=[];
     private readonly Dictionary<(string Key,string Path),FontFile> _faces=[];
     private ProjectFontRecord? _project;
     private Font? _projectFont,_projectResource;
@@ -130,10 +131,23 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
         if(!_fonts.TryGetValue(key,out nint font))
         {
             string entry="fonts/"+key;
-            if(files.IsArchive)
-            {
-                var region=files.FindSlice(entry)??throw new FileNotFoundException("packed font not found: "+key);
+            if(files.FindSlice(entry) is {} region)
                 font=FontNative.s2_font_open_slice(region.Path,region.Offset,region.Length,size,0,int.MaxValue,out _);
+            else if(files.IsArchive)
+            {
+                var reader=new NativeReadStream(files.Open(entry));
+                try
+                {
+                    font=FontNative.s2_font_open_reader(NativeReadStream.Callback,reader.Context,reader.Length,size,0,int.MaxValue,out _);
+                }
+                catch(EntryPointNotFoundException error)
+                {
+                    reader.Dispose();
+                    throw new NotSupportedException("The embedded pack needs a NetDot2D native bridge with font stream support.",error);
+                }
+                catch {reader.Dispose();throw;}
+                if(font!=0)_fontReaders.Add(reader);
+                else reader.Dispose();
             }
             else font=FontNative.s2_font_open_file(files.PhysicalPath(entry),size,0,int.MaxValue,out _);
             if(font==0)throw new InvalidDataException($"font could not be loaded: {key}");
@@ -289,6 +303,8 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
         if(FontVariation.MeasureBackend==MeasureVariation)FontVariation.MeasureBackend=null;
         for(int i=_systemHandles.Count-1;i>=0;i--)FontNative.s2_font_close(_systemHandles[i]);
         foreach(nint f in _fonts.Values)FontNative.s2_font_close(f);
+        foreach(var reader in _fontReaders)reader.Dispose();
+        _fontReaders.Clear();
     }
 }
 #endif

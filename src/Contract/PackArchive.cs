@@ -8,6 +8,7 @@ namespace NetDot2D.Pack;
 internal sealed class PackArchive
 {
     internal const string DefaultFileName = "pack.ndpack";
+    internal const string ResourceName = "NetDot2D.GamePack";
     internal const string NoticeFileName = "THIRD-PARTY-NOTICES.txt";
     private const uint Magic = 0x4b50444e; // NDPK
     private const int Version = 1, HeaderBytes = 20, MaxEntries = 250_000, MaxNameBytes = 1024;
@@ -19,25 +20,36 @@ internal sealed class PackArchive
     private readonly record struct EmbeddedLayout(long PackOffset,long PackLength,long BridgeOffset,long StoredLength,long BridgeLength,byte[] Hash);
     internal readonly record struct EmbeddedBridge(string Path,long Offset,long StoredLength,long Length,byte[] Hash)
     {
-        public Stream OpenCompressed()=>new SliceStream(Path,Offset,StoredLength);
+        public Stream OpenCompressed()=>new SliceStream(File.OpenRead(Path),Offset,StoredLength);
     }
     private const uint ElfMagic=0x464c457f;
     private const long MaxIndexBytes = 64 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly Dictionary<string, (long Offset, long Length)> _entries;
-    public string Path { get; }
+    private readonly Func<Stream> _open;
+    public string? Path { get; }
 
-    private PackArchive(string path, Dictionary<string, (long, long)> entries)
-    { Path = path; _entries = entries; }
+    private PackArchive(string? path, Func<Stream> open, Dictionary<string, (long, long)> entries)
+    { Path = path; _open = open; _entries = entries; }
 
     internal static PackArchive Read(string path)
     {
         path = System.IO.Path.GetFullPath(path);
+        Stream Open() => File.OpenRead(path);
         using var file=File.OpenRead(path);
-        if(!HasExecutableFooter(file))return ReadIndex(path,file,0);
+        if(!HasExecutableFooter(file))return ReadIndex(path,Open,file,0);
         var layout=ReadExecutableLayout(file);
-        using var part=new SliceStream(path,layout.PackOffset,layout.PackLength);
-        return ReadIndex(path,part,layout.PackOffset);
+        using var part=new SliceStream(Open(),layout.PackOffset,layout.PackLength);
+        return ReadIndex(path,Open,part,layout.PackOffset);
+    }
+
+    // Each entry opens an independent stream, so decoders can seek without sharing a cursor.
+    internal static PackArchive ReadEmbedded(Func<Stream> open)
+    {
+        using var stream = open();
+        if (!stream.CanRead || !stream.CanSeek)
+            throw new InvalidDataException("embedded resource archive requires a readable, seekable stream");
+        return ReadIndex(null, open, stream, 0);
     }
 
     // Native code is loaded only from the running host, never an external pack.
@@ -101,7 +113,7 @@ internal sealed class PackArchive
         if(HasExecutableFooter(host))throw new InvalidDataException("apphost already contains an embedded resource archive");
 
         using var source=File.OpenRead(pack);
-        _=ReadIndex(pack,source,0);
+        _=ReadIndex(pack,()=>File.OpenRead(pack),source,0);
         source.Position=0;
         using var native=File.OpenRead(bridge);
         using var libraryReader=new BinaryReader(native,Utf8,leaveOpen:true);
@@ -139,7 +151,7 @@ internal sealed class PackArchive
         finally { if(ownTemp)File.Delete(temp); }
     }
 
-    private static PackArchive ReadIndex(string path,Stream file,long baseOffset)
+    private static PackArchive ReadIndex(string? path,Func<Stream> open,Stream file,long baseOffset)
     {
         using var reader=new BinaryReader(file,Utf8,leaveOpen:true);
         if (reader.ReadUInt32() != Magic || reader.ReadInt32() != Version)
@@ -167,7 +179,7 @@ internal sealed class PackArchive
         }
         if (next != index || file.Position != length || !entries.ContainsKey(PackBinary.SceneFileName))
             throw new InvalidDataException("incomplete resource archive");
-        return new(path, entries);
+        return new(path, open, entries);
     }
 
     internal bool TryGet(string name, out (long Offset, long Length) entry) => _entries.TryGetValue(name, out entry);
@@ -176,7 +188,7 @@ internal sealed class PackArchive
     {
         if (!_entries.TryGetValue(name, out var entry))
             throw new FileNotFoundException("resource is not in the archive: " + name, name);
-        return new SliceStream(Path, entry.Offset, entry.Length);
+        return new SliceStream(_open(), entry.Offset, entry.Length);
     }
 
     internal static void Write(string directory, string output)
@@ -246,30 +258,29 @@ internal sealed class PackArchive
 
     private sealed class SliceStream : Stream
     {
-        private readonly FileStream _file;
+        private readonly Stream _source;
         private readonly long _offset, _length;
         private long _position;
-        internal SliceStream(string path, long offset, long length)
+        internal SliceStream(Stream source, long offset, long length)
         {
-            var file = File.OpenRead(path);
             try
             {
-                if (offset > file.Length || length > file.Length - offset)
+                if (offset > source.Length || length > source.Length - offset)
                     throw new EndOfStreamException("resource archive changed");
-                file.Position = offset;
+                source.Position = offset;
             }
-            catch { file.Dispose(); throw; }
-            _file = file; _offset = offset; _length = length;
+            catch { source.Dispose(); throw; }
+            _source = source; _offset = offset; _length = length;
         }
-        public override bool CanRead => _file.CanRead;
-        public override bool CanSeek => _file.CanSeek;
+        public override bool CanRead => _source.CanRead;
+        public override bool CanSeek => _source.CanSeek;
         public override bool CanWrite => false;
         public override long Length => _length;
         public override long Position { get => _position; set => Seek(value, SeekOrigin.Begin); }
         public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
         public override int Read(Span<byte> buffer)
         {
-            int n = _file.Read(buffer[..(int)Math.Min(buffer.Length, _length - _position)]);
+            int n = _source.Read(buffer[..(int)Math.Min(buffer.Length, _length - _position)]);
             _position += n;
             return n;
         }
@@ -283,12 +294,12 @@ internal sealed class PackArchive
             if (offset < -start || offset > _length - start)
                 throw new IOException("seek outside resource archive entry");
             long position = start + offset;
-            _file.Position = _offset + position;
+            _source.Position = _offset + position;
             return _position = position;
         }
         public override void Flush() { }
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        protected override void Dispose(bool disposing) { if (disposing) _file.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) _source.Dispose(); base.Dispose(disposing); }
     }
 }

@@ -101,6 +101,15 @@ dotnet publish Game.csproj -p:PublishProfile=Folder
 Windows 和 Linux 的玩家仍需可用的 Vulkan 驱动。macOS 可以提供系统已安装的 Vulkan/MoltenVK，或设 `NetDot2DMoltenVk` 将 `libMoltenVK.dylib` 随游戏发布。修改原生桥时可运行 `dev native bridge`，再让宿主的 `NetDot2DNativeDir` 指向本机的完整桥目录；正常发布不用编 C/C++。
 
 
+
+### 可选内嵌素材包
+
+默认仍将 `pack.ndpack` 放在程序旁边。设置游戏项目的 `NetDot2DEmbedPack=true` 则把同一份包编成 .NET 嵌入资源，不再输出重复的旁置包。程序启动时优先使用显式指定的包，其次使用嵌入资源；不混合读取两个包。离屏诊断可用 `Game capture - frame.ppm` 选择嵌入包。
+
+字体和 OGV 视频从包中按偏移、按块读取，不把素材包解到磁盘。含这些素材的嵌入包需要支持流回调的同版原生桥；旧预编译桥仍可用于旁置包。用源码构建新的桥时，可运行 `dev native bridge ./out/bridge --profile full --embed-sdl ogv`，再将游戏项目的 `NetDot2DNativeDir` 指向它。这项设置只嵌入资源，不改变原生库的链接或打包方式。
+
+Linux 本机回归用 `check probe EmbeddedPack`。额外的 `--verify-aot` 和 `--verify-large` 分别验证本机 Native AOT 与大视频读入的内存上限；都不触发交叉打包。
+
 ### 单文件与原生桥
 
 是否嵌入原生桥由游戏项目的标准 .NET 发布设置决定：

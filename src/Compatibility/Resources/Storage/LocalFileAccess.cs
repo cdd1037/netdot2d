@@ -52,7 +52,7 @@ public sealed class FileAccess : GodotObject,IDisposable
     }
     public static Error GetOpenError()=>_openError;
     public static bool FileExists(string path)
-    {try{return ProjectSettings.PackedResourceSlice(path) is not null||File.Exists(LocalPath.Resolve(path));}catch(Exception error) when(LocalPath.Expected(error)){return false;}}
+    {try{return ProjectSettings.PackedResourceExists(path)??File.Exists(LocalPath.Resolve(path));}catch(Exception error) when(LocalPath.Expected(error)){return false;}}
     public Error GetError()=>_error;
     public ulong GetLength()=>(ulong)_file.Length;
     public ulong GetPosition()=>(ulong)_file.Position;

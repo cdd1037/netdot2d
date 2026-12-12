@@ -21,6 +21,7 @@
       <_NetDot2DNativeArgs Condition="'$(NetDot2DNativeDir)' != ''">--native-dir &quot;$(NetDot2DNativeDir)&quot;</_NetDot2DNativeArgs>
       <_NetDot2DSceneArg Condition="'$(NetDot2DEntryScene)' != ''">--scene &quot;$(NetDot2DEntryScene)&quot;</_NetDot2DSceneArg>
       <_NetDot2DNoticeArg Condition="'$(NetDot2DIncludeNotices)' == 'true'">--include-notices</_NetDot2DNoticeArg>
+      <_NetDot2DEmbedArg Condition="'$(NetDot2DEmbedPack)' == 'true'">--embed-pack</_NetDot2DEmbedArg>
     </PropertyGroup>
     <Error Condition="'$(_NetDot2DExporterBuild)' == 'true' and !Exists('$(_NetDot2DExporterProject)')"
            Text="Cannot find the NetDot2D exporter. Import NetDot2D.Game.props from an engine checkout or run the installed tool." />
@@ -30,12 +31,14 @@
           WorkingDirectory="$(_NetDot2DEngineRoot)"
           Command="dotnet build &quot;$(_NetDot2DExporterProject)&quot; --nologo -c Release -m:1 -p:UseSharedCompilation=false -o &quot;$(_NetDot2DExporterOutput)&quot;" />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
-          Command="dotnet &quot;$(_NetDot2DExporter)&quot; dev prepare &quot;$(NetDot2DProjectDir)&quot; &quot;$(_NetDot2DPrepared)&quot; --rid &quot;$(_NetDot2DEffectiveRid)&quot; $(_NetDot2DNativeArgs) $(_NetDot2DSceneArg) $(_NetDot2DNoticeArg)" />
+          Command="dotnet &quot;$(_NetDot2DExporter)&quot; dev prepare &quot;$(NetDot2DProjectDir)&quot; &quot;$(_NetDot2DPrepared)&quot; --rid &quot;$(_NetDot2DEffectiveRid)&quot; $(_NetDot2DNativeArgs) $(_NetDot2DSceneArg) $(_NetDot2DNoticeArg) $(_NetDot2DEmbedArg)" />
     <ItemGroup>
       <Compile Include="$(_NetDot2DPrepared)/Bindings.g.cs" Visible="false" />
       <!-- Native binaries are eligible for the .NET SDK bundle; game assets stay next to the executable. -->
       <_NetDot2DNativePayload Include="$(_NetDot2DPrepared)/payload/*.dll;$(_NetDot2DPrepared)/payload/*.so;$(_NetDot2DPrepared)/payload/*.so.*;$(_NetDot2DPrepared)/payload/*.dylib" />
-      <_NetDot2DLoosePayload Include="$(_NetDot2DPrepared)/payload/**/*" Exclude="@(_NetDot2DNativePayload)" />
+      <_NetDot2DManifestPack Include="$(_NetDot2DPrepared)/payload/pack.ndpack" Condition="'$(NetDot2DEmbedPack)' == 'true'" />
+      <EmbeddedResource Include="@(_NetDot2DManifestPack)" LogicalName="NetDot2D.GamePack" />
+      <_NetDot2DLoosePayload Include="$(_NetDot2DPrepared)/payload/**/*" Exclude="@(_NetDot2DNativePayload);@(_NetDot2DManifestPack)" />
       <Content Include="@(_NetDot2DNativePayload)"
                TargetPath="%(_NetDot2DNativePayload.Filename)%(_NetDot2DNativePayload.Extension)"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

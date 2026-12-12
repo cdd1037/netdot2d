@@ -1,4 +1,5 @@
 using Godot;
+using System.Reflection;
 using NetDot2D.Pack;
 
 namespace NetDot2D.Runtime;
@@ -20,8 +21,12 @@ public static class Player
             Console.WriteLine(args.Length==1?LaunchOptions.Help:LaunchOptions.CaptureHelp);
             return 0;
         }
+        var entryAssembly = Assembly.GetEntryAssembly();
+        bool hasEmbeddedPack;
+        using(var resource = entryAssembly?.GetManifestResourceStream(PackArchive.ResourceName))
+            hasEmbeddedPack = resource is not null;
         LaunchOptions launch;
-        try { launch=LaunchOptions.Parse(args,AppContext.BaseDirectory,Environment.ProcessPath); }
+        try { launch=LaunchOptions.Parse(args,AppContext.BaseDirectory,Environment.ProcessPath,hasEmbeddedPack); }
         catch(ArgumentException e){Console.Error.WriteLine(e.Message);return 2;}
 
         OS.ConfigureArgs([],launch.GameArgs);
@@ -32,7 +37,10 @@ public static class Player
         }
         try
         {
-            var files=new PackFiles(launch.Pack);
+            var files = launch.Pack == LaunchOptions.EmbeddedPack
+                ? new PackFiles(() => entryAssembly!.GetManifestResourceStream(PackArchive.ResourceName)
+                    ?? throw new FileNotFoundException("Embedded NetDot2D resource archive"))
+                : new PackFiles(launch.Pack);
             ScenePack pack;
             using(var packedScene=files.Open(PackBinary.SceneFileName))pack=PackBinary.ReadScene(packedScene);
             if(pack.Version!=ScenePack.CurrentVersion || pack.Nodes.Length==0 || pack.Width is <1 or >4096 || pack.Height is <1 or >4096)
@@ -60,7 +68,7 @@ public static class Player
             }
             return run.ExitCode;
         }
-        catch(Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or KeyNotFoundException)
+        catch(Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or KeyNotFoundException or NotSupportedException)
         {
             Console.Error.WriteLine(e.Message);
             if(e.Data[ResourceCleanup.FailuresKey] is List<Exception> failures)

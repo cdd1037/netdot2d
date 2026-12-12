@@ -37,7 +37,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     {
         _frames=frames;
         ProjectSettings.ConfigurePaths(files.Directory,pack.UserData);
-        if(files.IsArchive)ProjectSettings.ConfigurePackedResources(files.Open,files.FindSlice);
+        if(files.IsArchive)ProjectSettings.ConfigurePackedResources(files.Open,files.Exists,files.FindSlice);
         if(pack.Shaders?.Any(entry=>!PackResourcePath.IsShader(entry.Key)||entry.Value is not {Length:64}||!entry.Value.All(char.IsAsciiHexDigitLower))==true)
             throw new InvalidDataException("invalid named shader index");
         if(pack.Textures?.Any(entry=>!PackResourcePath.IsTexture(entry.Key))==true)

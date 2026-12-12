@@ -11,6 +11,7 @@ public sealed partial class OgvPlayer : TextureRect
     private AudioStreamGenerator? _audioStream;
     private ImageTexture? _texture;
     private const int ReadBlocked = -2;
+    private NativeReadStream? _reader;
     private nint _decoder;
     private readonly float[] _samples = new float[1024];
     private readonly Vector2[] _stereo = new Vector2[512];
@@ -61,19 +62,31 @@ public sealed partial class OgvPlayer : TextureRect
     {
         if (!IsInsideTree()) throw new InvalidOperationException("Add the OGV player to the scene before playing.");
         var region = ProjectSettings.PackedResourceSlice(path);
-        string file = region?.Path ?? Path.GetFullPath(ProjectSettings.GlobalizePath(path));
         Stop();
         try
         {
             int rate;
             try
             {
-                _decoder = region is {} entry
-                    ? OgvNative.s2_ogv_open_slice(file, entry.Offset, entry.Length, audio ? 1 : 0, out _width, out _height, out rate, out _channels)
-                    : OgvNative.s2_ogv_open_v2(file, audio ? 1 : 0, out _width, out _height, out rate, out _channels);
+                if (region is {} entry)
+                    _decoder = OgvNative.s2_ogv_open_slice(entry.Path, entry.Offset, entry.Length, audio ? 1 : 0,
+                        out _width, out _height, out rate, out _channels);
+                else if (ProjectSettings.OpenPackedResource(path) is {} resource)
+                {
+                    _reader = new NativeReadStream(resource);
+                    _decoder = OgvNative.OpenReader(_reader, audio ? 1 : 0, out _width, out _height, out rate, out _channels);
+                }
+                else
+                    _decoder = OgvNative.s2_ogv_open_v2(Path.GetFullPath(ProjectSettings.GlobalizePath(path)), audio ? 1 : 0,
+                        out _width, out _height, out rate, out _channels);
             }
             catch (EntryPointNotFoundException error)
-            { throw new NotSupportedException("Rebuild the native bridge with NETDOT2D_OGV=ON for this OGV player.", error); }
+            {
+                string message = _reader is null
+                    ? "Rebuild the native bridge with NETDOT2D_OGV=ON for this OGV player."
+                    : "The embedded pack needs a NetDot2D native bridge with OGV stream support.";
+                throw new NotSupportedException(message, error);
+            }
             if (_decoder == 0) throw new InvalidDataException("Could not open Ogg Theora/Vorbis video: " + path);
             ReadNextFrame();
             if (_videoDone) throw new InvalidDataException("OGV has no video frames.");
@@ -183,6 +196,8 @@ public sealed partial class OgvPlayer : TextureRect
         _audioStream = null;
         _pcm = null;
         if (_decoder != 0) OgvNative.s2_ogv_close(_decoder);
+        _reader?.Dispose();
+        _reader = null;
         _decoder = 0;
         _hasNextFrame = _videoDone = _audioDone = false;
         _time = _nextTime = _lastEnd = 0;

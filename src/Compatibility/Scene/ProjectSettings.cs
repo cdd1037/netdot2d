@@ -7,6 +7,7 @@ public static class ProjectSettings
     private static string? _projectRoot;
     private static string? _version;
     private static Func<string,Stream>? _openPacked;
+    private static Func<string,bool>? _existsPacked;
     private static Func<string,(string Path,long Offset,long Length)?>? _findPacked;
     internal static void ConfigureApplicationVersion(string? version)=>_version=version;
     public static Variant GetSetting(string name,Variant defaultValue=default)=>
@@ -21,21 +22,30 @@ public static class ProjectSettings
         ConfigureUserData(userData??DefaultUserPath);
         _projectRoot=Path.GetFullPath(packDirectory);
         _openPacked=null;
+        _existsPacked=null;
         _findPacked=null;
     }
 
-    internal static void ConfigurePackedResources(Func<string,Stream> open,Func<string,(string Path,long Offset,long Length)?> find)
+    internal static void ConfigurePackedResources(Func<string,Stream> open, Func<string,bool> exists, Func<string,(string Path,long Offset,long Length)?> find)
     {
         _openPacked=open;
+        _existsPacked=exists;
         _findPacked=find;
     }
 
     internal static Stream? OpenPackedResource(string path)=>
         _openPacked is {} open && path?.StartsWith("res://",StringComparison.Ordinal)==true?open(PackKey(path)):null;
 
-    internal static (string Path,long Offset,long Length)? PackedResourceSlice(string path)=>
-        _findPacked is {} find && path?.StartsWith("res://",StringComparison.Ordinal)==true
-            ?find(PackKey(path))??throw new FileNotFoundException("resource is not in the archive: "+path):null;
+    internal static (string Path,long Offset,long Length)? PackedResourceSlice(string path)
+    {
+        if (_findPacked is not {} find || path?.StartsWith("res://",StringComparison.Ordinal) != true) return null;
+        var key = PackKey(path);
+        if (_existsPacked?.Invoke(key) == false) throw new FileNotFoundException("resource is not in the archive: "+path);
+        return find(key);
+    }
+
+    internal static bool? PackedResourceExists(string path)=>
+        _existsPacked is {} exists && path?.StartsWith("res://",StringComparison.Ordinal)==true?exists(PackKey(path)):null;
 
     private static string PackKey(string path)=>
         Path.GetRelativePath(_projectRoot!,GlobalizePath(path)).Replace(Path.DirectorySeparatorChar,'/');

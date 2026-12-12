@@ -159,19 +159,22 @@ static bool drain_headers(Ogv *v, th_comment *comments, th_setup_info **setup)
     }
 }
 
-static Ogv *open_ogv(const char *path, Sint64 offset, Sint64 length, int use_audio,
-                     int *width, int *height, int *rate, int *channels)
+/* Takes ownership of the stream; the same decoder handles file and callback inputs. */
+static Ogv *open_ogv_stream(SDL_IOStream *io, Sint64 length, int use_audio,
+                            int *width, int *height, int *rate, int *channels)
 {
+    if (!io) return NULL;
     Ogv *v = calloc(1, sizeof *v);
-    if (!v) return NULL;
+    if (!v) { SDL_CloseIO(io); return NULL; }
+    v->io = io;
+    v->remaining = length;
     th_comment comments;
     th_setup_info *setup = NULL;
     th_info_init(&v->info);
     th_comment_init(&comments);
     vorbis_info_init(&v->vi);
     vorbis_comment_init(&v->vc);
-    v->io = open_file_slice(path, offset, length, &v->remaining);
-    if (!v->io || ogg_sync_init(&v->sync)) goto fail;
+    if (ogg_sync_init(&v->sync)) goto fail;
     v->sync_ready = true;
     ogg_page page;
     // BOS pages identify the first Theora stream and, optionally, first Vorbis stream.
@@ -212,6 +215,21 @@ fail:
     s2_ogv_close(v);
     SDL_SetError("Could not open supported Ogg Theora/Vorbis video");
     return NULL;
+}
+
+static Ogv *open_ogv(const char *path, Sint64 offset, Sint64 length, int use_audio,
+                     int *width, int *height, int *rate, int *channels)
+{
+    Sint64 size = 0;
+    SDL_IOStream *io = open_file_slice(path, offset, length, &size);
+    return open_ogv_stream(io, size, use_audio, width, height, rate, channels);
+}
+
+NETDOT2D_API Ogv *s2_ogv_open_reader(NetDot2DReadAt read_at, void *context, Sint64 length, int use_audio,
+                                    int *width, int *height, int *rate, int *channels)
+{
+    return open_ogv_stream(open_reader_slice(read_at, context, length), length,
+                           use_audio, width, height, rate, channels);
 }
 
 NETDOT2D_API Ogv *s2_ogv_open_v2(const char *path, int use_audio, int *width, int *height, int *rate, int *channels)
