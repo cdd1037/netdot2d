@@ -7,6 +7,7 @@ namespace NetDot2D.Pack;
 // Optional outer container: the individual scene, texture, shader and audio formats do not change.
 internal sealed class PackArchive
 {
+    internal const string DefaultFileName = "pack.ndpack";
     internal const string NoticeFileName = "THIRD-PARTY-NOTICES.txt";
     private const uint Magic = 0x4b50444e; // NDPK
     private const int Version = 1, HeaderBytes = 20, MaxEntries = 250_000, MaxNameBytes = 1024;

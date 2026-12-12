@@ -4,8 +4,8 @@ usage() {
     cat <<'HELP'
 Usage: check probe PlayerRelease [--windows] [--macos LIBMOLTENVK]
 Default (Linux x64): package and launch the local Linux player only.
-  --windows             Also check the Windows x64 package layout.
-  --macos LIBMOLTENVK    Also check the macOS arm64 package layout.
+  --windows             Also check the Windows x64 single-file package layout.
+  --macos LIBMOLTENVK    Also check the macOS arm64 single-file package layout.
 Cross-platform checks inspect files, not execution on the target OS.
 HELP
 }
@@ -59,7 +59,8 @@ dotnet "$cli" publish --project "$w/project" -o "$out"
 test -f "$out/libcoreclr.so"
 test -s "$out/libnetdot2d.so"
 test ! -e "$out/libSDL3.so"
-test -s "$out/pack/scene.ndb"
+test -s "$out/pack.ndpack"
+test ! -e "$out/pack"
 test ! -e "$out/THIRD-PARTY-NOTICES.txt"
 env -i PATH=/usr/bin:/bin "$out/Game" --help | grep -Fq pack.ndpack
 
@@ -80,12 +81,12 @@ if "$windows"; then
     cp "$root/samples/assets/base.png" "$w/project/icon.png"
     printf '{"textures":["res://icon.png"]}\n' > "$w/project/netdot2d.json"
     dotnet "$cli" build --rid win-x64 --project "$w/project" -o "$w/win-dev"
-    textures=("$w/win-dev"/pack/textures/*)
-    test -s "${textures[0]}"
-    dotnet "$cli" publish --rid win-x64 --project "$w/project" -o "$w/win-player" -- -p:NetDot2DIncludeNotices=true -p:OutputType=WinExe
-    test -s "$w/win-player/pack/scene.ndb"
-    test -s "$w/win-player/coreclr.dll"
-    test -s "$w/win-player/netdot2d.dll"
+    dotnet "$cli" dev pack inspect "$w/win-dev/pack.ndpack" "$w/win-dev.json"
+    grep -Fq '"res://icon.png"' "$w/win-dev.json"
+    dotnet "$cli" publish --rid win-x64 --project "$w/project" -o "$w/win-player" -- -p:NetDot2DIncludeNotices=true -p:OutputType=WinExe -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    test -s "$w/win-player/pack.ndpack"
+    test ! -e "$w/win-player/Game.dll"
+    test ! -e "$w/win-player/netdot2d.dll"
     test ! -e "$w/win-player/libnetdot2d.so"
     test ! -e "$w/win-dev/coreclr.dll"
     grep -qF SDL "$w/win-player/THIRD-PARTY-NOTICES.txt"
@@ -105,10 +106,10 @@ PYTEST
 fi
 
 if [[ -n "$moltenvk" ]]; then
-    dotnet "$cli" publish --rid osx-arm64 --project "$w/project" -o "$w/Mac" -- "-p:NetDot2DMoltenVk=$moltenvk"
-    test -s "$w/Mac/libnetdot2d.dylib"
-    test -s "$w/Mac/libcoreclr.dylib"
-    test -s "$w/Mac/pack/scene.ndb"
+    dotnet "$cli" publish --rid osx-arm64 --project "$w/project" -o "$w/Mac" -- "-p:NetDot2DMoltenVk=$moltenvk" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    test ! -e "$w/Mac/libnetdot2d.dylib"
+    test ! -e "$w/Mac/Game.dll"
+    test -s "$w/Mac/pack.ndpack"
     test -x "$w/Mac/Game"
     cmp "$w/Mac/libMoltenVK.dylib" "$moltenvk"
     echo 'PASS macOS arm64 package layout'

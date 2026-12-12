@@ -17,13 +17,12 @@ timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy 
  res://scenes/TextVerify.tscn -- "$w/official.png" >"$w/official-text.log" 2>&1
 timeout 25 "$GODOT" --headless --path "$project" --audio-driver Dummy res://scenes/AudioVerify.tscn >"$w/official.log" 2>&1
 timeout 25 "$GODOT" --headless --path "$project" --audio-driver Dummy res://scenes/UiVerify.tscn >"$w/ui-official.log" 2>&1
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/jit/Game" capture "$w/jit/pack" "$w/jit.ppm" --probe text --audio "$w/jit.f32" | tee "$w/jit.log"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/release/Game" capture "$w/release/pack" "$w/native.ppm" --probe text --audio "$w/native.f32" | tee "$w/native.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/jit/Game" capture "$w/jit/pack.ndpack" "$w/jit.ppm" --probe text --audio "$w/jit.f32" | tee "$w/jit.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/release/Game" capture "$w/release/pack.ndpack" "$w/native.ppm" --probe text --audio "$w/native.f32" | tee "$w/native.log"
 for mode in jit native; do
     diff <(grep '^TEXT ' "$w/official-text.log") <(grep '^TEXT ' "$w/$mode.log")
 done
 cmp "$w/jit.ppm" "$w/native.ppm"
-ln -s "$w/release/pack" "$w/audio-pack"
 python3 "$here/tests/release/verify_audio.py" "$w"
 python3 - "$w" <<'PY'
 from pathlib import Path

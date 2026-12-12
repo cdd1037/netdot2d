@@ -10,7 +10,8 @@ internal static class PackInspection
     {
         // Decode before opening the output so a failed inspection never overwrites it.
         using var data = new MemoryStream();
-        using (var source = File.OpenRead(input))
+        using (var source = operation == "inspect" && input.EndsWith(".ndpack", StringComparison.OrdinalIgnoreCase)
+            ? PackArchive.Read(input).Open(PackBinary.SceneFileName) : File.OpenRead(input))
         {
             if (operation == "inspect")
             {

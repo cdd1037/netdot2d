@@ -28,7 +28,7 @@ dotnet tool install NetDot2D.Cli --source /path/to/netdot2d/dist/tools --version
 | 只构建，不启动 | `dotnet tool run netdot2d build -o dist/dev` |
 | 打包给玩家（含 .NET） | `dotnet tool run netdot2d publish` |
 
-普通游戏不用手写宿主项目：工具会在本机缓存生成一个 .NET 游戏项目。发布默认写到 `dist/netdot2d/`，运行其中的 `Game`（Windows 为 `Game.exe`），分发时保留整个目录。
+普通游戏不用手写宿主项目：工具会在本机缓存生成一个 .NET 游戏项目。发布默认写到 `dist/netdot2d/`，运行其中的 `Game`（Windows 为 `Game.exe`），素材默认收在程序旁的 `pack.ndpack`；分发时保留整个目录。
 
 有自己的游戏宿主时，可以直接对它运行 `dotnet run`、`dotnet build`、`dotnet publish`。发布配置、裁剪、AOT 和自定义目标都由该项目管理；NetDot2D 只准备引擎和资源，不转抄发布设置。[游戏项目接入说明](docs/development.md#接入已有游戏)
 

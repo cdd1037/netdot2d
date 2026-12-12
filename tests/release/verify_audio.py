@@ -1,13 +1,15 @@
 """Compare captured mixer output to an independently calculated resampled WAV sum and loop period."""
 from pathlib import Path
-import math,struct,sys
+import math,struct,sys,wave
 w=Path(sys.argv[1])
 a=(w/'jit.f32').read_bytes()
 assert a==(w/'native.f32').read_bytes()
 pcm=struct.unpack('<30720f',a)
 assert pcm[::2]==pcm[1::2]
 left=pcm[::2]
-source=next((w/'audio-pack/audio').glob('*.pcm16')).read_bytes()
+with wave.open(str(w/'GodotDemo/assets/hit.wav')) as wav:
+    assert (wav.getnchannels(),wav.getsampwidth(),wav.getframerate())==(1,2,32000)
+    source=wav.readframes(wav.getnframes())
 samples=struct.unpack(f'<{len(source)//2}h',source)
 # Vorbis is 5760 frames at 48 kHz; the demo loops from frame 960.
 period=4800

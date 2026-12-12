@@ -33,9 +33,14 @@
           Command="dotnet &quot;$(_NetDot2DExporter)&quot; dev prepare &quot;$(NetDot2DProjectDir)&quot; &quot;$(_NetDot2DPrepared)&quot; --rid &quot;$(_NetDot2DEffectiveRid)&quot; $(_NetDot2DNativeArgs) $(_NetDot2DSceneArg) $(_NetDot2DNoticeArg)" />
     <ItemGroup>
       <Compile Include="$(_NetDot2DPrepared)/Bindings.g.cs" Visible="false" />
-      <_NetDot2DPayload Include="$(_NetDot2DPrepared)/payload/**/*" />
-      <Content Include="@(_NetDot2DPayload)"
-               TargetPath="%(_NetDot2DPayload.RecursiveDir)%(_NetDot2DPayload.Filename)%(_NetDot2DPayload.Extension)"
+      <!-- Native binaries are eligible for the .NET SDK bundle; game assets stay next to the executable. -->
+      <_NetDot2DNativePayload Include="$(_NetDot2DPrepared)/payload/*.dll;$(_NetDot2DPrepared)/payload/*.so;$(_NetDot2DPrepared)/payload/*.so.*;$(_NetDot2DPrepared)/payload/*.dylib" />
+      <_NetDot2DLoosePayload Include="$(_NetDot2DPrepared)/payload/**/*" Exclude="@(_NetDot2DNativePayload)" />
+      <Content Include="@(_NetDot2DNativePayload)"
+               TargetPath="%(_NetDot2DNativePayload.Filename)%(_NetDot2DNativePayload.Extension)"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <Content Include="@(_NetDot2DLoosePayload)"
+               TargetPath="%(_NetDot2DLoosePayload.RecursiveDir)%(_NetDot2DLoosePayload.Filename)%(_NetDot2DLoosePayload.Extension)"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
       <Content Include="$(NetDot2DMoltenVk)" Link="libMoltenVK.dylib"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"

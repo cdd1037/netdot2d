@@ -19,7 +19,7 @@ fi
 test ! -e "$project/.godot"
 test ! -e "$project/export"
 test ! -e "$w/legacy"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/game/Game" capture "$w/game/pack" "$w/frame.ppm" >"$w/run.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/game/Game" capture "$w/game/pack.ndpack" "$w/frame.ppm" >"$w/run.log"
 grep -Fxq 'TRACE ready root=32,24 sprite=40,28 step=17 texture=24x18' "$w/run.log"
 test -s "$w/frame.ppm"
 grep -Fxq 'AUDIO_TRACE start two sounds and music' "$w/run.log"

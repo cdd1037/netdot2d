@@ -1,10 +1,10 @@
 # Linux 单可执行文件发布（实验）
 
-当前只在 **Linux x64** 验证，保留在 `experiment/single-executable` 分支。普通 `publish` 和已发布的 NuGet 不变。这个实验的交付物是一个可执行文件：JIT 和 Native AOT 都把游戏、`ndpack` 和同一份预编译原生桥放进去，玩家不需要另放资源包或 `.so`。
+这里记录的是仅在 **Linux x64** 验证的实验，不是[普通 .NET 单文件发布](development.md#单文件与原生桥)。普通发布可以让 .NET 嵌入原生桥，但 `pack.ndpack` 仍在程序旁。这个实验的交付物是一个可执行文件：JIT 和 Native AOT 都把游戏、`ndpack` 和同一份预编译原生桥放进去，玩家不需要另放资源包或 `.so`。
 
 ## 发布步骤
 
-1. 用本分支的工具导出游戏，生成普通的 `ndpack`；游戏项目引用同版本的预编译引擎 NuGet。把导出生成的 `Bindings.g.cs` 编译进游戏项目，不放进运行时资源包。需要分发的声明可以随包保留在 `res://licenses/`，并在游戏里提供查看入口。
+1. 用导入 `NetDot2D.Game.props` 的游戏项目发布；它会编译生成的绑定，并在输出目录生成 `pack.ndpack` 和原生桥。不必另外组装资源包。需要分发的声明可以随包保留在 `res://licenses/`，并在游戏里提供查看入口。
 2. 先生成 **Linux x64 自包含可执行文件**。JIT 由 .NET 打包托管程序集，关闭 `IncludeNativeLibrariesForSelfExtract`，把原生桥交给 NetDot2D。AOT 直接生成原生可执行文件，不用 JIT 的 SingleFile。两者都复用预编译原生桥；AOT 发布仍需本机 C 链接工具链。以下是体积对照使用的设置，节点裁剪仍是可选项。
 
 ```sh
@@ -20,7 +20,7 @@ dotnet publish ./Game.csproj -c Release -r linux-x64 --self-contained true -o ./
 3. 从仓库根目录把程序、资源包、原生桥合成一个文件。示例采用 JIT 的宿主，换成 `./out/aot/Game` 就是 AOT。只分发最后的 `Game`，不要把中间的发布目录一起发。
 
 ```sh
-dotnet run --project tools/NetDot2D.Cli -- dev pack embed ./out/jit/Game ./pack.ndpack ./libnetdot2d.so ./Game
+dotnet run --project tools/NetDot2D.Cli -- dev pack embed ./out/jit/Game ./out/jit/pack.ndpack ./out/jit/libnetdot2d.so ./Game
 ```
 
 如需压缩 AOT 宿主，先用 UPX 压宿主，再执行嵌入步骤。不要用 UPX 压 JIT 的 .NET 单文件产物：Linux x64 实测虽能生成压缩文件，.NET 启动时却无法读取它的 bundle。
@@ -62,4 +62,4 @@ dotnet run --project tools/NetDot2D.Cli -- dev pack embed ./out/jit/Game ./pack.
 
 ## 复现与平台边界
 
-打包验证见[测试说明](../tests/packaging/single-executable/README.md)。Linux 玩家机仍需可用的 Vulkan 驱动。Windows 版需要验证与 PE 签名兼容的嵌入定位方式；macOS 目前继续使用现有的 `.app` 发布。两端都尚未实现此实验的单可执行文件流程。
+打包验证见[测试说明](../tests/packaging/single-executable/README.md)。Linux 玩家机仍需可用的 Vulkan 驱动。Windows 和 macOS 可以用标准 .NET 单文件选项嵌入原生桥；把资源包也追加进程序的这条实验路径仍只适用于 Linux ELF。

@@ -52,10 +52,8 @@ mkdir "$w/only"
 dotnet "$cli" dev pack bundle "$w/pack" "$w/only/game.ndpack"
 if [[ "${NETDOT2D_VERIFY_VIDEO_PUBLISH:-}" == 1 ]]; then
     dotnet "$cli" build --project "$p" --scene res://Entry.tscn -o "$w/published"
-    test "$(find "$w/published/pack/videos" -type f | wc -l)" -eq 1
-    cmp "$p/clip.ogv" "$w"/published/pack/videos/*.ogv
-    dotnet "$cli" dev pack bundle "$w/published/pack" "$w/published/pack.ndpack"
-    rm -r "$w/published/pack"
+    test -s "$w/published/pack.ndpack"
+    test ! -e "$w/published/pack"
 fi
 rm -r "$w/pack" "$p"
 if [[ "${NETDOT2D_VERIFY_VIDEO_PUBLISH:-}" == 1 ]]; then

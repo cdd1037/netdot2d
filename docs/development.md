@@ -60,7 +60,7 @@ dotnet publish Game.csproj -p:PublishProfile=Folder
 
 ### 独立文本导出
 
-只想检查导出结果、诊断源资源时，用 `export PROJECT [SCENE] -o DIR`。它读取 `project.godot`、文本场景和源素材，不用 Godot 导入缓存；输出 `scene.ndb` 和 `Bindings.g.cs`。图片解码用 `--bridge FILE` 指定本机原生桥。可通过 `dev pack inspect INPUT OUTPUT` 查看二进制场景，或用 `dev shaders PACK` 单独编译程序。正常游戏构建不需要手动导出再组装。
+只想检查导出结果、诊断源资源时，用 `export PROJECT [SCENE] -o DIR`。它读取 `project.godot`、文本场景和源素材，不用 Godot 导入缓存；输出 `scene.ndb` 和 `Bindings.g.cs`。图片解码用 `--bridge FILE` 指定本机原生桥。可通过 `dev pack inspect INPUT OUTPUT` 查看二进制场景，也可以直接检查默认的 `pack.ndpack`，或用 `dev shaders PACK` 单独编译程序。正常游戏构建不需要手动导出再组装。
 
 ## 测试
 
@@ -96,9 +96,23 @@ dotnet publish Game.csproj -p:PublishProfile=Folder
 
 ## 玩家发布
 
-普通游戏由 CLI 生成的宿主发布到 `dist/netdot2d/`，默认包含 .NET。自定义宿主使用标准 .NET 输出和项目设置；要附带运行时，设置 `PublishSelfContained=true`。分发整个发布目录，游戏启动时会加载可执行文件旁的资源包。Windows 启动子系统由项目的 `OutputType` 决定，桌面快捷方式、macOS `.app`、签名和安装程序由游戏的发布流程处理。
+普通游戏由 CLI 生成的宿主发布到 `dist/netdot2d/`，默认包含 .NET。自定义宿主使用标准 .NET 输出和项目设置；要附带运行时，设置 `PublishSelfContained=true`。素材默认收成可执行文件旁的 `pack.ndpack`，不发布散开的 `pack/`。分发时保留整个发布目录。Windows 启动子系统由项目的 `OutputType` 决定，桌面快捷方式、macOS `.app`、签名和安装程序由游戏的发布流程处理。
 
 Windows 和 Linux 的玩家仍需可用的 Vulkan 驱动。macOS 可以提供系统已安装的 Vulkan/MoltenVK，或设 `NetDot2DMoltenVk` 将 `libMoltenVK.dylib` 随游戏发布。修改原生桥时可运行 `dev native bridge`，再让宿主的 `NetDot2DNativeDir` 指向本机的完整桥目录；正常发布不用编 C/C++。
+
+
+### 单文件与原生桥
+
+是否嵌入原生桥由游戏项目的标准 .NET 发布设置决定：
+
+```xml
+<PropertyGroup>
+  <PublishSingleFile>true</PublishSingleFile>
+  <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+</PropertyGroup>
+```
+
+按目标 RID 分别发布 `win-x64`、`linux-x64` 或 `osx-arm64`，每份程序只带自己的原生桥。未启用原生库自解包时，原生桥仍旁置。启用后由 .NET 在启动时解包并加载；`pack.ndpack` 仍留在程序旁，显式提供的 MoltenVK 同样旁置。这不改变 Native AOT 的发布方式。需要确认时，可在 Linux 本机运行 `check probe SingleFileBridge`，不触发交叉打包。
 
 ## 第三方声明
 

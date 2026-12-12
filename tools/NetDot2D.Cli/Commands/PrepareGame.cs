@@ -1,4 +1,5 @@
 using NetDot2D.Cli.Authoring;
+using NetDot2D.Pack;
 
 namespace NetDot2D.Cli;
 
@@ -47,7 +48,7 @@ internal sealed partial class Workspace
         try
         {
             var payload = Directory.CreateDirectory(Path.Combine(stage, "payload")).FullName;
-            var pack = Directory.CreateDirectory(Path.Combine(payload, "pack")).FullName;
+            var pack = Directory.CreateDirectory(Path.Combine(stage, "export")).FullName;
             SourceExporter.ConfigureBridge(exporter);
             new SourceExporter(project, pack).Export(scene, GameSettings.Read(project).ExportArguments().ToArray());
             NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation);
@@ -61,6 +62,8 @@ internal sealed partial class Workspace
                     Path.GetFileName(x) is "SDL3.dll" or "libSDL3.dylib"))
                     File.Copy(library, Path.Combine(payload, Path.GetFileName(library)));
             if (notices) PublishNotices.Write(payload, Path.Combine(native ?? package!, "licenses"), pack);
+            PackArchive.Write(pack, Path.Combine(payload, PackArchive.DefaultFileName));
+            Directory.Delete(pack, recursive: true);
             ReplacePrepared(stage, output);
             return 0;
         }

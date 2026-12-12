@@ -41,7 +41,7 @@ internal sealed partial class Workspace
                 {
                     await BuildCommand("build", ["--project", Repo("samples"), "-o", path]);
                     await Run(Path.Combine(path, "Game" + GetNativeTarget().ExeSuffix),
-                        ["capture", Path.Combine(path, "pack"), Path.Combine(path, "dev.ppm")],
+                        ["capture", Path.Combine(path, NetDot2D.Pack.PackArchive.DefaultFileName), Path.Combine(path, "dev.ppm")],
                         work: path, timeoutSeconds: 30, env: new Dictionary<string, string>
                         { ["SDL_VIDEODRIVER"] = "offscreen", ["SDL_AUDIODRIVER"] = "dummy" });
                     Console.WriteLine("Quick start smoke passed");

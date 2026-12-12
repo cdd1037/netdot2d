@@ -56,7 +56,7 @@ internal sealed record LaunchOptions(string Pack, string[] GameArgs, CaptureOpti
     private static string? FindBundledPack(string applicationDirectory,string? executable)
     {
         if(PackArchive.HasExecutablePack(executable))return executable;
-        var archive = Path.Combine(applicationDirectory, "pack.ndpack");
+        var archive = Path.Combine(applicationDirectory, PackArchive.DefaultFileName);
         if (File.Exists(archive)) return archive;
         var directory = Path.Combine(applicationDirectory, "pack");
         return File.Exists(Path.Combine(directory, PackBinary.SceneFileName)) ? directory : null;
