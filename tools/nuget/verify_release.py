@@ -35,12 +35,14 @@ def check_archives(feed, version):
 def check_consumer(feed, version, rid, bridge):
     with tempfile.TemporaryDirectory(prefix="netdot2d-release-") as tmp:
         root = Path(tmp)
+        project = root / "project"
+        project.mkdir()
         config = ElementTree.Element("configuration")
         sources = ElementTree.SubElement(config, "packageSources")
         ElementTree.SubElement(sources, "clear")
         ElementTree.SubElement(sources, "add", key="release", value=str(feed))
         ElementTree.ElementTree(config).write(root / "NuGet.Config")
-        (root / "Consumer.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+        (project / "Consumer.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType>
     <NetDot2DAutoEntryPoint>false</NetDot2DAutoEntryPoint>
@@ -49,11 +51,11 @@ def check_consumer(feed, version, rid, bridge):
   <ItemGroup><PackageReference Include="NetDot2D" Version="[{version}]" /></ItemGroup>
 </Project>
 """, encoding="utf-8")
-        (root / "Program.cs").write_text("return NetDot2D.Runtime.Player.Run(args);\n", encoding="utf-8")
+        (project / "Program.cs").write_text("return NetDot2D.Runtime.Player.Run(args);\n", encoding="utf-8")
         env = dict(os.environ, NUGET_PACKAGES=str(root / "packages"))
         output = root / "publish"
         subprocess.run(["dotnet", "publish", "-r", rid, "--self-contained", "false", "-o", str(output)],
-                       cwd=root, env=env, check=True)
+                       cwd=project, env=env, check=True)
 
         found = {path.name for path in output.iterdir() if path.name in NAMES.values()}
         if found != {bridge} or any("sdl3" in path.name.lower() for path in output.iterdir()):
