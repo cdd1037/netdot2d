@@ -17,7 +17,10 @@
       <_NetDot2DNativeArgs Condition="'$(NetDot2DNativeDir)' == ''">--native-package &quot;$(_NetDot2DNativePackage)&quot;</_NetDot2DNativeArgs>
       <_NetDot2DNativeArgs Condition="'$(NetDot2DNativeDir)' != ''">--native-dir &quot;$(NetDot2DNativeDir)&quot;</_NetDot2DNativeArgs>
       <_NetDot2DSceneArg Condition="'$(NetDot2DEntryScene)' != ''">--scene &quot;$(NetDot2DEntryScene)&quot;</_NetDot2DSceneArg>
-      <_NetDot2DNoticeArg Condition="'$(NetDot2DIncludeNotices)' == 'true'">--include-notices</_NetDot2DNoticeArg>
+      <_NetDot2DNoticeFile>$([MSBuild]::NormalizePath('$(_NetDot2DPrepared)', '..', 'THIRD-PARTY-NOTICES.txt'))</_NetDot2DNoticeFile>
+      <_NetDot2DNoticeArg Condition="'$(NetDot2DIncludeNotices)' == 'true'">--notices-output &quot;$(_NetDot2DNoticeFile)&quot;</_NetDot2DNoticeArg>
+      <_NetDot2DTargetNativeDir Condition="'$(NetDot2DNativeDir)' == ''">$(_NetDot2DNativePackage)/runtimes/$(_NetDot2DEffectiveRid)/native</_NetDot2DTargetNativeDir>
+      <_NetDot2DTargetNativeDir Condition="'$(NetDot2DNativeDir)' != ''">$(NetDot2DNativeDir)</_NetDot2DTargetNativeDir>
       <_NetDot2DEmbedArg Condition="'$(NetDot2DEmbedPack)' == 'true'">--embed-pack</_NetDot2DEmbedArg>
     </PropertyGroup>
     <Error Condition="!Exists('$(_NetDot2DExporter)')"
@@ -29,17 +32,24 @@
     <ItemGroup>
       <Compile Include="$(_NetDot2DPrepared)/Bindings.g.cs" Visible="false" />
       <FileWrites Include="$(_NetDot2DPrepared)/**/*" />
-      <!-- Native binaries are eligible for the .NET SDK bundle; game assets stay next to the executable. -->
-      <_NetDot2DNativePayload Include="$(_NetDot2DPrepared)/payload/*.dll;$(_NetDot2DPrepared)/payload/*.so;$(_NetDot2DPrepared)/payload/*.so.*;$(_NetDot2DPrepared)/payload/*.dylib" />
-      <_NetDot2DManifestPack Include="$(_NetDot2DPrepared)/payload/pack.ndpack" Condition="'$(NetDot2DEmbedPack)' == 'true'" />
-      <EmbeddedResource Include="@(_NetDot2DManifestPack)" LogicalName="NetDot2D.GamePack" />
-      <_NetDot2DLoosePayload Include="$(_NetDot2DPrepared)/payload/**/*" Exclude="@(_NetDot2DNativePayload);@(_NetDot2DManifestPack)" />
-      <Content Include="@(_NetDot2DNativePayload)"
-               TargetPath="%(_NetDot2DNativePayload.Filename)%(_NetDot2DNativePayload.Extension)"
+      <!-- Source builds provide native assets; packaged games get them from the SDK. -->
+      <_NetDot2DNativePayload Include="$(_NetDot2DTargetNativeDir)/netdot2d.dll" Condition="'$(_NetDot2DPackagedGame)' != 'true' and $(_NetDot2DEffectiveRid.StartsWith('win-'))" />
+      <_NetDot2DNativePayload Include="$(_NetDot2DTargetNativeDir)/libnetdot2d.so" Condition="'$(_NetDot2DPackagedGame)' != 'true' and $(_NetDot2DEffectiveRid.StartsWith('linux-'))" />
+      <_NetDot2DNativePayload Include="$(_NetDot2DTargetNativeDir)/libnetdot2d.dylib" Condition="'$(_NetDot2DPackagedGame)' != 'true' and $(_NetDot2DEffectiveRid.StartsWith('osx-'))" />
+      <_NetDot2DNativePayload Include="$(NetDot2DNativeDir)/SDL3.dll;$(NetDot2DNativeDir)/libSDL3.so*;$(NetDot2DNativeDir)/libSDL3.dylib"
+                               Condition="'$(_NetDot2DPackagedGame)' != 'true' and '$(NetDot2DNativeDir)' != ''" />
+      <_NetDot2DNativePayload Remove="@(_NetDot2DNativePayload)" Condition="!Exists('%(_NetDot2DNativePayload.FullPath)')" />
+      <Content Include="@(_NetDot2DNativePayload)" TargetPath="%(_NetDot2DNativePayload.Filename)%(_NetDot2DNativePayload.Extension)"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-      <Content Include="@(_NetDot2DLoosePayload)"
-               TargetPath="%(_NetDot2DLoosePayload.RecursiveDir)%(_NetDot2DLoosePayload.Filename)%(_NetDot2DLoosePayload.Extension)"
+      <EmbeddedResource Include="$(_NetDot2DPrepared)/payload/pack.ndpack" LogicalName="NetDot2D.GamePack"
+                        Condition="'$(NetDot2DEmbedPack)' == 'true'" />
+      <Content Include="$(_NetDot2DPrepared)/payload/pack.ndpack" TargetPath="pack.ndpack"
+               Condition="'$(NetDot2DEmbedPack)' != 'true'"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+      <Content Include="$(_NetDot2DNoticeFile)" TargetPath="THIRD-PARTY-NOTICES.txt"
+               Condition="'$(NetDot2DIncludeNotices)' == 'true'"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+      <FileWrites Include="$(_NetDot2DNoticeFile)" Condition="'$(NetDot2DIncludeNotices)' == 'true'" />
       <Content Include="$(NetDot2DMoltenVk)" Link="libMoltenVK.dylib"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"
                Condition="'$(NetDot2DMoltenVk)' != '' and $(_NetDot2DEffectiveRid.StartsWith('osx-'))" />

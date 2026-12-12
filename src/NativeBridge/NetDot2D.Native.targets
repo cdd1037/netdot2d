@@ -1,5 +1,5 @@
 <Project>
-  <ItemGroup Condition="'$(NetDot2DIncludeNotices)' == 'true'">
+  <ItemGroup Condition="'$(NetDot2DIncludeNotices)' == 'true' and '$(_NetDot2DPackagedGame)' != 'true'">
     <None Include="$(MSBuildThisFileDirectory)../THIRD-PARTY-NOTICES.txt"
           Link="THIRD-PARTY-NOTICES.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

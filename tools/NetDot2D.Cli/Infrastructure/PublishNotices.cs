@@ -14,6 +14,20 @@ internal static class PublishNotices
     public static void Write(string output, string? nativeNotices, string? pack)
     {
         using var writer = File.CreateText(Path.Combine(output, PackArchive.NoticeFileName));
+        Write(writer, nativeNotices, pack is null ? null : asset => File.Exists(Path.Combine(pack, "fonts", asset)));
+    }
+
+    public static void WriteArchive(string output, string nativeNotices, PackArchive archive)
+    {
+        using var writer = new StringWriter();
+        Write(writer, nativeNotices, asset => archive.TryGet("fonts/" + asset, out _));
+        string contents = writer.ToString();
+        if (!File.Exists(output) || File.ReadAllText(output) != contents)
+            File.WriteAllText(output, contents);
+    }
+
+    private static void Write(TextWriter writer, string? nativeNotices, Func<string, bool>? hasFont)
+    {
         writer.WriteLine("NetDot2D distribution: third-party notices");
         writer.WriteLine("Add notices for any other components and assets distributed by your project.");
         if (nativeNotices is not null)
@@ -23,10 +37,10 @@ internal static class PublishNotices
             foreach (var file in Directory.EnumerateFiles(nativeNotices, "*.txt").Order(StringComparer.Ordinal))
                 WriteSection(Path.GetFileNameWithoutExtension(file), File.ReadAllText(file));
         }
-        if (pack is null) return;
+        if (hasFont is null) return;
         foreach (var (asset, notice, title) in KnownFonts)
         {
-            if (!File.Exists(Path.Combine(pack, "fonts", asset))) continue;
+            if (!hasFont(asset)) continue;
             using var data = typeof(PublishNotices).Assembly.GetManifestResourceStream("NetDot2D.Authoring.Notices." + notice)
                 ?? throw new InvalidDataException($"Missing bundled notice {notice}.");
             using var reader = new StreamReader(data);
