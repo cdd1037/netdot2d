@@ -19,6 +19,21 @@ public readonly record struct UiRect(float X,float Y,float Width,float Height)
         return new(x,y,MathF.Max(0,MathF.Min(Right,r.Right)-x),MathF.Max(0,MathF.Min(Bottom,r.Bottom)-y));
     }
 }
+internal static class ScrollbarLayout
+{
+    internal static float Margin(Control owner,string name,float fallback)=>
+        owner.FindThemeConstant(name) is >=0 and var value?value:fallback;
+
+    internal static Rect2 Bounds(Control owner,Rect2 panel)
+    {
+        float left=Margin(owner,"scrollbar_margin_left",panel.Position.X);
+        float top=Margin(owner,"scrollbar_margin_top",panel.Position.Y);
+        float right=Margin(owner,"scrollbar_margin_right",owner.Size.X-panel.End.X);
+        float bottom=Margin(owner,"scrollbar_margin_bottom",owner.Size.Y-panel.End.Y);
+        return new(left,top,Math.Max(0,owner.Size.X-left-right),Math.Max(0,owner.Size.Y-top-bottom));
+    }
+}
+
 public class ScrollBar : Range
 {
     protected ScrollBar(){Step=0;}
@@ -213,7 +228,7 @@ public class ScrollContainer:Container
         get
         {
             var m=ContentMargins;
-            float Margin(string key,float fallback)=>FindThemeConstant(key) is >=0 and var value?value:fallback;
+            float Margin(string key,float fallback)=>ScrollbarLayout.Margin(this,key,fallback);
             return (Margin("scrollbar_margin_left",m.Left),Margin("scrollbar_margin_top",m.Top),
                 Margin("scrollbar_margin_right",m.Right),Margin("scrollbar_margin_bottom",ScrollPanelStyle?.GetMargin(Side.Bottom)??0));
         }

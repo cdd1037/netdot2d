@@ -30,6 +30,9 @@ from pixels import ppm_pixels
 p = ppm_pixels(Path(sys.argv[1]), 320, 200)
 assert p(20, 22) == (0, 0, 255), p(20, 22)
 assert p(120, 8) in ((127,0,127),(128,0,128)), "authored scroller paints its panel"
+assert p(302,55)==(0,255,0) and p(313,55)!=(0,255,0), "authored ItemList scroll track is inset"
+assert any(p(x,y)[1]>170 and p(x,y)[2]>170 and p(x,y)[0]<55
+    for x in range(159,221) for y in range(118,149)), "selected rich text uses its authored tint"
 assert p(22, 22) in ((0,127,0),(0,128,0)), p(22, 22)
 assert p(40, 45) in ((127,31,63),(128,32,64)), p(40, 45)
 assert p(160, 30)[0]>240 and p(160, 30)[1]<40, p(160, 30)

@@ -143,4 +143,71 @@ internal static partial class UnitChecks
             "TextEdit recolors the selected part without changing the shaped run");
         Console.WriteLine("PASS scroller theme geometry, labeled menu separators and editable text state colors");
     }
+    private static void ThemedListGeometryAndRichSelection()
+    {
+        var font=new FontFile("",_=>(10,4),(text,_,_)=>text.Length*8);
+        var paper=new Theme {DefaultFont=font};
+        using var scene=new SceneTree(_=>null){ViewportSize=new(360,250)};
+        var root=new Control{Theme=paper};
+        var list=new ItemList{Size=new(120,64)};
+        var table=new Tree{Size=new(120,64),Columns=2,SelectMode=Tree.SelectModeEnum.Multi};
+        var cyan=new Color(0,1,1);var purple=new Color(1,0,1);
+        var rich=new RichTextLabel {Size=new(200,56),BbcodeEnabled=true,SelectionEnabled=true,
+            Text="[color=red]abcd[/color][color=blue]efgh[/color]"};
+        foreach(var c in new Control[]{list,table})
+        {
+            c.AddThemeStyleboxOverride("panel",new StyleBoxFlat
+                {ContentMarginLeft=4,ContentMarginTop=5,ContentMarginRight=7,ContentMarginBottom=8});
+            c.AddThemeConstantOverride("scrollbar_margin_right",14);
+            c.AddThemeConstantOverride("scrollbar_margin_top",12);
+            c.AddThemeConstantOverride("scrollbar_margin_bottom",10);
+            c.AddThemeConstantOverride("scrollbar_margin_left",19);
+            root.AddChild(c);
+        }
+        list.AddThemeConstantOverride("scrollbar_h_separation",3);
+        table.SetColumnCustomMinimumWidth(0,95);
+        table.SetColumnCustomMinimumWidth(1,95);
+        table.AddThemeStyleboxOverride("cursor",new StyleBoxFlat{BgColor=cyan});
+        table.AddThemeStyleboxOverride("cursor_unfocused",new StyleBoxFlat{BgColor=purple});
+        var first=table.CreateItem();
+        first.SetText(0,"First");
+        for(int i=0;i<12;i++){list.AddItem("Entry "+i); table.CreateItem(first).SetText(0,"Row "+i);}
+        rich.AddThemeColorOverride("font_selected_color",cyan);
+        root.AddChild(rich);
+        scene.Start(root);
+        var focus=new UiFocus([list,table,rich]);focus.Attach();scene.Root.FocusOwner=()=>focus.Focused;
+        Layout2D.Arrange(scene.Root,scene.ViewportSize);
+        list.Size=new(120,64);table.Size=new(120,64);
+        var listBar=list.GetVScrollBar();
+        Near(listBar.Position,new(106-listBar.Size.X,12),"ItemList uses explicit top and right bar margins");
+        Check(listBar.Size.Y==42&&list.GetItemRect(0).End.X==listBar.Position.X-3&&
+            list.GetItemAtPosition(new(listBar.Position.X-1,15),true)==-1,"list gap and drawn/hit area are consistent");
+        list.AddThemeConstantOverride("scrollbar_margin_right",20);
+        Check(list.GetItemRect(0).End.X==100-listBar.Size.X-3,"list geometry updates before the next draw");
+        _=table.GetScroll();
+        var vertical=table.Children.OfType<VScrollBar>().Single();
+        var horizontal=table.Children.OfType<HScrollBar>().Single();
+        Check(vertical.Visible&&horizontal.Visible,"both Tree axes overflow");
+        Near(vertical.Position,new(106-vertical.Size.X,12),"Tree uses explicit top and right bar margins");
+        Near(horizontal.Position,new(19,54-horizontal.Size.Y),"Tree uses explicit left and bottom bar margins");
+        var firstRect=table.GetItemAreaRect(first,0);
+        Check(firstRect.Position==new Vector2(4,5)&&table.GetItemAtPosition(new(3,6)) is null&&
+            table.GetItemAtPosition(new(5,6))==first,"Tree drawing and picking share panel content origin");
+        first.Select(0,true);
+        list.GrabFocus();
+        Check(table.DrawList().Any(c=>c.Color==purple),"Tree uses unfocused cursor style");
+        table.GrabFocus();
+        Check(table.DrawList().Any(c=>c.Color==cyan),"Tree uses focused cursor style");
+        rich.SelectAll();
+        Check(rich.DrawList().Count(c=>c.Text is not null&&c.Color==cyan)==2,"selected rich text overrides each BBCode run");
+        rich.Deselect();
+        Check(rich.DrawList().Any(c=>c.Text?.Line=="abcd"&&c.Color==Colors.Red),"unselected BBCode color stays intact");
+        rich._GuiInput(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Pressed=true,Position=new(9,7)});
+        rich._GuiInput(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Pressed=false,Position=new(24,7)});
+        var richDraw=rich.DrawList();
+        Check(richDraw.Any(c=>c.Text?.Line=="abcd"&&c.Color==cyan)&&richDraw.Any(c=>c.Text?.Line=="abcd"&&c.Color==Colors.Red)&&
+            richDraw.Any(c=>c.Text?.Line=="efgh"&&c.Color==Colors.Blue),"partial selection preserves run shaping and other BBCode colors");
+        Console.WriteLine("PASS themed list geometry, Tree cursor states and rich selection");
+    }
+
 }

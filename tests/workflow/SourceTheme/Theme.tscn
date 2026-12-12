@@ -68,3 +68,13 @@ offset_right = 145.0
 offset_bottom = 16.0
 draw_focus_border = true
 theme_override_styles/panel = SubResource("ScrollPanel")
+
+[node name="SelectedRichText" type="RichTextLabel" parent="."]
+offset_left = 159.0
+offset_top = 117.0
+offset_right = 299.0
+offset_bottom = 149.0
+theme_override_colors/font_selected_color = Color(0, 1, 1, 1)
+bbcode_enabled = true
+selection_enabled = true
+text = "[color=red]你好[/color]"

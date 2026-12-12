@@ -494,6 +494,7 @@ public partial class RichTextLabel:Control
         var (offset,area)=TextArea;
         int from=_selectable?Math.Min(_anchor,_active):0,to=_selectable?Math.Max(_anchor,_active):0;
         var highlight=FindThemeColor("selection_color")??new Color(.2f,.44f,.68f,.8f);
+        var selectedInk=FindThemeColor("font_selected_color")??Colors.Transparent;
         var shadow=FindThemeColor("font_shadow_color")??Colors.Transparent;
         var shadowOffset=new Vector2(GetThemeConstant("shadow_offset_x"),GetThemeConstant("shadow_offset_y"));
         foreach(var line in doc.Lines)
@@ -510,10 +511,12 @@ public partial class RichTextLabel:Control
                 if(remaining<=0)break;
                 int start=Math.Clamp(from-position,0,Math.Min(run.Count,remaining));
                 int end=Math.Clamp(to-position,0,Math.Min(run.Count,remaining));
+                Rect2 selection=default;
                 if(end>start)
                 {
                     float left=TextWidth(run,font,start),right=TextWidth(run,font,end);
-                    DrawRect(new(origin+run.X+left,atY,right-left,line.Height),highlight);
+                    selection=new(origin+run.X+left,atY,right-left,line.Height);
+                    DrawRect(selection,highlight);
                 }
                 position+=run.Count;
                 var baseline=new Vector2(origin+run.X,atY+line.Ascent);var style=run.Style;
@@ -529,7 +532,13 @@ public partial class RichTextLabel:Control
                     if(shadow.A>0)DrawString(font,baseline+shadowOffset,text,fontSize:style.Size,modulate:shadow);
                     if(style.Outline>0&&style.OutlineColor.A>0)
                         DrawStringOutline(font,baseline,text,fontSize:style.Size,size:style.Outline,modulate:style.OutlineColor);
-                    DrawString(font,baseline,text,fontSize:style.Size,modulate:style.Color);
+                    if(selectedInk.A<=0||end<=start)
+                        DrawString(font,baseline,text,fontSize:style.Size,modulate:style.Color);
+                    else if(start==0&&end==Math.Min(run.Count,remaining))
+                        DrawString(font,baseline,text,fontSize:style.Size,modulate:selectedInk);
+                    else
+                        TextElements.DrawSelectedLine(this,font,baseline,text,-1,style.Size,style.Color,selectedInk,
+                            new(offset.X,atY,area.X,line.Height),selection);
                 }
                 remaining-=run.Count;
             }

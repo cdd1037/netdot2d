@@ -22,6 +22,15 @@ public partial class SourceThemeProbe : Control
         if(!GetNode<ScrollContainer>("ThemedScroller").DrawFocusBorder)
             throw new System.InvalidOperationException("authored scroll focus flag did not survive export");
 
+        var list=new ItemList {Position=new(247,9),Size=new(71,58)};
+        list.AddThemeConstantOverride("scrollbar_margin_right",12);
+        list.AddThemeConstantOverride("scrollbar_margin_top",13);
+        AddChild(list);
+        for(int i=0;i<8;i++)list.AddItem("Item");
+        list.GetVScrollBar().AddThemeStyleboxOverride("scroll",new StyleBoxFlat
+            {BgColor=new Color(0,1,0),ContentMarginLeft=8});
+        GetNode<RichTextLabel>("SelectedRichText").SelectAll();
+
         // Partial style overrides and script-created widgets must be drawn with
         // their live theme, not with a fallback selected by unrelated theme keys.
         var track=new HSlider {Position=new(14,158),Size=new(100,17),Value=0};

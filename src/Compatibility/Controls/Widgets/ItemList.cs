@@ -18,6 +18,7 @@ public class ItemList:Control
     private Vector2? _pointerPosition;
     private int FontSize=>GetThemeFontSize("font_size");
     private long _themeLayout=-1;
+    private (ulong Owner,long Shared,long Local) _layoutStamp;
     private const float FallbackMargin=4;
     private StyleBox? ListStyle=>FindStyleBox("panel");
     private Vector2 PanelOrigin=>ListStyle?.GetOffset()??new(FallbackMargin,FallbackMargin);
@@ -73,27 +74,34 @@ public class ItemList:Control
         return ItemCount;
     }
     public float ContentHeight=>RowTop(ItemCount,RowHeight)+PanelMargins.Y;
+    private Rect2 _rowBox;
     private Rect2 RowBox
     {
         get
         {
-            var content=ContentBox;
-            return new(content.Position,new Vector2(MathF.Max(0,content.Size.X-(_scroll.Visible?_scroll.Thickness:0)),content.Size.Y));
+            if(_themeLayout!=Godot.Theme.VisualRevision||_layoutStamp!=LayoutStamp(this))LayoutItems();
+            return _rowBox;
         }
     }
     private void LayoutItems()
     {
+        _themeLayout=Godot.Theme.VisualRevision;
         var content=ContentBox;
-        float width=Math.Min(content.Size.X,_scroll.Thickness);
-        _scroll.Place(new(content.End.X-width,content.Position.Y,width,content.Size.Y));
+        var bars=ScrollbarLayout.Bounds(this,content);
+        float width=Math.Min(bars.Size.X,_scroll.Thickness);
+        _scroll.Place(new(bars.End.X-width,bars.Position.Y,width,bars.Size.Y));
         _scroll.Page=content.Size.Y;
         _scroll.MaxValue=RowTop(ItemCount,RowHeight);
         bool show=_scroll.Page>0&&_scroll.ScrollLimit>0;
         _scroll.Visible=show;
+        float barGap=show?width+Math.Max(0,GetThemeConstant("scrollbar_h_separation")):0;
+        float right=Math.Min(content.End.X,bars.End.X-barGap);
+        _rowBox=new(content.Position,new Vector2(Math.Max(0,right-content.Position.X),content.Size.Y));
         if(!show)_scroll.Value=0;
+        _layoutStamp=LayoutStamp(this);
         QueueRedraw();
     }
-    public VScrollBar GetVScrollBar()=>_scroll;
+    public VScrollBar GetVScrollBar(){_ = RowBox;return _scroll;}
     protected int CurrentItem=>_current;
     protected void ResetCursor(){_current=_anchor=-1;QueueRedraw();}
     public int AddItem(string text,Texture2D? icon=null,bool selectable=true)
@@ -281,16 +289,16 @@ public class ItemList:Control
 
     internal override void DrawBuiltIn()
     {
-        if(_themeLayout!=Godot.Theme.VisualRevision){_themeLayout=Godot.Theme.VisualRevision;LayoutItems();}
+        var box=RowBox;
         var bounds=new Rect2(Vector2.Zero,Size);
         if(FindStyleBox("panel") is {} panel)DrawStyleBox(panel,bounds);
         else DrawRect(bounds,new Color(.105f,.13f,.16f));
         float offset=(float)_scroll.Value,standard=RowHeight;
         var font=FindThemeFont();
-        var box=RowBox;
+        int firstCommand=DrawCommandCount;
         int hover=_pointerPosition is {} pointer?GetItemAtPosition(pointer,true):-1;
         var (start,end)=ItemHorizontalInsets;
-        float right=Size.X-end-(_scroll.Visible?_scroll.Thickness:0);
+        float right=box.End.X-Math.Max(0,end-PanelMargin(Side.Right));
         float iconGap=ItemIconGap;
         int first=Math.Max(0,RowAt(offset,standard));
         float top=box.Position.Y+RowTop(first,standard)-offset;
@@ -322,6 +330,7 @@ public class ItemList:Control
                     modulate:ItemTextColor(item.Disabled,item.Selected,hovered));
             }
         }
+        ClipDrawCommandsFrom(firstCommand,box);
     }
     private string Trim(Font font,string text,float width)
     {

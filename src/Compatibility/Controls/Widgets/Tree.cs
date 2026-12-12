@@ -427,7 +427,12 @@ public class Tree:Control
         var single=text.Replace('\n',' ').Replace('\r',' ');
         return single.Length>2048?single[..2048]:single;
     }
-    private readonly record struct Geometry(float[] Widths,float[] RowOffsets,float Step,float Header,float BodyWidth,float BodyHeight,float MaxX,float MaxY);
+    private readonly record struct Geometry(float[] Widths,float[] RowOffsets,float Step,float Left,float Top,float HeaderHeight,
+        float BodyWidth,float BodyHeight,float MaxX,float MaxY)
+    {
+        public float Header=>Top+HeaderHeight;
+        public bool ContainsX(float x)=>x>=Left&&x<Left+BodyWidth;
+    }
     private Geometry Measure()
     {
         var projectFont=Tree?.ProjectFont??SceneTree.Active?.ProjectFont;
@@ -442,7 +447,12 @@ public class Tree:Control
         // Tree separates the minimum content area from the padding above and below a row.
         float rowPadding=2*Math.Max(0,FindThemeConstant("v_separation")??4);
         float step=Math.Max(1,fontHeight+rowPadding),header=Header;
-        float width=MathF.Max(0,Size.X),height=Math.Max(0,Size.Y-header);
+        var style=FindStyleBox("panel");
+        var panel=new Rect2(style?.GetOffset()??Vector2.Zero,(Size-(style?.GetMinimumSize()??Vector2.Zero)).Max(Vector2.Zero));
+        var bars=ScrollbarLayout.Bounds(this,panel);
+        float Width(float bar)=>Math.Max(0,Math.Min(panel.End.X,bars.End.X-bar)-panel.Position.X);
+        float Height(float bar)=>Math.Max(0,Math.Min(panel.End.Y,bars.End.Y-bar)-panel.Position.Y-header);
+        float width=Width(0),height=Height(0);
         var items=Rows();
         var offsets=new float[items.Count+1];
         for(int i=0;i<items.Count;i++)
@@ -452,10 +462,11 @@ public class Tree:Control
         var widths=new float[Columns];long min=0,total=0;
         for(int i=0;i<widths.Length;i++){var col=At(i);min+=minima[i];if(col.Expand)total+=col.Ratio;}
         // Scrollbars can make the other axis overflow.
-        float vw=Math.Min(width,_vScroll.Thickness),hh=Math.Min(height,_hScroll.Thickness);
-        bool sy=rows>height,sx=_horizontal&&min>width-(sy?vw:0);sy|=rows>height-(sx?hh:0);
-        sx|=_horizontal&&min>width-(sy?vw:0);
-        float bodyW=MathF.Max(0,width-(sy?vw:0)),bodyH=MathF.Max(0,height-(sx?hh:0));
+        float vw=Math.Min(bars.Size.X,_vScroll.Thickness),hh=Math.Min(bars.Size.Y,_hScroll.Thickness);
+        bool sy=rows>height,sx=_horizontal&&min>Width(sy?vw:0);
+        sy|=rows>Height(sx?hh:0);
+        sx|=_horizontal&&min>Width(sy?vw:0);
+        float bodyW=Width(sy?vw:0),bodyH=Height(sx?hh:0);
         // Use the same integer boundaries for drawing, hit testing and GetColumnWidth.
         long extra=(long)bodyW-min;
         for(int i=0;i<widths.Length;i++)
@@ -465,10 +476,10 @@ public class Tree:Control
         }
         float maxX=sx?MathF.Max(0,min-bodyW):0,maxY=MathF.Max(0,rows-bodyH);
         _scrollX=Math.Clamp(_scrollX,0,maxX);_scrollY=Math.Clamp(_scrollY,0,maxY);
-        var measured=new Geometry(widths,offsets,step,header,bodyW,bodyH,maxX,maxY);
+        var measured=new Geometry(widths,offsets,step,panel.Position.X,panel.Position.Y,header,bodyW,bodyH,maxX,maxY);
         _geometry=measured;
-        _hScroll.Place(new(0,header+bodyH,bodyW,hh));
-        _vScroll.Place(new(bodyW,header,vw,bodyH));
+        _hScroll.Place(new(bars.Position.X,bars.End.Y-hh,Math.Max(0,bars.Size.X-(sy?vw:0)),hh));
+        _vScroll.Place(new(bars.End.X-vw,bars.Position.Y,vw,Math.Max(0,bars.Size.Y-(sx?hh:0))));
         SyncScrollBars(measured);
         return measured;
     }
@@ -493,11 +504,11 @@ public class Tree:Control
     public TreeItem? GetItemAtPosition(Vector2 position)
     {
         var g=Measure();int row=RowAtPoint(g,position);
-        return row>=0&&ColAt(g,position.X+_scrollX)>=0?Rows()[row].Item:null;
+        return row>=0&&ColumnAtPoint(g,position.X)>=0?Rows()[row].Item:null;
     }
     public override string _GetTooltip(Vector2 atPosition)
     {
-        var g=Measure();int row=RowAtPoint(g,atPosition),column=ColAt(g,atPosition.X+_scrollX);
+        var g=Measure();int row=RowAtPoint(g,atPosition),column=ColumnAtPoint(g,atPosition.X);
         if(row<0||column<0||Rows()[row].Item.GetCell(column) is not {} cell)return base._GetTooltip(atPosition);
         if(cell.Tooltip.Length>0)return cell.Tooltip;
         if(AutoTooltip&&(cell.Font??FindThemeFont()) is {} font&&cell.Text.Length is >0 and <=2048&&
@@ -505,7 +516,7 @@ public class Tree:Control
             return cell.Text;
         return base._GetTooltip(atPosition);
     }
-    private int RowAtPoint(Geometry g,Vector2 p)=>p.X<0||p.X>=g.BodyWidth||p.Y<g.Header||p.Y>=g.Header+g.BodyHeight?
+    private int RowAtPoint(Geometry g,Vector2 p)=>!g.ContainsX(p.X)||p.Y<g.Header||p.Y>=g.Header+g.BodyHeight?
         -1:RowAtOffset(g,p.Y-g.Header+_scrollY);
     private static int RowAtOffset(Geometry g,float y)
     {
@@ -517,7 +528,7 @@ public class Tree:Control
     {
         var g=Measure();int row=Rows().FindIndex(p=>p.Item==item);
         if(row<0||column>=Columns)return default;
-        float x=-_scrollX,width=g.Widths.Sum();
+        float x=g.Left-_scrollX,width=g.Widths.Sum();
         if(column>=0){for(int i=0;i<column;i++)x+=g.Widths[i];width=g.Widths[column];}
         return new(x,g.Header+g.RowOffsets[row]-_scrollY,width,g.RowOffsets[row+1]-g.RowOffsets[row]);
     }
@@ -557,8 +568,8 @@ public class Tree:Control
         if(item.GetChildCount()==0)return;
         item.Collapsed=!item.Collapsed;ItemCollapsed?.Invoke(item);
     }
-    private int HeaderAt(Geometry g,Vector2 p)=>p.Y>=0&&p.Y<g.Header&&p.X>=0&&p.X<g.BodyWidth?
-        ColAt(g,p.X+_scrollX):-1;
+    private int ColumnAtPoint(Geometry g,float x)=>g.ContainsX(x)?ColAt(g,x-g.Left+_scrollX):-1;
+    private int HeaderAt(Geometry g,Vector2 p)=>p.Y>=g.Top&&p.Y<g.Header?ColumnAtPoint(g,p.X):-1;
     public override void _GuiInput(InputEvent input)
     {
         var g=Measure();
@@ -566,7 +577,7 @@ public class Tree:Control
         {
             int hovered=HeaderAt(g,mouse.Position);
             bool rowChanged=_hoverPosition is not {} previous || RowAtPoint(g,previous)!=RowAtPoint(g,mouse.Position) ||
-                (_mode!=SelectModeEnum.Row&&ColAt(g,previous.X+_scrollX)!=ColAt(g,mouse.Position.X+_scrollX));
+                (_mode!=SelectModeEnum.Row&&ColumnAtPoint(g,previous.X)!=ColumnAtPoint(g,mouse.Position.X));
             _hoverPosition=mouse.Position;
             if(rowChanged||_hoveredHeader!=hovered){_hoveredHeader=hovered;QueueRedraw();}
         }
@@ -596,7 +607,7 @@ public class Tree:Control
             }
             if(b.ButtonIndex is not (MouseButton.Left or MouseButton.Right))return;
             var p=b.Position;
-            if(p.Y>=0&&p.Y<g.Header&&p.X>=0&&p.X<g.BodyWidth)
+            if(p.Y>=g.Top&&p.Y<g.Header&&g.ContainsX(p.X))
             {
                 _pressedHeader=HeaderAt(g,p);
                 QueueRedraw();
@@ -606,20 +617,20 @@ public class Tree:Control
             if(_pressedHeader>=0){_pressedHeader=-1;QueueRedraw();}
             if(b.ButtonIndex==MouseButton.Right)
             {
-                int index=RowAtPoint(g,p),column=ColAt(g,p.X+_scrollX);
+                int index=RowAtPoint(g,p),column=ColumnAtPoint(g,p.X);
                 if(AllowRmbSelect&&index>=0&&column>=0)
                 {SelectCell(Rows()[index].Item,column);AcceptEvent();}
                 return;
             }
             if(p.Y<g.Header)return;
-            var rows=Rows();int row=RowAtPoint(g,p),col=ColAt(g,p.X+_scrollX);
+            var rows=Rows();int row=RowAtPoint(g,p),col=ColumnAtPoint(g,p.X);
             if((uint)row>=(uint)rows.Count||col<0)
             {
                 if(_mode!=SelectModeEnum.Multi){DeselectAll();NothingSelected?.Invoke();}
                 else if(!b.ShiftPressed&&!Command(b))NothingSelected?.Invoke();
                 return;
             }
-            var item=rows[row];float x=p.X+_scrollX;
+            var item=rows[row];float x=p.X-g.Left+_scrollX;
             float indent=ItemMargin;
             if(!_hideFolding&&col==0&&item.Item.GetChildCount()>0&&x>=item.Depth*indent&&x<(item.Depth+1)*indent)
                 Toggle(item.Item);
@@ -803,13 +814,14 @@ public class Tree:Control
         if(_hoverPosition is {} pointer)
         {
             hoverRow=RowAtPoint(g,pointer);
-            hoverColumn=ColAt(g,pointer.X+_scrollX);
+            hoverColumn=ColumnAtPoint(g,pointer.X);
             if(hoverColumn<0)hoverRow=-1;
         }
         bool focused=HasFocus();
         var selectedStyle=(focused?FindStyleBox("selected_focus"):null)??FindStyleBox("selected");
         var hoverSelected=(focused?FindStyleBox("hovered_selected_focus"):FindStyleBox("hovered_selected"))??selectedStyle;
         var hoverStyle=FindStyleBox("hovered");
+        var cursorStyle=_mode==SelectModeEnum.Multi?FindStyleBox(focused?"cursor":"cursor_unfocused"):null;
         var selectedInk=GetThemeColor("font_selected_color");
         var defaultInk=GetThemeColor("font_color");
         var hoverInk=FindThemeColor("font_hovered_color")??defaultInk;
@@ -820,7 +832,7 @@ public class Tree:Control
             var (item,depth)=rows[i];
             float height=g.RowOffsets[i+1]-g.RowOffsets[i];
             float y=g.Header+g.RowOffsets[i]-_scrollY;if(y>=g.Header+g.BodyHeight)break;
-            float x=-_scrollX;
+            float x=g.Left-_scrollX;
             StyleBox? rowStyle=_mode!=SelectModeEnum.Row?null:
                 item==_selected?(i==hoverRow?hoverSelected:selectedStyle):i==hoverRow?hoverStyle:null;
             if(rowStyle is not null)DrawStyleBox(rowStyle,new(x,y,rowWidth,height));
@@ -887,16 +899,19 @@ public class Tree:Control
                         Text(cell.Text,left,top,available,contentHeight,cell.Align,
                             cell.Tint??(selected?(hovered?hoverSelectedInk:selectedInk):hovered?hoverInk:defaultInk),cell.Font,cell.FontSize,cell.Overrun);
                 }
-                if(_mode==SelectModeEnum.Multi&&item==_selected&&c==_selectedColumn&&HasFocus())
-                    DrawRect(new(x,y,w,height),FindThemeColor("font_color")??Colors.White,false,1);
+                if(_mode==SelectModeEnum.Multi&&item==_selected&&_selectedColumn>=c&&_selectedColumn<end)
+                {
+                    if(cursorStyle is not null)DrawStyleBox(cursorStyle,new(x,y,w,height));
+                    else if(focused)DrawRect(new(x,y,w,height),FindThemeColor("font_color")??Colors.White,false,1);
+                }
                 x+=w;c=end;
             }
         }
-        ClipDrawCommandsFrom(rowsStart,new(0,g.Header,g.BodyWidth,g.BodyHeight));
+        ClipDrawCommandsFrom(rowsStart,new(g.Left,g.Header,g.BodyWidth,g.BodyHeight));
         void Text(string text,float x,float y,float width,float height,HorizontalAlignment align,Color color,Font? custom=null,int size=0,TextServer.OverrunBehavior overrun=default)
         {
             var face=custom??font;int px=size>0?Math.Min(size,128):point;
-            if(face is null||width<1||text.Length==0||x>=g.BodyWidth||x+width<=0)return;
+            if(face is null||width<1||text.Length==0||x>=g.Left+g.BodyWidth||x+width<=g.Left)return;
             var single=CaptionFit.Trim(face,SingleLine(text),px,width,overrun);
             DrawString(face,new(x,y+(height-face.GetHeight(px))/2+face.GetAscent(px)),single,
                 align==HorizontalAlignment.Fill?HorizontalAlignment.Left:align,Math.Min(8192,width),px,color);
@@ -909,17 +924,17 @@ public class Tree:Control
         var g=Measure();
         int headerStart=DrawCommandCount;
         var normal=HeaderStyle;
-        if(normal is null)DrawRect(new(0,0,g.BodyWidth,g.Header),new Color(.17f,.20f,.24f));
+        if(normal is null)DrawRect(new(g.Left,g.Top,g.BodyWidth,g.HeaderHeight),new Color(.17f,.20f,.24f));
         var titleFont=HeaderFont;
         int size=HeaderFontSize;
         var titleColor=GetThemeColor("title_button_color");
-        float x=-_scrollX;
+        float x=g.Left-_scrollX;
         for(int c=0;c<Columns;c++)
         {
             var col=At(c);
             var style=c==_pressedHeader?FindStyleBox("title_button_pressed")??normal:
                 c==_hoveredHeader?FindStyleBox("title_button_hover")??normal:normal;
-            if(style is not null)DrawStyleBox(style,new(x,0,g.Widths[c],g.Header));
+            if(style is not null)DrawStyleBox(style,new(x,g.Top,g.Widths[c],g.HeaderHeight));
             if(titleFont is not null&&col.Title.Length!=0)
             {
                 float clip=Math.Min(8192,g.Widths[c]-(style?.GetMinimumSize().X??10));
@@ -934,13 +949,13 @@ public class Tree:Control
                         HorizontalAlignment.Right=>g.Widths[c]-margin-textSize.X,
                         _=>(g.Widths[c]-textSize.X)/2
                     };
-                    float baseline=MathF.Truncate((g.Header-textSize.Y)/2)+titleFont.GetAscent(size);
+                    float baseline=g.Top+MathF.Truncate((g.HeaderHeight-textSize.Y)/2)+titleFont.GetAscent(size);
                     DrawSubpixelString(titleFont,new(x+left,baseline),title,clip,size,titleColor);
                 }
             }
             x+=g.Widths[c];
-            if(style is null)DrawRect(new(x-1,0,1,g.Header),new Color(.25f,.29f,.35f));
+            if(style is null)DrawRect(new(x-1,g.Top,1,g.HeaderHeight),new Color(.25f,.29f,.35f));
         }
-        ClipDrawCommandsFrom(headerStart,new(0,0,g.BodyWidth,g.Header));
+        ClipDrawCommandsFrom(headerStart,new(g.Left,g.Top,g.BodyWidth,g.HeaderHeight));
     }
 }

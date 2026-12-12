@@ -20,6 +20,7 @@ internal static partial class UnitChecks
         BuiltInThemeAndLabel();
         ThemedSurfaces();
         ThemedScrollSeparatorsAndText();
+        ThemedListGeometryAndRichSelection();
         SourceDialogControls();
         ThemedControlMinimums();
         CenterContainerLayout();
