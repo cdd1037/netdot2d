@@ -53,6 +53,8 @@ jobs:
             ! git diff --quiet "$sha" HEAD -- . \
               ':(exclude).github/workflows/ci.yml' \
               ':(exclude)tools/nuget/release_native.py' \
+              ':(exclude)tools/nuget/verify_release.py' \
+              ':(exclude)tests/packaging/check.sh' \
               ':(exclude)tools/nuget/reuse-native-run.txt'; then
             echo 'Retry source differs outside permitted packaging fixes; building native bridges.'
             exit 0

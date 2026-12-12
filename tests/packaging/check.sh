@@ -91,6 +91,7 @@ cp "$p/Probe.cs" "$w/pack/Bindings.g.cs" "$w/consumer/"
 cat >"$w/consumer/Consumer.csproj" <<XML
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup>
+  <PropertyGroup><NetDot2DAutoEntryPoint>false</NetDot2DAutoEntryPoint></PropertyGroup>
   <ItemGroup><PackageReference Include="NetDot2D" Version="[$engine]" /></ItemGroup>
 </Project>
 XML

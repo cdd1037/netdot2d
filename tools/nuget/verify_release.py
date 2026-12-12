@@ -43,6 +43,7 @@ def check_consumer(feed, version, rid, bridge):
         (root / "Consumer.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType>
+    <NetDot2DAutoEntryPoint>false</NetDot2DAutoEntryPoint>
     <UseAppHost>false</UseAppHost><NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="NetDot2D" Version="[{version}]" /></ItemGroup>
