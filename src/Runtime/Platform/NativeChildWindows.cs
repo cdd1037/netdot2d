@@ -110,6 +110,7 @@ internal sealed unsafe partial class PlayerHost
         if(!visible)
         {
             if(child.Focus.Focused is {} old)child.Focus.Clear(old);
+            ForgetNativeFocus(child.Node);
             if(_keyboardChild==child)_keyboardChild=null;
             if(_pointerChild==child){_pointerChild=null;ClearHover();}
         }
@@ -140,6 +141,7 @@ internal sealed unsafe partial class PlayerHost
         _childWindows.Remove(window);
         _childIds.Remove(child.Id);
         _tree?.SetNativeModal(window,false);
+        ForgetNativeFocus(window);
         if(_keyboardChild==child)_keyboardChild=null;
         if(_pointerChild==child){_pointerChild=null;ClearHover();}
         window.FocusOwner=null;window.HoveredControl=null;window.NativeCanvasSize=null;

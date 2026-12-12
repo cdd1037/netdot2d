@@ -8,8 +8,16 @@ public class OptionButton:Button
     public OptionButton()
     {
         Alignment=HorizontalAlignment.Left;
+        ToggleMode=true;
+        ActionMode=ActionModeEnum.Press;
         _menu.ThemeParent=this;
-        Pressed+=ShowPopup;
+        _menu.VisibilityChanged+=()=>SetPressedNoSignal(_menu.IsPopupVisible);
+        VisibilityChanged+=()=>{if(!IsVisibleInTree())_menu.ClosePopup(false);};
+        Pressed+=()=>
+        {
+            if(_menu.IsPopupVisible)_menu.ClosePopup(pointer:PressedByPointer);
+            else if(!OpenPopup(PressedByPointer,PressedByPointer&&ActionMode==ActionModeEnum.Press))SetPressedNoSignal(false);
+        };
         _menu.IndexPressed+=index=>
         {
             bool emit=(int)index!=_selected||AllowReselect;
@@ -63,10 +71,9 @@ public class OptionButton:Button
         _selected=index;Text=index>=0?GetItemText(index):"";Icon=index>=0?GetItemIcon(index):null;
         QueueRedraw();
     }
-    public void ShowPopup()
-    {
-        if(!Disabled&&IsVisibleInTree())_menu.Open(this,_selected,PressedByPointer);
-    }
+    public void ShowPopup()=>OpenPopup(false);
+    private bool OpenPopup(bool mouse,bool openingPress=false)=>
+        !Disabled&&IsVisibleInTree()&&_menu.Open(this,_selected,mouse,openingPress);
     public override void _ExitTree()=>_menu.ClosePopup(false);
     private Color StateColor()
     {
@@ -76,7 +83,7 @@ public class OptionButton:Button
             DrawMode.Hover=>"font_hover_color",
             DrawMode.HoverPressed=>"font_hover_pressed_color",
             DrawMode.Disabled=>"font_disabled_color",
-            _=>HasFocus()?"font_focus_color":"font_color"
+            _=>HasVisibleFocus()?"font_focus_color":"font_color"
         };
         return FindThemeColor(key)??(Disabled?new Color(.6f,.6f,.6f):GetThemeColor("font_color"));
     }

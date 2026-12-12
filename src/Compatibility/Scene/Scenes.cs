@@ -279,18 +279,27 @@ public sealed class SceneTree : GodotObject,IDisposable
     public void Quit(int exitCode=0){QuitRequested=true;ExitCode=exitCode;}
     public Func<FileDialogRequest,Action<FileDialogResult>,bool>? ShowNativeFileDialog {get;set;}
     internal void Changed()=>Revision++;
-    public void NotifyWindowFocus(bool focused)=>NotifyNodes(focused?Node.NotificationWMWindowFocusIn:Node.NotificationWMWindowFocusOut);
-    public void NotifyApplicationFocus(bool focused)=>NotifyNodes(focused?Node.NotificationApplicationFocusIn:Node.NotificationApplicationFocusOut);
-    private void NotifyNodes(int what)
+    internal void NotifyWindowFocus(Window window,bool focused)=>
+        NotifyNodes(window,focused?Node.NotificationWMWindowFocusIn:Node.NotificationWMWindowFocusOut,skipChildWindows:true);
+    public void NotifyApplicationFocus(bool focused)
     {
-        Visit(Root);
+        var menu=ActivePopup;
+        var panel=ActivePopupPanel;
+        NotifyNodes(Root,focused?Node.NotificationApplicationFocusIn:Node.NotificationApplicationFocusOut);
+        if(focused)return;
+        if(menu==ActivePopup)menu?.ClosePopup(false);
+        if(panel==ActivePopupPanel)panel?.Hide();
+    }
+    private void NotifyNodes(Node start,int what,bool skipChildWindows=false)
+    {
+        Visit(start);
         void Visit(Node node)
         {
             if(node.Tree!=this)return;
             var children=node.Children;
             node._Notification(what);
             foreach(var child in children)
-                if(child.Parent==node)Visit(child);
+                if(child.Parent==node&&(!skipChildWindows||child is not Window))Visit(child);
         }
     }
     internal PackedScene? GetScene(string path)=>_loader(path);

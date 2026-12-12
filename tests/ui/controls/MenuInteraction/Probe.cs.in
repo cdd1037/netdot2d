@@ -1,0 +1,123 @@
+using Godot;
+
+public sealed class MenuInteractionProbe : Node2D
+{
+    public override void _Ready()
+    {
+        var tree = GetTree()!;
+        var file = Menu("File", 8);
+        var edit = Menu("Edit", 78);
+        var disabled = Menu("Disabled", 148);
+        disabled.Disabled = true;
+        var field = new OptionButton { Position = new(8, 105), Size = new(100, 25) };
+        field.AddItem("One");
+        field.AddItem("Two");
+        AddChild(field);
+        var outside = new Button { Position = new(230, 8), Size = new(75, 26) };
+        AddChild(outside);
+        int outsideClicks = 0;
+        outside.Pressed += () => outsideClicks++;
+        int selection = -1;
+        edit.GetPopup().IdPressed += id => selection = (int)id;
+
+        // Input goes through the runtime viewport, including hit testing and modal interception.
+        tree.ProcessFrame += CheckInputs;
+        void CheckInputs()
+        {
+            tree.ProcessFrame -= CheckInputs;
+            var window = GetWindow()!;
+            void Mouse(Vector2 position, bool pressed) =>
+                window.PushInput(new InputEventMouseButton { Position = position, ButtonIndex = MouseButton.Left, Pressed = pressed }, true);
+            void Move(Vector2 position) =>
+                window.PushInput(new InputEventMouseMotion { Position = position }, true);
+            void KeyInput(Key code) => window.PushInput(new InputEventKey { Keycode = code, Pressed = true });
+            void Check(bool yes, string message) { if (!yes) throw new InvalidOperationException(message); }
+
+            // The first down opens. Merely releasing the opening press on a row must not select it.
+            Mouse(file.GetGlobalRect().GetCenter(), true);
+            Check(file.GetPopup().IsPopupVisible && file.ButtonPressed, "first down opens and latches the title");
+            Mouse(file.GetPopup().GlobalPosition + file.GetPopup().GetItemRect(0).GetCenter(), false);
+            Check(file.GetPopup().IsPopupVisible && !file.HasVisibleFocus(), "opening release is ignored and leaves no focus outline");
+            Move(disabled.GetGlobalRect().GetCenter());
+            Check(file.GetPopup().IsPopupVisible && !disabled.GetPopup().IsPopupVisible, "disabled titles do not switch");
+            Move(edit.GetGlobalRect().GetCenter());
+            Check(!file.GetPopup().IsPopupVisible && edit.GetPopup().IsPopupVisible && !file.ButtonPressed, "hover switches and releases the old title");
+            var item = edit.GetPopup().GlobalPosition + edit.GetPopup().GetItemRect(0).GetCenter();
+            Mouse(item, true);
+            Check(selection < 0 && edit.GetPopup().IsPopupVisible, "an item press does not activate");
+            Mouse(item, false);
+            Check(selection == 42 && !edit.GetPopup().IsPopupVisible && !edit.ButtonPressed && !edit.HasVisibleFocus(), "item release activates once and clears title state");
+            Mouse(file.GetGlobalRect().GetCenter(), true);
+            Mouse(file.GetGlobalRect().GetCenter(), false);
+            Mouse(edit.GetGlobalRect().GetCenter(), true);
+            Check(edit.GetPopup().IsPopupVisible && !file.GetPopup().IsPopupVisible, "direct click switches without an extra click or motion");
+            Mouse(edit.GetGlobalRect().GetCenter(), false);
+            Mouse(outside.GetGlobalRect().GetCenter(), true);
+            Mouse(outside.GetGlobalRect().GetCenter(), false);
+            Check(outsideClicks == 0 && !edit.GetPopup().IsPopupVisible, "unrelated controls stay blocked by the popup");
+            int dragSelections = 0;
+            file.GetPopup().IdPressed += _ => dragSelections++;
+            Mouse(file.GetGlobalRect().GetCenter(), true);
+            var dragTarget = file.GetPopup().GlobalPosition + file.GetPopup().GetItemRect(0).GetCenter();
+            Move(dragTarget);
+            System.Threading.Thread.Sleep(425);
+            Mouse(dragTarget, false);
+            Check(dragSelections == 1 && !file.GetPopup().IsPopupVisible, "deliberate press-drag-release activates once");
+            file.ShowPopup();
+            file.Hide();
+            Check(!file.GetPopup().IsPopupVisible && !file.ButtonPressed, "hiding a title clears its popup");
+
+            Mouse(field.GetGlobalRect().GetCenter(), true);
+            Check(field.GetPopup().IsPopupVisible && field.ButtonPressed, "OptionButton also opens on press");
+            Mouse(field.GetGlobalRect().GetCenter(), false);
+            KeyInput(Key.Escape);
+            Check(!field.GetPopup().IsPopupVisible && field.HasVisibleFocus(), "keyboard dismissal restores keyboard focus");
+            Mouse(field.GetGlobalRect().GetCenter(), true);
+            Mouse(field.GetGlobalRect().GetCenter(), false);
+            var second = field.GetPopup().GlobalPosition + field.GetPopup().GetItemRect(1).GetCenter();
+            Mouse(second, true);
+            Mouse(second, false);
+            Check(field.Selected == 1 && !field.GetPopup().IsPopupVisible && field.HasFocus() && !field.HasVisibleFocus(), "pointer selection preserves logical focus, but not its outline");
+
+            var container = new SubViewportContainer { Position = new(128, 72), Size = new(176, 116) };
+            var subview = new SubViewport { Size = new(176, 116) };
+            var submenus = new Control();
+            subview.AddChild(submenus);
+            container.AddChild(subview);
+            AddChild(container);
+            var subFirst = Menu("First", 4, submenus);
+            var subSecond = Menu("Second", 74, submenus);
+            var subFirstPoint = container.GlobalPosition + subFirst.GetGlobalRect().GetCenter();
+            Mouse(subFirstPoint, true);
+            Mouse(subFirstPoint, false);
+            Check(subFirst.GetPopup().IsPopupVisible, "submenu opens inside a SubViewport");
+            Move(container.GlobalPosition + subSecond.GetGlobalRect().GetCenter());
+            Check(subSecond.GetPopup().IsPopupVisible && !subFirst.GetPopup().IsPopupVisible, "hover switches inside the SubViewport");
+            Mouse(new(1, 1), true);
+            Mouse(new(1, 1), false);
+            Check(!subSecond.GetPopup().IsPopupVisible, "outside click dismisses the SubViewport popup");
+
+            // A native dialog must accept the first click that actually reaches its viewport.
+            var dialog = new Window { Visible = false, ForceNative = true, Exclusive = true, Transient = true };
+            var okay = new Button { Position = new(8, 8), Size = new(90, 30) };
+            dialog.AddChild(okay);
+            AddChild(dialog);
+            int confirmations = 0;
+            okay.Pressed += () => { confirmations++; dialog.Hide(); };
+            dialog.Popup(new Rect2I(30, 30, 120, 80));
+            dialog.PushInput(new InputEventMouseButton { Position = new(15, 16), ButtonIndex = MouseButton.Left, Pressed = true }, true);
+            dialog.PushInput(new InputEventMouseButton { Position = new(15, 16), ButtonIndex = MouseButton.Left }, true);
+            Check(confirmations == 1 && !dialog.Visible, "native dialog receives its first dispatched click");
+            Console.WriteLine("PASS menu press, hover switch, release activation, modal input and focus");
+            tree.Quit();
+        }
+    }
+
+    private MenuButton Menu(string title, int x, Node? parent = null)
+    {
+        var menu = new MenuButton { Text = title, Position = new(x, 8), Size = new(64, 26), SwitchOnHover = true };
+        menu.GetPopup().AddItem("Action", 42);
+        (parent ?? this).AddChild(menu);
+        return menu;
+    }
+}

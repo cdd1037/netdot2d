@@ -12,6 +12,28 @@ internal sealed unsafe partial class PlayerHost
         FocusGained=18,TextCommitted=19,TextEditing=20,
     }
 
+    private Window? _focusedNativeWindow;
+    private long _nativeFocusLostAt;
+    private bool _applicationFocused,_x11Focus;
+
+    private void ForgetNativeFocus(Window window)
+    {
+        if(_focusedNativeWindow!=window)return;
+        _focusedNativeWindow=null;
+        _nativeFocusLostAt=Environment.TickCount64;
+    }
+
+    private void FlushApplicationFocus()
+    {
+        bool focused=_focusedNativeWindow is not null;
+        if(focused==_applicationFocused)return;
+        // X11 can briefly report no focus between two windows of this application.
+        // Godot waits 250 ms before treating that gap as application deactivation.
+        if(!focused&&_x11Focus&&Environment.TickCount64-_nativeFocusLostAt<=250)return;
+        _applicationFocused=focused;
+        _tree!.NotifyApplicationFocus(focused);
+    }
+
     private void DispatchWindowEvent(WindowEvent e,ChildWindow? child,float* xy,int* code,nint utf8)
     {
         var tree=_tree!;
@@ -20,8 +42,9 @@ internal sealed unsafe partial class PlayerHost
         if(e==WindowEvent.FocusGained)
         {
             _keyboardChild=child;
+            _focusedNativeWindow=window;
             window.NotifyFocus(true);
-            if(child is null){tree.NotifyWindowFocus(true);tree.NotifyApplicationFocus(true);}
+            FlushApplicationFocus();
             RefreshTextInput();return;
         }
         if(e==WindowEvent.FocusLost)
@@ -29,9 +52,9 @@ internal sealed unsafe partial class PlayerHost
             ResetDevices();
             if(_keyboardChild==child)_keyboardChild=null;
             if(_textInputHost==_gpu)StopTextInput();
+            ForgetNativeFocus(window);
             window.NotifyFocus(false);
             if(child is not null&&window.PopupWindow)window.Hide();
-            if(child is null){tree.NotifyWindowFocus(false);tree.NotifyApplicationFocus(false);}
             return;
         }
         if(e==WindowEvent.Resize)

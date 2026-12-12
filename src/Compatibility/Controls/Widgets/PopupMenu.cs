@@ -4,11 +4,14 @@ namespace Godot;
 public class PopupMenu:ItemList
 {
     private CanvasLayer? _overlay;
+    internal Window? FocusWindow {get;private set;}
     private Control? _anchor,_previousThemeParent;
     private readonly List<int> _ids=[];
     private readonly List<int> _separators=[];
     private readonly HashSet<int> _checkable=[],_checked=[],_radio=[];
     private int _requestedFocus=-1;
+    private bool _openingPress,_itemPress;
+    private long _openedAt;
     internal Control? Anchor=>_anchor;
     public event Action<long>? IdPressed,IndexPressed;
     public event Action? AboutToPopup;
@@ -174,12 +177,13 @@ public class PopupMenu:ItemList
     public void SetItemId(int index,int id)=>_ids[index]=id;
     public int GetItemIndex(int id)=>_ids.IndexOf(id);
 
-    internal void Open(Control owner,int current,bool mouse)
+    internal bool Open(Control owner,int current,bool mouse,bool openingPress=false)
     {
-        if(owner.GetTree() is not {} tree||owner.GetViewport() is not {} viewport||IsPopupVisible)return;
+        if(owner.GetTree() is not {} tree||owner.GetViewport() is not {} viewport||IsPopupVisible||Parent is not null)return false;
         AboutToPopup?.Invoke();
-        if(ItemCount==0||owner.GetTree()!=tree)return;
+        if(ItemCount==0||owner.GetTree()!=tree)return false;
         tree.ActivePopup?.ClosePopup(false);
+        if(tree.ActivePopup is not null||owner.GetTree()!=tree)return false;
         tree.ActivePopup=this;_anchor=owner;_previousThemeParent=ThemeParent;ThemeParent=owner;
         var anchor=owner.GetGlobalRect();
         var viewportSize=viewport.GetVisibleRect().Size;
@@ -196,46 +200,66 @@ public class PopupMenu:ItemList
         height=MathF.Min(MathF.Max(24,viewportSize.Y-8),ContentHeight);
         Size=new(width,height);
         Position=new(x,anchor.End.Y+height<=viewportSize.Y?anchor.End.Y:MathF.Max(0,anchor.Position.Y-height));
+        bool focusItem=!mouse||_requestedFocus>=0;
         if(_requestedFocus>=0){current=_requestedFocus;_requestedFocus=-1;}
         if(current<0||current>=ItemCount||IsItemDisabled(current)||!IsItemSelectable(current))
             current=Enumerable.Range(0,ItemCount).FirstOrDefault(i=>!IsItemDisabled(i)&&IsItemSelectable(i),-1);
-        DeselectAll();if(current>=0){Select(current);EnsureCurrentIsVisible();}
+        DeselectAll();
         if(mouse)ResetCursor();
+        if(current>=0)
+        {
+            Select(current);EnsureCurrentIsVisible();
+            if(!focusItem)DeselectAll();
+        }
+        _openingPress=openingPress;_openedAt=Environment.TickCount64;
+        if(owner.GetWindow() is { } window&&window.HasFocus())
+        {
+            // Godot transfers logical window focus to the embedded popup before it becomes visible.
+            FocusWindow=window;
+            window.NotifyFocus(false);
+            if(_overlay!=parent)return false;
+        }
         base.Visible=true;
-        if(IsPopupVisible)GrabFocus();
+        if(IsPopupVisible)GrabFocus(hideFocus:mouse);
+        return IsPopupVisible;
     }
     public new void Hide()=>ClosePopup();
-    internal void ClosePopup(bool restoreFocus=true)
+    internal void ClosePopup(bool restoreFocus=true,bool pointer=false)
     {
         if(_overlay is not {} parent)return;
-        var owner=_anchor;var tree=GetTree();
-        ClearPopupOwner();
-        if(tree?.ActivePopup==this)tree.ActivePopup=null;
+        var owner=_anchor;
+        ReleasePopupOwner();
         base.Visible=false;
         if(Parent==parent)parent.RemoveChild(this);
         parent.Free();
-        if(restoreFocus&&owner?.IsInsideTree()==true&&owner.IsVisibleInTree())owner.GrabFocus();
+        if(restoreFocus&&owner?.IsInsideTree()==true&&owner.IsVisibleInTree())owner.GrabFocus(hideFocus:pointer);
     }
     public override void _ExitTree()
     {
         if(_overlay is not {} parent)return;
-        if(GetTree()?.ActivePopup==this)GetTree()!.ActivePopup=null;
-        ClearPopupOwner();
+        ReleasePopupOwner();
         base.Visible=false;
         if(!parent.IsQueuedForDeletion())parent.QueueFree();
     }
-    private void ClearPopupOwner()
+    private void ReleasePopupOwner()
     {
+        var tree=GetTree();
+        var window=FocusWindow;
+        FocusWindow=null;
+        if(tree?.ActivePopup==this)tree.ActivePopup=null;
         _overlay=null;
         _anchor=null;
+        _openingPress=_itemPress=false;
         ThemeParent=_previousThemeParent;
         _previousThemeParent=null;
+        if(tree is not null&&window?.GetTree()==tree&&window.Visible&&!window.Unfocusable)
+            window.NotifyFocus(true);
     }
-    private void Activate(int index)
+    private void Activate(int index,bool pointer=false)
     {
         if(index<0||index>=_ids.Count||IsItemDisabled(index)||!IsItemSelectable(index))return;
         int id=_ids[index];
-        if(!_checkable.Contains(index)||HideOnCheckableItemSelection)ClosePopup();
+        if(!_checkable.Contains(index)||HideOnCheckableItemSelection)ClosePopup(pointer:pointer);
         IndexPressed?.Invoke(index);IdPressed?.Invoke(id);
     }
     public override void _Input(InputEvent input)
@@ -243,17 +267,37 @@ public class PopupMenu:ItemList
         if(!IsPopupVisible)return;
         WindowInput?.Invoke(input);
         if(!IsPopupVisible||GetViewport()?.IsInputHandled()==true)return;
-        if(input is InputEventKey {Pressed:true,Keycode:Key.Escape}||
-           input is InputEventMouseButton {Pressed:true} b&&!GetGlobalRect().HasPoint(b.Position))
-        {GetViewport()?.SetInputAsHandled();ClosePopup();}
+        if(input is InputEventKey {Pressed:true,Keycode:Key.Escape})
+        {SetInputAsHandled();ClosePopup();return;}
+        if(input is not InputEventMouseButton b)return;
+        if(b.Pressed&&!GetGlobalRect().HasPoint(b.Position))
+        {SetInputAsHandled();ClosePopup(pointer:true);return;}
+        if(b.ButtonIndex!=MouseButton.Left||b.Pressed||!_openingPress)return;
+
+        // The owner still has mouse capture for the press that opened us.
+        // Allow a deliberate press-drag-release, but not an immediate click-through.
+        _openingPress=false;
+        if(!GetGlobalRect().HasPoint(b.Position))return;
+        SetInputAsHandled();
+        if(Environment.TickCount64-_openedAt>=400)
+            Activate(GetItemAtPosition(GetGlobalTransformWithCanvas().AffineInverse()*b.Position,true),pointer:true);
     }
     public override void _GuiInput(InputEvent input)
     {
-        if(input is InputEventMouseButton {Pressed:true,ButtonIndex:MouseButton.Left} b)
+        if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left} b)
         {
             int index=GetItemAtPosition(b.Position,true);
             AcceptEvent();
-            Activate(index);
+            if(b.Pressed)
+            {
+                _openingPress=false;_itemPress=true;
+                if(index>=0&&!IsItemDisabled(index)&&IsItemSelectable(index))Select(index);
+            }
+            else if(_itemPress)
+            {
+                _itemPress=false;
+                Activate(index,pointer:true);
+            }
             return;
         }
         if(input is InputEventMouseMotion motion)

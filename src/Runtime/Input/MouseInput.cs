@@ -54,7 +54,8 @@ internal sealed unsafe partial class PlayerHost
     }
     private void PushWindowInput(Window window,InputEvent input,bool inLocalCoords)
     {
-        if(_tree is not {} tree||window.GetTree()!=tree||!window.Visible||!tree.AllowsModalInput(window))return;
+        if(_tree is not {} tree||window.GetTree()!=tree||!window.Visible)return;
+        if(!tree.AllowsModalInput(window)&&tree.ActivePopup?.Anchor?.GetWindow()!=window)return;
         var owner=window.UsesNativeSurface?window:window.Parent?.NativeWindowOwner()??tree.Root;
         var child=_childWindows.GetValueOrDefault(owner);
         if(owner!=tree.Root&&child is not {Shown:true})return;
@@ -90,6 +91,7 @@ internal sealed unsafe partial class PlayerHost
             @event.AltPressed=(mods&4)!=0;@event.MetaPressed=(mods&8)!=0;
         }
         view.BeginInput();
+        if(!globalOnly&&TrySwitchMenu(@event)){view.SetInputAsHandled();return;}
         if(!globalOnly&&view==_tree?.Root&&@event is InputEventMouseButton {Pressed:true}&&
             _tree.CloseEmbeddedPopupOutside(point))
         {view.SetInputAsHandled();return;}
@@ -150,7 +152,17 @@ internal sealed unsafe partial class PlayerHost
             }
         }
     }
-    private Control? HitMouse(Vector2 point)
+    private bool TrySwitchMenu(InputEventMouse input)
+    {
+        bool click=input is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true};
+        if(!click&&input is not InputEventMouseMotion)return false;
+        if(_tree?.ActivePopup is not {Anchor:MenuButton {SwitchOnHover:true} active} popup||
+           popup.GetViewport()!=InputViewport||popup.GetGlobalRect().HasPoint(input.Position))return false;
+        // Only same-group menu titles may be picked outside the popup; ordinary input stays modal.
+        return HitMouse(input.Position,active) is MenuButton next&&next.CanSwitchFrom(active)&&
+            next.OpenPopup(mouse:true,openingPress:click||(input.ButtonMask&MouseButtonMask.Left)!=0);
+    }
+    private Control? HitMouse(Vector2 point,MenuButton? openMenu=null)
     {
         if(!InputViewport.GetVisibleRect().HasPoint(point))return null;
         // Godot GUI picking is tree order, independent of the canvas item's render Z.
@@ -158,7 +170,7 @@ internal sealed unsafe partial class PlayerHost
         for(int i=_nodes.Length-1;i>=0;i--)
             if(_nodes[i] is Control c&&InCurrentSurface(c)&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
                 c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer&&!IsTooltipBranch(c)&&
-                _tree!.AllowsModalInput(c))
+                (_tree!.AllowsModalInput(c)||openMenu is not null&&c is MenuButton candidate&&candidate.CanSwitchFrom(openMenu)))
             {best=c;layer=Layer(c);}
         return best;
     }
@@ -196,11 +208,12 @@ internal sealed unsafe partial class PlayerHost
                         for(var p=target;p is not null;p=p.Parent as Control)
                         {
                             if(p.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore)continue;
-                            if(p.FocusMode!=Control.FocusModeEnum.None){_focus.Set(p,allowDisabled:true);break;}
+                            if(p.CanTakeGuiFocus){_focus.Set(p,allowDisabled:true,hideFocus:true);break;}
                             if(p.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Stop)break;
                         }
                     }
                 }
+                else if(button.ButtonIndex==MouseButton.Left)_focus.SetFocusHidden(true);
             }
             else target=ReleaseMouseFocus(button.ButtonIndex);
         }

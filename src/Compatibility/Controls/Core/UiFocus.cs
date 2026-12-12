@@ -18,12 +18,17 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
         if(Focused!=c)return;
         Focused=null;FocusHidden=false;c._Focus(false);
     }
+    internal bool SetFocusHidden(bool hidden)
+    {
+        if(Focused is not {} control||FocusHidden==hidden)return false;
+        FocusHidden=hidden;control.QueueRedraw();return true;
+    }
     public void Set(Control c,bool allowDisabled=false,bool hideFocus=false)
     {
-        if(c.FocusMode==Control.FocusModeEnum.None||!c.IsVisibleInTree()||!c.CanProcess()||c.GetTree()?.AllowsModalInput(c)==false||
+        if(!c.CanTakeGuiFocus||!c.IsVisibleInTree()||!c.CanProcess()||c.GetTree()?.AllowsModalInput(c)==false||
             !allowDisabled&&c is BaseButton {Disabled:true})return;
+        if(c==Focused){SetFocusHidden(hideFocus);return;}
         FocusHidden=hideFocus;
-        if(c==Focused)return;
         var old=Focused;Focused=c;old?._Focus(false);c._Focus(true);
         if(Focused==c)c.GetViewport()?.NotifyGuiFocusChanged(c);
         for(var p=c.Parent;p is not null;p=p.Parent)
@@ -36,7 +41,7 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
         {
             seen??=new(){from};
             if(from.GetNodeOrNull<Control>(path.Path) is not {} next||!_controls.Contains(next)||!seen.Add(next))return null;
-            if(IsFocusable(next)&&next.FocusMode!=Control.FocusModeEnum.None)return next;
+            if(IsFocusable(next)&&next.CanTakeGuiFocus)return next;
             from=next;
         }
 

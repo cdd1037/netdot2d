@@ -126,8 +126,12 @@ internal sealed unsafe partial class PlayerHost
         {
             Side? side=key.Keycode switch {Godot.Key.Left=>Side.Left,Godot.Key.Up=>Side.Top,
                 Godot.Key.Right=>Side.Right,Godot.Key.Down=>Side.Bottom,_=>null};
-            if(side is {} direction&&_focus.FindNeighbor(from,direction) is {} next)
-            {_focus.Set(next,allowDisabled:true);return true;}
+            if(side is {} direction)
+            {
+                if(_focus.FindNeighbor(from,direction) is {} next)
+                {_focus.Set(next,allowDisabled:true);return true;}
+                if(_focus.SetFocusHidden(false))return true;
+            }
         }
         if(!IsUiAcceptKey(key.Keycode))return false;
         if(key.Pressed)

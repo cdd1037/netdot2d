@@ -120,7 +120,9 @@ internal sealed unsafe partial class PlayerHost : IDisposable
 #endif
             if(live)
             {
-                _tree.Root.Backend=new SdlWindow(_gpu,_assets);
+                var backend=new SdlWindow(_gpu,_assets);
+                _tree.Root.Backend=backend;
+                _x11Focus=backend.Driver=="x11";
                 _rootWindowId=(uint)_tree.Root.GetWindowId();
                 _tree.ShowNativeFileDialog=new NativeFileDialog(_gpu,_frames).Show;
             }
@@ -216,6 +218,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                 if(_tree.QuitRequested)break;
             }
             if(_tree.QuitRequested)break;
+            FlushApplicationFocus();
             _frames.Drain();
             long now=System.Diagnostics.Stopwatch.GetTimestamp();
             double elapsed=(now-last)/(double)System.Diagnostics.Stopwatch.Frequency;

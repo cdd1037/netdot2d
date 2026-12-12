@@ -15,6 +15,7 @@ internal static partial class UnitChecks
         WindowPushedInputAndResize();
         FullscreenShortcut();
         EmbeddedWindowFocusSignals();
+        EmbeddedMenuWindowFocusSignals();
         ThemeScopesAndSlider();
         BuiltInThemeAndLabel();
         SourceDialogControls();

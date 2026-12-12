@@ -297,7 +297,7 @@ public partial class Window:Viewport
     }
     public int GetWindowId()=>Backend?.Id??0;
     public virtual bool IsEmbedded()=>ManagedEmbedded;
-    public bool HasFocus()=>!Unfocusable&&(ManagedEmbedded?Tree?.FocusedEmbeddedWindow==this:Backend?.Focused==true);
+    public bool HasFocus()=>!Unfocusable&&Tree?.ActivePopup?.FocusWindow!=this&&(ManagedEmbedded?Tree?.FocusedEmbeddedWindow==this:Backend?.Focused==true);
     public void GrabFocus()
     {
         if(!Visible||Unfocusable)return;
@@ -332,6 +332,7 @@ public partial class Window:Viewport
     }
     public void NotifyFocus(bool entered)
     {
+        Tree?.NotifyWindowFocus(this,entered);
         if(entered)FocusEntered?.Invoke();else{_manualDrag=null;EndManualResize();FocusExited?.Invoke();}
     }
     protected void NotifyCloseRequested()=>CloseRequested?.Invoke();

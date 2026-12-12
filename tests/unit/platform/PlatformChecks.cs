@@ -26,6 +26,41 @@ internal static partial class UnitChecks
         Console.WriteLine("PASS embedded focus signals and reentrant focus restoration");
     }
 
+    private static void EmbeddedMenuWindowFocusSignals()
+    {
+        using var tree=new SceneTree(_=>null){ViewportSize=new(320,220)};
+        var root=new Control();
+        var window=new Window{Size=new(240,160),Visible=false};
+        var log=new List<string>();
+        root.AddChild(new NotificationProbe(what=>
+        {
+            if(what is Node.NotificationApplicationFocusIn or Node.NotificationApplicationFocusOut)
+                log.Add("app:"+what);
+            if(what is Node.NotificationWMWindowFocusIn or Node.NotificationWMWindowFocusOut)
+                log.Add("root:"+what);
+        }));
+        root.AddChild(window);
+        var file=new MenuButton {Text="File",Size=new(64,24)};
+        var edit=new MenuButton {Text="Edit",Position=new(70,0),Size=new(64,24)};
+        window.AddChild(file);window.AddChild(edit);
+        var first=file.GetPopup();var second=edit.GetPopup();
+        first.AddItem("Open");second.AddItem("Cut");
+        tree.Start(root);window.Show();
+        window.AddChild(new NotificationProbe(what=>
+        {
+            if(what==Node.NotificationWMWindowFocusIn)log.Add("in");
+            if(what==Node.NotificationWMWindowFocusOut)log.Add("out");
+        }));
+        window.FocusEntered+=()=>Check(window.HasFocus(),"owner reports focus when the menu returns it");
+        window.FocusExited+=()=>Check(!window.HasFocus(),"owner reports no focus while the menu takes it");
+        first.VisibilityChanged+=()=>log.Add(first.Visible?"file open":"file close");
+        second.VisibilityChanged+=()=>log.Add(second.Visible?"edit open":"edit close");
+        file.ShowPopup();edit.ShowPopup();second.Hide();
+        Check(log.SequenceEqual(new[]{"out","file open","in","file close","out","edit open","in","edit close"}),
+            "opening, switching, and closing embedded menus notify only their owner before visibility changes");
+        Console.WriteLine("PASS embedded menu returns window focus before its visibility changes");
+    }
+
     private static void WindowPushedInputAndResize()
     {
         using var tree=new SceneTree(_=>null){ViewportSize=new(640,480)};
@@ -205,6 +240,21 @@ internal static partial class UnitChecks
             focusTree.NotifyApplicationFocus(false);
             Check(log.SequenceEqual(new[]{"parent:2016","removed:2016","child:2016","parent:2017","child:2017"}),
                 "application focus propagates in tree order, excluding detached nodes");
+            var childWindow=new Window {Visible=false,ForceNative=true};
+            var nestedWindow=new Window {Visible=false,ForceNative=true};
+            parent.AddChild(childWindow);
+            childWindow.AddChild(new NotificationProbe(what=>log.Add("window:"+what)));
+            childWindow.AddChild(nestedWindow);
+            nestedWindow.AddChild(new NotificationProbe(what=>log.Add("nested:"+what)));
+            log.Clear();
+            focusTree.Root.NotifyFocus(false);
+            childWindow.NotifyFocus(true);
+            Check(log.SequenceEqual(new[]{"parent:1005","child:1005","window:1004"}),
+                "window focus notifies only the affected window subtree, excluding nested windows");
+            log.Clear();
+            focusTree.NotifyApplicationFocus(false);
+            Check(log.SequenceEqual(new[]{"parent:2017","child:2017","window:2017","nested:2017"}),
+                "application focus still reaches nodes in every window");
         }
         Console.WriteLine("PASS application focus notification order and detachment");
     }

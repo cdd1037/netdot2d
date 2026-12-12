@@ -70,6 +70,9 @@ NETDOT2D_API Host *s2_open(int w,int h,int live){
     a->width=w;a->height=h;
     SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE,"0");
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI,"composition");
+    // Like Godot, a mouse press can both activate a window and reach its content.
+    if(!SDL_GetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH))
+        SDL_SetHintWithPriority(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH,"1",SDL_HINT_DEFAULT);
     if(!SDL_Init(SDL_INIT_VIDEO))goto error;
     if(live && !(a->window=SDL_CreateWindow("NetDot2D SDL3 GPU",w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)))goto error;
     a->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,false,"vulkan");

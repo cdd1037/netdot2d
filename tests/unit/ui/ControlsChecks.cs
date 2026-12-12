@@ -29,6 +29,8 @@ internal static partial class UnitChecks
         long activated=-1;
         popup.IdPressed+=id=>activated=id;
         popup._GuiInput(new InputEventMouseButton {Position=below.GetCenter(),ButtonIndex=MouseButton.Left,Pressed=true});
+        Check(activated==-1&&popup.IsPopupVisible,"press highlights without activating a popup item");
+        popup._GuiInput(new InputEventMouseButton {Position=below.GetCenter(),ButtonIndex=MouseButton.Left,Pressed=false});
         Check(activated==20&&!popup.IsPopupVisible,"click below compact separator activates the correct ID");
         menu.ShowPopup();
         popup.Size=new(popup.Size.X,34);
@@ -283,7 +285,8 @@ internal static partial class UnitChecks
         Check(popup.IsPopupVisible&&popup.Size.X==120,"opening the menu measures its theme separately from the button");
         var label=popup.DrawList().Single(command=>command.Text?.Line=="LONGEST!").Text!;
         Check(label.Baseline.X==19&&label.Width==80,"menu measurement leaves room for the complete label");
-        popup.ClosePopup(false);
+        scene.NotifyApplicationFocus(false);
+        Check(!popup.IsPopupVisible&&!option.ButtonPressed,"deactivating the app closes and unlatches the option popup");
         option.FitToLongestItem=true;
         Check(row.GetCombinedMinimumSize().X==120,"row caches the restored option minimum");
         option.RemoveItem(1);
@@ -620,6 +623,7 @@ internal static partial class UnitChecks
             Check(!a2.GetPopup().IsPopupVisible&&optionTree.Root.GetChildCount()==1,"escape unmounts popup");
             a1.ShowPopup();
             a1.GetPopup()._GuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=new(12,10)});
+            a1.GetPopup()._GuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=new(12,10)});
             Check(a1.Selected==0&&selected==1&&!a1.GetPopup().IsPopupVisible,"popup pick updates owner once");
             a1.ShowPopup();panel.RemoveChild(a1);
             Check(!a1.GetPopup().IsPopupVisible&&optionTree.Root.GetChildCount()==1,"removing owner closes popup");
@@ -636,6 +640,7 @@ internal static partial class UnitChecks
             menuOwner.EmitDown();menuOwner.EmitUp(true);
             Check(about==1&&popup.IsPopupVisible&&popup.IsItemChecked(0),"popup refreshes checks before opening");
             popup._GuiInput(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Pressed=true,Position=new(9,10)});
+            popup._GuiInput(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Pressed=false,Position=new(9,10)});
             Check(activated==19&&popup.IsPopupVisible,"checkable menu stays open");
             bool input=false;popup.WindowInput+=_=>{input=true;popup.SetInputAsHandled();};
             checksTree.Root.BeginInput();popup._Input(new InputEventKey{Pressed=true,Keycode=Key.Escape});
@@ -1169,8 +1174,9 @@ internal static partial class UnitChecks
             popup.Popup(new(new(20,20),new(200,100)));
             inner.GrabFocus();
             Check(focus.Focused==inner&&inner.IsVisibleInTree(),"popup descendant can take focus while shown");
-            popup.Hide();
-            Check(focus.Focused==back&&!inner.IsVisibleInTree(),"popup hide restores the previous focus");
+            dialogTree.NotifyApplicationFocus(false);
+            Check(!popup.Visible&&focus.Focused==back&&!inner.IsVisibleInTree(),
+                "deactivating the app closes the popup panel and restores the previous focus");
             popup.Popup(new(new(20,20),new(200,100)));
             inner.GrabFocus();
             owner.RemoveChild(popup);

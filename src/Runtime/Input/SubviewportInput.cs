@@ -20,9 +20,10 @@ internal sealed partial class PlayerHost
     {
         viewport=null!;map=Transform2D.Identity;
         if(container is null||container.GetTree()!=_tree||container.GetViewport()!=InputViewport||
-            !container.IsVisibleInTree()||!container.CanProcess()||!_tree!.AllowsModalInput(container)||
+            !container.IsVisibleInTree()||!container.CanProcess()||
             container.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore||
             container.ChildViewport is not {GuiDisableInput:false} child||child.GetTree()!=_tree||
+            (!_tree!.AllowsModalInput(container)&&_tree.ActivePopup?.GetViewport()!=child)||
             container.Size.X<=0||container.Size.Y<=0)return false;
         var scale=container.Stretch?new Vector2(child.Size.X/container.Size.X,child.Size.Y/container.Size.Y):Vector2.One;
         map=new Transform2D(new(scale.X,0),new(0,scale.Y),default)*container.GetGlobalTransformWithCanvas().AffineInverse();
@@ -49,7 +50,7 @@ internal sealed partial class PlayerHost
     private bool ForwardSubviewMouse(InputEventMouse input)
     {
         if(_inputSubview is not null||_viewportNodes.Length==0&&_subPointer is null)return false;
-        var captured=_subPointer?.Viewport??_mouseFocus?.GetViewport() as SubViewport;
+        var captured=_subPointer?.Viewport??_mouseFocus?.GetViewport() as SubViewport??_tree?.ActivePopup?.GetViewport() as SubViewport;
         var hit=captured is null&&_mouseFocus is null?HitMouse(input.Position):null;
         var container=_subPointer?.Container??captured?.Parent as SubViewportContainer??hit as SubViewportContainer;
         if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true}&&
@@ -78,7 +79,7 @@ internal sealed partial class PlayerHost
                 {
                     if(container!.GetWindow() is {ManagedEmbedded:true} window)window.Raise();
                     else if(_activeChild is null)_tree!.FocusEmbedded(null);
-                    _focus.Set(container);
+                    _focus.Set(container,hideFocus:true);
                 }
             }
             else if(!button.Pressed)ReleaseSubviewPointer(button.ButtonIndex);
@@ -87,6 +88,7 @@ internal sealed partial class PlayerHost
         {
             viewport.MousePosition=mapped.Position;
             viewport.BeginInput();
+            if(TrySwitchMenu(mapped)){viewport.SetInputAsHandled();return;}
             DispatchNodeInput(mapped,InputPhase.Raw);
             if(!viewport.IsInputHandled())DispatchGuiMouse(mapped);
             else if(mapped is InputEventMouseButton {Pressed:false} released)CancelMouseRelease(released,mapped.Position);

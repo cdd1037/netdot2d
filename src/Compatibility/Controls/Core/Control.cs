@@ -22,7 +22,7 @@ public partial class Control:CanvasItem
     [Flags] public enum SizeFlags { ShrinkBegin=0,Fill=1,Expand=2,ExpandFill=3,ShrinkCenter=4,ShrinkEnd=8 }
     public SizeFlags SizeFlagsHorizontal {get=>(SizeFlags)HorizontalFlags;set{HorizontalFlags=(int)value;InvalidateLayout();}}
     public SizeFlags SizeFlagsVertical {get=>(SizeFlags)VerticalFlags;set{VerticalFlags=(int)value;InvalidateLayout();}}
-    public enum FocusModeEnum { None,Click,All }
+    public enum FocusModeEnum { None,Click,All,Accessibility }
     public float[] Anchors {get;set;}=[0,0,0,0];
     public float[] Offsets {get;set;}=[0,0,0,0];
     public enum LayoutPreset { TopRight=1,BottomRight=3,Center=8,TopWide=10,FullRect=15 }
@@ -224,7 +224,9 @@ public partial class Control:CanvasItem
     }
     private FocusModeEnum _focusMode;
     public FocusModeEnum FocusMode
-    {get=>_focusMode;set{if(_focusMode!=value){_focusMode=value;if(value==FocusModeEnum.None)ReleaseFocus();}}}
+    {get=>_focusMode;set{if(_focusMode!=value){_focusMode=value;if(!CanTakeGuiFocus)ReleaseFocus();}}}
+    // Screen-reader focus is not available in the standalone host.
+    internal bool CanTakeGuiFocus=>FocusMode is FocusModeEnum.Click or FocusModeEnum.All;
     private NodePath?[]? _focusNeighbors;
     private static readonly NodePath EmptyNeighbor=new("");
     public NodePath FocusNeighborLeft {get=>GetFocusNeighbor(Side.Left);set=>SetFocusNeighbor(Side.Left,value);}
