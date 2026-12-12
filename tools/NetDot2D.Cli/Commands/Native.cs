@@ -4,6 +4,22 @@ namespace NetDot2D.Cli;
 
 internal sealed partial class Workspace
 {
+    private enum Profile { Full, Silent, Core }
+
+    private static Profile ParseProfile(string value) => value switch
+    {
+        "full" => Profile.Full, "silent" => Profile.Silent, "core" => Profile.Core,
+        _ => throw new UsageException("The build profile must be full, silent or core.")
+    };
+
+    private static HashSet<string> ProfileFeatures(Profile profile)
+    {
+        var features = new HashSet<string>(StringComparer.Ordinal);
+        if (profile == Profile.Full) features.Add("audio");
+        if (profile != Profile.Core) features.Add("text");
+        return features;
+    }
+
     private static readonly string[] OptionalCodecs = ["mp3", "jpeg", "webp", "svg", "xiph_vorbis", "ogv"];
     private static readonly string[] Features = ["audio", "text", ..OptionalCodecs];
     private sealed record NativeTarget(string Rid, string Preset, string BridgeFile, string ExeSuffix,
@@ -17,21 +33,8 @@ internal sealed partial class Workspace
         "win-x64" => new(rid, "", "netdot2d.dll", ".exe", []),
         "linux-x64" => new(rid, "", "libnetdot2d.so", "", []),
         "osx-arm64" => new(rid, "", "libnetdot2d.dylib", "", []),
-        _ => throw new UsageException($"No prebuilt bridge for {rid}. Supported: win-x64, linux-x64, osx-arm64. Use --build-native for a local source build.")
+        _ => throw new UsageException($"No prebuilt bridge for {rid}. Supported: win-x64, linux-x64, osx-arm64. Use dev native bridge and NetDot2DNativeDir for a local source build.")
     };
-
-    private async Task StagePrebuiltBridge(NativeTarget host, NativeTarget target, string? hostDir,
-        string destination, string stage, bool notices)
-    {
-        var version = File.ReadAllText(Repo("tools/nuget/prebuilt-native-version.txt")).Trim();
-        var work = Path.Combine(stage, ".native-restore");
-        await Run(Dotnet, ["msbuild", Repo("tools/nuget/PrebuiltBridge.csproj"), "-nologo", "-restore",
-            "-t:StageBridge", $"-p:ArtifactsPath={work}", $"-p:BridgeVersion={version}",
-            $"-p:BridgeHostRid={host.Rid}", $"-p:BridgeHostFile={host.BridgeFile}", $"-p:BridgeHostDir={hostDir}",
-            $"-p:BridgeTargetRid={target.Rid}", $"-p:BridgeTargetFile={target.BridgeFile}",
-            $"-p:BridgeTargetDir={destination}", $"-p:BridgeIncludeNotices={notices}"]);
-        if (Directory.Exists(work)) Directory.Delete(work, true);
-    }
 
     private static NativeTarget GetNativeTarget()
     {
@@ -55,6 +58,7 @@ internal sealed partial class Workspace
 
     internal async Task<int> NativeCommand(string[] args)
     {
+        RequireCheckout("dev native");
         switch (args)
         {
             case ["bridge", var destination, ..var options] when !destination.StartsWith('-'):

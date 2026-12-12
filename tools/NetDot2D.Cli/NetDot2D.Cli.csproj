@@ -5,6 +5,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>netdot2d</ToolCommandName>
+    <PackageId>NetDot2D.Cli</PackageId>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../nuget/release-version.txt').Trim())</PackageVersion>
+    <PackageProjectUrl>https://github.com/cdd1037/netdot2d</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Description>Build and run Godot 2D C# games with NetDot2D.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Compatibility/NetDot2D.Compatibility.csproj" />
@@ -17,4 +24,14 @@
     <EmbeddedResource Include="Authoring/Fonts/*" LogicalName="NetDot2D.Authoring.Fonts.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup><Compile Include="../../src/SourceGenerators/PackNodeProfileSource.cs" Link="PackNodeProfileSource.cs" /></ItemGroup>
+  <ItemGroup>
+    <!-- Keep the build-side engine in lockstep with the exporter, without requiring a checkout in each game. -->
+    <None Include="../../src/**/*"
+          Exclude="../../src/**/bin/**;../../src/**/obj/**;../../src/native/**"
+          Pack="true" PackagePath="tools/$(TargetFramework)/any/engine/src/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Update="Packaging/Directory.Build.props" Pack="true" PackagePath="tools/$(TargetFramework)/any/engine/src/Directory.Build.props" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../nuget/prebuilt-native-version.txt"
+          Pack="true" PackagePath="tools/$(TargetFramework)/any/engine/tools/nuget/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

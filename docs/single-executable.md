@@ -1,6 +1,6 @@
 # Linux 单可执行文件发布（实验）
 
-当前只在 **Linux x64** 验证，保留在 `experiment/single-executable` 分支。普通 `build --player` 和已发布的 NuGet 不变。这个实验的交付物是一个可执行文件：JIT 和 Native AOT 都把游戏、`ndpack` 和同一份预编译原生桥放进去，玩家不需要另放资源包或 `.so`。
+当前只在 **Linux x64** 验证，保留在 `experiment/single-executable` 分支。普通 `publish` 和已发布的 NuGet 不变。这个实验的交付物是一个可执行文件：JIT 和 Native AOT 都把游戏、`ndpack` 和同一份预编译原生桥放进去，玩家不需要另放资源包或 `.so`。
 
 ## 发布步骤
 

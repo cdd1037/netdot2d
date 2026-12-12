@@ -1,0 +1,45 @@
+<Project>
+  <Target Name="PrepareNetDot2DGame" BeforeTargets="AssignTargetPaths;CoreCompile;GetCopyToOutputDirectoryItems"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
+    <Error Condition="!Exists('$(NetDot2DProjectDir)/project.godot')"
+           Text="NetDot2DProjectDir must point to the directory containing project.godot." />
+    <Error Condition="'$(OutputType)' != 'Exe' and '$(OutputType)' != 'WinExe'"
+           Text="A NetDot2D game is an executable .NET project. Set OutputType to Exe or WinExe." />
+    <PropertyGroup>
+      <_NetDot2DPrepared>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'netdot2d'))</_NetDot2DPrepared>
+      <_NetDot2DExporter Condition="'$(NetDot2DCli)' != ''">$(NetDot2DCli)</_NetDot2DExporter>
+      <_NetDot2DBundledExporter>$([MSBuild]::NormalizePath('$(_NetDot2DEngineRoot)', '..', 'NetDot2D.Cli.dll'))</_NetDot2DBundledExporter>
+      <_NetDot2DExporter Condition="'$(_NetDot2DExporter)' == '' and Exists('$(_NetDot2DBundledExporter)')">$(_NetDot2DBundledExporter)</_NetDot2DExporter>
+      <_NetDot2DExporterProject>$(_NetDot2DEngineRoot)/tools/NetDot2D.Cli/NetDot2D.Cli.csproj</_NetDot2DExporterProject>
+      <_NetDot2DExporterBuild Condition="'$(_NetDot2DExporter)' == ''">true</_NetDot2DExporterBuild>
+      <_NetDot2DExporterOutput>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'netdot2d-tool'))</_NetDot2DExporterOutput>
+      <_NetDot2DExporter Condition="'$(_NetDot2DExporterBuild)' == 'true'">$(_NetDot2DExporterOutput)/NetDot2D.Cli.dll</_NetDot2DExporter>
+      <_NetDot2DEffectiveRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_NetDot2DEffectiveRid>
+      <_NetDot2DEffectiveRid Condition="'$(_NetDot2DEffectiveRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_NetDot2DEffectiveRid>
+      <_NetDot2DNativePackage Condition="'$(NuGetPackageRoot)' != ''">$([MSBuild]::NormalizePath('$(NuGetPackageRoot)', 'netdot2d.native', '$(_NetDot2DNativeVersion)'))</_NetDot2DNativePackage>
+      <_NetDot2DNativeArgs Condition="'$(NetDot2DNativeDir)' == ''">--native-package &quot;$(_NetDot2DNativePackage)&quot;</_NetDot2DNativeArgs>
+      <_NetDot2DNativeArgs Condition="'$(NetDot2DNativeDir)' != ''">--native-dir &quot;$(NetDot2DNativeDir)&quot;</_NetDot2DNativeArgs>
+      <_NetDot2DSceneArg Condition="'$(NetDot2DEntryScene)' != ''">--scene &quot;$(NetDot2DEntryScene)&quot;</_NetDot2DSceneArg>
+      <_NetDot2DNoticeArg Condition="'$(NetDot2DIncludeNotices)' == 'true'">--include-notices</_NetDot2DNoticeArg>
+    </PropertyGroup>
+    <Error Condition="'$(_NetDot2DExporterBuild)' == 'true' and !Exists('$(_NetDot2DExporterProject)')"
+           Text="Cannot find the NetDot2D exporter. Import NetDot2D.Game.props from an engine checkout or run the installed tool." />
+    <Error Condition="'$(NetDot2DNativeDir)' == '' and !Exists('$(_NetDot2DNativePackage)')"
+           Text="Restore NetDot2D.Native before building the game." />
+    <Exec Condition="'$(_NetDot2DExporterBuild)' == 'true'"
+          WorkingDirectory="$(_NetDot2DEngineRoot)"
+          Command="dotnet build &quot;$(_NetDot2DExporterProject)&quot; --nologo -c Release -m:1 -p:UseSharedCompilation=false -o &quot;$(_NetDot2DExporterOutput)&quot;" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="dotnet &quot;$(_NetDot2DExporter)&quot; dev prepare &quot;$(NetDot2DProjectDir)&quot; &quot;$(_NetDot2DPrepared)&quot; --rid &quot;$(_NetDot2DEffectiveRid)&quot; $(_NetDot2DNativeArgs) $(_NetDot2DSceneArg) $(_NetDot2DNoticeArg)" />
+    <ItemGroup>
+      <Compile Include="$(_NetDot2DPrepared)/Bindings.g.cs" Visible="false" />
+      <_NetDot2DPayload Include="$(_NetDot2DPrepared)/payload/**/*" />
+      <Content Include="@(_NetDot2DPayload)"
+               TargetPath="%(_NetDot2DPayload.RecursiveDir)%(_NetDot2DPayload.Filename)%(_NetDot2DPayload.Extension)"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+      <Content Include="$(NetDot2DMoltenVk)" Link="libMoltenVK.dylib"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"
+               Condition="'$(NetDot2DMoltenVk)' != '' and $(_NetDot2DEffectiveRid.StartsWith('osx-'))" />
+    </ItemGroup>
+  </Target>
+</Project>

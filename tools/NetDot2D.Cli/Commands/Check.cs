@@ -29,18 +29,25 @@ internal sealed partial class Workspace
 
     internal async Task<int> Check(string[] args)
     {
+        RequireCheckout("check");
         switch (args)
         {
             case []:
             case ["unit"]:
                 return await Run(Dotnet, ["run", "--project", Repo("tests/unit/NetDot2D.Checks.csproj"), "-c", "Release"]);
             case ["smoke"]:
-                var path = await Build(new BuildRequest());
-                await Run(Path.Combine(path, "netdot2d"+GetNativeTarget().ExeSuffix), ["capture", Path.Combine(path, "pack"), Path.Combine(path, "dev.ppm"), "--probe", "text"],
-                    work: path, timeoutSeconds: 30, env: new Dictionary<string, string>
-                    { ["SDL_VIDEODRIVER"] = "offscreen", ["SDL_AUDIODRIVER"] = "dummy" });
-                Console.WriteLine("Development smoke passed (JIT, one profile)");
-                return 0;
+                var path = Directory.CreateTempSubdirectory("netdot2d-smoke-").FullName;
+                try
+                {
+                    await BuildCommand("build", ["--project", Repo("samples"), "-o", path]);
+                    await Run(Path.Combine(path, "Game" + GetNativeTarget().ExeSuffix),
+                        ["capture", Path.Combine(path, "pack"), Path.Combine(path, "dev.ppm")],
+                        work: path, timeoutSeconds: 30, env: new Dictionary<string, string>
+                        { ["SDL_VIDEODRIVER"] = "offscreen", ["SDL_AUDIODRIVER"] = "dummy" });
+                    Console.WriteLine("Quick start smoke passed");
+                    return 0;
+                }
+                finally { Directory.Delete(path, recursive: true); }
             case ["release"]:
                 RequireLinux("The release comparison");
                 return await Run("bash", [Repo("tests/release/check.sh")]);

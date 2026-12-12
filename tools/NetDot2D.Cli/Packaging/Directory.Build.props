@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup Condition="'$(ArtifactsPath)' == ''">
+    <!-- Installed engine source is read-only. Give each tool installation and build workspace its own artifacts. -->
+    <_NetDot2DLocalData>$([System.Environment]::GetFolderPath(SpecialFolder.LocalApplicationData))</_NetDot2DLocalData>
+    <_NetDot2DArtifactKey>$([MSBuild]::StableStringHash('$(MSBuildThisFileDirectory)|$(MSBuildStartupDirectory)'))</_NetDot2DArtifactKey>
+    <ArtifactsPath>$([MSBuild]::NormalizePath('$(_NetDot2DLocalData)', 'NetDot2D', 'engine', '$(_NetDot2DArtifactKey)'))</ArtifactsPath>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+  </PropertyGroup>
+</Project>

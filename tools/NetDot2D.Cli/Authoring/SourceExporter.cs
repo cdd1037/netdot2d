@@ -43,11 +43,12 @@ internal sealed partial class SourceExporter(string project, string output)
         return _videoBuses=result.ToArray();
     }
 
-    public void Export(string entry, string[] extras)
+    public void Export(string? entry, string[] extras)
     {
         var settings = GodotText.Read(Path.Combine(project, "project.godot"), "project.godot");
         Value? Setting(string section, string property) =>
             settings.FirstOrDefault(s => s.Kind == section)?.Properties.GetValueOrDefault(property);
+        entry ??= ResolveMainScene(Setting("application", "run/main_scene"));
         _busLayoutPath = Setting("audio","default_bus_layout")?.Text() ?? _busLayoutPath;
         int width = Setting("display", "window/size/viewport_width")?.Int() ?? 1152;
         int height = Setting("display", "window/size/viewport_height")?.Int() ?? 648;
@@ -117,6 +118,34 @@ internal sealed partial class SourceExporter(string project, string output)
         using (var stream = File.Create(Path.Combine(output, PackBinary.SceneFileName)))
             PackBinary.WriteScene(stream, pack);
         Console.WriteLine($"SOURCE PACK nodes={nodes.Length} extra_scenes={_scenes.Count} scripts={_scripts.Count}");
+    }
+
+    private string ResolveMainScene(Value? setting)
+    {
+        const string hint = "Set the Godot project's Main Scene or specify --scene res://Main.tscn.";
+        string? entry = setting?.Text();
+        if (string.IsNullOrWhiteSpace(entry))
+            throw new UsageException($"project.godot: no run/main_scene. {hint}");
+        if (!entry.StartsWith("uid://", StringComparison.Ordinal)) return entry;
+
+        string? match = null;
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false
+        };
+        foreach (var file in Directory.EnumerateFiles(project, "*.tscn", options))
+        {
+            string resource = "res://" + Path.GetRelativePath(project, file).Replace(Path.DirectorySeparatorChar, '/');
+            var header = GodotText.ReadSceneHeader(file, resource);
+            if (header?.Header.GetValueOrDefault("uid")?.Data is not string uid || uid != entry)
+                continue;
+            if (match is not null)
+                throw new UsageException($"project.godot: {entry} matches {match} and {resource}. {hint}");
+            match = resource;
+        }
+        return match ?? throw new UsageException($"project.godot: no .tscn found for {entry}. {hint}");
     }
 
     private string FilePath(string path)

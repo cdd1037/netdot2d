@@ -1,15 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
- <PropertyGroup Condition="'$(NetDot2DPlayerBuild)' == 'true'">
-   <DefineConstants>$(DefineConstants);NETDOT2D_PLAYER_BUILD</DefineConstants>
-   <OutputType Condition="$(RuntimeIdentifier.StartsWith('win-'))">WinExe</OutputType>
- </PropertyGroup>
- <PropertyGroup Condition="'$(NetDot2DPackageEngine)' == 'true'"><OutputType>Library</OutputType></PropertyGroup>
+ <PropertyGroup Condition="'$(NetDot2DPackageEngine)' == 'true' or '$(NetDot2DRuntimeLibrary)' == 'true'"><OutputType>Library</OutputType></PropertyGroup>
  <PropertyGroup Condition="'$(NetDot2DAudio)' == 'true'"><DefineConstants>$(DefineConstants);NETDOT2D_AUDIO</DefineConstants></PropertyGroup>
  <PropertyGroup Condition="'$(NetDot2DText)' == 'true'"><DefineConstants>$(DefineConstants);NETDOT2D_TEXT</DefineConstants></PropertyGroup>
  <PropertyGroup>
    <DefineConstants Condition="'$(NetDot2DNativeVersion)' != '' or '$(NetDot2DPrebuiltBridge)' == 'true'">$(DefineConstants);NETDOT2D_PREBUILT_NATIVE</DefineConstants>
-   <NetDot2DIncludeSamples Condition="'$(NetDot2DIncludeSamples)' == '' and '$(NetDot2DPack)' != '' and '$(NetDot2DGameProject)' == ''">true</NetDot2DIncludeSamples>
+   <NetDot2DIncludeSamples Condition="'$(NetDot2DIncludeSamples)' == '' and ('$(NetDot2DPack)' != '' or '$(NetDot2DHostSample)' == 'true')">true</NetDot2DIncludeSamples>
    <DefineConstants Condition="'$(NetDot2DPack)' != ''">$(DefineConstants);NETDOT2D_BOUND_GAME</DefineConstants>
    <DefineConstants Condition="'$(NetDot2DIncludeSamples)' == 'true'">$(DefineConstants);NETDOT2D_SAMPLE</DefineConstants>
  </PropertyGroup>
@@ -20,7 +16,6 @@
    <ProjectReference Include="../Compatibility/NetDot2D.Compatibility.csproj">
      <PrivateAssets Condition="'$(NetDot2DPackageEngine)' == 'true'">all</PrivateAssets>
    </ProjectReference>
-   <ProjectReference Include="$(NetDot2DGameProject)" Condition="'$(NetDot2DGameProject)' != ''" />
    <Compile Include="../Contract/Pack*.cs" Link="%(Filename)%(Extension)" />
    <Compile Include="../../samples/**/*.cs" Condition="'$(NetDot2DIncludeSamples)' == 'true'" Exclude="../../samples/scripts/verification/**;../../samples/.godot/**;../../samples/obj/**;../../samples/bin/**" />
    <Compile Include="$(NetDot2DPack)/Bindings.g.cs" Condition="'$(NetDot2DPack)' != ''" />
@@ -28,7 +23,7 @@
  </ItemGroup>
  <Target Name="CheckPack" BeforeTargets="PrepareForBuild">
    <Error Condition="'$(NetDot2DPack)' != '' And !Exists('$(NetDot2DPack)/Bindings.g.cs')" Text="A bound game build needs Bindings.g.cs in NetDot2DPack."/>
-   <Error Condition="'$(NetDot2DPack)' == '' and ('$(NetDot2DGameProject)' != '' or '$(NetDot2DProbeSources)' != '' or '$(NetDot2DIncludeSamples)' == 'true')" Text="Game projects, probe scripts and sample code require a NetDot2DPack."/>
+   <Error Condition="'$(NetDot2DPack)' == '' and ('$(NetDot2DProbeSources)' != '' or ('$(NetDot2DIncludeSamples)' == 'true' and '$(NetDot2DHostSample)' != 'true'))" Text="Game projects, probe scripts and sample code require a NetDot2DPack."/>
  </Target>
  <Import Project="../NativeBridge/NativeReference.props" />
  <PropertyGroup>
@@ -47,16 +42,5 @@
  <Target Name="CheckEnginePackage" BeforeTargets="GenerateNuspec">
    <Error Condition="'$(NetDot2DNativeVersion)' == '' or '$(NetDot2DAudio)' != 'true' or '$(NetDot2DText)' != 'true' or '$(NetDot2DPack)' != ''"
           Text="The NetDot2D package must be a full audio/text engine build without an embedded game." />
- </Target>
- <Target Name="CollectPlayerRuntimeNotices" AfterTargets="Publish" Condition="'$(NetDot2DPlayerNoticeDir)' != ''">
-   <Copy SourceFiles="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT"
-         DestinationFiles="$(NetDot2DPlayerNoticeDir)/%(ResolvedRuntimePack.FrameworkName)-LICENSE.txt"
-         Condition="'%(ResolvedRuntimePack.PackageDirectory)' != '' and Exists('%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT')" />
-   <Copy SourceFiles="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.txt"
-         DestinationFiles="$(NetDot2DPlayerNoticeDir)/%(ResolvedRuntimePack.FrameworkName)-LICENSE.txt"
-         Condition="'%(ResolvedRuntimePack.PackageDirectory)' != '' and !Exists('%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT') and Exists('%(ResolvedRuntimePack.PackageDirectory)/LICENSE.txt')" />
-   <Copy SourceFiles="%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT"
-         DestinationFiles="$(NetDot2DPlayerNoticeDir)/%(ResolvedRuntimePack.FrameworkName)-THIRD-PARTY-NOTICES.txt"
-         Condition="'%(ResolvedRuntimePack.PackageDirectory)' != '' and Exists('%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" />
  </Target>
 </Project>

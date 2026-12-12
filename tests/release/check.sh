@@ -4,8 +4,10 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 : "${GODOT:?Official Godot 4.8 stable .NET}"
 w="$(mktemp -d)"; echo "Evidence: $w"
-work="$w/authoring"
-NETDOT2D_BUILD_WORKSPACE="$work" dotnet run --project "$here/tools/NetDot2D.Cli" -- build --aot -o "$w/release" | tee "$w/build.log"
+cli=(dotnet run --project "$here/tools/NetDot2D.Cli" --)
+game=(--project "$here/samples" --scene res://scenes/Mainline.tscn)
+"${cli[@]}" build "${game[@]}" -o "$w/jit" | tee "$w/jit-build.log"
+"${cli[@]}" publish "${game[@]}" -o "$w/release" -- -p:PublishAot=true | tee "$w/build.log"
 source "$here/tests/lib/runtime.sh"
 check_stage "$w"
 project="$w/GodotDemo"
@@ -15,11 +17,8 @@ timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy 
  res://scenes/TextVerify.tscn -- "$w/official.png" >"$w/official-text.log" 2>&1
 timeout 25 "$GODOT" --headless --path "$project" --audio-driver Dummy res://scenes/AudioVerify.tscn >"$w/official.log" 2>&1
 timeout 25 "$GODOT" --headless --path "$project" --audio-driver Dummy res://scenes/UiVerify.tscn >"$w/ui-official.log" 2>&1
-dotnet build "$here/src/Runtime" -c Release --artifacts-path "$w/jit" -m:1 -p:UseSharedCompilation=false \
- -p:NetDot2DPack="$work/pack" -p:NetDot2DAudio=true -p:NetDot2DText=true
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LD_LIBRARY_PATH="$w/release${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
- dotnet "$w/jit/bin/NetDot2D.Runtime/release/NetDot2D.Runtime.dll" capture "$w/release/pack" "$w/jit.ppm" --probe text --audio "$w/jit.f32" | tee "$w/jit.log"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/release/netdot2d" capture "$w/release/pack" "$w/native.ppm" --probe text --audio "$w/native.f32" | tee "$w/native.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/jit/Game" capture "$w/jit/pack" "$w/jit.ppm" --probe text --audio "$w/jit.f32" | tee "$w/jit.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/release/Game" capture "$w/release/pack" "$w/native.ppm" --probe text --audio "$w/native.f32" | tee "$w/native.log"
 for mode in jit native; do
     diff <(grep '^TEXT ' "$w/official-text.log") <(grep '^TEXT ' "$w/$mode.log")
 done

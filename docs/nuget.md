@@ -1,5 +1,7 @@
 # NuGet 包与 C# 引擎开发
 
+游戏日常运行和发布请用 [NetDot2D CLI 工具](../README.md#接入一个游戏)。本页面向直接嵌入托管库或维护引擎和原生包的人。
+
 - **NetDot2D.Native**：C# 互操作绑定和预编译原生桥。SDL3 静态编入桥，不另带 SDL3 动态库。首批预发行包覆盖 `linux-x64`、`win-x64`、`osx-arm64`，包含文件对话框、音频、文字，以及 MP3、JPEG、WebP、SVG、Xiph Vorbis 和 OGV。
 - **NetDot2D**：`NetDot2D.Compatibility.dll` 与 `NetDot2D.Runtime.dll`。包含 Godot 兼容 API、场景、资源包、渲染调度和混音逻辑。它依赖一个确切版本的 `NetDot2D.Native`，不包含第二份原生文件。
 
@@ -16,7 +18,7 @@ dotnet run --project tests/unit -p:NetDot2DNativeVersion=0.2.0-preview.1
 
 `NetDot2DNativeVersion` 固定原生包版本。包在本地源或团队源时，在上述命令中加 `-p:RestoreSources=/path/to/feed`，并指定该源实际版本。只改托管代码时可以一直复用同一原生包；改 C/C++、SDL 或原生功能配置时才需要重建原生桥。原生 ABI 不兼容变更需要升 ABI 版本；引擎启动时会检查 ABI 和原生功能。
 
-已有导出包时，为运行器构建额外传入 `-p:NetDot2DPack=/path/to/export`；外部游戏源码还需 `-p:NetDot2DGameProject=/path/to/Game.csproj`。运行编译得到的 `NetDot2D.Runtime.dll` 时，图形运行需要可用的 Vulkan 驱动。内置着色器和已有导出包不需要 shaderc，只有构建阶段处理项目外置着色器才需要。若不传 `NetDot2DNativeVersion`，项目默认引用仓库里的互操作源码；原生二进制仍由 CLI/CMake 工作流或手动准备。
+调试引擎内置探针时可向运行器传 `-p:NetDot2DPack=/path/to/export`。外部游戏由[自己的宿主项目](development.md#游戏自己的-net-项目)构建和发布。运行编译得到的 `NetDot2D.Runtime.dll` 时，图形运行需要可用的 Vulkan 驱动。内置着色器和已有导出包不需要 shaderc，只有构建阶段处理项目外置着色器才需要。若不传 `NetDot2DNativeVersion`，项目默认引用仓库里的互操作源码；原生二进制仍由 CLI/CMake 工作流或手动准备。
 
 ## 游戏项目：只引用托管包
 

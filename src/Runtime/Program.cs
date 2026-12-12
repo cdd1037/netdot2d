@@ -5,14 +5,7 @@ namespace NetDot2D.Runtime;
 
 public static class Player
 {
-    private static int Main(string[] args)
-    {
-#if NETDOT2D_PLAYER_BUILD
-        return PlayerStartup.Run(args);
-#else
-        return Run(args);
-#endif
-    }
+    private static int Main(string[] args) => Run(args);
 
     /// <summary>Runs a game from an exported resource pack using the given generated C# bindings.</summary>
     public static int Run(string[] args,Func<ScriptBinding,Node>? bindScript=null)
@@ -32,6 +25,11 @@ public static class Player
         catch(ArgumentException e){Console.Error.WriteLine(e.Message);return 2;}
 
         OS.ConfigureArgs([],launch.GameArgs);
+        if (OperatingSystem.IsMacOS() && string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("SDL_VULKAN_LIBRARY")))
+        {
+            var bundledVulkan = Path.Combine(AppContext.BaseDirectory, "libMoltenVK.dylib");
+            if (File.Exists(bundledVulkan)) System.Environment.SetEnvironmentVariable("SDL_VULKAN_LIBRARY", bundledVulkan);
+        }
         try
         {
             var files=new PackFiles(launch.Pack);

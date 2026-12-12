@@ -1,6 +1,6 @@
 # 原生构建
 
-日常用 [CLI 的 build](development.md#构建与发布)，默认从 NuGet 取已内嵌 SDL 和启用可选模块的原生桥。本页说明 `build --build-native` 或 `dev native bridge` 从源码自建时的选项。
+日常游戏构建默认通过 NuGet 取得内嵌 SDL 的原生桥。只有修改原生代码时才用 `dev native bridge`，再通过游戏项目的 `NetDot2DNativeDir` 使用自建产物。
 
 ## 平台工具链
 
@@ -24,22 +24,22 @@ cmake --preset windows-msvc-release -B build/toolchain -DNETDOT2D_TOOLCHAIN_ONLY
 
 | `--profile` | 字体 | WAV／Ogg |
 | --- | --- | --- |
-| `full`（默认） | 有 | 有 |
+| `full` | 有 | 有 |
 | `silent` | 有 | 无 |
 | `core` | 无 | 无 |
 
 默认把 libpng、zlib 及启用的编解码器编进一个桥；文字档带 FreeType、HarfBuzz、Brotli，音频档带 stb_vorbis。可分别设置 `NETDOT2D_MP3=ON`、`NETDOT2D_JPEG=ON`、`NETDOT2D_WEBP=ON`、`NETDOT2D_SVG=ON`；MP3 还要求启用音频。独立导出阶段需要相应源图解码器；已烘焙的像素不要求游戏运行时保留该解码器。[运行时格式限制](runtime.md#原生-io)
 
-只构建原生桥时，用 `dev native bridge OUTPUT --profile full` 等命令；和 `build` 共用上表的档位。省略档位时仍可单独传 `audio`、`text`；都省略就是无音频、无文字的桥。两个 CLI 入口都读相同的编解码器环境变量；在 `dev native bridge` 上显式传 `mp3`、`jpeg`、`webp` 或 `svg` 会开启相应编解码器。MP3 不会自动开启音频。另见下方 [OGV 播放实验](#ogv-播放实验)。
+只构建原生桥时，用 `dev native bridge OUTPUT --profile full` 等命令。游戏宿主使用完整桥时请同时开启 `ogv`。省略档位时仍可单独传 `audio`、`text`；都省略就是无音频、无文字的桥。原生构建会读取编解码器环境变量；在 `dev native bridge` 上显式传 `mp3`、`jpeg`、`webp` 或 `svg` 会开启相应编解码器。MP3 不会自动开启音频。另见下方 [OGV 播放实验](#ogv-播放实验)。
 
 直接用 CMake 时，平台预设只选工具链和 Release，不等同于 CLI 的 `full`。手动构建完整桥要在配置时传 `-DNETDOT2D_AUDIO=ON -DNETDOT2D_TEXT=ON`；编解码器也用相应 `-DNETDOT2D_*=ON`。以 `--config Release` 编译，并用 `cmake --install <build-dir> --config Release --prefix <output>` 安装。
 
 ## SDL 链接方式
 
-默认按锁定版本从源码构建 SDL 3.4.16，随发布包以独立动态库分发。共享 SDL 不参与桥的 LTO。要把 SDL 静态编入桥，CLI 加 `--embed-sdl`，CMake 加 `-DNETDOT2D_EMBED_SDL=ON`。内嵌构建只在构建目录的副本关 DynAPI，不改缓存源；不能与预编译 SDL 混用。
+默认按锁定版本从源码构建 SDL 3.4.16，随发布包以独立动态库分发。共享 SDL 不参与桥的 LTO。要把 SDL 静态编入桥，`dev native bridge` 加 `--embed-sdl`，CMake 加 `-DNETDOT2D_EMBED_SDL=ON`。内嵌构建只在构建目录的副本关 DynAPI，不改缓存源；不能与预编译 SDL 混用。
 
 - 覆盖 SDL 源码：CLI 用 `SDL_SRC`，CMake 用 `NETDOT2D_SDL_SRC`。
-- 使用预编译 SDL：`build --build-native` 和 `dev native bridge` 都读取 `SDL_BUILD_AUDIO`；无音频时优先用 `SDL_BUILD_SILENT`，未设时也可复用带音频的构建。`dev native bridge --sdl DIR` 可显式覆盖，`--embed-sdl` 不读取预编译目录。可用 `dev native sdl SDL_SOURCE BUILD_DIR [audio]` 生成；裸 CMake 用 `-DNETDOT2D_SDL_BUILD=...`。使用不同版本时同时指定匹配源码，保证头文件和许可一致。
+- 使用预编译 SDL：`dev native bridge` 读取 `SDL_BUILD_AUDIO`；无音频时优先用 `SDL_BUILD_SILENT`，未设时也可复用带音频的构建。`dev native bridge --sdl DIR` 可显式覆盖，`--embed-sdl` 不读取预编译目录。可用 `dev native sdl SDL_SOURCE BUILD_DIR [audio]` 生成；裸 CMake 用 `-DNETDOT2D_SDL_BUILD=...`。使用不同版本时同时指定匹配源码，保证头文件和许可一致。
 
 ## 源码缓存与离线构建
 
@@ -59,7 +59,7 @@ CLI、CMake 和普通测试桥默认 `NETDOT2D_NATIVE_DEPS=static`。本地对�
 
 ### OGV 播放实验
 
-预编译桥已支持 OGV。自建时用 `dev native bridge OUTPUT --profile full ogv`，或给 `build --build-native` 设置 `NETDOT2D_OGV=ON`；需要音频档（`full`）。`NETDOT2D_XIPH_VORBIS=ON`（原生命令参数 `xiph_vorbis`）只把现有 Ogg 音频的解码器换成 Ogg + Vorbis，不接视频。启用 OGV 会自动启用 Xiph Vorbis；不会同时链接 `stb_vorbis`。默认静态构建将这些库编入原生桥，不要求玩家另装。
+预编译桥已支持 OGV。自建时用 `dev native bridge OUTPUT --profile full ogv`；需要音频档（`full`）。`NETDOT2D_XIPH_VORBIS=ON`（原生命令参数 `xiph_vorbis`）只把现有 Ogg 音频的解码器换成 Ogg + Vorbis，不接视频。启用 OGV 会自动启用 Xiph Vorbis；不会同时链接 `stb_vorbis`。默认静态构建将这些库编入原生桥，不要求玩家另装。
 
 C# 脚本可创建播放器并加入场景：
 

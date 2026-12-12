@@ -7,6 +7,8 @@ echo "Independent export evidence: $w"
 unset GODOT NETDOT2D_GODOT_SRC
 check_stage "$w"
 project="$w/GodotDemo"
+# These scripts exercise native Godot-only APIs in separate comparison tests.
+rm -r "$project/scripts/verification"
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
 "${cli[@]}" build -o "$w/game" --project "$project" --scene res://scenes/Mainline.tscn
 if "${cli[@]}" export-source "$project" res://scenes/Mainline.tscn "$w/legacy" >"$w/legacy.log" 2>&1; then
@@ -17,9 +19,9 @@ fi
 test ! -e "$project/.godot"
 test ! -e "$project/export"
 test ! -e "$w/legacy"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/game/netdot2d" capture "$w/game/pack" "$w/frame.ppm" --probe text >"$w/run.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/game/Game" capture "$w/game/pack" "$w/frame.ppm" >"$w/run.log"
 grep -Fxq 'TRACE ready root=32,24 sprite=40,28 step=17 texture=24x18' "$w/run.log"
-grep -Fq 'TEXT large rect=16,8,264,116 lines=2' "$w/run.log"
+test -s "$w/frame.ppm"
 grep -Fxq 'AUDIO_TRACE start two sounds and music' "$w/run.log"
 
 cat >"$project/sub.tscn" <<'SCENE'

@@ -1,50 +1,39 @@
 # NetDot2D
 
-将受支持的 Godot 2D C# 工程发布为独立的 .NET 运行器。可以继续用官方 Godot .NET 编辑和调试；发布时 NetDot2D 直接导出文本场景和源素材，再编译同一份游戏 C# 源码，不加载 Godot C++、官方 GodotSharp 或 MonoGame。
+用 Godot .NET 编辑 2D C# 游戏，用 NetDot2D 在桌面试跑和发布。不启动 Godot 编辑器，也不依赖 GodotSharp 来运行构建产物。NetDot2D 不是完整的 Godot 替代品，请先看[支持的节点和资源](docs/runtime.md#兼容范围)。
 
-目标是 Linux、Windows 和 macOS 的 Vulkan 桌面运行时，不是 Godot 的完整替代。支持范围和验证状态见[运行时与资源契约](docs/runtime.md#兼容范围)。
+## 接入一个游戏
 
-## 开发 C# 主引擎
+需要 [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0) 和 Vulkan 运行环境。普通接入不需要 C/C++、CMake 或 Vulkan SDK。预构建原生桥支持 Windows x64、Linux x64 和 macOS arm64。
 
-日常修改场景、节点、资源等托管代码，只需 **.NET SDK 10**。默认用 NuGet.org 上的预编译 `NetDot2D.Native`，不用 CMake、C/C++ 工具链或 SDL 开发库。[托管开发命令](docs/nuget.md#引擎贡献者直接改-c-源码)
-
-图形运行仍需可用的 Vulkan 驱动（已有驱动不用另装 Vulkan SDK）；只有导出或编译项目外置着色器才需要 shaderc。
-
-## 构建样例
-
-默认样例含外置着色器，首次构建前安装预编译的 shaderc。日常构建不编原生库；修改 C/C++ 时用 `build --build-native`。[原生构建所需软件](docs/native.md#平台工具链)
-
-从仓库根目录运行：
+**初始化一次。** 在 NetDot2D 源码目录生成工具包：
 
 ```sh
-dotnet run --project tools/NetDot2D.Cli -- dev shaders setup
-dotnet run --project tools/NetDot2D.Cli -- build -o ./dist/sample
+dotnet pack tools/NetDot2D.Cli -o ./dist/tools
 ```
 
-在输出目录启动 `netdot2d`（Windows 为 `netdot2d.exe`），不传资源路径时，程序先读取同目录的 `pack.ndpack`，找不到再读取 `pack/`。默认构建 JIT；发布 Native AOT 时加 `--aot`。显式指定的输出目录须为空。[运行需要可用的 Vulkan](docs/native.md#运行与部署)；显卡驱动已提供时不用另装 Vulkan SDK。
-
-安装 shaderc 后，如果只是想验证环境，用 `dotnet run --project tools/NetDot2D.Cli -- check smoke`，它会自行构建样例并离屏运行，不用先执行 `build`。
-
-若要在官方编辑器中预览，用 Godot 4.8 正式版 .NET 打开 [samples/project.godot](samples/project.godot)，按 F5。
-
-游戏发布默认不生成第三方声明文件。需要随包提供时，加 `build --include-notices` 生成 `THIRD-PARTY-NOTICES.txt`。仓库维护的声明见 [licenses/](licenses/README.md)。
-
-## 发布给玩家
+切到你的游戏目录（含 `project.godot`）。没有工具清单时先运行 `dotnet new tool-manifest`，然后从上面的目录安装当前开发版：
 
 ```sh
-dotnet run --project tools/NetDot2D.Cli -- build --player --rid win-x64 -o ./dist/MyGame
+dotnet tool install NetDot2D.Cli --source /path/to/netdot2d/dist/tools --version 0.2.0-preview.1
 ```
 
-`--player` 随包带 .NET。可从同一台机器分别指定 `win-x64`、`linux-x64` 或 `osx-arm64`；不传 `--rid` 就构建当前平台。普通 `build` 也支持 `--rid`，且默认不编原生库。[各平台产物与 macOS 发布要求](docs/development.md#玩家发布)
+团队可以把工具包放到共享 NuGet 源，提交工具清单；其他成员只需 `dotnet tool restore`，不需要各自克隆引擎。更新本地引擎时，用 `-p:PackageVersion=0.2.0-local.2` 之类的新版本打包，再用 `dotnet tool update` 指向它，不要覆盖同一版本。
 
-## 文档
+**每天使用。** 继续在 Godot 里编辑场景、写 C#。设置项目主场景后，在游戏目录运行：
 
-| 要做什么 | 从这里开始 |
+| 要做什么 | 命令 |
 | --- | --- |
-| 导出自己的游戏、构建或跑定向测试 | [构建与测试](docs/development.md) |
-| 确认场景、界面、着色器和资源是否兼容 | [运行时与资源契约](docs/runtime.md) |
-| 配置原生依赖、SDL 链接、工具链与 LTO | [原生构建](docs/native.md) |
-| 用预编译原生库开发 C# 引擎、安装或维护 NuGet 包 | [NuGet 拆分](docs/nuget.md) |
-| 查看取舍、历史对照和暂缓的路线 | [设计决策与实测](docs/design-notes.md) |
+| 改完就试跑 | `dotnet tool run netdot2d run` |
+| 只构建，不启动 | `dotnet tool run netdot2d build -o dist/dev` |
+| 打包给玩家（含 .NET） | `dotnet tool run netdot2d publish` |
 
-`src/` 放运行时、兼容层、包契约和原生桥；`tools/` 放 CLI 与 CMake；`samples/` 和 `tests/` 分别放示例与模块化验证。
+普通游戏不用手写宿主项目：工具会在本机缓存生成一个 .NET 游戏项目。发布默认写到 `dist/netdot2d/`，运行其中的 `Game`（Windows 为 `Game.exe`），分发时保留整个目录。
+
+有自己的游戏宿主时，可以直接对它运行 `dotnet run`、`dotnet build`、`dotnet publish`。发布配置、裁剪、AOT 和自定义目标都由该项目管理；NetDot2D 只准备引擎和资源，不转抄发布设置。[游戏项目接入说明](docs/development.md#接入已有游戏)
+
+## 试跑内置样例
+
+在 NetDot2D 源码目录运行 `dotnet run --project tools/NetDot2D.Cli -- run`。点击按钮可看到计数，样例不需要 shaderc。只做离屏验证则用 `check smoke`。
+
+[引擎开发与测试](docs/development.md) · [原生开发](docs/native.md) · [NuGet 库](docs/nuget.md)

@@ -24,8 +24,9 @@ usage_error() {
     fi
 }
 
-usage_error build --player --without-game
-usage_error build --player --player
+usage_error publish --without-game
+usage_error build --player
+usage_error run --rid win-x64
 usage_error build --rid invalid-rid
 usage_error build --moltenvk invalid
 usage_error build --include-notices --include-notices

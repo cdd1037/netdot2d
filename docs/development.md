@@ -1,6 +1,6 @@
 # 构建与测试
 
-命令从仓库根目录执行。统一入口是 `dotnet run --project tools/NetDot2D.Cli -- <命令>`；日常用 `build`、`export`、`check`，维护工具在 `dev` 下。用 `build --help`、`export --help`、`check --help` 或 `dev --help` 查看用法；`dev native --help` 等维护子命令也能查看维护命令表。
+接入游戏用 [README 的本地 .NET 工具](../README.md#接入一个游戏)。以下省略入口前缀：游戏目录用 `dotnet tool run netdot2d`，引擎源码目录用 `dotnet run --project tools/NetDot2D.Cli --`。直接执行引擎项目时，不指定游戏会使用仓库里的按钮样例。
 
 ## 构建环境
 
@@ -8,67 +8,70 @@
 
 图形运行需要可用的 Vulkan 驱动，不需要 Vulkan SDK。已有导出资源包可直接使用；只有构建阶段处理项目外置着色器时才需要 shaderc。Godot .NET 只用于编辑、预览和官方对照测试。
 
-CLI 的 `build` 和 `check smoke` 默认复用预编译原生包。修改原生代码时用 `build --build-native`；部分原生探针也需要[本机工具链](native.md#平台工具链)。Linux 从源码编译 SDL 时需要 X11 开发库，但不需要开着 X11 桌面。Bash、Python 和活动的 X11 显示只用于相应测试。
+普通游戏用 NuGet 上的原生桥。只有修改原生代码才需要[原生工具链](native.md)，部分引擎测试也需要 Bash、Python 或 X11。
 
-## 构建与发布
+## 接入已有游戏
 
-无游戏输入时构建仓库样例。`--project` 指向原 Godot 工程目录，`--scene` 指定入口。带 C# 脚本的外部工程用 `--game-project` 指定 **NetDot2D 用的 .csproj**。CLI 不会改写原 `Godot.NET.Sdk` 项目。保留原项目供编辑器使用，另建一个引用兼容层、编译同一份游戏源码的项目。源码仍用 `using Godot;`。
+简单项目在 Godot 中设置主场景，在游戏目录运行 `run`、`build` 或 `publish`。没有 `--project` 时，CLI 向上查找 `project.godot`，在本机缓存生成一个普通的可执行 .NET 项目，然后把操作交给 .NET SDK。原 Godot 项目及其 `.csproj` 不会被改写。要临时切换场景可用 `--scene res://Other.tscn`，支持文本场景路径和 UID。
 
-例如，原工程在 `./my-godot-project`，把下面的最小项目存为 `./publish/Game.NetDot2D.csproj`，按实际源码目录调整 `Compile Include`：
+### 游戏自己的 .NET 项目
+
+需要项目引用、NuGet 包、发布配置或自定义目标时，让游戏自己的可执行项目导入 NetDot2D。下面假设宿主在 `build/Game.csproj`，Godot 工程在上一级，NetDot2D 源码在旁边：
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <NetDot2DProjectDir>$(MSBuildProjectDirectory)/..</NetDot2DProjectDir>
+    <PublishSelfContained>true</PublishSelfContained>
   </PropertyGroup>
+  <Import Project="../../netdot2d/src/NetDot2D.Game.props" />
   <ItemGroup>
-    <Compile Include="../my-godot-project/scripts/**/*.cs" />
-    <ProjectReference Include="../src/Compatibility/NetDot2D.Compatibility.csproj" />
+    <Compile Include="../Scripts/**/*.cs" />
+    <ProjectReference Include="../../Shared/Shared.csproj" />
   </ItemGroup>
-  <!-- 若游戏使用 [Signal]，可在此导入 ../src/SourceGenerators/NetDot2D.Signals.props。 -->
 </Project>
 ```
 
-```sh
-dotnet run --project tools/NetDot2D.Cli -- build --project ./my-godot-project --scene res://Main.tscn --game-project ./publish/Game.NetDot2D.csproj -o ./dist/game
-```
-
-- 默认 JIT，目标机器需 .NET 10；`--aot` 只改变 .NET 的编译方式，原生桥照常使用预编译包。输出目录包含启动程序、相邻的 `pack/` 和[所需原生库](native.md#运行与部署)。启动时可另传资源包目录；游戏参数放在 `--` 后。
-- `dotnet build src/Runtime` 只编托管引擎；`build --without-game` 生成带原生桥、不含游戏的运行器，可与 `--profile core` 组合。它不绑定游戏 C#，启动时要显式提供相应配置支持的无脚本包；带脚本的包请连同源码一起发布。
-- 默认 `full` 含文字和音频。预编译桥已内嵌 SDL 并启用可选编解码器，普通构建不需要设置原生编解码器开关；`--profile` 控制托管功能。要定制原生模块或链接方式，用 `--build-native`。
-- `--rid win-x64|linux-x64|osx-arm64` 选择产物平台。不传时用本机 .NET SDK 的平台。编译外置着色器、解码源素材时用本机工具，发布包只放目标平台的原生库。
-- JIT 日常构建重新导出，但绑定和场景表未变时保留编译输入的时间戳。导出或着色器编译失败时保留上一次成功的包。
-
-## 独立文本导出
-
-通常直接用 `build`。需要先检查资源包或多次复用导出结果时，可分两步：
+宿主和 Godot 编辑器项目可以共用源码。宿主导入提供引擎项目引用、信号生成器和入口；在 MSBuild 构建时生成绑定，并将资源包和对应平台的原生桥纳入构建与发布输出。宿主可正常加入自己的 `.sln`。需要自己写入口时设置 `NetDot2DAutoEntryPoint=false`，再调用生成的 `NetDot2D.Runtime.Bindings.Run`。从其目录执行：
 
 ```sh
-dotnet run --project tools/NetDot2D.Cli -- export samples res://scenes/Mainline.tscn -o ./out/export --bridge /path/to/libnetdot2d.so
-dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/game
+dotnet run --project Game.csproj
+dotnet build Game.csproj
+dotnet publish Game.csproj -p:PublishProfile=Folder
 ```
 
-独立导出读取 `project.godot`、`.tscn`、`.tres` 和源素材，不启动 Godot、不使用 `.godot/imported`。生成 `scene.ndb`、资源和 `Bindings.g.cs`；`build --pack` 不改原导出目录。单独执行 `export` 时，读源图像需要带对应解码器的原生桥（`--bridge` 或 `NETDOT2D_EXPORT_BRIDGE`）；普通 `build` 自动准备。只有编译外置 `.gdshader` 时才需要 shaderc；内置程序和已编译资源包无需编译器。
+发布的是 `Game.csproj`，不是 `NetDot2D.Runtime.csproj`。SDK 原生处理 `.pubxml`、`PublishAot`、`PublishTrimmed`、裁剪描述文件、`AssemblyName`、`PublishDir` 和游戏的 MSBuild 目标。包源和 SDK 版本按游戏宿主自己的 .NET 项目规则配置。平台没指定时用本机；不需要跨平台就不要指定其他 RID。
 
-上面的 `--pack` 示例使用仓库样例源码。若包来自带 C# 脚本的外部工程，第二步仍须传入与导出时相同源码对应的 `--game-project`。
+也可从已安装的 CLI 指向同一个宿主：在 `netdot2d.json` 设 `gameProject`，并把上面的 `Import` 改成 `<Import Project="$(NetDot2DGameProps)" />`。调用 CLI 时它会提供安装的引擎路径。想改用直接的 `dotnet` 命令，可给这个属性传实际的 `.props` 路径，或用源码示例中的相对导入。CLI 的 `build`／`publish` 在 `--` 后透传标准 .NET 参数；使用本地工具时例如 `dotnet tool run netdot2d -- publish -- -p:PublishProfile=Folder`。
 
-在 `build`（从源工程构建）或 `export` 的 `--` 后可列附加场景、`--texture res://assets/icon.png` 和 `--shader res://shaders/effect.gdshader`。运行时可用 `GD.Load<T>()` 按原路径查找。完整的[独立导出边界](runtime.md#独立导出的范围)与[包格式](runtime.md#外置着色器与素材)在运行时文档。
+### 项目资源配置
 
-## 原生桥与构建配置
+只有动态加载的资源没有被主场景引用时，才需要在 `project.godot` 旁列出它们。所有字段都可省略：
 
-[原生构建](native.md)集中说明 full／silent／core、图片和音频选项、SDL 独立／内嵌、缓存和三个桌面工具链。
+```json
+{
+  "scenes": ["res://scenes/Chapter2.tscn"],
+  "textures": ["res://assets/icons/map.png"],
+  "shaders": ["res://shaders/water.gdshader"],
+  "gameProject": "build/Game.csproj"
+}
+```
+
+### 独立文本导出
+
+只想检查导出结果、诊断源资源时，用 `export PROJECT [SCENE] -o DIR`。它读取 `project.godot`、文本场景和源素材，不用 Godot 导入缓存；输出 `scene.ndb` 和 `Bindings.g.cs`。图片解码用 `--bridge FILE` 指定本机原生桥。可通过 `dev pack inspect INPUT OUTPUT` 查看二进制场景，或用 `dev shaders PACK` 单独编译程序。正常游戏构建不需要手动导出再组装。
 
 ## 测试
 
 | 目的 | 命令 |
 | --- | --- |
 | 托管语义，不编原生库 | `check unit` |
-| 日常冒烟 | `check smoke`（full JIT） |
+| 日常冒烟 | `check smoke`（按钮样例，离屏，不需要 shaderc） |
 | 只测改动模块 | `check list` 或 `check list ui/input`；用 `check probe SourceEntry` 或 `check probe workflow/SourceEntry` 运行 |
+| 游戏接入 | `check probe ProjectBuild`（源码入口）或 `check probe GameTool`（安装工具、试跑、裁剪和本机发布；用 `--verify-aot` 加测 Native AOT） |
 | 文本导出 | `check probe SourceExport`、`SourceEntry` 或 `SourceTheme` |
+| 本机玩家包（Linux x64） | `check probe PlayerRelease`，只打包并启动 Linux 产物 |
 | 样例与发布对照 | `check probe expedition` 或 `check release`，在发布复核或相关改动时使用 |
 
 `check probe` 和 `check release` 目前只支持 Linux，需要 Bash；`check unit`、`check list` 和 `check smoke` 不受这个限制。定向用例在 [tests/](../tests/) 下，可用短名称，也可用模块路径避免重名。准备依赖时看具体脚本：
@@ -81,7 +84,9 @@ dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/ga
 
 离屏截图用 `netdot2d capture PACK_DIR OUTPUT`，输出格式为 PPM。可用 `--size WxH[,WxH]` 指定尺寸；`--probe ui|text` 是样例专用入口，`--audio FILE` 需要音频构建和含音频的包。`--size` 不能与 `--probe` 或 `--audio` 同用。
 
-首次编译外置着色器前运行 `dotnet run --project tools/NetDot2D.Cli -- dev shaders setup`。它只从 [GitHub Release](https://github.com/cdd1037/netdot2d/releases/tag/shaderc-2.23.0) 下载当前平台的固定版本（Windows x64、Linux x64、macOS ARM64），校验后安装到用户数据目录。离线时也可在另一台机器下载对应 ZIP，再执行 `dev shaders setup ZIP`。正常编译只读本地，不自动联网，也不依赖系统已装的 shaderc。
+交叉打包不是日常开发检查。只有要检查目标平台的包结构时，才显式运行 `check probe PlayerRelease --windows`，或 `check probe PlayerRelease --macos /path/to/libMoltenVK.dylib`。这两项在 Linux x64 上检查打包文件，不在 Windows 或 macOS 上运行游戏。`check release` 是 Linux 上的运行时对照，不会触发交叉打包。
+
+首次编译外置着色器前运行 `dotnet tool run netdot2d dev shaders setup`（从引擎源码使用时，换成相应的入口前缀）。它只从 [GitHub Release](https://github.com/cdd1037/netdot2d/releases/tag/shaderc-2.23.0) 下载当前平台的固定版本（Windows x64、Linux x64、macOS ARM64），校验后安装到用户数据目录。离线时也可在另一台机器下载对应 ZIP，再执行 `dev shaders setup ZIP`。正常编译只读本地，不自动联网，也不依赖系统已装的 shaderc。
 
 维护内置着色器时，修改模板后运行 `dev shaders rebuild tools/NetDot2D.Cli/Shaders/Builtins.zip` 并提交归档。用 `check probe BuiltinShaders` 验证。单独编译已有导出包的着色器用 `dev shaders PACK`。
 
@@ -91,20 +96,10 @@ dotnet run --project tools/NetDot2D.Cli -- build --pack ./out/export -o ./out/ga
 
 ## 玩家发布
 
-`build --player --rid RID -o OUTPUT` 使用同一套游戏输入选项，但发布自包含的玩家产物，不要求玩家装 .NET。三端各发布一次，默认输出为 `dist/player/<rid>/<profile>`。也可组合 `--player --aot`，仍默认复用原生桥。不能和 `--without-game` 一起用。Windows 构建 Linux 或 macOS 玩家版时，输出目录里是保留可执行权限的 `.tar.gz`，在目标系统解压后使用。
+普通游戏由 CLI 生成的宿主发布到 `dist/netdot2d/`，默认包含 .NET。自定义宿主使用标准 .NET 输出和项目设置；要附带运行时，设置 `PublishSelfContained=true`。分发整个发布目录，游戏启动时会加载可执行文件旁的资源包。Windows 启动子系统由项目的 `OutputType` 决定，桌面快捷方式、macOS `.app`、签名和安装程序由游戏的发布流程处理。
 
-| 平台 | 玩家启动 | 开发者直接启动 |
-| --- | --- | --- |
-| Windows | 双击无控制台的 `netdot2d.exe` | 可从命令行传参；需要控制台输出或 `capture` 时用普通 `build` 的产物。 |
-| macOS | 双击输出目录内的 `OUTPUT.app` | 直接执行 `OUTPUT.app/Contents/MacOS/netdot2d`，照常读日志。 |
-| Linux | 用同目录的 `NetDot2D.desktop`，或在支持的文件管理器直接打开 `netdot2d` | 直接执行 `./netdot2d`，照常读日志。启动器应与程序同放，有些桌面需要先标记信任。 |
-
-macOS 玩家版还需同架构的 `libMoltenVK.dylib`。在 macOS 上可用 Vulkan SDK 或常见 Homebrew 路径里的库；跨端打包时用 `--moltenvk FILE` 指向预编译文件。CLI 将它放进 `Contents/Frameworks`，玩家不用额外安装。若选 `--include-notices`，按提示把配套许可放在库旁。`.app` 默认未签名和公证。Windows 和 Linux 的玩家机仍需可用的 Vulkan 驱动。
-
-玩家产物无参数启动时会自动读取程序旁边的 `pack.ndpack` 或 `pack/`。仍可从命令行显式指定路径。游戏输出和启动错误另存于用户应用数据目录的 `NetDot2D/logs/player-<pid>.log`。普通 `build` 不更改启动方式，不为开发程序额外写玩家日志。玩家模式开 `--include-notices` 时，也汇总随包的 .NET 运行时声明。
-
-本分支还提供独立的 [Linux 单可执行文件实验](single-executable.md)，可以把原生桥与资源包一并嵌入，不影响常规发布。
+Windows 和 Linux 的玩家仍需可用的 Vulkan 驱动。macOS 可以提供系统已安装的 Vulkan/MoltenVK，或设 `NetDot2DMoltenVk` 将 `libMoltenVK.dylib` 随游戏发布。修改原生桥时可运行 `dev native bridge`，再让宿主的 `NetDot2DNativeDir` 指向本机的完整桥目录；正常发布不用编 C/C++。
 
 ## 第三方声明
 
-游戏发布默认不生成声明文件。`build --include-notices` 将本次原生桥的声明及识别到的随包内置字体声明汇总为可执行文件旁的 `THIRD-PARTY-NOTICES.txt`；单独 `export … --include-notices` 只汇总资源包中的已知素材声明。`dev pack bundle` 不把这份文件藏进资源容器，请随游戏单独分发。使用外部依赖与自带素材时，作者需要补上相应声明；未选择生成文件并不免除发布时的声明要求。shaderc 只随构建工具分发，不进游戏。
+游戏可设 `NetDot2DIncludeNotices=true`，将原生桥及已知内置字体的声明复制到输出目录。单独执行 `export … --include-notices` 只汇总资源声明。发布者仍应按实际内容附上游戏资产、外部依赖、.NET 运行时或 MoltenVK 等随包组件的许可。

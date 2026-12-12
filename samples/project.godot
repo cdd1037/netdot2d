@@ -1,7 +1,7 @@
 config_version=5
 [application]
 config/name="NetDot2D dual-target demo"
-run/main_scene="res://scenes/Mainline.tscn"
+run/main_scene="res://scenes/QuickStart.tscn"
 config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
 [display]
 window/size/viewport_width=320

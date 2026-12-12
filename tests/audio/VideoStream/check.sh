@@ -51,21 +51,15 @@ dll=$(check_jit_dll "$w")
 mkdir "$w/only"
 dotnet "$cli" dev pack bundle "$w/pack" "$w/only/game.ndpack"
 if [[ "${NETDOT2D_VERIFY_VIDEO_PUBLISH:-}" == 1 ]]; then
-    cat >"$p/Game.csproj" <<XML
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
-  <ItemGroup><ProjectReference Include="$root/src/Compatibility/NetDot2D.Compatibility.csproj" /></ItemGroup>
-</Project>
-XML
-    NETDOT2D_OGV=ON dotnet "$cli" build --pack "$w/pack" --game-project "$p/Game.csproj" -o "$w/published"
+    dotnet "$cli" build --project "$p" --scene res://Entry.tscn -o "$w/published"
     test "$(find "$w/published/pack/videos" -type f | wc -l)" -eq 1
     cmp "$p/clip.ogv" "$w"/published/pack/videos/*.ogv
-    dotnet "$cli" dev pack bundle "$w/published/pack" "$w/only/published.ndpack"
+    dotnet "$cli" dev pack bundle "$w/published/pack" "$w/published/pack.ndpack"
     rm -r "$w/published/pack"
 fi
 rm -r "$w/pack" "$p"
 if [[ "${NETDOT2D_VERIFY_VIDEO_PUBLISH:-}" == 1 ]]; then
-    timeout 12 dotnet "$w/published/NetDot2D.Runtime.dll" "$w/only/published.ndpack" -- live | tee "$w/published.log"
+    timeout 12 "$w/published/Game" live | tee "$w/published.log"
     grep -Fxq 'VIDEO Finished' "$w/published.log"
 fi
 dotnet "$dll" capture "$w/only/game.ndpack" "$w/frame.ppm" --audio "$w/mix.f32"

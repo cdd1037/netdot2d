@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <ImplicitUsings Condition="'$(ImplicitUsings)' == ''">enable</ImplicitUsings>
+    <Nullable Condition="'$(Nullable)' == ''">enable</Nullable>
+    <NetDot2DProjectDir Condition="'$(NetDot2DProjectDir)' == ''">$(MSBuildProjectDirectory)</NetDot2DProjectDir>
+    <_NetDot2DEngineRoot>$(MSBuildThisFileDirectory)..</_NetDot2DEngineRoot>
+    <_NetDot2DNativeVersion>$([System.IO.File]::ReadAllText('$(_NetDot2DEngineRoot)/tools/nuget/prebuilt-native-version.txt').Trim())</_NetDot2DNativeVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Runtime/NetDot2D.Runtime.csproj"
+                      AdditionalProperties="NetDot2DRuntimeLibrary=true;NetDot2DHostSample=$(NetDot2DHostSample);NetDot2DAudio=true;NetDot2DText=true;NetDot2DPrebuiltBridge=true" />
+    <!-- Use NuGet to restore the bridge; the exporter needs the host asset even when publishing a different RID. -->
+    <PackageDownload Include="NetDot2D.Native" Version="[$(_NetDot2DNativeVersion)]" Condition="'$(NetDot2DNativeDir)' == ''" />
+    <Compile Include="$(MSBuildThisFileDirectory)GameHost/Entry.cs" Link="NetDot2D.Entry.cs"
+             Condition="'$(NetDot2DAutoEntryPoint)' != 'false'" />
+    <Compile Include="$(NetDot2DSourceDir)/**/*.cs" Condition="'$(NetDot2DSourceDir)' != ''"
+             Exclude="$(NetDot2DSourceDir)/**/.*/**;$(NetDot2DSourceDir)/**/bin/**;$(NetDot2DSourceDir)/**/obj/**" />
+  </ItemGroup>
+  <Import Project="$(MSBuildThisFileDirectory)SourceGenerators/NetDot2D.Signals.props" />
+  <Import Project="$(MSBuildThisFileDirectory)Runtime/NetDot2D.targets" />
+  <Import Project="$(MSBuildThisFileDirectory)NetDot2D.Game.targets" />
+</Project>

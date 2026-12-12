@@ -143,6 +143,19 @@ internal sealed class GodotText(string name, string text)
         return values.ToArray();
     }
 
+    public static Section? ReadSceneHeader(string file, string display)
+    {
+        using var reader = File.OpenText(file);
+        while (reader.ReadLine() is { } line)
+        {
+            line = line.TrimStart();
+            if (line.Length == 0 || line.StartsWith(';')) continue;
+            return line.StartsWith("[gd_scene ", StringComparison.Ordinal)
+                ? new GodotText(display, line).Read()[1] : null;
+        }
+        return null;
+    }
+
     private Section[] Read()
     {
         var result = new List<Section>();

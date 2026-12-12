@@ -7,11 +7,13 @@ internal sealed partial class Workspace
     public int ExportCommand(string[] args)
     {
         var (options, extra) = CommandArgs.Split(args);
-        if (options is not [var project, var entry, ..] || project.StartsWith('-') || entry.StartsWith('-'))
+        if (options is not [var project, ..] || project.StartsWith('-'))
             throw new UsageException(Program.ExportHelp);
-        string? output = null, bridge = null;
+        string? output = null, bridge = null, entry = null;
         bool includeNotices = false;
-        for (int i = 2; i < options.Length; i++)
+        int start = 1;
+        if (options.Length > 1 && !options[1].StartsWith('-')) entry = options[start++];
+        for (int i = start; i < options.Length; i++)
         {
             switch (options[i])
             {
@@ -33,7 +35,7 @@ internal sealed partial class Workspace
         var work = Directory.CreateDirectory(Path.Combine(parent,$".netdot2d-export.{Guid.NewGuid():N}")).FullName;
         try
         {
-            new SourceExporter(project,work).Export(entry,extra);
+            new SourceExporter(project,work).Export(entry,[.. GameSettings.Read(project).ExportArguments(), .. extra]);
             if (includeNotices) PublishNotices.Write(work, nativeNotices: null, pack: work);
             RequireEmpty(output);
             if (Directory.Exists(output)) Directory.Delete(output);

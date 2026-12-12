@@ -4,33 +4,43 @@ internal static class Program
 {
     private const string Help = """
         NetDot2D
-          build   Build a game or the engine (JIT by default).
-          export  Export a Godot source scene without building a game.
-          check   Run tests (unit tests by default).
-          dev     Low-level native, shader and pack tools.
+          run      Build and launch the current game.
+          build    Build a development copy without launching.
+          publish  Create a self-contained player package.
+          export   Export Godot scenes for inspection.
+          check    Run checks from a NetDot2D checkout.
+          dev      Low-level native, shader and pack tools.
 
-        Use <command> --help for options.
+        Run from your Godot project, or use --project DIR. Use <command> --help for options.
+        """;
+
+    internal const string RunHelp = """
+        run [--project DIR] [--game-project FILE] [--scene res://PATH] [-- GAME_ARGS ...]
+        Run the game project's normal .NET entry point.
         """;
 
     internal const string BuildHelp = """
-        build [-o DIR] [--rid RID] [--player] [--build-native | --embed-sdl] [--aot]
-              [--include-notices] [--profile full|silent|core]
-              [--project DIR --scene SCENE | --pack DIR | --without-game]
-              [--game-project FILE] [-- EXTRA ...]
-        With no game inputs, builds the sample. --pack takes an existing export.
-        By default uses the prebuilt native package (win-x64, linux-x64, osx-arm64).
-        --build-native builds the bridge from source on the current host. --embed-sdl also builds from source.
-        --player publishes a self-contained game. Use --moltenvk FILE for a macOS player if MoltenVK is not installed locally.
+        build [--project DIR] [--game-project FILE] [-o DIR] [--rid RID] [-- MSBUILD_ARGS ...]
+        Build the game project with the .NET SDK. Use --scene to override its Godot entry scene.
+        """;
+
+    internal const string PublishHelp = """
+        publish [--project DIR] [--game-project FILE] [-o DIR] [--rid RID] [-- MSBUILD_ARGS ...]
+        Publishes the game project itself, including its standard .NET settings and targets.
+        For example: publish -- -p:PublishProfile=Folder
         """;
 
     internal const string ExportHelp = """
-        export PROJECT SCENE -o DIR [--bridge FILE] [--include-notices] [-- EXTRA ...]
+        export PROJECT [SCENE] -o DIR [--bridge FILE] [--include-notices] [-- EXTRA ...]
+        SCENE defaults to the Godot project’s main scene.
         EXTRA: extra scene paths, --texture or --shader with a res:// path.
         """;
 
     internal const string CheckHelp = """
         check [unit | smoke | list [MODULE_OR_PATH] | probe NAME_OR_PATH [ARG ...] | release]
         Examples: check list ui/input; check probe workflow/SourceEntry
+        PlayerRelease checks the local Linux package by default; see check probe PlayerRelease --help.
+        check release runs the Linux runtime comparison, not cross-platform packaging.
         """;
 
     private const string DevHelp = """
@@ -73,11 +83,13 @@ internal static class Program
                 await Shaders.ShadercTool.Setup(source.FirstOrDefault(), cancel.Token);
                 return 0;
             }
+            if (args is ["dev", "prepare", .. var prepare])
+                return Workspace.PrepareGame(prepare, cancel.Token);
             var tool = new Workspace(Workspace.FindRoot(), cancel.Token);
             var rest = args[1..];
             return args[0] switch
             {
-                "build" => await tool.BuildCommand(rest),
+                "run" or "build" or "publish" => await tool.BuildCommand(args[0], rest),
                 "export" => tool.ExportCommand(rest),
                 "check" => await tool.Check(rest),
                 "dev" => await RunDev(tool, rest),
@@ -92,7 +104,7 @@ internal static class Program
     }
     private static string? HelpFor(string command) => command switch
     {
-        "build" => BuildHelp, "export" => ExportHelp,
+        "run" => RunHelp, "build" => BuildHelp, "publish" => PublishHelp, "export" => ExportHelp,
         "check" => CheckHelp, "dev" => DevHelp, _ => null
     };
 
