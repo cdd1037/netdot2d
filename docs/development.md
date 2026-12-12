@@ -2,6 +2,8 @@
 
 游戏日常使用 `dotnet run`、`dotnet build` 和 `dotnet publish`。本文档中的维护者诊断命令可以通过 `dotnet run --project tools/NetDot2D.Cli --` 执行。
 
+平台主线和未来的移动端、Web 约束见[多平台适配备忘](platform-roadmap.md)。
+
 ## 构建环境
 
 **日常开发主引擎不需要 C/C++ 环境。** 安装 .NET SDK 10，用发布好的 `NetDot2D.Native` 编译仓库里的 C# 源码和运行托管测试。示例版本对应首个公开预发行候选；包尚未发布时请换用已有原生版本和包源。[完整命令和本地源用法](nuget.md#引擎贡献者直接改-c-源码)
