@@ -11,7 +11,6 @@
   <ItemGroup Condition="'$(_NetDot2DPackagedGame)' == 'true'">
     <Compile Include="$(MSBuildThisFileDirectory)NetDot2D.Entry.cs" Link="NetDot2D.Entry.cs"
              Condition="'$(NetDot2DAutoEntryPoint)' != 'false'" />
-    <Analyzer Include="$(MSBuildThisFileDirectory)NetDot2D.SourceGenerators.dll" />
   </ItemGroup>
   <Target Name="CheckPackagedNativeBridge" BeforeTargets="PrepareForBuild"
           Condition="'$(_NetDot2DPackagedGame)' == 'true' and '$(NetDot2DNativeDir)' != ''">

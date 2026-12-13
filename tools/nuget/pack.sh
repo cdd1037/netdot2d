@@ -77,4 +77,4 @@ else
     properties=("-p:NetDot2DPackageExporter=$stage/exporter" "-p:NetDot2DPackageNativeVersionFile=$stage/native-version.txt" "-p:NetDot2DNativeVersion=$4" -p:NetDot2DPackageEngine=true -p:NetDot2DAudio=true -p:NetDot2DText=true)
 fi
 dotnet pack "$project" -c Release -m:1 -p:UseSharedCompilation=false "-p:PackageVersion=$version" \
-    "-p:RestoreSources=$feed" -o "$feed" --artifacts-path "$stage/build" "${properties[@]}"
+    "-p:RestoreAdditionalProjectSources=$feed" -o "$feed" --artifacts-path "$stage/build" "${properties[@]}"

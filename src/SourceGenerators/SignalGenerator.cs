@@ -64,16 +64,16 @@ public sealed class SignalGenerator : IIncrementalGenerator
             src.AppendLine(" { protected SignalName() {}");
             foreach (var signal in delegates)
             {
-                var name = signal.Name[..^Suffix.Length];
+                var name = signal.Name.Substring(0, signal.Name.Length - Suffix.Length);
                 src.Append("public const string @").Append(name).Append(" = \"").Append(name).AppendLine("\";");
             }
             src.AppendLine("}");
             foreach (var signal in delegates)
-                src.Append("public event @").Append(signal.Name).Append("? @").Append(signal.Name[..^Suffix.Length]).AppendLine(";");
+                src.Append("public event @").Append(signal.Name).Append("? @").Append(signal.Name.Substring(0, signal.Name.Length - Suffix.Length)).AppendLine(";");
             src.AppendLine("protected override bool DispatchGeneratedSignal(string name, object?[] args) { switch (name) {");
             foreach (var signal in delegates)
             {
-                var name = signal.Name[..^Suffix.Length];
+                var name = signal.Name.Substring(0, signal.Name.Length - Suffix.Length);
                 var args = signal.DelegateInvokeMethod!.Parameters;
                 src.Append("case SignalName.@").Append(name).AppendLine(":");
                 src.Append("if (args.Length != ").Append(args.Length).AppendLine(") throw new global::System.ArgumentException(\"Wrong number of signal arguments\", nameof(args));");
@@ -81,12 +81,13 @@ public sealed class SignalGenerator : IIncrementalGenerator
                     src.Append("var arg").Append(i).Append(" = (")
                         .Append(args[i].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
                         .Append(")args[").Append(i).AppendLine("]!;");
-                src.Append('@').Append(name).Append("?.Invoke(").AppendJoin(", ", Enumerable.Range(0, args.Length).Select(i => $"arg{i}")).AppendLine(");");
+                src.Append('@').Append(name).Append("?.Invoke(").Append(string.Join(", ", Enumerable.Range(0, args.Length).Select(i => $"arg{i}"))).AppendLine(");");
                 src.AppendLine("return true;");
             }
             src.AppendLine("default: return base.DispatchGeneratedSignal(name, args); } } }");
-            var hint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                Encoding.UTF8.GetBytes(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))));
+            using var hash = System.Security.Cryptography.SHA256.Create();
+            var hint = BitConverter.ToString(hash.ComputeHash(
+                Encoding.UTF8.GetBytes(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))).Replace("-", "");
             context.AddSource(hint + ".Signals.g.cs", SourceText.From(src.ToString(), Encoding.UTF8));
         }
     }

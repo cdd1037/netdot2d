@@ -48,7 +48,7 @@
  </Target>
  <Target Name="IncludeGameAnalyzer" DependsOnTargets="ResolveReferences">
    <ItemGroup>
-     <TfmSpecificPackageFile Include="@(Analyzer)" Condition="'%(Analyzer.Filename)' == 'NetDot2D.SourceGenerators'" PackagePath="build/NetDot2D.SourceGenerators.dll" />
+     <TfmSpecificPackageFile Include="@(Analyzer)" Condition="'%(Analyzer.Filename)' == 'NetDot2D.SourceGenerators'" PackagePath="analyzers/dotnet/cs/NetDot2D.SourceGenerators.dll" />
    </ItemGroup>
  </Target>
  <Target Name="CheckEnginePackage" BeforeTargets="GenerateNuspec">

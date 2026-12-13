@@ -16,7 +16,7 @@ dotnet build src/Runtime -p:NetDot2DNativeVersion=0.2.0-preview.3 -p:NetDot2DAud
 dotnet run --project tests/unit -p:NetDot2DNativeVersion=0.2.0-preview.3
 ```
 
-`NetDot2DNativeVersion` 固定原生包版本。包在本地源或团队源时，在上述命令中加 `-p:RestoreSources=/path/to/feed`，并指定该源实际版本。只改托管代码时可以一直复用同一原生包；改 C/C++、SDL 或原生功能配置时才需要重建原生桥。原生 ABI 不兼容变更需要升 ABI 版本；引擎启动时会检查 ABI 和原生功能。
+`NetDot2DNativeVersion` 固定原生包版本。包在本地源或团队源时，在上述命令中加 `-p:RestoreAdditionalProjectSources=/path/to/feed`，并指定该源实际版本。只改托管代码时可以一直复用同一原生包；改 C/C++、SDL 或原生功能配置时才需要重建原生桥。原生 ABI 不兼容变更需要升 ABI 版本；引擎启动时会检查 ABI 和原生功能。
 
 调试引擎内置探针时可向运行器传 `-p:NetDot2DPack=/path/to/export`。外部游戏由[自己的宿主项目](development.md#游戏自己的-net-项目)构建和发布。运行编译得到的 `NetDot2D.Runtime.dll` 时，图形运行需要可用的 Vulkan 驱动。内置着色器和已有导出包不需要 shaderc，只有构建阶段处理项目外置着色器才需要。若不传 `NetDot2DNativeVersion`，项目默认引用仓库里的互操作源码；原生二进制仍由 CLI/CMake 工作流或手动准备。
 
@@ -61,6 +61,8 @@ tools/nuget/pack.sh managed ./dist/feed 0.2.0-local.1 0.2.0-local.1
 ```
 
 如果已有预编译产物，则用 `tools/nuget/pack.sh native-assets ASSET_ROOT LOCAL_FEED VERSION` 打包；`ASSET_ROOT` 中按 `runtimes/<RID>/native/` 放各平台原生桥，许可证放在 `licenses/`。从源码构建原生桥需要 CMake 和 C/C++ 工具链；打包和重打托管包只需 .NET SDK。原生不变时只需重跑 `managed`，提高托管包版本并继续引用原生包的原版本。不要复用同一版本号覆盖本地包，以免命中 NuGet 缓存。
+
+源码生成器面向游戏 SDK 内的 C# 编译器。生成器以自己的私有 Roslyn 包引用定义编译基线，并放在 NuGet 的 `analyzers/dotnet/cs/`；游戏不用引用 Roslyn。升级这条基线前，先用最低受支持的 .NET SDK 从打好的包构建带 `[Signal]` 的游戏。
 
 ## 回归
 

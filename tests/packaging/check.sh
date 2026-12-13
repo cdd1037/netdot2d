@@ -27,6 +27,10 @@ with ZipFile(Path(feed) / f'NetDot2D.{engine}.nupkg') as z:
     }
     assert not any(n.startswith('runtimes/') for n in z.namelist())
     assert 'build/NetDot2D.targets' in z.namelist()
+    assert {n for n in z.namelist() if n.startswith('analyzers/')} == {
+        'analyzers/dotnet/cs/NetDot2D.SourceGenerators.dll'
+    }
+    assert 'build/NetDot2D.SourceGenerators.dll' not in z.namelist()
     deps = ElementTree.fromstring(z.read('NetDot2D.nuspec')).findall('.//{*}dependency')
     assert [(d.attrib['id'], d.attrib['version']) for d in deps] == [('NetDot2D.Native', f'[{native}]')]
 with ZipFile(Path(feed) / f'NetDot2D.Native.{native}.nupkg') as z:
@@ -43,13 +47,18 @@ cat >"$p/Probe.cs" <<'CS'
 using System;
 using Godot;
 
-public sealed class Probe : Node2D
+public sealed partial class Probe : Node2D
 {
+    [Signal] public delegate void PackageSignalEventHandler(int value);
     [Export] public int Marker = -1;
     [Export] public Texture2D? Icon;
     public override void _Ready()
     {
         if(Marker!=42||Icon?.GetWidth()!=96)throw new InvalidOperationException("Exported fields were not bound");
+        int seen=0;
+        PackageSignal+=value=>seen=value;
+        EmitSignal(SignalName.PackageSignal, Marker);
+        if(seen!=42)throw new InvalidOperationException("Packaged signal generator failed");
         var video=GetNode<VideoStreamPlayer>("Movie");
         if(!video.IsPlaying())throw new InvalidOperationException("Autoplay did not start");
         video.Finished+=()=>{Console.WriteLine("PACKAGE VIDEO FINISHED");GetTree()!.Quit();};
@@ -115,7 +124,7 @@ grep_bin=$(command -v grep)
     dotnet "$w/publish/Consumer.dll" capture "$w/game.ndpack" "$w/frame.ppm" --audio "$w/mix.f32"
     # Contributors can rebuild the managed engine against the same native package.
     dotnet build "$root/src/Runtime" --artifacts-path "$w/contributor" -m:1 -p:UseSharedCompilation=false \
-        "-p:RestoreSources=$w/feed" "-p:NetDot2DNativeVersion=$native" -p:NetDot2DAudio=true -p:NetDot2DText=true \
+        "-p:RestoreAdditionalProjectSources=$w/feed" "-p:NetDot2DNativeVersion=$native" -p:NetDot2DAudio=true -p:NetDot2DText=true \
         "-p:NetDot2DPack=$w/pack" "-p:NetDot2DProbeSources=$p" -p:NetDot2DIncludeSamples=false
 )
 test -f "$w/publish/libnetdot2d.so"
