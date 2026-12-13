@@ -1146,6 +1146,7 @@ internal static partial class UnitChecks
 
     private static void DialogModality()
     {
+        GuiFocusReentrancy();
         using(var dialogTree=new SceneTree(_=>null){ViewportSize=new(640,360)})
         {
             var owner=new Control();
@@ -1185,4 +1186,50 @@ internal static partial class UnitChecks
         }
         Console.WriteLine("PASS dialog visibility, modality, hide-on-ok and popup focus restoration");
     }
+
+    private static void GuiFocusReentrancy()
+    {
+        using var scene=new SceneTree(_=>null);
+        var root=new Control();
+        var a=new Button {Name="A"};
+        var c=new Button {Name="C"};
+        var d=new Button {Name="D"};
+        root.AddChild(a);root.AddChild(c);root.AddChild(d);
+        scene.Start(root);
+        var focus=new UiFocus([a,c,d]);focus.Attach();
+        scene.Root.FocusOwner=()=>focus.Focused;
+        var events=new List<string>();
+        scene.Root.GuiFocusChanged+=owner=>events.Add("changed:"+owner.Name);
+        a.FocusExited+=()=>
+        {
+            Check(scene.Root.GuiGetFocusOwner() is null&&!a.HasFocus(),"old focus clears before exit signal");
+            events.Add("exit:A");d.GrabFocus(hideFocus:true);
+        };
+        d.FocusEntered+=()=>
+        {
+            Check(d.HasFocus()&&!d.HasVisibleFocus(),"nested focus owns its notification and visibility");
+            events.Add("enter:D");
+        };
+        c.FocusEntered+=()=>
+        {
+            Check(c.HasFocus()&&c.HasVisibleFocus()&&scene.Root.GuiGetFocusOwner()==c,
+                "outer requested focus owns its enter notification");
+            events.Add("enter:C");
+        };
+        a.GrabFocus();
+        events.Clear();
+        c.GrabFocus();
+        Check(focus.Focused==c&&events.SequenceEqual(["exit:A","changed:D","enter:D","changed:C","enter:C"]),
+            "Godot focus signal order across a reentrant grab");
+
+        a.GrabFocus();
+        a.FocusExited+=()=>root.RemoveChild(c);
+        events.Clear();
+        c.GrabFocus();
+        Check(focus.Focused==d&&c.GetTree() is null&&events.SequenceEqual(["exit:A","changed:D","enter:D"]),
+            "removing the requested focus in the exit callback skips its enter signal");
+        c.Free();
+        Console.WriteLine("PASS reentrant GUI focus signals see the correct owner and skip a removed target");
+    }
+
 }

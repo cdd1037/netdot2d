@@ -27,12 +27,19 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
     }
     public void Set(Control c,bool allowDisabled=false,bool hideFocus=false)
     {
-        if(!c.CanTakeGuiFocus||!c.IsVisibleInTree()||!c.CanProcess()||c.GetTree()?.AllowsModalInput(c)==false||
-            !allowDisabled&&c is BaseButton {Disabled:true})return;
+        if(!CanSet(c,allowDisabled))return;
         if(c==Focused){SetFocusHidden(hideFocus);return;}
-        FocusHidden=hideFocus;
-        var old=Focused;Focused=c;old?._Focus(false);c._Focus(true);
-        if(Focused==c)c.GetViewport()?.NotifyGuiFocusChanged(c);
+        var viewport=c.GetViewport();
+        // As in Godot, release the old owner before committing the requested
+        // owner. An exit handler may grab another control on this same stack.
+        if(Focused is {} old)Clear(old);
+        if(c.GetViewport()!=viewport||!CanSet(c,allowDisabled))return;
+        if(c==Focused){SetFocusHidden(hideFocus);return;}
+        Focused=c;FocusHidden=hideFocus;
+        viewport?.NotifyGuiFocusChanged(c);
+        if(Focused!=c)return;
+        c._Focus(true);
+        if(Focused!=c)return;
         for(var p=c.Parent;p is not null;p=p.Parent)
             if(p is ScrollContainer {FollowFocus:true} scroll)
             {
@@ -40,6 +47,9 @@ public sealed class UiFocus(IReadOnlyList<Control> controls)
                 scroll.EnsureControlVisible(c);
             }
     }
+    private static bool CanSet(Control c,bool allowDisabled)=>
+        c.CanTakeGuiFocus&&c.IsVisibleInTree()&&c.CanProcess()&&c.GetTree()?.AllowsModalInput(c)!=false&&
+        (allowDisabled||c is not BaseButton {Disabled:true});
     internal Control? FindNeighbor(Control from,Side side)
     {
         PrepareNavigation?.Invoke();
