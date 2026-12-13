@@ -6,6 +6,7 @@ namespace NetDot2D.Runtime;
 internal sealed unsafe partial class PlayerHost : IDisposable
 {
     private readonly nint _rootGpu;
+    private readonly PackGpuBackend _packBackend;
     private nint _gpu;
     private readonly Assets _assets;
     private readonly nint _white;
@@ -52,7 +53,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _loop=new(pack.PhysicsHz);Input.UseState(_input);
         if(pack.BootColor is {} boot&&(boot.Length!=4||Array.Exists(boot,c=>!float.IsFinite(c))))
             throw new InvalidDataException("invalid boot splash color");
-        var packBackend=PackGpu.Detect(files.Exists);
+        var packBackend=_packBackend=PackGpu.Detect(files.Exists);
         _gpu=_rootGpu=OpenRoot(pack,live,packBackend);
         if(_gpu==0)throw Gpu.Fail("open");
         _assets=new(_gpu,files,packBackend);

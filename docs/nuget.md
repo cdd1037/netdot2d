@@ -48,7 +48,7 @@ dotnet publish -c Release -r osx-arm64 -p:NetDot2DPublishBackend=metal
 - **D3D12**：构建主机需要 [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) 和 [DXC](https://github.com/microsoft/DirectXShaderCompiler/releases)。Windows 或 Linux 均可生成 DXIL。macOS 交叉发布可提供自备的 DXC，也可在 Windows 或 Linux CI 发布。
 - **Metal**：构建主机只需要 SPIRV-Cross。包内是 MSL，由玩家系统的 Metal 编译；不需要 DXC、Xcode 或 MoltenVK。
 - 工具从 `PATH` 查找，也可用 `NETDOT2D_SPIRV_CROSS`、`NETDOT2D_DXC` 指定可执行文件。它们只在对应发布目标使用，不会打进游戏。
-- 现有原生透明子窗支持仍是 Vulkan 路径。D3D12 的透明原生子窗按不透明显示。
+- 支持原生透明子窗需要含对应后端透明支持的原生桥。D3D12 走 DirectComposition，Metal 走 Cocoa 合成；见[原生子窗说明](runtime.md)。
 
 引擎维护者可按需运行 `tests/workflow/PublishBackends/check.sh d3d12|metal|vulkan`（选择其一）。默认只检查发布产物；在目标系统加 `--run` 验证离屏像素，加 `--live` 则还测试桌面主窗启动、缩放和原生子窗开关。离屏通过不代表桌面窗口已验证。
 

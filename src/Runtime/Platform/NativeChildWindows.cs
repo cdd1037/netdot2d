@@ -77,10 +77,11 @@ internal sealed unsafe partial class PlayerHost
     private void CreateChildWindow(ChildWindow child)
     {
         var node=child.Node;var size=node.Size;var position=node.Position;
-        bool wantsAlpha=node.Transparent&&Environment.GetEnvironmentVariable("NETDOT2D_VULKAN_WINDOW_ALPHA")!="0";
-        bool useAlpha=wantsAlpha&&Native.BridgeContract.SupportsVulkanWindowAlpha();
+        bool wantsAlpha=node.Transparent&&Environment.GetEnvironmentVariable("NETDOT2D_NATIVE_WINDOW_ALPHA")!="0"&&
+            (_packBackend!=NetDot2D.Pack.PackGpuBackend.Vulkan||Environment.GetEnvironmentVariable("NETDOT2D_VULKAN_WINDOW_ALPHA")!="0");
+        bool useAlpha=wantsAlpha&&Native.BridgeContract.SupportsNativeWindowAlpha((int)_packBackend);
         if(wantsAlpha&&!useAlpha)
-            GD.PushWarning($"{node.Name}: Vulkan native window alpha is unavailable in this bridge; using opaque output.");
+            GD.PushWarning($"{node.Name}: Native window alpha is unavailable in this bridge; using opaque output.");
         var parent=child.Owner?.Handle??_rootGpu;
         child.Handle=useAlpha
             ?Gpu.s2_open_alpha_child(parent,node.Title,position.X,position.Y,size.X,size.Y,node.Borderless?1:0)

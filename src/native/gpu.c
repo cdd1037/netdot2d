@@ -17,7 +17,13 @@ NETDOT2D_API uint32_t s2_capabilities(void){
     features|=4;
 #endif
 #if NETDOT2D_SDL_WINDOW_ALPHA
-    features|=8;
+    features|=8; // Vulkan native alpha.
+#endif
+#if NETDOT2D_SDL_D3D12_ALPHA
+    features|=32;
+#endif
+#if NETDOT2D_SDL_METAL_ALPHA
+    features|=64;
 #endif
     return features;
 }
@@ -162,6 +168,7 @@ static Host *open_child(Host *root,const char *title,int x,int y,int w,int h,int
     if(!a)return NULL;
     SDL_PropertiesID props=SDL_CreateProperties();
     if(!props)goto error;
+    const char *driver=alpha?SDL_GetGPUDeviceDriver(a->gpu):NULL;
     bool ok=SDL_SetStringProperty(props,SDL_PROP_WINDOW_CREATE_TITLE_STRING,title)&&
         SDL_SetNumberProperty(props,SDL_PROP_WINDOW_CREATE_X_NUMBER,x)&&
         SDL_SetNumberProperty(props,SDL_PROP_WINDOW_CREATE_Y_NUMBER,y)&&
@@ -172,8 +179,11 @@ static Host *open_child(Host *root,const char *title,int x,int y,int w,int h,int
         SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN,true)&&
         SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN,borderless!=0)&&
         SDL_SetPointerProperty(props,SDL_PROP_WINDOW_CREATE_PARENT_POINTER,root->window)&&
-        (!alpha||(SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN,true)&&
-                  SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN,true)));
+        (!alpha||SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN,true));
+    if(ok&&alpha&&SDL_strcmp(driver,"vulkan")==0)
+        ok=SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN,true);
+    if(ok&&alpha&&SDL_strcmp(driver,"direct3d12")==0)
+        ok=SDL_SetBooleanProperty(props,"netdot2d.d3d12.alpha",true);
     if(ok)a->window=SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
     if(!a->window||!SDL_ClaimWindowForGPUDevice(a->gpu,a->window))goto error;
@@ -189,18 +199,22 @@ NETDOT2D_API Host *s2_open_child(Host *root,const char *title,int x,int y,int w,
     return open_child(root,title,x,y,w,h,borderless,false);
 }
 NETDOT2D_API Host *s2_open_alpha_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
-#if NETDOT2D_SDL_WINDOW_ALPHA
-    if(root&&!(SDL_GetGPUShaderFormats(root->gpu)&SDL_GPU_SHADERFORMAT_SPIRV)){
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,"Native per-pixel transparency is not available for %s; using opaque output.",SDL_GetGPUDeviceDriver(root->gpu));
-        return open_child(root,title,x,y,w,h,borderless,false);
+    if(root){
+        const char *driver=SDL_GetGPUDeviceDriver(root->gpu);
+        uint32_t capabilities=s2_capabilities();
+        bool supported=(SDL_strcmp(driver,"vulkan")==0&&(capabilities&8))||
+                       (SDL_strcmp(driver,"direct3d12")==0&&(capabilities&32))||
+                       (SDL_strcmp(driver,"metal")==0&&(capabilities&64));
+        if(supported){
+            Host *a=open_child(root,title,x,y,w,h,borderless,true);
+            if(a){
+                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,"%s native alpha enabled: %s",
+                            SDL_strcmp(driver,"vulkan")==0?"Vulkan":driver,title);
+                return a;
+            }
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,"%s native alpha unavailable for %s: %s; using opaque output.",driver,title,SDL_GetError());
+        }
     }
-    Host *a=open_child(root,title,x,y,w,h,borderless,true);
-    if(a){
-        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,"Vulkan native alpha enabled: %s",title);
-        return a;
-    }
-    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,"Vulkan native alpha unavailable for %s: %s; using opaque output.",title,SDL_GetError());
-#endif
     return open_child(root,title,x,y,w,h,borderless,false);
 }
 NETDOT2D_API int s2_child_visible(Host *a,int visible){return visible?SDL_ShowWindow(a->window):SDL_HideWindow(a->window);}

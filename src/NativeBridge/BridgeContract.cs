@@ -12,7 +12,15 @@ internal static partial class BridgeContract
     private const uint LiveWindowPump=16;
 
     internal static bool SupportsLiveWindowPump() => (s2_capabilities() & LiveWindowPump) != 0;
-    internal static bool SupportsVulkanWindowAlpha() => (s2_capabilities() & VulkanWindowAlpha) != 0;
+    private const uint D3D12WindowAlpha=32;
+    private const uint MetalWindowAlpha=64;
+
+    internal static bool SupportsNativeWindowAlpha(int backend) => (s2_capabilities() & (backend switch
+    {
+        1=>D3D12WindowAlpha,
+        2=>MetalWindowAlpha,
+        _=>VulkanWindowAlpha,
+    })) != 0;
 
     internal static void OverridePath(string fullPath)
     {
