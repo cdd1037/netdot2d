@@ -152,7 +152,6 @@ jobs:
           python tools/nuget/release_native.py assemble native-jobs native-assets
           bash tools/nuget/pack.sh native-assets native-assets packages "$version"
           bash tools/nuget/pack.sh managed packages "$version" "$version"
-          python tools/nuget/verify_release.py packages "$version"
       - name: Prepare offscreen Linux smoke test
         run: |
           sudo apt-get update
@@ -163,6 +162,8 @@ jobs:
           mkdir smoke-bridge
           cp native-assets/runtimes/linux-x64/native/libnetdot2d.so smoke-bridge/
           cp -r native-assets/licenses smoke-bridge/
+      - name: Verify release packages and run default game hosts
+        run: python tools/nuget/verify_release.py packages "$(cat tools/nuget/release-version.txt)" --live-games
       - name: Run managed-only consumer and source-build smoke
         run: bash tests/packaging/check.sh smoke-bridge
       - uses: actions/upload-artifact@v4

@@ -5,15 +5,15 @@
 - **NetDot2D.Native**：C# 互操作绑定和预编译原生桥。SDL3 静态编入桥，不另带 SDL3 动态库。首批预发行包覆盖 `linux-x64`、`win-x64`、`osx-arm64`，包含文件对话框、音频、文字，以及 MP3、JPEG、WebP、SVG、Xiph Vorbis 和 OGV。
 - **NetDot2D**：`NetDot2D.Compatibility.dll` 与 `NetDot2D.Runtime.dll`。包含 Godot 兼容 API、场景、资源包、渲染调度和混音逻辑；游戏构建使用包内同版导出器与 MSBuild 集成。它依赖一个确切版本的 `NetDot2D.Native`，不包含第二份原生文件。
 
-旧的 `0.2.0-preview.1` 不包含本文所述的自动游戏接入。普通构建和玩家发布取托管包声明的确切原生版本；源码宿主在 `tools/nuget/prebuilt-native-version.txt` 固定原生包版本。系统 Vulkan 驱动不包含在 NuGet 包内。
+旧的 `0.2.0-preview.1` 不包含本文所述的自动游戏接入。普通构建和玩家发布取托管包声明的确切原生版本；源码宿主在 `tools/nuget/release-version.txt` 固定原生包版本。系统 Vulkan 驱动不包含在 NuGet 包内。
 
 ## 引擎贡献者：直接改 C# 源码
 
 从仓库根目录运行。只需 .NET SDK 10，不需要 CMake、C/C++ 编译器、SDL 开发库或 Vulkan SDK：
 
 ```sh
-dotnet build src/Runtime -p:NetDot2DNativeVersion=0.2.0-preview.3 -p:NetDot2DAudio=true -p:NetDot2DText=true
-dotnet run --project tests/unit -p:NetDot2DNativeVersion=0.2.0-preview.3
+dotnet build src/Runtime -p:NetDot2DNativeVersion=0.2.0-preview.5 -p:NetDot2DAudio=true -p:NetDot2DText=true
+dotnet run --project tests/unit -p:NetDot2DNativeVersion=0.2.0-preview.5
 ```
 
 `NetDot2DNativeVersion` 固定原生包版本。包在本地源或团队源时，在上述命令中加 `-p:RestoreAdditionalProjectSources=/path/to/feed`，并指定该源实际版本。只改托管代码时可以一直复用同一原生包；改 C/C++、SDL 或原生功能配置时才需要重建原生桥。原生 ABI 不兼容变更需要升 ABI 版本；引擎启动时会检查 ABI 和原生功能。
@@ -31,7 +31,7 @@ return NetDot2D.Runtime.Bindings.Run(args);
 没有 C# 场景脚本时，可调用 `Player.Run(args)`。发布示例：
 
 ```sh
-dotnet add package NetDot2D --version 0.2.0-preview.3
+dotnet add package NetDot2D --version 0.2.0-preview.5
 dotnet publish -c Release -r linux-x64 --self-contained false
 dotnet bin/Release/net10.0/linux-x64/publish/Game.dll /path/to/game.ndpack
 ```

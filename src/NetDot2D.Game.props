@@ -6,7 +6,7 @@
     <NetDot2DProjectDir Condition="'$(NetDot2DProjectDir)' == ''">$(MSBuildProjectDirectory)</NetDot2DProjectDir>
     <_NetDot2DEngineRoot>$(MSBuildThisFileDirectory)..</_NetDot2DEngineRoot>
     <_NetDot2DBundledExporter>$([MSBuild]::NormalizePath('$(_NetDot2DEngineRoot)', '..', 'NetDot2D.Cli.dll'))</_NetDot2DBundledExporter>
-    <_NetDot2DNativeVersion>$([System.IO.File]::ReadAllText('$(_NetDot2DEngineRoot)/tools/nuget/prebuilt-native-version.txt').Trim())</_NetDot2DNativeVersion>
+    <_NetDot2DNativeVersion>$([System.IO.File]::ReadAllText('$(_NetDot2DEngineRoot)/tools/nuget/release-version.txt').Trim())</_NetDot2DNativeVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)Runtime/NetDot2D.Runtime.csproj"
