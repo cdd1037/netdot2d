@@ -83,7 +83,7 @@ internal sealed unsafe class SdlWindow(nint host,Assets assets,Func<long> frame)
         // The focus hand-off is best-effort; OS focus events remain authoritative.
         if(Driver!="x11"||Gpu.s2_window_write(host,9,0,0)==0)Gpu.s2_window_write(host,7,0,0);
     }
-    public bool SetModal(bool modal)=>Gpu.s2_window_write(host,8,modal?1:0,0)!=0;
+    public bool SetRelationship(nint owner,bool modal)=>Gpu.s2_child_relationship(host,owner,modal?1:0)!=0;
     public Vector2 GlobalMousePosition
     {
         get{float* point=stackalloc float[2];Gpu.s2_global_mouse(point);return new(point[0],point[1]);}

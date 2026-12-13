@@ -150,11 +150,11 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     public PopupMenu? ActivePopup {get;internal set;}
     public PopupPanel? ActivePopupPanel {get;internal set;}
     private readonly List<Window> _embeddedWindows=[];
-    private readonly List<Window> _nativeModals=[];
-    internal void SetNativeModal(Window window,bool enabled)
+    private readonly Dictionary<Window,Window> _nativeModals=[];
+    internal void SetNativeModal(Window owner,Window? child)
     {
-        _nativeModals.Remove(window);
-        if(enabled)_nativeModals.Add(window);
+        if(child is null)_nativeModals.Remove(owner);
+        else _nativeModals[owner]=child;
     }
     internal Window? FocusedEmbeddedWindow {get;private set;}
     private Window? _notifiedEmbeddedFocus;
@@ -230,7 +230,8 @@ public sealed partial class SceneTree : GodotObject,IDisposable
         if(ActivePopupPanel is {} popup)return node==popup||popup.IsAncestorOf(node);
         if(ActiveDialog is not {} dialog)
         {
-            var modal=_nativeModals.LastOrDefault()??ExclusiveWindow;
+            if(_nativeModals.ContainsKey(node.NativeWindowOwner()??Root))return false;
+            var modal=ExclusiveWindow;
             return modal is null||ReferenceEquals(modal,node)||modal.IsAncestorOf(node);
         }
         for(Node? parent=node;parent is not null;parent=parent.Parent)

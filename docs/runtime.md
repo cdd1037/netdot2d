@@ -51,6 +51,7 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 - 有焦点的原生 transient 子窗隐藏或销毁时，焦点归还给仍可交互的所属窗。已切到其他应用时不会因此抢回焦点；归还不移动鼠标、不合成点击。
 - 默认嵌入普通子窗：标题、边框、焦点、拖动、置顶和关闭按钮可用；标题栏可用嵌入窗口 Theme。收到 `CloseRequested` 后由游戏决定隐藏或释放。
 - `display/window/subwindows/embed_subwindows=false` 可用独立原生子窗。支持嵌套的 UI 子窗，SDL 边框由系统绘制，客户区使用主题；多窗口共享 GPU 设备和资源，各有交换链、尺寸和焦点。启用 CanvasItems 时，客户区布局、弹窗边界和命中按逻辑尺寸，而 `Window.Size` 仍为系统窗口单位。原生主窗和子窗的尺寸受操作系统和 GPU 约束，不沿用离屏截图的 4096 上限。普通可见窗口的改尺寸请求不阻塞等待窗口管理器，同一帧的窗口尺寸查询可用于紧接着居中；画布以系统确认的客户区为准。启动和窗口模式切换仍同步。
+- 原生子窗只有在 `Transient = true` 时才绑定系统所属窗；这与 GPU 共享无关。可在窗口可见时切换 `Transient` 和 `Exclusive`，引擎同步所属窗的输入限制；系统不支持原生模态时仍保留引擎限制。
 - 原生子窗不支持独立地图／相机、内嵌 SubViewport 或跨窗拖放。离屏截图只包含主窗口。
 - 原生子窗设置 `Transparent = true` 会尝试逐像素合成，`TransparentBg = true` 让画布背景透明。需要内嵌 SDL 的原生桥：Windows Vulkan 依赖 DWM 与驱动，Linux/X11 Vulkan 需要支持 ARGB 的桌面合成器，Windows D3D12 使用 DirectComposition（透明子窗走 SDR、VSync），macOS Metal 使用 Cocoa 的非不透明窗口和图层。普通窗口不走这些透明路径；初始化不成功时回退到不透明原生子窗。可以设 `NETDOT2D_NATIVE_WINDOW_ALPHA=0` 强制不透明。这不等于鼠标穿透。
 

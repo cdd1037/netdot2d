@@ -8,7 +8,9 @@ internal sealed unsafe partial class PlayerHost
     {
         public Window Node {get;}=node;
         public ChildWindow? Owner {get;}=owner;
-        public bool Shown,Removing;
+        public bool Shown,Removing,RequestedModal,RelationshipApplied;
+        public long ModalOrder;
+        public nint NativeOwner;
         public int Depth=owner is null?0:owner.Depth+1;
         public UiFocus Focus {get;}=new([]);
         public nint Handle;
@@ -22,6 +24,7 @@ internal sealed unsafe partial class PlayerHost
     private readonly Dictionary<Window,ChildWindow> _childWindows=[];
     private readonly Dictionary<uint,ChildWindow> _childIds=[];
     private readonly Queue<nint> _releasedWindows=[];
+    private long _childModalOrder;
     private ChildWindow? _activeChild,_keyboardChild,_pointerChild,_closingFocusedChild;
     private Viewport InputViewport=>_inputSubview??(Viewport?)_activeChild?.Node??_tree!.Root;
     private UiFocus _focus=>_inputSubview?.InputFocus??_activeChild?.Focus??_mainFocus;
@@ -47,6 +50,7 @@ internal sealed unsafe partial class PlayerHost
         };
         window.ContentScaleChanged+=child.ResizeForContentScale;
         window.NativeVisibilityChanged=_=>RefreshChildVisibility(child);
+        window.NativeRelationshipChanged=()=>SyncChildRelationship(child,activate:true);
         window.NativeBorderChanged=bordered=>
         {
             if(child.Handle!=0&&Gpu.s2_child_bordered(child.Handle,bordered?1:0)==0)throw Gpu.Fail("child border");
@@ -82,16 +86,16 @@ internal sealed unsafe partial class PlayerHost
         bool useAlpha=wantsAlpha&&Native.BridgeContract.SupportsNativeWindowAlpha((int)_packBackend);
         if(wantsAlpha&&!useAlpha)
             GD.PushWarning($"{node.Name}: Native window alpha is unavailable in this bridge; using opaque output.");
-        var parent=child.Owner?.Handle??_rootGpu;
+        var parent=ChildNativeOwner(child);
         child.Handle=useAlpha
-            ?Gpu.s2_open_alpha_child(parent,node.Title,position.X,position.Y,size.X,size.Y,node.Borderless?1:0)
-            :Gpu.s2_open_child(parent,node.Title,position.X,position.Y,size.X,size.Y,node.Borderless?1:0);
+            ?Gpu.s2_open_alpha_child(_rootGpu,parent,node.Title,position.X,position.Y,size.X,size.Y,node.Borderless?1:0)
+            :Gpu.s2_open_child(_rootGpu,parent,node.Title,position.X,position.Y,size.X,size.Y,node.Borderless?1:0);
         if(child.Handle==0)throw Gpu.Fail("create child window");
         var backend=new SdlWindow(child.Handle,_assets,NativeWindowFrame);
         node.Backend=backend;
         node.ApplyNativeFlags();
-        if(node.Exclusive&&node.Transient&&!backend.SetModal(true))
-            GD.PushWarning($"{node.Name}: native modality unavailable; using engine input modality.");
+        child.NativeOwner=parent;
+        child.RelationshipApplied=true;
         node.UpdateDpi(backend.ScreenScale(node.CurrentScreen));
         child.Id=(uint)backend.Id;
         _childIds.Add(child.Id,child);
@@ -109,9 +113,18 @@ internal sealed unsafe partial class PlayerHost
         // Sample the actual native focus before hiding, not the last event we
         // happened to dispatch. An inactive window must not pull focus back.
         bool returnFocus=!visible&&child.Node.Transient&&child.Node.Backend?.Focused==true;
-        if(Gpu.s2_child_visible(child.Handle,visible?1:0)==0)throw Gpu.Fail(visible?"show child":"hide child");
-        child.Shown=visible;
-        _tree?.SetNativeModal(child.Node,visible&&child.Node.Exclusive&&child.Node.Transient);
+        if(visible)
+        {
+            child.Shown=true;
+            SyncChildRelationship(child,activate:true);
+            if(Gpu.s2_child_visible(child.Handle,1)==0)throw Gpu.Fail("show child");
+        }
+        else
+        {
+            if(Gpu.s2_child_visible(child.Handle,0)==0)throw Gpu.Fail("hide child");
+            child.Shown=false;
+            SyncChildRelationship(child,activate:false);
+        }
         if(!visible)
         {
             if(child.Focus.Focused is {} old)child.Focus.Clear(old);
@@ -121,6 +134,44 @@ internal sealed unsafe partial class PlayerHost
             if(returnFocus)_closingFocusedChild=child;
         }
     }
+    private nint ChildNativeOwner(ChildWindow child)=>child.Node.Transient?child.Owner?.Handle??_rootGpu:0;
+
+    private void SyncChildRelationship(ChildWindow child,bool activate)
+    {
+        bool WantsModal(ChildWindow window)=>window.Shown&&!window.Removing&&window.Node.Exclusive&&window.Node.Transient;
+        if(activate&&WantsModal(child))child.ModalOrder=++_childModalOrder;
+        var siblings=_childWindows.Values.Where(window=>window.Owner==child.Owner).ToArray();
+        ChildWindow? selected=null;
+        foreach(var window in siblings)
+            if(WantsModal(window)&&(selected is null||window.ModalOrder>selected.ModalOrder))
+                selected=window;
+        if(_tree is {} tree)tree.SetNativeModal(child.Owner?.Node??tree.Root,selected?.Node);
+
+        // A native owner can have one active exclusive child. Disable the old
+        // modal before enabling another, or Win32 can re-enable the owner.
+        foreach(var window in siblings)
+            if(window!=child&&window!=selected&&(window.RequestedModal||!window.RelationshipApplied))
+                ApplyChildRelationship(window,false);
+        if(child!=selected)ApplyChildRelationship(child,false);
+        if(selected is not null)ApplyChildRelationship(selected,true);
+    }
+
+    private void ApplyChildRelationship(ChildWindow child,bool modal)
+    {
+        if(child.Handle==0)return;
+        var parent=ChildNativeOwner(child);
+        bool unchanged=child.NativeOwner==parent&&child.RequestedModal==modal;
+        if(unchanged&&child.RelationshipApplied)return;
+        bool applied=child.Node.Backend is SdlWindow backend&&backend.SetRelationship(parent,modal);
+        if(!applied&&(child.RelationshipApplied||!unchanged))
+            GD.PushWarning($"{child.Node.Name}: native window relationship unavailable; using engine input modality.");
+        // Keep desired state even on failure, but retry any unconfirmed change
+        // on the next lifecycle transition. SDL may have changed some flags.
+        child.NativeOwner=parent;
+        child.RequestedModal=modal;
+        child.RelationshipApplied=applied;
+    }
+
     private void RestoreChildOwnerFocus()
     {
         var closed=_closingFocusedChild;
@@ -168,7 +219,7 @@ internal sealed unsafe partial class PlayerHost
         _childIds.Remove(child.Id);
         window.FocusOwner=null;window.HoveredControl=null;window.NativeCanvasSize=null;
         if(child.ResizeForContentScale is {} resize)window.ContentScaleChanged-=resize;
-        window.NativeRaiseRequested=null;window.NativeVisibilityChanged=null;window.NativeBorderChanged=null;
+        window.NativeRaiseRequested=null;window.NativeVisibilityChanged=null;window.NativeBorderChanged=null;window.NativeRelationshipChanged=null;
         if(child.Handle!=0)
         {
             var title=window.Title;var size=window.Size;var position=window.Position;

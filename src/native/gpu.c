@@ -158,8 +158,8 @@ NETDOT2D_API Host *s2_open_offscreen(Host *root,int w,int h){
 NETDOT2D_API SDL_GPUTexture *s2_target(Host *a){return a->target;}
 NETDOT2D_API void s2_clear_rgb(Host *a,float r,float g,float b){a->clear_r=r;a->clear_g=g;a->clear_b=b;}
 NETDOT2D_API void s2_target_transparent(Host *a,int transparent){a->transparent_target=transparent!=0;}
-static Host *open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless,bool alpha){
-    if(!root||!root->window){SDL_SetError("Child window requires a live parent");return NULL;}
+static Host *open_child(Host *root,Host *owner,const char *title,int x,int y,int w,int h,int borderless,bool alpha){
+    if(!root||!root->window){SDL_SetError("Child window requires a live GPU host");return NULL;}
     Host *a=shared_host(root);
     if(!a)return NULL;
     SDL_PropertiesID props=SDL_CreateProperties();
@@ -174,7 +174,7 @@ static Host *open_child(Host *root,const char *title,int x,int y,int w,int h,int
         SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN,true)&&
         SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN,true)&&
         SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN,borderless!=0)&&
-        SDL_SetPointerProperty(props,SDL_PROP_WINDOW_CREATE_PARENT_POINTER,root->window)&&
+        (!owner||SDL_SetPointerProperty(props,SDL_PROP_WINDOW_CREATE_PARENT_POINTER,owner->window))&&
         (!alpha||SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN,true));
     if(ok&&alpha&&SDL_strcmp(driver,"vulkan")==0)
         ok=SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN,true);
@@ -191,10 +191,10 @@ error:{
     char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }}
-NETDOT2D_API Host *s2_open_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
-    return open_child(root,title,x,y,w,h,borderless,false);
+NETDOT2D_API Host *s2_open_child(Host *root,Host *owner,const char *title,int x,int y,int w,int h,int borderless){
+    return open_child(root,owner,title,x,y,w,h,borderless,false);
 }
-NETDOT2D_API Host *s2_open_alpha_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
+NETDOT2D_API Host *s2_open_alpha_child(Host *root,Host *owner,const char *title,int x,int y,int w,int h,int borderless){
     if(root){
         const char *driver=SDL_GetGPUDeviceDriver(root->gpu);
         uint32_t capabilities=s2_capabilities();
@@ -202,7 +202,7 @@ NETDOT2D_API Host *s2_open_alpha_child(Host *root,const char *title,int x,int y,
                        (SDL_strcmp(driver,"direct3d12")==0&&(capabilities&32))||
                        (SDL_strcmp(driver,"metal")==0&&(capabilities&64));
         if(supported){
-            Host *a=open_child(root,title,x,y,w,h,borderless,true);
+            Host *a=open_child(root,owner,title,x,y,w,h,borderless,true);
             if(a){
                 SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,"%s native alpha enabled: %s",
                             SDL_strcmp(driver,"vulkan")==0?"Vulkan":driver,title);
@@ -211,7 +211,25 @@ NETDOT2D_API Host *s2_open_alpha_child(Host *root,const char *title,int x,int y,
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,"%s native alpha unavailable for %s: %s; using opaque output.",driver,title,SDL_GetError());
         }
     }
-    return open_child(root,title,x,y,w,h,borderless,false);
+    return open_child(root,owner,title,x,y,w,h,borderless,false);
+}
+NETDOT2D_API int s2_child_relationship(Host *a,Host *owner,int modal){
+    SDL_Window *window=a->window,*parent=owner?owner->window:NULL;
+    SDL_Window *old_parent=SDL_GetWindowParent(window);
+    bool was_modal=(SDL_GetWindowFlags(window)&SDL_WINDOW_MODAL)!=0;
+    if(was_modal&&(!modal||parent!=old_parent)){
+        if(!SDL_SetWindowModal(window,false))return 0;
+        // SDL's X11 backend removes WM_TRANSIENT_FOR when clearing visible
+        // modality. Reapply the relationship when it is otherwise unchanged.
+        if(parent&&parent==old_parent&&!(SDL_GetWindowFlags(window)&SDL_WINDOW_HIDDEN)&&
+           SDL_strcmp(SDL_GetCurrentVideoDriver(),"x11")==0){
+            if(!SDL_SetWindowParent(window,NULL)||!SDL_SetWindowParent(window,parent))return 0;
+        }
+        was_modal=false;
+    }
+    if(old_parent!=parent&&!SDL_SetWindowParent(window,parent))return 0;
+    if(modal&&!was_modal&&!SDL_SetWindowModal(window,true))return 0;
+    return 1;
 }
 NETDOT2D_API int s2_child_visible(Host *a,int visible){return visible?SDL_ShowWindow(a->window):SDL_HideWindow(a->window);}
 NETDOT2D_API int s2_child_bordered(Host *a,int bordered){return SDL_SetWindowBordered(a->window,bordered!=0);}

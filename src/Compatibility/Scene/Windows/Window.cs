@@ -56,8 +56,11 @@ public partial class Window:Viewport
     private float _scaleFactor=1,_reportedDpiScale=1;
     private bool _unresizable,_unfocusable,_forceNative;
     private Vector2I _minSize;
-    public bool Exclusive {get;set;}
-    public bool Transient {get;set;}
+    private bool _exclusive,_transient;
+    public bool Exclusive
+    {get=>_exclusive;set{if(_exclusive!=value){_exclusive=value;NativeRelationshipChanged?.Invoke();}}}
+    public bool Transient
+    {get=>_transient;set{if(_transient!=value){_transient=value;NativeRelationshipChanged?.Invoke();}}}
     public bool PopupWindow {get;set;}
     public bool TransparentBg {get;set;}
     private bool _transparent;
@@ -267,6 +270,7 @@ public partial class Window:Viewport
     // Set by the surface host; Size continues to describe native window points.
     internal Vector2? NativeCanvasSize {get;set;}
     internal Action<bool>? NativeVisibilityChanged {get;set;}
+    internal Action? NativeRelationshipChanged {get;set;}
     internal Action<bool>? NativeBorderChanged {get;set;}
     internal Action? NativeRaiseRequested {get;set;}
     public event Action? MouseEntered,MouseExited,FocusEntered,FocusExited,CloseRequested;

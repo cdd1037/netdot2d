@@ -290,7 +290,6 @@ NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
         case 5:ok=SDL_SetWindowResizable(h->window,a!=0);break;
         case 6:ok=SDL_SetWindowFocusable(h->window,a!=0);break;
         case 7:ok=SDL_RaiseWindow(h->window);break;
-        case 8:ok=SDL_SetWindowModal(h->window,a!=0);break;
         case 9:return restore_owner_focus(h);
         default:return 0;
     }
