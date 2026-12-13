@@ -240,6 +240,7 @@ public class Slider(bool vertical=false):Range
     private bool _centerGrabber=true;
     public bool CenterGrabber {get=>FindThemeConstant("center_grabber") is {} center?center!=0:_centerGrabber;set=>_centerGrabber=value;}
     public float GrabberSpan {get;set;}=12;
+    internal bool GrabberHighlighted=>Editable&&(IsHovered()||HasVisibleFocus());
     internal Texture2D? GrabberIcon(bool highlighted)=>FindThemeIcon(!Editable?"grabber_disabled":
         highlighted?"grabber_highlight":"grabber")??FindThemeIcon("grabber");
     internal Vector2 GrabberSize(Texture2D? icon)=>icon is not null?
@@ -281,7 +282,7 @@ public class Slider(bool vertical=false):Range
     public void BeginDrag(float x,float y)
     {
         _startRatio=Ratio;_pressAt=Pointer(x,y); DragStarted?.Invoke();
-        float grab=CenterGrabber?0:GrabberAxis(GrabberIcon(IsHovered()||HasFocus()));
+        float grab=CenterGrabber?0:GrabberAxis(GrabberIcon(GrabberHighlighted));
         _travel=Math.Max(1,Span-grab);
         double position=(_pressAt-grab*.5f)/_travel;
         double before=Value;

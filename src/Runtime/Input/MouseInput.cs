@@ -238,9 +238,9 @@ internal sealed unsafe partial class PlayerHost
         }
         else if(!intercepted&&@event is InputEventMouseMotion)
         {
-            if(_drag is {Editable:true} active&&active.IsVisibleInTree()&&active.CanProcess()){var at=active.CanvasToLocal(point)+active.GlobalPosition;active.MoveDrag(at.X,at.Y);}
+            if(_drag is {Editable:true} active&&active.IsVisibleInTree()&&active.CanProcess())active.MoveDrag(point.X,point.Y);
             _clearEdit?.UpdateClearPress(point);
-            MoveScrollBar(point.X,point.Y);
+            MoveScrollBar(point);
         }
     }
 }

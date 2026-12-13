@@ -34,6 +34,8 @@ internal static class ScrollbarLayout
     }
 }
 
+internal enum ScrollPart { None, Decrement, Increment, BeforeGrab, Grab, AfterGrab }
+
 public class ScrollBar : Range
 {
     protected ScrollBar(){Step=0;}
@@ -81,6 +83,34 @@ public class ScrollBar : Range
     private float Cross(Vector2 v)=>Vertical?v.X:v.Y;
     private float CrossSize=>Math.Max(Cross(Track.GetMinimumSize()),
         Cross(FindThemeIcon("increment")?.GetSize()??default))+CrossPadding(false)+CrossPadding(true);
+    internal ScrollPart PartAt(Vector2 point)
+    {
+        if(!new Rect2(Vector2.Zero,Size).HasPoint(point))return ScrollPart.None;
+        float at=Axis(point);
+        if(at<ArrowLength(false))return ScrollPart.Decrement;
+        if(at>=Axis(Size)-ArrowLength(true))return ScrollPart.Increment;
+        if(at<GrabberStart)return ScrollPart.BeforeGrab;
+        if(at>=GrabberStart+GrabberLength)return ScrollPart.AfterGrab;
+        return ScrollPart.Grab;
+    }
+    internal Texture2D? ArrowIcon(ScrollPart part,ScrollPart hovered,ScrollPart pressed)
+    {
+        string key=part==ScrollPart.Increment?"increment":"decrement";
+        var normal=FindThemeIcon(key);
+        if(normal is null)return null;
+        return (pressed==part?FindThemeIcon(key+"_pressed"):null)??
+            (hovered==part?FindThemeIcon(key+"_highlight"):null)??normal;
+    }
+    internal double StepFor(ScrollPart part)
+    {
+        double step=CustomStep>=0?CustomStep:Step;
+        double page=Page>0?Page:(MaxValue-MinValue)/16;
+        return part switch
+        {
+            ScrollPart.Decrement=>-step,ScrollPart.Increment=>step,
+            ScrollPart.BeforeGrab=>-page,ScrollPart.AfterGrab=>page,_=>0
+        };
+    }
     public float ScrollMargin=>Track.GetMargin(Vertical?Side.Top:Side.Left);
     public float GrabberMinimum=>Axis((StyleOverride("grabber")??NormalGrab).GetMinimumSize());
     public float TrackArea=>MathF.Max(0,Axis(Size)-ArrowLength(false)-ArrowLength(true)-

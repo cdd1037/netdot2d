@@ -100,18 +100,28 @@ internal sealed unsafe partial class PlayerHost
                     break;
             }
         }
-        void PaintScrollBar(ScrollBar bar,Vector2 origin,bool pressed,bool hot)
+        void PaintScrollBar(ScrollBar bar,ScrollContainer? owner)
         {
-            Rect2 Move(Rect2 r)=>new(r.Position+origin,r.Size);
-            var track=bar.TrackRect;
-            PaintBox(bar.TrackStyle,Move(track));
-            PaintBox(bar.GrabStyle(pressed,hot),Move(bar.GrabberRect));
-            if(bar.FindThemeIcon("decrement") is {} dec&&bar.ArrowLength(false)>0)
-                Rect(origin.X,origin.Y,dec.GetWidth(),dec.GetHeight(),Colors.White,viewTexture:dec);
-            if(bar.FindThemeIcon("increment") is {} inc&&bar.ArrowLength(true)>0)
+            var origin=owner is null?Vector2.Zero:ScrollOrigin(owner,bar.Vertical);
+            Rect2 Move(Rect2 bounds)=>new(bounds.Position+origin,bounds.Size);
+            var pressed=_scrollPress is {} press&&press.Bar==bar?press.Part:ScrollPart.None;
+            // Use the viewport pointer already used by input dispatch; the window pixel
+            // mapping may belong to another native window or a parent viewport.
+            var hovered=control.IsHovered()&&control.GetViewport() is {} view?
+                bar.PartAt(ScrollPoint(bar,owner,view.GetMousePosition())):ScrollPart.None;
+            PaintBox(bar.TrackStyle,Move(bar.TrackRect));
+            PaintBox(bar.GrabStyle(pressed==ScrollPart.Grab,
+                hovered is ScrollPart.BeforeGrab or ScrollPart.Grab or ScrollPart.AfterGrab),Move(bar.GrabberRect));
+            Arrow(ScrollPart.Decrement);
+            Arrow(ScrollPart.Increment);
+
+            void Arrow(ScrollPart part)
             {
-                var end=bar.Vertical?new Vector2(0,track.End.Y):new Vector2(track.End.X,0);
-                Rect(origin.X+end.X,origin.Y+end.Y,inc.GetWidth(),inc.GetHeight(),Colors.White,viewTexture:inc);
+                if(bar.ArrowIcon(part,hovered,pressed) is not {} icon)return;
+                var at=origin;
+                if(part==ScrollPart.Increment)
+                    at+=bar.Vertical?new Vector2(0,bar.Size.Y-icon.GetHeight()):new Vector2(bar.Size.X-icon.GetWidth(),0);
+                Rect(at.X,at.Y,icon.GetWidth(),icon.GetHeight(),Colors.White,viewTexture:icon);
             }
         }
         static string ButtonState(BaseButton b)=>b.GetDrawMode() switch
@@ -135,17 +145,11 @@ internal sealed unsafe partial class PlayerHost
                     bool vertical=axis==1;
                     var bar=vertical?(ScrollBar)sc.GetVScrollBar():sc.GetHScrollBar();
                     if(!bar.Visible)continue;
-                    var track=sc.BarRect(vertical);
-                    var origin=new Vector2(track.X-global.X,track.Y-global.Y);
-                    bool pressed=_barDrag is {} drag&&drag.Owner==sc&&drag.Vertical==vertical;
-                    bool hot=_hoverWindowPoint is {} cursor&&bar.TrackRect.HasPoint(sc.CanvasToLocal(WindowToCanvas(cursor))-origin);
-                    PaintScrollBar(bar,origin,pressed,hot);
+                    PaintScrollBar(bar,sc);
                 }
                 break;
             case ScrollBar standalone:
-                PaintScrollBar(standalone,Vector2.Zero,standalone==_standaloneDrag?.Bar,
-                    standalone.IsHovered()&&_hoverWindowPoint is {} pointer&&
-                    standalone.TrackRect.HasPoint(standalone.CanvasToLocal(WindowToCanvas(pointer))));
+                PaintScrollBar(standalone,null);
                 break;
             case WindowFrame frame:
                 if(frame.Window.FrameStyle is {} windowStyle)PaintBox(windowStyle,new(Vector2.Zero,size));
@@ -287,7 +291,7 @@ internal sealed unsafe partial class PlayerHost
             }
             case Slider s:
             {
-                bool highlighted=s.Editable&&(s.IsHovered()||s.HasFocus()||s==_drag);
+                bool highlighted=s.GrabberHighlighted;
                 var track=s.FindStyleBox("slider");
                 var fillStyle=(highlighted?s.FindStyleBox("grabber_area_highlight"):null)??s.FindStyleBox("grabber_area");
                 var grabber=s.GrabberIcon(highlighted);

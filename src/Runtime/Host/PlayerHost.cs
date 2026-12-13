@@ -223,8 +223,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         if(_armed!=null&&!_nodes.Contains(_armed))_armed=null;
         if(_keyArmed!=null&&!_nodes.Contains(_keyArmed))_keyArmed=null;
         if(_drag!=null&&!_nodes.Contains(_drag))_drag=null;
-        if(_barDrag is {} bar&&!_nodes.Contains(bar.Owner))_barDrag=null;
-        if(_standaloneDrag is {} standalone&&!_nodes.Contains(standalone.Bar))_standaloneDrag=null;
+        if(_scrollPress is {} press&&!_nodes.Contains(press.Owner is {} owner?owner:press.Bar))_scrollPress=null;
         _layoutRevision=Control.LayoutRevision;
         ArrangeAllSurfaces();
     }

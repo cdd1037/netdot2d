@@ -32,6 +32,7 @@ internal static partial class UnitChecks
         ButtonCaptionTheme();
         EditorAndSeparatorPaintTheme();
         SharedCaptionOutline();
+        RangeTheme();
         SpinBoxThemeStates();
         ButtonStateMargins();
         InputEdges(state);

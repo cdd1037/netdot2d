@@ -1,0 +1,65 @@
+using Godot;
+using System;
+
+public partial class Main:Control
+{
+    private static Texture2D Icon(Color color)
+    {
+        var image=Image.CreateEmpty(8,8,false,Image.Format.Rgba8);
+        image.Fill(color);
+        return ImageTexture.CreateFromImage(image);
+    }
+    public override void _Ready()
+    {
+        var slider=new HSlider
+        {
+            Position=new(14,10),Size=new(100,18),Scale=new(2,2),
+            CenterGrabber=false,GrabberSpan=12,MinValue=0,MaxValue=100,Step=0
+        };
+        var bar=new HScrollBar{Position=new(20,80),Size=new(135,18),MaxValue=100,Value=40,Page=10,CustomStep=3};
+        bar.AddThemeIconOverride("decrement",Icon(Colors.Red));
+        bar.AddThemeIconOverride("decrement_highlight",Icon(Colors.Green));
+        bar.AddThemeIconOverride("decrement_pressed",Icon(Colors.Blue));
+        var owner=new ScrollContainer
+        {
+            Position=new(20,110),Size=new(135,60),
+            HorizontalScrollMode=ScrollContainer.ScrollMode.ShowAlways,
+            VerticalScrollMode=ScrollContainer.ScrollMode.Disabled,ScrollHorizontal=40
+        };
+        owner.AddChild(new Control{CustomMinimumSize=new(390,30),MouseFilter=MouseFilterEnum.Ignore});
+        var embeddedBar=owner.GetHScrollBar();
+        embeddedBar.CustomStep=3;
+        embeddedBar.AddThemeIconOverride("decrement",Icon(Colors.Red));
+        embeddedBar.AddThemeIconOverride("decrement_highlight",Icon(Colors.Green));
+        embeddedBar.AddThemeIconOverride("decrement_pressed",Icon(Colors.Blue));
+        AddChild(slider);
+        AddChild(bar);
+        AddChild(owner);
+        var window=GetWindow()!;
+        var transform=slider.GetGlobalTransformWithCanvas();
+        var start=transform*new Vector2(50,9);
+        var finish=transform*new Vector2(72,9);
+        Press(start,true);
+        if(Math.Abs(slider.Value-50)>.01)throw new Exception("scaled slider click: "+slider.Value);
+        window.PushInput(new InputEventMouseMotion{Position=finish,GlobalPosition=finish,ButtonMask=MouseButtonMask.Left},true);
+        if(Math.Abs(slider.Value-75)>.01)throw new Exception("scaled slider drag: "+slider.Value);
+        Press(finish,false);
+        bar.ValueChanged+=value=>GD.Print("RANGE_THEME ARROW "+value);
+        var tree=GetTree()!;
+        tree.ProcessFrame+=ReportEmbeddedBar;
+        window.Title="RangeTheme";
+        GD.Print("RANGE_THEME READY");
+
+        void ReportEmbeddedBar()
+        {
+            if(!embeddedBar.Visible)return;
+            tree.ProcessFrame-=ReportEmbeddedBar;
+            var bounds=owner.BarRect(false);
+            GD.Print("RANGE_THEME EMBEDDED "+(int)(bounds.X+2)+" "+(int)(bounds.Y+2));
+            embeddedBar.ValueChanged+=value=>GD.Print("RANGE_THEME EMBEDDED_ARROW "+value);
+        }
+
+        void Press(Vector2 at,bool pressed)=>window.PushInput(new InputEventMouseButton
+        {Position=at,GlobalPosition=at,Pressed=pressed,ButtonIndex=MouseButton.Left},true);
+    }
+}

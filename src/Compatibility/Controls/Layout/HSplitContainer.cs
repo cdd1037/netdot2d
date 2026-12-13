@@ -1,21 +1,30 @@
 namespace Godot;
 
+/// <summary>Theme base shared by split containers.</summary>
+public abstract class SplitContainer:Container;
+
 /// <summary>Two-pane horizontal split with offset and minimum-width handling.</summary>
-public class HSplitContainer:Container
+public class HSplitContainer:SplitContainer
 {
     private int _offset;
     private bool _dragging;
     private float _pressX;
     private int _startOffset;
     private float _split,_base,_leftMinimum,_rightMaximum;
-    internal int Separation=>Math.Max(0,FindThemeConstant("separation")??12);
+    private Texture2D? GrabberIcon=>FindThemeIcon("grabber");
+    internal int Separation=>Math.Max(GrabberIcon?.GetWidth()??0,Math.Max(0,FindThemeConstant("separation")??12));
     private bool _draggingEnabled=true;
     public bool DraggingEnabled
     {
         get=>_draggingEnabled;
         set{if(_draggingEnabled!=value){_draggingEnabled=value;if(!value)EndDrag();InvalidateLayout();}}
     }
-    public HSplitContainer()=>VisibilityChanged+=()=>{if(!IsVisibleInTree())EndDrag();};
+    public HSplitContainer()
+    {
+        VisibilityChanged+=()=>{if(!IsVisibleInTree())EndDrag();};
+        MouseEntered+=QueueRedraw;
+        MouseExited+=QueueRedraw;
+    }
     private void EndDrag()
     {
         if(!_dragging)return;
@@ -79,8 +88,16 @@ public class HSplitContainer:Container
     {
         if(!Grip.HasArea())return;
         if(FindStyleBox("split_bar_background") is {} style)DrawStyleBox(style,Grip);
+        bool active=IsHovered()||_dragging;
+        if(!active&&GetThemeConstant("autohide")!=0)return;
+        if(GrabberIcon is {} icon)
+        {
+            var size=icon.GetSize();
+            if(size.X>0&&size.Y>0)DrawTexture(icon,Grip.Position+(Grip.Size-size)/2);
+            return;
+        }
         float width=Math.Min(2,Grip.Size.X),height=Math.Min(18,Grip.Size.Y);
         DrawRect(new(Grip.Position+(Grip.Size-new Vector2(width,height))/2,new(width,height)),
-            IsHovered()||_dragging?new Color(.55f,.60f,.66f):new Color(.33f,.38f,.44f));
+            active?new Color(.55f,.60f,.66f):new Color(.33f,.38f,.44f));
     }
 }
