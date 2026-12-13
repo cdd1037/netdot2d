@@ -8,7 +8,7 @@ internal sealed unsafe partial class PlayerHost
     {
         public Window Node {get;}=node;
         public ChildWindow? Owner {get;}=owner;
-        public bool Shown;
+        public bool Shown,Removing;
         public int Depth=owner is null?0:owner.Depth+1;
         public UiFocus Focus {get;}=new([]);
         public nint Handle;
@@ -22,7 +22,7 @@ internal sealed unsafe partial class PlayerHost
     private readonly Dictionary<Window,ChildWindow> _childWindows=[];
     private readonly Dictionary<uint,ChildWindow> _childIds=[];
     private readonly Queue<nint> _releasedWindows=[];
-    private ChildWindow? _activeChild,_keyboardChild,_pointerChild;
+    private ChildWindow? _activeChild,_keyboardChild,_pointerChild,_closingFocusedChild;
     private Viewport InputViewport=>_inputSubview??(Viewport?)_activeChild?.Node??_tree!.Root;
     private UiFocus _focus=>_inputSubview?.InputFocus??_activeChild?.Focus??_mainFocus;
     private bool InCurrentSurface(Node node)=>node.GetViewport()==(_activeViewport?.Node??InputViewport);
@@ -106,6 +106,9 @@ internal sealed unsafe partial class PlayerHost
             if(!visible)return;
             CreateChildWindow(child);
         }
+        // Sample the actual native focus before hiding, not the last event we
+        // happened to dispatch. An inactive window must not pull focus back.
+        bool returnFocus=!visible&&child.Node.Transient&&child.Node.Backend?.Focused==true;
         if(Gpu.s2_child_visible(child.Handle,visible?1:0)==0)throw Gpu.Fail(visible?"show child":"hide child");
         child.Shown=visible;
         _tree?.SetNativeModal(child.Node,visible&&child.Node.Exclusive&&child.Node.Transient);
@@ -115,7 +118,29 @@ internal sealed unsafe partial class PlayerHost
             ForgetNativeFocus(child.Node);
             if(_keyboardChild==child)_keyboardChild=null;
             if(_pointerChild==child){_pointerChild=null;ClearHover();}
+            if(returnFocus)_closingFocusedChild=child;
         }
+    }
+    private void RestoreChildOwnerFocus()
+    {
+        var closed=_closingFocusedChild;
+        _closingFocusedChild=null;
+        if(closed is null||closed.Shown||_nativeQuit||_tree is not {} tree||tree.IsDisposed||tree.QuitRequested)return;
+        // Hiding can already restore focus (or activate another game window)
+        // synchronously. Leave that decision intact and rely on OS events.
+        if(tree.Root.Backend?.Focused==true)return;
+        foreach(var window in _childWindows.Values)
+            if(window.Shown&&!window.Removing&&window.Node.IsDialogBranchVisible()&&window.Node.Backend?.Focused==true)return;
+
+        // If an entire branch is going away, don't focus an owner that's
+        // itself hidden or being removed. Never bypass a remaining modal.
+        var owner=closed.Owner;
+        while(owner!=null&&(!owner.Shown||owner.Removing||owner.Node.ExitingTree||!owner.Node.Visible||
+              owner.Node.IsQueuedForDeletion()||!owner.Node.IsDialogBranchVisible()))owner=owner.Owner;
+        var target=owner?.Node??tree.Root;
+        if(target.GetTree()==tree&&target.Visible&&!target.Unfocusable&&tree.AllowsModalInput(target)&&
+            target.Backend is SdlWindow backend&&backend.Mode!=Window.ModeEnum.Minimized)
+            backend.RestoreFocus();
     }
     private void UpdateChildSize(ChildWindow child,int w,int h,int pointsX,int pointsY)
     {
@@ -133,14 +158,14 @@ internal sealed unsafe partial class PlayerHost
     }
     private void UnregisterChild(Window window)
     {
-        if(!_childWindows.TryGetValue(window,out var child))return;
+        if(!_childWindows.TryGetValue(window,out var child)||child.Removing)return;
+        child.Removing=true;
         foreach(var nested in _childWindows.Values.Where(x=>x.Owner==child).ToArray())UnregisterChild(nested.Node);
+        // Hide before detaching so SDL releases native modality before a focus
+        // hand-off. The GPU resources are still retired at the frame boundary.
+        SetChildVisible(child,false);
         _childWindows.Remove(window);
         _childIds.Remove(child.Id);
-        _tree?.SetNativeModal(window,false);
-        ForgetNativeFocus(window);
-        if(_keyboardChild==child)_keyboardChild=null;
-        if(_pointerChild==child){_pointerChild=null;ClearHover();}
         window.FocusOwner=null;window.HoveredControl=null;window.NativeCanvasSize=null;
         if(child.ResizeForContentScale is {} resize)window.ContentScaleChanged-=resize;
         window.NativeRaiseRequested=null;window.NativeVisibilityChanged=null;window.NativeBorderChanged=null;

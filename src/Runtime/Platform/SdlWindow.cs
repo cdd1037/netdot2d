@@ -78,6 +78,11 @@ internal sealed unsafe class SdlWindow(nint host,Assets assets,Func<long> frame)
     public void SetResizable(bool enabled)=>Apply(5,enabled?1:0,0,"window resize policy");
     public void SetFocusable(bool enabled)=>Apply(6,enabled?1:0,0,"window focus policy");
     public void Raise()=>Apply(7,0,0,"raise window");
+    internal void RestoreFocus()
+    {
+        // The focus hand-off is best-effort; OS focus events remain authoritative.
+        if(Driver!="x11"||Gpu.s2_window_write(host,9,0,0)==0)Gpu.s2_window_write(host,7,0,0);
+    }
     public bool SetModal(bool modal)=>Gpu.s2_window_write(host,8,modal?1:0,0)!=0;
     public Vector2 GlobalMousePosition
     {

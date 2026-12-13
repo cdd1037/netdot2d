@@ -68,6 +68,9 @@ internal sealed unsafe partial class PlayerHost
             TickTooltip(elapsed);
         });
         DrainReleasedWindows();
+        // Complete the scene's hide/free sequence before returning focus. A
+        // native modal may be hidden in an input callback and freed this frame.
+        RestoreChildOwnerFocus();
         UpdateCursorShape();
         PaintOffscreenViewports();
         Paint(null);

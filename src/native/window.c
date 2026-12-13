@@ -1,5 +1,9 @@
 #include "host.h"
 
+#ifdef NETDOT2D_BOOT_X11
+#include <X11/Xlib.h>
+#endif
+
 NETDOT2D_API int s2_show_startup_error(const char *message){
     return SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"NetDot2D",message,NULL)?1:0;
 }
@@ -194,6 +198,42 @@ NETDOT2D_API void s2_window_read(Host*h,int *state){
     state[9]=(flags&SDL_WINDOW_INPUT_FOCUS)!=0;
     state[10]=h->window?(int)SDL_GetWindowID(h->window):0;
 }
+// X11 may drop focus to the root when a transient is unmapped. Restore the
+// owner only in that gap: if any real window already has focus, leave it alone.
+// A regular SDL raise uses the owner's older input timestamp and may be ignored.
+static bool restore_owner_focus(Host *h){
+#ifdef NETDOT2D_BOOT_X11
+    const char *driver=SDL_GetCurrentVideoDriver();
+    if(!driver||SDL_strcmp(driver,"x11")!=0)return false;
+    SDL_PropertiesID props=SDL_GetWindowProperties(h->window);
+    Display *display=SDL_GetPointerProperty(props,SDL_PROP_WINDOW_X11_DISPLAY_POINTER,NULL);
+    Window window=(Window)SDL_GetNumberProperty(props,SDL_PROP_WINDOW_X11_WINDOW_NUMBER,0);
+    if(!display||!window)return false;
+    SDL_SharedObject *xlib=SDL_LoadObject("libX11.so.6");
+    if(!xlib)return false;
+    int (*get_focus)(Display *,Window *,int *)=(void *)SDL_LoadFunction(xlib,"XGetInputFocus");
+    Status (*get_attributes)(Display *,Window,XWindowAttributes *)=(void *)SDL_LoadFunction(xlib,"XGetWindowAttributes");
+    int (*set_focus)(Display *,Window,int,Time)=(void *)SDL_LoadFunction(xlib,"XSetInputFocus");
+    int (*flush)(Display *)=(void *)SDL_LoadFunction(xlib,"XFlush");
+    bool handled=get_focus&&get_attributes&&set_focus&&flush;
+    if(handled){
+        XWindowAttributes attributes;
+        Window focused;
+        int revert;
+        if(get_attributes(display,window,&attributes)&&attributes.map_state==IsViewable&&
+            get_focus(display,&focused,&revert)&&
+            (focused==None||focused==PointerRoot||focused==attributes.root)){
+            set_focus(display,window,RevertToPointerRoot,CurrentTime);
+            flush(display);
+        }
+    }
+    SDL_UnloadObject(xlib);
+    return handled;
+#else
+    (void)h;
+    return false;
+#endif
+}
 NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
     if(!h->window)return 0;
     bool ok;
@@ -251,6 +291,7 @@ NETDOT2D_API int s2_window_write(Host*h,int operation,int a,int b){
         case 6:ok=SDL_SetWindowFocusable(h->window,a!=0);break;
         case 7:ok=SDL_RaiseWindow(h->window);break;
         case 8:ok=SDL_SetWindowModal(h->window,a!=0);break;
+        case 9:return restore_owner_focus(h);
         default:return 0;
     }
     if(!ok||!SDL_SyncWindow(h->window))return 0;
