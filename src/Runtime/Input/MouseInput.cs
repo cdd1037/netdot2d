@@ -45,6 +45,51 @@ internal sealed unsafe partial class PlayerHost
                 DispatchMouse(new InputEventMouseButton {ButtonIndex=button},InputViewport.MousePosition,0,globalOnly:true);
             }
     }
+    private void PushGlobalInput(InputEvent input)
+    {
+        if(_tree is not {} tree)return;
+        static int Modifiers(InputEventWithModifiers e)=>(e.ShiftPressed?1:0)|(e.CtrlPressed?2:0)|(e.AltPressed?4:0)|(e.MetaPressed?8:0);
+        if(input is InputEventKey key)
+        {
+            using var surface=new SurfaceScope(this,_rootGpu,_rootSurface,_rootPixels,null,null);
+            DispatchKey((int)key.Keycode,(int)key.PhysicalKeycode,Modifiers(key)|(key.Echo?16:0),key.Unicode,key.Pressed);
+        }
+        else if(input is InputEventMouse pointer)
+        {
+            _input.SetModifiers(Modifiers(pointer));
+            if(pointer is InputEventMouseButton b)_input.Mouse((int)b.ButtonIndex,b.Pressed);
+            var copy=pointer.LocalTo(Vector2.Zero);
+            copy.ButtonMask=_input.MouseMask;
+            PushWindowInput(tree.Root,copy,true);
+        }
+        else throw new NotSupportedException($"Input.ParseInputEvent does not handle {input.GetType().Name}");
+    }
+
+    private void PushViewportInput(Viewport viewport,InputEvent input,bool inLocalCoords)
+    {
+        if(viewport is Window window){PushWindowInput(window,input,inLocalCoords);return;}
+        if(viewport is not SubViewport sub||_tree is not {} tree||sub.Tree!=tree||
+            !sub.IsDialogBranchVisible()||!tree.AllowsModalInput(sub)||sub.Parent?.GetViewport() is SubViewport)return;
+        var owner=sub.NativeWindowOwner()??tree.Root;
+        var child=_childWindows.GetValueOrDefault(owner);
+        if(owner!=tree.Root&&child is not {Shown:true})return;
+        using var surface=new SurfaceScope(this,child?.Handle??_rootGpu,child?.Surface??_rootSurface,child?.Pixels??_rootPixels,child,null);
+        InSubview(sub,()=>
+        {
+            if(input is InputEventKey key){DispatchKeyToViewport(key);return;}
+            if(input is not InputEventMouse mouse)
+                throw new NotSupportedException($"Viewport.PushInput does not handle {input.GetType().Name}");
+            var point=mouse.LocalTo(Vector2.Zero);
+            if(!inLocalCoords&&sub.Parent is SubViewportContainer container)
+            {
+                // Map the containing canvas to the displayed viewport, as for normal input forwarding.
+                var scale=container.Stretch&&container.Size.X>0&&container.Size.Y>0
+                    ?new Vector2(sub.Size.X/container.Size.X,sub.Size.Y/container.Size.Y):Vector2.One;
+                point=point.LocalTo(new Transform2D(new(scale.X,0),new(0,scale.Y),default)*container.GetGlobalTransformWithCanvas().AffineInverse());
+            }
+            DispatchSubviewMouse(sub,point);
+        });
+    }
     private void PushWindowInput(Window window,InputEvent input,bool inLocalCoords)
     {
         if(_tree is not {} tree||window.GetTree()!=tree||!window.Visible||!window.IsDialogBranchVisible())return;

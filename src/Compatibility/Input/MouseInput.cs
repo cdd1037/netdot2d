@@ -61,6 +61,18 @@ public class InputEventMouseMotion:InputEventMouse
 
 public class Viewport:Node
 {
+    private ViewportTexture? _texture;
+    public ViewportTexture GetTexture()=>_texture??=new(this);
+    public void PushInput(InputEvent @event,bool inLocalCoords=false)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        ObjectDisposedException.ThrowIf(@event.Disposed,@event);
+        Tree?.ViewportInputPushed?.Invoke(this,@event,inLocalCoords);
+    }
+    public void WarpMouse(Vector2 position)
+    {
+        if(this is Window window)window.Backend?.WarpMouse(window.GetStretchTransform()*position);
+    }
     private bool _guiDisableInput;
     public bool GuiDisableInput
     {get=>_guiDisableInput;set{if(_guiDisableInput!=value){_guiDisableInput=value;Control.InvalidateLayout(this);}}}

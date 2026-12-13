@@ -31,6 +31,23 @@ public class ItemList:Control
     public TextServer.OverrunBehavior TextOverrunBehavior {get;set;}
     public Vector2I FixedIconSize {get;set;}
     public int ItemCount=>_items.Count;
+    public new static class SignalName
+    {
+        public const string ItemActivated="item_activated",MouseEntered=Control.SignalName.MouseEntered,MouseExited=Control.SignalName.MouseExited;
+    }
+    protected override bool DispatchGeneratedSignal(string name,object?[] args)
+    {
+        if(name==SignalName.ItemActivated&&args.Length==1)
+        {
+            switch(args[0])
+            {
+                case int i:ItemActivated?.Invoke(i);return true;
+                case long l:ItemActivated?.Invoke(l);return true;
+                case Variant v when v.VariantType==Variant.Type.Int:ItemActivated?.Invoke(v.AsInt64());return true;
+            }
+        }
+        return base.DispatchGeneratedSignal(name,args);
+    }
     public event Action<long>? ItemSelected,ItemActivated;
     public event Action<long,bool>? MultiSelected;
     public ItemList()

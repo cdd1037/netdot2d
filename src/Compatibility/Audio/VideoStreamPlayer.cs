@@ -76,6 +76,7 @@ public class VideoStreamPlayer : Control
     internal override Vector2 Intrinsic => !Expand && GetVideoTexture() is {} texture ? texture.GetSize() : default;
     public event Action? Finished;
     public bool IsPlaying() => _player.IsPlaying;
+    public double StreamPosition => _player.PlaybackPosition;
     public string GetStreamName() => Stream is null ? "<No Stream>" : Path.GetFileName(Stream.File);
     public Texture2D? GetVideoTexture() => _player.Texture;
     public void Play()

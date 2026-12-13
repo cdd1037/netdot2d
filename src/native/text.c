@@ -158,6 +158,14 @@ NETDOT2D_API TextFont *s2_font_with_system_fallback(TextFont *base,const char *l
     f->point=base->count?base->faces[0]->point:base->point;
     return f;
 }
+NETDOT2D_API int s2_font_has_char(TextFont *f,uint32_t unicode){
+    if(!f||unicode>0x10ffffu||(unicode>=0xd800u&&unicode<=0xdfffu))return 0;
+    if(f->count){
+        for(int i=0;i<f->count;i++)if(s2_font_has_char(f->faces[i],unicode))return 1;
+        return 0;
+    }
+    return f->face&&FT_Get_Char_Index(f->face,unicode)!=0;
+}
 NETDOT2D_API int s2_font_size(TextFont *f,int point){
     if(f->count){
         for(int i=0;i<f->count;i++)if(!s2_font_size(f->faces[i],point))return 0;

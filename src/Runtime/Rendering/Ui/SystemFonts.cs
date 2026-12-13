@@ -60,7 +60,7 @@ internal sealed unsafe partial class TextHost
         }
         return result;
     }
-    private FontFile? BuildSystemFont(SystemFont font)
+    private FontFile? BuildSystemFont(SystemFont font,bool explicitOnly=false)
     {
         List<nint> handles=[];
         HashSet<Font> path=[];
@@ -80,7 +80,7 @@ internal sealed unsafe partial class TextHost
                         if(name is not null&&SystemFontCatalog.Find(name,weight:system.FontWeight) is {} face)Add(OpenInstalled(face,system));
                     foreach(var fallback in system.ExplicitFallbacks.Take(32))
                         if(fallback is not null)Visit(fallback,depth+1);
-                    if(system.AllowSystemFallback&&_projectFace is not null)Visit(_projectFace,depth+1);
+                    if(!explicitOnly&&system.AllowSystemFallback&&_projectFace is not null)Visit(_projectFace,depth+1);
                     break;
             }
             path.Remove(node);
@@ -89,14 +89,14 @@ internal sealed unsafe partial class TextHost
         if(handles.Count==0)return null;
         var key=(string.Join(',',handles),font.AllowSystemFallback);
         if(_fontChains.TryGetValue(key,out var cached))return cached;
-        if(_fontChains.Count>=128)return _projectFace;
+        if(_fontChains.Count>=128)return explicitOnly?null:_projectFace;
         nint native=handles[0];
         if(handles.Count>1)
         {
             Span<nint> chain=stackalloc nint[handles.Count];
             for(int i=0;i<handles.Count;i++)chain[i]=handles[i];
             fixed(nint* p=chain)native=FontNative.s2_font_chain(p,chain.Length);
-            if(native==0)return _projectFace;
+            if(native==0)return explicitOnly?null:_projectFace;
             _systemHandles.Add(native);
         }
         return _fontChains[key]=CreateFace("",native,size=>

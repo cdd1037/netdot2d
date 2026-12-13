@@ -15,6 +15,9 @@ public sealed class RenderingServer : GodotObject
             CanvasItemTextureRepeat.Mirror=>CanvasItem.TextureRepeatEnum.Mirror,
             _=>throw new ArgumentOutOfRangeException(nameof(repeat))
         });
+    public static event Action? FramePostDraw;
+    internal static bool HasPostDrawListeners=>FramePostDraw is not null;
+    internal static void EmitFramePostDraw()=>FramePostDraw?.Invoke();
     public static class SignalName
     {
         public const string FramePostDraw="frame_post_draw";

@@ -105,5 +105,6 @@ internal sealed unsafe partial class PlayerHost
     {
         _assets.CollectUnusedTextures();
         _tree?.EmitPostDraw();
+        Godot.RenderingServer.EmitFramePostDraw();
     }
 }

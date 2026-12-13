@@ -84,16 +84,18 @@ internal sealed partial class PlayerHost
             }
             else if(!button.Pressed)ReleaseSubviewPointer(button.ButtonIndex);
         }
-        InSubview(viewport,()=>
-        {
-            viewport.MousePosition=mapped.Position;
-            viewport.BeginInput();
-            if(TrySwitchMenu(mapped)){viewport.SetInputAsHandled();return;}
-            DispatchNodeInput(mapped,InputWork.Raw);
-            if(!viewport.IsInputHandled())DispatchGuiMouse(mapped);
-            else if(mapped is InputEventMouseButton {Pressed:false} released)CancelMouseRelease(released,mapped.Position);
-            if(!viewport.IsInputHandled())DispatchNodeInput(mapped,InputWork.Unhandled);
-        });
+        InSubview(viewport,()=>DispatchSubviewMouse(viewport,mapped));
         return true;
+    }
+
+    private void DispatchSubviewMouse(SubViewport viewport,InputEventMouse input)
+    {
+        viewport.MousePosition=input.GlobalPosition=input.Position;
+        viewport.BeginInput();
+        if(TrySwitchMenu(input)){viewport.SetInputAsHandled();return;}
+        DispatchNodeInput(input,InputWork.Raw);
+        if(!viewport.IsInputHandled())DispatchGuiMouse(input);
+        else if(input is InputEventMouseButton {Pressed:false} released)CancelMouseRelease(released,input.Position);
+        if(!viewport.IsInputHandled())DispatchNodeInput(input,InputWork.Unhandled);
     }
 }

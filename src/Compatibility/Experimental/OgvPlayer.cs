@@ -29,6 +29,7 @@ public sealed partial class OgvPlayer : TextureRect
     }
 
     public bool IsPlaying => _decoder != 0;
+    internal double PlaybackPosition => IsPlaying ? _time : 0;
     public bool Paused
     {
         get => _paused;

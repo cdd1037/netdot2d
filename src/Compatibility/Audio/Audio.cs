@@ -115,6 +115,12 @@ public sealed class AudioStreamMP3(string asset):AudioStream(asset)
     public bool Loop {get;set;}
     public double LoopOffset {get;set;}
     public static AudioStreamMP3 LoadFromFile(string path)=>new(path){Payload=ReadBounded(path)};
+    public static AudioStreamMP3 LoadFromBuffer(byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        if(bytes.Length is <1 or >MaxRuntimeAudioBytes)throw new InvalidDataException("audio buffer exceeds 64 MiB or is empty");
+        return new(""){Payload=(byte[])bytes.Clone()};
+    }
 }
 public interface IAudioHost
 {
@@ -122,6 +128,7 @@ public interface IAudioHost
     void Stop(AudioStreamPlayer node);
     void PlayGenerator(AudioStreamPlayer node,AudioStreamGeneratorPlayback playback,int generation)
         =>throw new NotSupportedException("generated audio unavailable");
+    double GetPlaybackPosition(AudioStreamPlayer node,int generation)=>0;
     double GetTimeSinceLastMix()=>0;
     double GetOutputLatency()=>0;
     bool PlaySubvoice(AudioStreamPlayer node,AudioStream stream,float position,int generation,int limit,string bus,float gain,float pitch)
@@ -214,6 +221,8 @@ public class AudioStreamPlayer:Node
     private int NextGeneration()=>checked(++_generation);
     private IAudioHost EngineHost()=>Host??=GetTree()?.AudioHostFactory?.Invoke()??throw new InvalidOperationException("Audio module unavailable");
     public GodotObject? GetStreamPlayback()=>_playback;
+    public float GetPlaybackPosition()=>_voices.Contains(_generation)
+        ?(float)(Host?.GetPlaybackPosition(this,_generation)??0):0;
     internal long PlaySubvoice(AudioStreamPlaybackPolyphonic owner,AudioStream stream,float position,float db,float pitch,string bus)
     {
         if(!ReferenceEquals(owner,_playback))return AudioStreamPlaybackPolyphonic.InvalidId;

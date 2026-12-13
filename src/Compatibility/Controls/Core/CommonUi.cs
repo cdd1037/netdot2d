@@ -156,6 +156,15 @@ public class BaseButton:Control
     private void EmitToggled(){if(!Disabled){_Toggled(_pressed);Toggled?.Invoke(_pressed);}}
     public bool IsPressed()=>ButtonPressed;
     public void SetPressedNoSignal(bool pressed){if(ToggleMode&&_pressed!=pressed){_pressed=pressed;DrawStateChanged();}}
+    public new static class SignalName
+    {
+        public const string Pressed="pressed",MouseEntered=Control.SignalName.MouseEntered,MouseExited=Control.SignalName.MouseExited;
+    }
+    protected override bool DispatchGeneratedSignal(string name,object?[] args)
+    {
+        if(name==SignalName.Pressed&&args.Length==0){Pressed?.Invoke();return true;}
+        return base.DispatchGeneratedSignal(name,args);
+    }
     public event Action? ButtonDown,ButtonUp,Pressed;
     public event Action<bool>? Toggled;
     public virtual void _Pressed(){}

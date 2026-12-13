@@ -5,7 +5,6 @@ public class SubViewport:Viewport
 {
     public enum UpdateMode { Disabled,Once,WhenVisible,WhenParentVisible,Always }
     private Vector2I _size=new(512,512);
-    private ViewportTexture? _texture;
     internal UiFocus InputFocus {get;}=new([]);
     public SubViewport()=>FocusOwner=()=>InputFocus.Focused is { } control&&control.IsInsideTree()&&control.IsVisibleInTree()?control:null;
     internal nint TargetHandle {get;set;}
@@ -27,17 +26,18 @@ public class SubViewport:Viewport
 
     public bool TransparentBg {get;set;}
     public UpdateMode RenderTargetUpdateMode {get;set;}=UpdateMode.WhenVisible;
-    public ViewportTexture GetTexture()=>_texture??=new(this);
 }
 
 public class ViewportTexture:Texture2D
 {
-    internal SubViewport? Source {get;}
+    private Viewport? View {get;}
+    internal SubViewport? Source=>View as SubViewport;
     public ViewportTexture():base("",0,0){}
-    internal ViewportTexture(SubViewport source):this()=>Source=source;
+    internal ViewportTexture(Viewport source):this()=>View=source;
     public NodePath ViewportPath {get;set;}=new("");
-    public override int GetWidth()=>Source?.Size.X??0;
-    public override int GetHeight()=>Source?.Size.Y??0;
+    public override int GetWidth()=>Source?.Size.X??(int)(View?.GetVisibleRect().Size.X??0);
+    public override int GetHeight()=>Source?.Size.Y??(int)(View?.GetVisibleRect().Size.Y??0);
+    public override Image? GetImage()=>View is {} view?view.Tree?.ViewportReadback?.Invoke(view):null;
 }
 
 public class SubViewportContainer:Container

@@ -427,7 +427,10 @@ internal sealed unsafe partial class PlayerHost
         _text?.Prepare();
 #endif
         var order=_paintOrder.GetValueOrDefault(_activeViewport?.Node??InputViewport)??[];
-        bool direct=capture==null&&_gpu==_rootGpu&&!_forceOffscreenCanvas&&
+        bool root=_gpu==_rootGpu;
+        bool retain=root&&(_rootReadbackRequested||_tree?.HasPostDrawWaiters==true||RenderingServer.HasPostDrawListeners);
+        if(root)_rootReadbackReady=false;
+        bool direct=capture==null&&root&&!retain&&!_forceOffscreenCanvas&&
             _tree?.Root.TransparentBg!=true&&!HasScreenReader(order);
         if(Gpu.s2_begin_v2(_gpu,direct?1:0)==0)throw Gpu.Fail("begin");
         _canvasFormat=Gpu.s2_canvas_format(_gpu);
@@ -445,7 +448,13 @@ internal sealed unsafe partial class PlayerHost
                 PaintCanvas(order);
             }
             FlushCanvasQuads();
+            var drawsToTarget=_canvasFormat==0;
             if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");
+            if(root)
+            {
+                _rootReadbackReady=drawsToTarget;
+                if(drawsToTarget)_rootReadbackRequested=false;
+            }
         }
         catch
         {

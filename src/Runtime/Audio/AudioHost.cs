@@ -33,6 +33,13 @@ internal sealed unsafe partial class AudioHost : IAudioHost,IDisposable
     public string DriverName=>Gpu.String(AudioNative.s2_audio_driver()) switch {"dummy"=>"Dummy",var driver=>driver};
     public double GetTimeSinceLastMix()=>_clock.GetTimeSinceLastMix(Stopwatch.GetTimestamp());
     public double GetOutputLatency()=>_clock.OutputLatency;
+    public double GetPlaybackPosition(AudioStreamPlayer node,int generation)
+    {
+        lock(_gate)
+            foreach(var voice in _voices)
+                if(ReferenceEquals(voice.Node,node)&&voice.Generation==generation)return voice.Position;
+        return 0;
+    }
     public void Play(AudioStreamPlayer node,AudioStream stream,float position,int generation)
     {
         lock(_gate)
@@ -122,11 +129,13 @@ internal sealed unsafe partial class AudioHost : IAudioHost,IDisposable
                 double pitch=v.PlaybackRate;
                 if((v.Node.StreamPaused||pitch==0)&&!v.Done)continue;
                 float gain=v.Node.GainFor(v.Bus)*v.Gain;
-                for(int i=0;i<Frames;i++)
+                int i=0;
+                for(;i<Frames;i++)
                 {
                     if(!v.Frame(pitch,out float l,out float r))break;
                     _mix[2*i]+=l*gain;_mix[2*i+1]+=r*gain;
                 }
+                v.AdvancePosition(i,pitch);
                 if(v.Done){_finished.Enqueue((v.Node,v.Generation));Remove(j);}
             }
         }
@@ -177,7 +186,16 @@ internal sealed unsafe partial class AudioHost : IAudioHost,IDisposable
         private int _decodeCursor,_decodeCount,_cursor;
         private float _l,_r,_nextL,_nextR;
         private bool _current,_next;
-        private double _phase;
+        private double _phase,_positionFrames;
+        public double Position=>_positionFrames/_rate;
+        public void AdvancePosition(int mixedFrames,double pitch)
+        {
+            _positionFrames+=mixedFrames*(_rate*pitch/Rate);
+            if(_loop&&_positionFrames>=_loopEnd)
+                _positionFrames=_loopStart+(_positionFrames-_loopEnd)%(_loopEnd-_loopStart);
+            else if(_generator is null)
+                _positionFrames=Math.Min(_positionFrames,_total);
+        }
         public Voice(AudioStreamPlayer node,AudioStreamGeneratorPlayback playback,int generation)
         {
             Node=node;Generation=generation;_generator=playback;_rate=playback.MixRate;
@@ -216,6 +234,7 @@ internal sealed unsafe partial class AudioHost : IAudioHost,IDisposable
                     throw new InvalidDataException("invalid rate or loop points");
                 int start=ToFrame(position,_rate);
                 if(start>=_total||(_loop&&start>=_loopEnd))start=_loop?_loopStart:_total;
+                _positionFrames=start;
                 if(start<_total)
                 {
                     Seek(start);_current=Read(out _l,out _r);_next=Read(out _nextL,out _nextR);

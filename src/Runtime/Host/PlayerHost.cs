@@ -40,7 +40,15 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _frames=frames;
         var title=pack.ApplicationName??"";
         ProjectSettings.ConfigureApplication(title,pack.ApplicationVersion);
-        ProjectSettings.ConfigurePaths(files.Directory,pack.UserData);
+        var marker=Path.Combine(AppContext.BaseDirectory,"netdot2d.devroot");
+        string? source=null;
+        if(File.Exists(marker))
+        {
+            var candidate=File.ReadAllText(marker).TrimEnd('\r','\n');
+            if(Path.IsPathFullyQualified(candidate)&&File.Exists(Path.Combine(candidate,"project.godot")))
+                source=candidate;
+        }
+        ProjectSettings.ConfigurePaths(files.Directory,pack.UserData,source);
         if(files.IsArchive)ProjectSettings.ConfigurePackedResources(files.Open,files.Exists,files.FindSlice);
         if(pack.Shaders?.Any(entry=>!PackResourcePath.IsShader(entry.Key)||entry.Value is not {Length:64}||!entry.Value.All(char.IsAsciiHexDigitLower))==true)
             throw new InvalidDataException("invalid named shader index");
@@ -138,7 +146,9 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tree.NodeRemoved+=ReleaseSolidBatch;
             _tree.NodeRemoved+=ReleaseTileOverrides;
             _tree.NodeRemoved+=RetireDetachedViewport;
-            _tree.WindowInputPushed=PushWindowInput;
+            _tree.ViewportInputPushed=PushViewportInput;
+            _tree.GlobalInputPushed=PushGlobalInput;
+            _tree.ViewportReadback=ReadViewportImage;
             _tree.Root.ForceDragRequested=BeginForcedDrag;
             _tree.Root.HoveredControl=()=>HoveredIn(_tree.Root);
             _tree.Root.FocusOwner=()=>_mainFocus.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
@@ -262,6 +272,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         bool resized=_width!=width||_height!=height;
         if(!resized&&_rootPixels==scale)return;
         if(resized&&Gpu.s2_resize(_rootGpu,width,height)==0)throw Gpu.Fail($"resize root to {width}×{height}");
+        if(resized)_rootReadbackReady=false;
         _width=width;_height=height;
         _rootPixels=scale;
         _lastTextArea=null;

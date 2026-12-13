@@ -16,6 +16,7 @@
     <PropertyGroup>
       <_NetDot2DBackend Condition="'$(_IsPublishing)' == 'true' and '$(NetDot2DPublishBackend)' != ''">$(NetDot2DPublishBackend.ToLowerInvariant())</_NetDot2DBackend>
       <_NetDot2DBackend Condition="'$(_NetDot2DBackend)' == ''">vulkan</_NetDot2DBackend>
+      <_NetDot2DSourceRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(NetDot2DProjectDir)'))</_NetDot2DSourceRoot>
       <_NetDot2DPrepared>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'netdot2d'))</_NetDot2DPrepared>
       <_NetDot2DExporter Condition="'$(NetDot2DCli)' != ''">$(NetDot2DCli)</_NetDot2DExporter>
       <_NetDot2DExporter Condition="'$(_NetDot2DExporter)' == '' and Exists('$(_NetDot2DBundledExporter)')">$(_NetDot2DBundledExporter)</_NetDot2DExporter>
@@ -40,7 +41,11 @@
            Text="NetDot2DPublishBackend must be vulkan, d3d12, or metal." />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
           Command="dotnet &quot;$(_NetDot2DExporter)&quot; dev prepare &quot;$(NetDot2DProjectDir)&quot; &quot;$(_NetDot2DPrepared)&quot; --rid &quot;$(_NetDot2DEffectiveRid)&quot; --gpu-backend $(_NetDot2DBackend) $(_NetDot2DNativeArgs) $(_NetDot2DSceneArg) $(_NetDot2DNoticeArg) $(_NetDot2DEmbedArg)" />
+    <WriteLinesToFile File="$(_NetDot2DPrepared)/netdot2d.devroot" Lines="$(_NetDot2DSourceRoot)"
+                      Encoding="UTF-8" Overwrite="true" WriteOnlyWhenDifferent="true" />
     <ItemGroup>
+      <Content Include="$(_NetDot2DPrepared)/netdot2d.devroot" TargetPath="netdot2d.devroot"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
       <Compile Include="$(_NetDot2DPrepared)/Bindings.g.cs" Visible="false" />
       <FileWrites Include="$(_NetDot2DPrepared)/**/*" />
       <!-- Source builds provide native assets; packaged games get them from the SDK. -->

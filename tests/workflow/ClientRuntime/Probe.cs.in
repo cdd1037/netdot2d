@@ -1,0 +1,98 @@
+using Godot;
+
+public partial class Probe : Node2D
+{
+    private AudioStreamPlayer _music=null!;
+    private SubViewport _sub=null!;
+    private ColorRect _changing=null!;
+    private int _checkedFrames,_inputs;
+    private bool _deferred;
+    private double _wait;
+    public override void _Ready()
+    {
+        var launch=OS.GetCmdlineUserArgs();
+        bool dev=launch[0]=="dev";
+        Assert(OS.HasFeature("template")!=dev,"template feature");
+        Assert(OS.HasFeature("editor")==false,"editor feature");
+        Assert((Path.TrimEndingDirectorySeparator(ProjectSettings.GlobalizePath("res://"))==
+            Path.TrimEndingDirectorySeparator(launch[1]))==dev,"source path");
+        Assert(ResourceLoader.Exists("res://Entry.tscn"),"pack still resolves");
+        var text=(new Label()).GetThemeDefaultFont();
+        Assert(text.HasChar('A')&&!text.HasChar(0x10ffff)&&!text.HasChar(0xd800),"explicit font coverage");
+
+        var button=new Button();
+        int pressed=0;
+        button.Pressed+=()=>pressed++;
+        Assert(button.EmitSignal(Button.SignalName.Pressed)==Error.Ok&&pressed==1,"built-in pressed signal");
+        button.Free();
+        Callable.From<int,int>((a,b)=>_deferred=a+b==5).CallDeferred(2,3);
+        _changing=new ColorRect {Position=new(8,8),Size=new(30,20),Color=Colors.Red};
+        AddChild(_changing);
+        _sub=new SubViewport {Size=new(24,20),RenderTargetUpdateMode=SubViewport.UpdateMode.Always};
+        _sub.AddChild(new ColorRect {Size=new(24,20),Color=Colors.Green});
+        _sub.AddChild(new SubProbe(this));
+        AddChild(_sub);
+        _sub.PushInput(new InputEventMouseMotion{Position=new(3,4)},true);
+        Assert(_inputs==1&&_sub.GetMousePosition()==new Vector2(3,4),"subviewport synthetic input");
+        Input.ParseInputEvent(new InputEventKey{Keycode=Key.A,PhysicalKeycode=Key.A,Pressed=true});
+        Assert(Input.IsKeyPressed(Key.A)&&_inputs==2,"global synthetic input");
+        Input.ParseInputEvent(new InputEventKey{Keycode=Key.A,PhysicalKeycode=Key.A});
+        Assert(!Input.IsKeyPressed(Key.A),"synthetic release");
+
+        var bytes=File.ReadAllBytes(launch[2]);
+        var mp3=AudioStreamMP3.LoadFromBuffer(bytes);
+        Array.Clear(bytes);
+        _music=new AudioStreamPlayer {Stream=mp3};
+        AddChild(_music);
+        _music.Play(0.25f);
+        Assert(_music.GetPlaybackPosition()>=0.24f,"seek clock");
+        var speaker=new AudioStreamPlayer {Stream=new AudioStreamGenerator {MixRate=8000,BufferLength=0.1f}};
+        AddChild(speaker);speaker.Play();
+        var pcm=(AudioStreamGeneratorPlayback)speaker.GetStreamPlayback()!;
+        Assert(pcm.CanPushBuffer(1)&&!pcm.CanPushBuffer(1000)&&!pcm.CanPushBuffer(-1),"PCM capacity");
+        speaker.Stop();speaker.QueueFree();
+        RenderingServer.FramePostDraw+=AfterDraw;
+    }
+    public override void _Input(InputEvent input)
+    {
+        if(input is InputEventKey {Keycode:Key.A,Pressed:true})_inputs++;
+    }
+    private sealed partial class SubProbe(Probe owner) : Node
+    {
+        public override void _Input(InputEvent input)
+        { if(input is InputEventMouseMotion)owner._inputs++; }
+    }
+    private void AfterDraw()
+    {
+        using var root=GetViewport()!.GetTexture().GetImage();
+        Assert(root is not null,"root frame retained");
+        using var sub=_sub.GetTexture().GetImage();
+        Assert(sub is not null&&sub.GetPixel(3,4)==Colors.Green,"subviewport frame");
+        Assert(root!.GetPixel(12,12)==(_checkedFrames==0?Colors.Red:Colors.Blue),"current frame readback");
+        _checkedFrames++;
+        if(_checkedFrames==1)_changing.Color=Colors.Blue;
+        else RenderingServer.FramePostDraw-=AfterDraw;
+    }
+    public override void _Process(double delta)
+    {
+        _wait+=delta;
+        if(_checkedFrames<2||_wait<0.12)return;
+        if(!_music.StreamPaused)
+        {
+            Assert(_music.GetPlaybackPosition()>0.25f,"playback clock advances");
+            _music.StreamPaused=true;
+            _pausedPosition=_music.GetPlaybackPosition();
+            return;
+        }
+        Assert(_deferred,"typed deferred call");
+        Assert(_music.GetPlaybackPosition()==_pausedPosition,"paused clock");
+        _music.Stop();
+        Assert(_music.GetPlaybackPosition()==0,"reset clock");
+        GD.Print("CLIENT_RUNTIME_OK");
+        GetTree()!.Quit();
+    }
+    private float _pausedPosition;
+    public override void _ExitTree()=>RenderingServer.FramePostDraw-=AfterDraw;
+    private static void Assert(bool success,string reason)
+    { if(!success)throw new InvalidOperationException(reason); }
+}

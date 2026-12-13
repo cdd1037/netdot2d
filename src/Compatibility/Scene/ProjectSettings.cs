@@ -4,7 +4,8 @@ public static class ProjectSettings
 {
     private const string DefaultUserPath="godot/app_userdata/NetDot2D";
     private static string _userPath=DefaultUserPath;
-    private static string? _projectRoot;
+    private static string? _projectRoot,_developmentRoot;
+    internal static bool IsDevelopment=>_developmentRoot is not null;
     private static string? _name,_version;
     private static Func<string,Stream>? _openPacked;
     private static Func<string,bool>? _existsPacked;
@@ -21,8 +22,12 @@ public static class ProjectSettings
     public static bool LoadResourcePack(string pack,bool replaceFiles=true,int offset=0)=>
         offset==0&&SceneTree.Active?.MountAssetPack?.Invoke(pack,replaceFiles)==true;
 
-    public static void ConfigurePaths(string packDirectory,string? userData)
+    public static void ConfigurePaths(string packDirectory,string? userData)=>
+        ConfigurePaths(packDirectory,userData,null);
+
+    internal static void ConfigurePaths(string packDirectory,string? userData,string? developmentRoot)
     {
+        _developmentRoot=developmentRoot;
         ConfigureUserData(userData??DefaultUserPath);
         _projectRoot=Path.GetFullPath(packDirectory);
         _openPacked=null;
@@ -52,7 +57,7 @@ public static class ProjectSettings
         _existsPacked is {} exists && path?.StartsWith("res://",StringComparison.Ordinal)==true?exists(PackKey(path)):null;
 
     private static string PackKey(string path)=>
-        Path.GetRelativePath(_projectRoot!,GlobalizePath(path)).Replace(Path.DirectorySeparatorChar,'/');
+        Path.GetRelativePath(_projectRoot!,ResolveProjectPath(_projectRoot!,path,"res://")).Replace(Path.DirectorySeparatorChar,'/');
 
     public static void ConfigureUserData(string path)
     {
@@ -64,7 +69,7 @@ public static class ProjectSettings
     public static string GlobalizePath(string path)
     {
         if(path.StartsWith("res://",StringComparison.Ordinal))
-            return ResolveProjectPath(_projectRoot??throw new InvalidOperationException("no resource pack configured"),path,"res://");
+            return ResolveProjectPath(_developmentRoot??_projectRoot??throw new InvalidOperationException("no resource pack configured"),path,"res://");
         if(path.StartsWith("user://",StringComparison.Ordinal))
             return ResolveProjectPath(Path.Combine(DataDirectory(),_userPath),path,"user://");
         return path;

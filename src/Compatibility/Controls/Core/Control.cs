@@ -158,6 +158,16 @@ public partial class Control:CanvasItem
     public MouseFilterEnum MouseFilter {get=>_mouseFilter;set{if(_mouseFilter!=value){_mouseFilter=value;InvalidateLayout();}}}
     private bool _hovered;
     public const int NotificationMouseEnter=41,NotificationMouseExit=42,NotificationScrollBegin=47,NotificationScrollEnd=48;
+    public static class SignalName
+    {
+        public const string MouseEntered="mouse_entered",MouseExited="mouse_exited";
+    }
+    protected override bool DispatchGeneratedSignal(string name,object?[] args)
+    {
+        if(args.Length==0&&name==SignalName.MouseEntered){MouseEntered?.Invoke();return true;}
+        if(args.Length==0&&name==SignalName.MouseExited){MouseExited?.Invoke();return true;}
+        return base.DispatchGeneratedSignal(name,args);
+    }
     public event Action? MouseEntered,MouseExited;
     public bool IsHovered()=>_hovered;
     public void NotifyMouseOver(bool hovered)

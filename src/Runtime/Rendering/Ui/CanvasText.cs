@@ -23,7 +23,13 @@ internal sealed unsafe partial class TextHost
             Size(native,point);
             var bytes=Encoding.UTF8.GetBytes(text);
             return MeasureFit(native,bytes,Limit(width))/64f;
-        }){AllowSystemFallback=allowSystemFallback};
+        }){AllowSystemFallback=allowSystemFallback,CharacterExists=unicode=>
+        {
+            if(_disposed||face is null||!_nativeFaces.ContainsKey(face))return false;
+            try{return FontNative.s2_font_has_char(font,unicode)!=0;}
+            catch(EntryPointNotFoundException error)
+            {throw new NotSupportedException("Font.HasChar requires the matching NetDot2D native bridge.",error);}
+        }};
         _nativeFaces.Add(face,font);return face;
     }
     private static int Limit(float width)=>width<0?-1:(int)MathF.Floor(width*64);

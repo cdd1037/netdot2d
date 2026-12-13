@@ -14,6 +14,7 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
     private ProjectFontRecord? _project;
     private Font? _projectFont,_projectResource,_engineDefaultFont;
     private FontFile? _projectFace;
+    private bool _disposed;
     public (Font Theme,Font Resource) BindProjectFont(ProjectFontRecord record)
     {
         static bool ValidPath(string p)=>p.StartsWith("res://",StringComparison.Ordinal)&&p.Length>6;
@@ -46,6 +47,7 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
     {
         _systemResolver=ResolveSystem;
         SystemFont.ResolveBackend=_systemResolver;
+        SystemFont.ExplicitCharacterBackend=ResolveExplicitCharacters;
         FontVariation.MeasureBackend=MeasureVariation;
     }
     private Font BoundFont(string key,string path,nint font,bool projectDefault)
@@ -303,11 +305,15 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
             (char.IsWhiteSpace(a)||Cjk(a)||Cjk(b));
     }
     private static bool Cjk(char c)=>c is >= '\u2e80' and <= '\u9fff' or >= '\uff00' and <= '\uffef';
+    private Font? ResolveExplicitCharacters(SystemFont font)=>BuildSystemFont(font,explicitOnly:true);
     public void Dispose()
     {
+        if(_disposed)return;
+        _disposed=true;
         ClearRuns();
         foreach(var s in _labels.Values)if(s.Texture!=0)assets.ReleaseTexture(s.Texture);
         if(SystemFont.ResolveBackend==_systemResolver)SystemFont.ResolveBackend=null;
+        if(SystemFont.ExplicitCharacterBackend==ResolveExplicitCharacters)SystemFont.ExplicitCharacterBackend=null;
         if(FontVariation.MeasureBackend==MeasureVariation)FontVariation.MeasureBackend=null;
         foreach(var (raw,wrapped) in _systemFallbackWrappers)
             if(raw!=wrapped)FontNative.s2_font_close(wrapped);

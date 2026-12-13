@@ -37,6 +37,11 @@ public sealed class AudioStreamGeneratorPlayback : GodotObject, IDisposable
         lock (_gate) return _buffer.Length - _count;
     }
 
+    public bool CanPushBuffer(int amount)
+    {
+        lock(_gate) return amount>=0&&_buffer.Length>0&&amount<=_buffer.Length-_count;
+    }
+
     public bool PushBuffer(ReadOnlySpan<Vector2> frames)
     {
         lock (_gate)

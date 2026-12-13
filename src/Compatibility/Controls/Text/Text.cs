@@ -52,6 +52,7 @@ public class Label : Control
 
 public abstract class Font(string path):Resource(path)
 {
+    public virtual bool HasChar(long @char)=>false;
     public abstract float GetAscent(int fontSize=16);
     public abstract float GetDescent(int fontSize=16);
     public float GetHeight(int fontSize=16)=>GetAscent(fontSize)+GetDescent(fontSize);
@@ -88,6 +89,9 @@ public abstract class Font(string path):Resource(path)
 }
 public sealed class FontFile(string path,Func<int,(float Ascent,float Descent)> metrics,Func<string,int,float,float> measure):Font(path)
 {
+    internal Func<uint,bool>? CharacterExists {get;init;}
+    public override bool HasChar(long @char)=>@char is >=0 and <=0x10ffff and not (>=0xd800 and <=0xdfff)
+        &&!Disposed&&CharacterExists?.Invoke((uint)@char)==true;
     private bool _allowSystemFallback=true;
     public bool AllowSystemFallback
     {
@@ -127,6 +131,7 @@ public sealed class FontVariation(string path,Font baseFont):Font(path)
             if(_embolden!=value){_embolden=value;Theme.Invalidate();}
         }
     }
+    public override bool HasChar(long @char)=>!Disposed&&BaseFont.HasChar(@char);
     public override float GetAscent(int fontSize=16)=>BaseFont.GetAscent(fontSize);
     public override float GetDescent(int fontSize=16)=>BaseFont.GetDescent(fontSize);
     internal static Func<FontVariation,string,int,float,float>? MeasureBackend {get;set;}

@@ -38,6 +38,16 @@ public class AcceptDialog:Window
     }
     public string OkButtonText {get=>_ok.Text;set=>_ok.Text=value;}
     public override bool Visible {get=>_visible;set{if(value)Show();else Hide();}}
+    public new static class SignalName
+    {
+        public const string Confirmed="confirmed",Canceled="canceled",CloseRequested=Window.SignalName.CloseRequested;
+    }
+    protected override bool DispatchGeneratedSignal(string name,object?[] args)
+    {
+        if(args.Length==0&&name==SignalName.Confirmed){Confirmed?.Invoke();return true;}
+        if(args.Length==0&&name==SignalName.Canceled){Canceled?.Invoke();return true;}
+        return base.DispatchGeneratedSignal(name,args);
+    }
     public event Action? Confirmed,Canceled;
     public override event Action? VisibilityChanged;
     public event Action<StringName>? CustomAction;

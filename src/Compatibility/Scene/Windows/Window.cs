@@ -145,12 +145,6 @@ public partial class Window:Viewport
         if(Backend is {} native)_manualDrag=(native.GlobalMousePosition,Position);
         else if(ManagedEmbedded&&Tree is {} tree)_manualDrag=(tree.Root.MousePosition,Position);
     }
-    public void PushInput(InputEvent @event,bool inLocalCoords=false)
-    {
-        ArgumentNullException.ThrowIfNull(@event);
-        ObjectDisposedException.ThrowIf(@event.Disposed,@event);
-        Tree?.WindowInputPushed?.Invoke(this,@event,inLocalCoords);
-    }
     public void StartResize(DisplayServer.WindowResizeEdge edge)
     {
         if(edge is <DisplayServer.WindowResizeEdge.TopLeft or >DisplayServer.WindowResizeEdge.BottomRight)
@@ -419,7 +413,7 @@ public static class OS
     public static string[] GetCmdlineUserArgs()=>_user.ToArray();
     public static string GetName()=>OperatingSystem.IsWindows()?"Windows":OperatingSystem.IsMacOS()?"macOS":
         OperatingSystem.IsLinux()?"Linux":"Unknown";
-    public static bool HasFeature(string name)=>name=="template"||name.Equals(GetName(),StringComparison.OrdinalIgnoreCase);
+    public static bool HasFeature(string name)=>name=="template"&&!ProjectSettings.IsDevelopment||name.Equals(GetName(),StringComparison.OrdinalIgnoreCase);
     public static string GetUserDataDir()=>ProjectSettings.GlobalizePath("user://");
     public static string[] GetGrantedPermissions()=>[];
     public static bool RequestPermission(string name)=>false;

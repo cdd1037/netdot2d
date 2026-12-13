@@ -84,7 +84,22 @@ public readonly record struct Callable(Action Handler)
         if(Function is {} get)return get();
         Handler?.Invoke();return default;
     }
-    public void CallDeferred()=>(SceneTree.Active??throw new InvalidOperationException("no active tree")).Defer(Handler);
+    private static SceneTree DeferredTree()=>SceneTree.Active??throw new InvalidOperationException("no active tree");
+    public void CallDeferred()
+    {
+        var callable=this;
+        DeferredTree().Defer(()=>callable.Call());
+    }
+    public void CallDeferred(Variant argument)
+    {
+        var callable=this;
+        DeferredTree().Defer(()=>callable.Call(argument));
+    }
+    public void CallDeferred(Variant first,Variant second)
+    {
+        var callable=this;
+        DeferredTree().Defer(()=>callable.Call(first,second));
+    }
 }
 public sealed partial class SceneTree : GodotObject,IDisposable
 {
@@ -143,7 +158,9 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     public Window Root {get;}
     internal FrameUpdateRegistry FrameUpdates {get;}=new();
     internal SceneInputRegistry InputUpdates {get;}=new();
-    internal Action<Window,InputEvent,bool>? WindowInputPushed {get;set;}
+    internal Action<Viewport,InputEvent,bool>? ViewportInputPushed {get;set;}
+    internal Action<InputEvent>? GlobalInputPushed {get;set;}
+    internal Func<Viewport,Image?>? ViewportReadback {get;set;}
     internal Window? ResizingEmbeddedWindow {get;set;}
     internal Action<Window>? NativeWindowEntered {get;set;}
     internal Action<Window>? NativeWindowExited {get;set;}
@@ -249,6 +266,7 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     public event Action? SceneChanged,ProcessFrame,PhysicsFrame;
     private readonly HashSet<TaskCompletionSource> _frameWaiters=[];
     private readonly List<TaskCompletionSource> _postDrawWaiters=[];
+    internal bool HasPostDrawWaiters=>_postDrawWaiters.Count!=0;
     internal Task WaitPostDraw()
     {
         if(IsDisposed)return Task.FromCanceled(new CancellationToken(true));
@@ -440,7 +458,7 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     {
         if(IsDisposed)return;
         Root.Release();_pending?.Release();FrameUpdates.Clear();InputUpdates.Clear();
-        IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;WindowInputPushed=null;PrepareControl=null;ResizingEmbeddedWindow=null;
+        IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;ViewportInputPushed=null;GlobalInputPushed=null;ViewportReadback=null;PrepareControl=null;ResizingEmbeddedWindow=null;
         foreach(var wait in _frameWaiters)wait.TrySetCanceled();
         _frameWaiters.Clear();
         foreach(var wait in _postDrawWaiters)wait.TrySetCanceled();

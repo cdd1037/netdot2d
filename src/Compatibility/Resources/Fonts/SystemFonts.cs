@@ -94,6 +94,9 @@ public sealed class SystemFont():Font("")
     }
     internal int Revision {get;private set;}
     internal static Func<SystemFont,Font?>? ResolveBackend {get;set;}
+    internal static Func<SystemFont,Font?>? ExplicitCharacterBackend {get;set;}
+    public override bool HasChar(long @char)=>!Disposed&&
+        (ExplicitCharacterBackend is {} explicitFonts?explicitFonts(this):Resolve())?.HasChar(@char)==true;
     public string[] FontNames {get=>_names.ToArray();set{_names=value?.ToArray()??[];Revision++;}}
     public Font[] Fallbacks {get=>_fallbacks.ToArray();set{_fallbacks=value?.ToArray()??[];Revision++;}}
     public bool AllowSystemFallback

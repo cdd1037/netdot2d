@@ -34,6 +34,12 @@ public static class Input
         get=>SceneTree.Active?.Root.MouseMode??MouseModeEnum.Visible;
         set{if(SceneTree.Active?.Root is {} window)window.SetMouseMode(value);}
     }
+    public static void ParseInputEvent(InputEvent @event)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        ObjectDisposedException.ThrowIf(@event.Disposed,@event);
+        SceneTree.Active?.GlobalInputPushed?.Invoke(@event);
+    }
     public static bool IsKeyPressed(Key key)=>State.KeyPressed((int)key);
     public static bool IsPhysicalKeyPressed(Key key)=>State.PhysicalKeyPressed((int)key);
     public static bool IsMouseButtonPressed(MouseButton button)=>State.MousePressed((int)button);
