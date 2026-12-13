@@ -129,7 +129,8 @@ public class TabBar : Control
             string color=tab.Disabled?"font_disabled_color":i==_current?"font_selected_color":
                 _hover==i?"font_hovered_color":"font_unselected_color";
             TabCaption.Draw(this,rect,style,font,size,tab.Title,tab.Icon,IconSeparation,
-                FindThemeColor(color)??GetThemeColor("font_color"));
+                FindThemeColor(color)??GetThemeColor("font_color"),
+                TabCaption.IconTint(this,i==_current,tab.Disabled,_hover==i));
             x+=width+TabSeparation;
         }
         ClipDrawCommandsFrom(start,bounds);
@@ -144,8 +145,12 @@ internal static class TabCaption
         var text=title.Length==0?Vector2.Zero:font?.GetStringSize(title,fontSize:size)??new(title.Length*8,size);
         return new(text.X+art.X+(icon is not null&&title.Length>0?separation:0),Math.Max(text.Y,art.Y));
     }
+    // Godot keeps the selected icon tint even if the selected tab is disabled.
+    internal static Color IconTint(Control control,bool selected,bool disabled,bool hovered)=>control.GetThemeColor(
+        selected?"icon_selected_color":disabled?"icon_disabled_color":hovered?"icon_hovered_color":"icon_unselected_color");
+
     internal static void Draw(Control control,Rect2 rect,StyleBox? style,Font? font,int size,string title,
-        Texture2D? icon,int separation,Color color)
+        Texture2D? icon,int separation,Color color,Color iconTint)
     {
         var offset=style?.GetOffset()??new Vector2(10,4);
         var space=rect.Size-(style?.GetMinimumSize()??new Vector2(20,8));
@@ -154,7 +159,7 @@ internal static class TabCaption
         if(icon is not null&&icon.GetSize() is {X:>0,Y:>0} art)
         {
             art*=Math.Min(1,Math.Min(space.X/art.X,space.Y/art.Y));
-            control.DrawTextureRect(icon,new(origin.X,origin.Y+(space.Y-art.Y)/2,art.X,art.Y),false);
+            control.DrawTextureRect(icon,new(origin.X,origin.Y+(space.Y-art.Y)/2,art.X,art.Y),false,iconTint);
             float advance=art.X+separation;
             origin.X+=advance;space.X-=advance;
         }

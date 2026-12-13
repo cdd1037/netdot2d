@@ -287,6 +287,9 @@ public class ItemList:Control
         return hovered?FindThemeColor(selected?"font_hovered_selected_color":"font_hovered_color")??ink:ink;
     }
 
+    protected virtual void DrawItemCaption(Font font,Vector2 at,string text,float width,int point,Color color)=>
+        DrawString(font,at,text,width:width,fontSize:point,modulate:color);
+
     internal override void DrawBuiltIn()
     {
         var box=RowBox;
@@ -326,8 +329,8 @@ public class ItemList:Control
                 string text=Trim(font,item.Text.Replace("\n"," ").Replace("\r"," "),available);
                 if(text.Length==0)continue;
                 float baseline=y+(row-font.GetHeight(FontSize))/2+font.GetAscent(FontSize);
-                DrawString(font,new(x,baseline),text,width:available,fontSize:FontSize,
-                    modulate:ItemTextColor(item.Disabled,item.Selected,hovered));
+                DrawItemCaption(font,new(x,baseline),text,available,FontSize,
+                    ItemTextColor(item.Disabled,item.Selected,hovered));
             }
         }
         ClipDrawCommandsFrom(firstCommand,box);

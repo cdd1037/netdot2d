@@ -28,6 +28,7 @@ internal static partial class UnitChecks
         CustomStylesAndUiQueries();
         FractionalGridTracks();
         PopupSeparatorRows();
+        PopupMenuOutlineTheme();
         SpinBoxThemeStates();
         ButtonStateMargins();
         InputEdges(state);

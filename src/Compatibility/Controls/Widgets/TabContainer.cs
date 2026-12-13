@@ -275,7 +275,8 @@ public class TabContainer:Container
             string color=pages[i]==_current?"font_selected_color":_disabled.Contains(pages[i])?
                 "font_disabled_color":_hover==i?"font_hovered_color":"font_unselected_color";
             TabCaption.Draw(this,r,style,font,px,Title(pages[i]),Icon(pages[i]),IconSeparation,
-                FindThemeColor(color)??GetThemeColor("font_color"));
+                FindThemeColor(color)??GetThemeColor("font_color"),
+                TabCaption.IconTint(this,pages[i]==_current,_disabled.Contains(pages[i]),_hover==i));
         }
         DrawArrow(header.Previous,true,header.HasPrevious);
         DrawArrow(header.Next,false,header.HasNext);

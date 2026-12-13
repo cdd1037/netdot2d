@@ -147,6 +147,17 @@ public class PopupMenu:ItemList
     protected override Color ItemTextColor(bool disabled,bool selected,bool hovered)=>disabled?
         base.ItemTextColor(true,false,false):
         (selected?FindThemeColor("font_hover_color"):null)??GetThemeColor("font_color");
+    protected override void DrawItemCaption(Font font,Vector2 at,string text,float width,int point,Color color)=>
+        DrawOutlinedCaption(font,at,text,width,point,color,"outline_size","font_outline_color");
+
+    private void DrawOutlinedCaption(Font font,Vector2 at,string text,float width,int point,Color color,
+        string outlineSize,string outlineColor)
+    {
+        if(GetThemeConstant(outlineSize) is >0 and var outline&&(FindThemeColor(outlineColor)??Colors.Black) is {A:>0} ink)
+            DrawStringOutline(font,at,text,width:width,fontSize:point,size:Math.Min(32,outline),modulate:ink);
+        DrawString(font,at,text,width:width,fontSize:point,modulate:color);
+    }
+
     internal override void DrawBuiltIn()
     {
         base.DrawBuiltIn();
@@ -190,11 +201,9 @@ public class PopupMenu:ItemList
             DrawRule(FindStyleBox("labeled_separator_right")??separator,middle+width/2+gap,rightBound);
             if(width<=0)continue;
             var at=new Vector2(middle-width/2,y-font.GetHeight(point)/2+font.GetAscent(point));
-            if(GetThemeConstant("separator_outline_size") is >0 and var outline)
-                DrawStringOutline(font,at,label,width:width,fontSize:point,size:Math.Min(32,outline),
-                    modulate:GetThemeColor("font_separator_outline_color"));
-            DrawString(font,at,label,width:width,fontSize:point,
-                modulate:FindThemeColor("font_separator_color")??GetThemeColor("font_color"));
+            DrawOutlinedCaption(font,at,label,width,point,
+                FindThemeColor("font_separator_color")??GetThemeColor("font_color"),
+                "separator_outline_size","font_separator_outline_color");
             void DrawRule(StyleBox? rule,float left,float right)
             {
                 if(right<=left)return;

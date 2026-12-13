@@ -64,6 +64,53 @@ internal static partial class UnitChecks
         tooltip.ThemeParent=trigger;
         Check(ReferenceEquals(tooltip.Style,pale)&&hint.GetThemeColor("font_color")==Colors.Black&&hint.GetThemeFontSize("font_size")==12,
             "built-in tooltip variation names resolve in the full hovered control theme ancestry without project registration");
+        TabIconTheme();
         Console.WriteLine("PASS centralized theme fallbacks, layout defaults and override precedence");
+    }
+
+    private static void TabIconTheme()
+    {
+        using var bitmap=Image.CreateEmpty(8,8,false,Image.Format.Rgba8);
+        using var icon=ImageTexture.CreateFromImage(bitmap);
+        var bar=new TabBar{Size=new(240,40)};
+        var tabs=new TabContainer{Size=new(240,80)};
+        for(int i=0;i<3;i++)
+        {
+            bar.AddTab("",icon);
+            tabs.AddChild(new Control());
+            tabs.SetTabTitle(i,"");
+            tabs.SetTabIcon(i,icon);
+        }
+        CheckTint(bar,bar.SetTabDisabled);
+        CheckTint(tabs,tabs.SetTabDisabled);
+
+        void CheckTint(Control owner,Action<int,bool> setDisabled)
+        {
+            var defaultDraw=Icons();
+            Check(defaultDraw.Length==3&&defaultDraw.All(draw=>draw.Color==Colors.White),
+                "missing icon theme colors keep all tab artwork untinted");
+            owner.AddThemeColorOverride("icon_selected_color",Colors.Red);
+            owner.AddThemeColorOverride("icon_unselected_color",Colors.Green);
+            owner.AddThemeColorOverride("icon_hovered_color",Colors.Blue);
+            var faded=new Color(.8f,.7f,.6f,.3f);
+            owner.AddThemeColorOverride("icon_disabled_color",faded);
+            setDisabled(2,true);
+            Check(ColorsMatch(Colors.Red,Colors.Green,faded),"tab icon tints resolve independently by state");
+            MoveTo(1);
+            Check(ColorsMatch(Colors.Red,Colors.Blue,faded),"an unselected hovered icon uses its hover tint");
+            MoveTo(2);
+            Check(ColorsMatch(Colors.Red,Colors.Green,faded),"disabled tint takes precedence over hover");
+            setDisabled(0,true);
+            MoveTo(0);
+            Check(ColorsMatch(Colors.Red,Colors.Green,faded),"selected tint takes precedence over disabled and hover");
+
+            CanvasItem.Rectangle[] Icons()=>owner.DrawList().Where(draw=>draw.Texture==icon).ToArray();
+            bool ColorsMatch(params Color[] expected)=>Icons().Select(draw=>draw.Color).SequenceEqual(expected);
+            void MoveTo(int index)
+            {
+                var r=Icons()[index].Rect;
+                owner._GuiInput(new InputEventMouseMotion{Position=r.Position+r.Size/2});
+            }
+        }
     }
 }
