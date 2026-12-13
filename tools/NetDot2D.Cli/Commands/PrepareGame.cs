@@ -13,11 +13,12 @@ internal sealed partial class Workspace
     {
         if (args is not [var project, var output, ..])
             throw new UsageException("dev prepare requires a Godot project and an intermediate directory.");
-        string? rid = null, package = null, native = null, scene = null, notices = null;
+        string? rid = null, package = null, native = null, scene = null, notices = null, backendName = null;
         bool embed = false;
         for (int i = 2; i < args.Length; i++)
             switch (args[i])
             {
+                case "--gpu-backend" when backendName is null: backendName = CommandArgs.Value(args, ref i); break;
                 case "--rid" when rid is null: rid = CommandArgs.Value(args, ref i); break;
                 case "--native-package" when package is null: package = CommandArgs.Value(args, ref i); break;
                 case "--native-dir" when native is null: native = CommandArgs.Value(args, ref i); break;
@@ -29,6 +30,15 @@ internal sealed partial class Workspace
 
         var host = GetNativeTarget();
         rid ??= host.Rid;
+        var backend = backendName switch
+        {
+            null or "vulkan" => PackGpuBackend.Vulkan,
+            "d3d12" => PackGpuBackend.D3D12,
+            "metal" => PackGpuBackend.Metal,
+            _ => throw new UsageException("Expected GPU backend vulkan, d3d12, or metal."),
+        };
+        if (!backend.IsSupportedOn(rid))
+            throw new UsageException($"GPU backend {backendName} cannot target {rid}. Use win-x64 for D3D12 or osx-arm64 for Metal.");
         if ((native is null) == (package is null))
             throw new UsageException("Set one NetDot2D native package or NetDot2DNativeDir.");
         if (native is not null && rid != host.Rid)
@@ -46,7 +56,9 @@ internal sealed partial class Workspace
         if (!File.Exists(Path.Combine(project, "project.godot")))
             throw new UsageException($"No project.godot in {project}.");
         output = FullPath(output);
-        PrepareResources(project, output, scene, exporter, cancellation);
+        if (backend != PackGpuBackend.Vulkan)
+            CheckBackendBridge(bridge, rid, host.Rid);
+        PrepareResources(project, output, scene, exporter, backend, cancellation);
 
         bool validateEmbedded = embed && (rid == host.Rid || rid == "win-x64");
         if (notices is not null || validateEmbedded)
@@ -60,13 +72,15 @@ internal sealed partial class Workspace
         return 0;
     }
 
-    private static void PrepareResources(string project, string output, string? scene, string exporter, CancellationToken cancellation)
+    private static void PrepareResources(string project, string output, string? scene, string exporter, PackGpuBackend backend, CancellationToken cancellation)
     {
         var exports = GameSettings.Read(project).ExportArguments().ToArray();
+        var shaderTarget = NetDot2D.Cli.Shaders.BackendShaders.For(backend);
+        string[] tools = shaderTarget?.Executables ?? [];
         string[] options = [typeof(Workspace).Module.ModuleVersionId.ToString(),
             typeof(Godot.Image).Module.ModuleVersionId.ToString(),
             typeof(NetDot2D.Native.BridgeContract).Module.ModuleVersionId.ToString(),
-            project, exporter, scene ?? "", ..exports];
+            project, exporter, scene ?? "", backend.ToString(), ..tools, ..exports];
         if (PackInputs.IsCurrent(project, output, options))
         {
             Console.WriteLine("NetDot2D pack up to date");
@@ -76,6 +90,7 @@ internal sealed partial class Workspace
         var inputs = new PackInputs { Options = options };
         inputs.Track(Path.Combine(project, "project.godot"));
         inputs.Track(exporter);
+        foreach (string tool in tools) inputs.Track(tool);
 
         var parent = Path.GetDirectoryName(output) ?? throw new UsageException("Invalid intermediate directory.");
         var stage = Directory.CreateDirectory(Path.Combine(parent, $".prepare-{Guid.NewGuid():N}")).FullName;
@@ -85,7 +100,7 @@ internal sealed partial class Workspace
             var pack = Directory.CreateDirectory(Path.Combine(stage, "export")).FullName;
             SourceExporter.ConfigureBridge(exporter);
             new SourceExporter(project, pack, inputs).Export(scene, exports);
-            NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation);
+            NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation, target: shaderTarget);
             File.Move(Path.Combine(pack, "Bindings.g.cs"), Path.Combine(stage, "Bindings.g.cs"));
             var shaderSources = Path.Combine(pack, "shader-source");
             if (Directory.Exists(shaderSources)) Directory.Delete(shaderSources, recursive: true);
@@ -98,6 +113,22 @@ internal sealed partial class Workspace
         {
             if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true);
         }
+    }
+
+    private static void CheckBackendBridge(string bridge, string rid, string hostRid)
+    {
+        const string entry = "s2_open_backend";
+        bool supported;
+        if (rid == hostRid)
+        {
+            nint library = NativeLibrary.Load(bridge);
+            try { supported = NativeLibrary.TryGetExport(library, entry, out _); }
+            finally { NativeLibrary.Free(library); }
+        }
+        else if (rid == "win-x64") supported = ReadWindowsExportNames(bridge).Contains(entry);
+        else supported = MacBridgeExports.Contains(bridge, "_" + entry);
+        if (!supported)
+            throw new UsageException("This publish backend requires an updated NetDot2D native bridge. Use a matching native package or build the bridge from this source checkout.");
     }
 
     private static void CheckEmbeddedReaders(string bridge, bool foreignWindows, bool fonts, bool videos)

@@ -5,7 +5,7 @@ using System.Buffers.Binary;
 
 namespace NetDot2D.Runtime;
 
-internal sealed unsafe partial class Assets(nint host,PackFiles files) : IDisposable
+internal sealed unsafe partial class Assets(nint host,PackFiles files,PackGpuBackend backend=PackGpuBackend.Vulkan) : IDisposable
 {
     private bool _disposed;
     private int _textureCollection=GC.CollectionCount(0);
@@ -73,7 +73,8 @@ internal sealed unsafe partial class Assets(nint host,PackFiles files) : IDispos
         if(desc.Blend is <0 or >2||desc.Names.Length>4||desc.Defaults.Length!=desc.Names.Length||
             samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch" or "rounded" or "rounded_mask")))
             throw new InvalidDataException("invalid shader metadata");
-        var vertex=ReadSpirv(file+".vert.spv");var fragment=ReadSpirv(file+".frag.spv");
+        string extension=backend.ShaderExtension();
+        var vertex=ReadShader(file+".vert"+extension);var fragment=ReadShader(file+".frag"+extension);
         fixed(byte* v=vertex,f=fragment)
         {
             int instanced=key switch {"tiles"=>1,"solid"=>lineStrip?4:2,"quad_batch"=>3,"rounded"=>5,"rounded_mask"=>6,_=>0};
@@ -132,11 +133,16 @@ internal sealed unsafe partial class Assets(nint host,PackFiles files) : IDispos
         value=default;
         return false;
     }
-    private byte[] ReadSpirv(string path)
+    private byte[] ReadShader(string path)
     {
         var data=files.ReadAllBytes(path);
-        if(data.Length<20||data.Length%4!=0||BinaryPrimitives.ReadUInt32LittleEndian(data)!=0x07230203)
-            throw new InvalidDataException($"invalid SPIR-V header: {path}");
+        bool valid=backend switch
+        {
+            PackGpuBackend.D3D12 => data.Length>=32 && data.AsSpan().StartsWith("DXBC"u8),
+            PackGpuBackend.Metal => data.Length>1 && data[^1]==0,
+            _ => data.Length>=20 && data.Length%4==0 && BinaryPrimitives.ReadUInt32LittleEndian(data)==0x07230203,
+        };
+        if(!valid)throw new InvalidDataException($"invalid {backend} shader: {path}");
         return data;
     }
     private static bool IsHex(ReadOnlySpan<char> s)

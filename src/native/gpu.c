@@ -85,7 +85,7 @@ bool present_boot_color(Host *h){
     SDL_EndGPURenderPass(pass);
     return SDL_SubmitGPUCommandBuffer(cmd);
 }
-static Host *open_host(int w,int h,bool live,const uint32_t *boot_color){
+static Host *open_host(int w,int h,bool live,const uint32_t *boot_color,SDL_GPUShaderFormat format,const char *driver){
     Host *a=calloc(1,sizeof *a);
     if(!a){SDL_OutOfMemory();return NULL;}
     a->width=w;a->height=h;
@@ -106,7 +106,7 @@ static Host *open_host(int w,int h,bool live,const uint32_t *boot_color){
             if(!SDL_ShowWindow(a->window))goto error;
         }
     }
-    a->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV,false,"vulkan");
+    a->gpu=SDL_CreateGPUDevice(format,false,driver);
     if(!a->gpu)goto error;
     if(a->window){
         if(!SDL_ClaimWindowForGPUDevice(a->gpu,a->window))goto error;
@@ -127,8 +127,16 @@ error: {
     char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }}
-NETDOT2D_API Host *s2_open(int w,int h,int live){return open_host(w,h,live!=0,NULL);}
-NETDOT2D_API Host *s2_open_with_boot_color(int w,int h,uint32_t rgb){return open_host(w,h,true,&rgb);}
+NETDOT2D_API Host *s2_open(int w,int h,int live){return open_host(w,h,live!=0,NULL,SDL_GPU_SHADERFORMAT_SPIRV,"vulkan");}
+NETDOT2D_API Host *s2_open_with_boot_color(int w,int h,uint32_t rgb){return open_host(w,h,true,&rgb,SDL_GPU_SHADERFORMAT_SPIRV,"vulkan");}
+NETDOT2D_API Host *s2_open_backend(int w,int h,int live,uint32_t rgb,int backend){
+    const uint32_t *boot=live?&rgb:NULL;
+    switch(backend){
+        case 1:return open_host(w,h,live!=0,boot,SDL_GPU_SHADERFORMAT_DXIL,"direct3d12");
+        case 2:return open_host(w,h,live!=0,boot,SDL_GPU_SHADERFORMAT_MSL,"metal");
+        default:SDL_SetError("Unsupported NetDot2D GPU backend");return NULL;
+    }
+}
 NETDOT2D_API int s2_resize(Host *a,int w,int h);
 static Host *shared_host(Host *root){
     Host *a=calloc(1,sizeof *a);
@@ -182,6 +190,10 @@ NETDOT2D_API Host *s2_open_child(Host *root,const char *title,int x,int y,int w,
 }
 NETDOT2D_API Host *s2_open_alpha_child(Host *root,const char *title,int x,int y,int w,int h,int borderless){
 #if NETDOT2D_SDL_WINDOW_ALPHA
+    if(root&&!(SDL_GetGPUShaderFormats(root->gpu)&SDL_GPU_SHADERFORMAT_SPIRV)){
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,"Native per-pixel transparency is not available for %s; using opaque output.",SDL_GetGPUDeviceDriver(root->gpu));
+        return open_child(root,title,x,y,w,h,borderless,false);
+    }
     Host *a=open_child(root,title,x,y,w,h,borderless,true);
     if(a){
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,"Vulkan native alpha enabled: %s",title);
@@ -234,10 +246,15 @@ NETDOT2D_API SDL_GPUGraphicsPipeline *s2_pipeline_v4(Host *a,const uint8_t *v,in
     }
     if(extra<0||extra>4||(instanced&&extra)){SDL_SetError("invalid canvas sampler count");return NULL;}
     const bool stroke=instanced==4,masked=instanced==6,rounded=instanced==5||masked,solid=instanced==2||stroke||rounded;
-    SDL_GPUShaderCreateInfo s={.code=v,.code_size=vsz,.entrypoint="main",.format=SDL_GPU_SHADERFORMAT_SPIRV,
+    SDL_GPUShaderFormat supported=SDL_GetGPUShaderFormats(a->gpu);
+    SDL_GPUShaderFormat shader_format=(supported&SDL_GPU_SHADERFORMAT_MSL)?SDL_GPU_SHADERFORMAT_MSL:
+        (supported&SDL_GPU_SHADERFORMAT_DXIL)?SDL_GPU_SHADERFORMAT_DXIL:SDL_GPU_SHADERFORMAT_SPIRV;
+    bool msl=shader_format==SDL_GPU_SHADERFORMAT_MSL;
+    // Keep a NUL terminator in the packed payload, but pass the source byte count.
+    SDL_GPUShaderCreateInfo s={.code=v,.code_size=vsz-(msl?1:0),.entrypoint=msl?"nd_vertex":"main",.format=shader_format,
         .stage=SDL_GPU_SHADERSTAGE_VERTEX,.num_uniform_buffers=instanced==3?4:rounded?2:1};
     SDL_GPUShader *vs=SDL_CreateGPUShader(a->gpu,&s);if(!vs)return NULL;
-    s.code=f;s.code_size=fsz;s.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;s.num_samplers=masked?1:solid?0:1+extra;
+    s.code=f;s.code_size=fsz-(msl?1:0);if(msl)s.entrypoint="nd_fragment";s.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;s.num_samplers=masked?1:solid?0:1+extra;
     s.num_uniform_buffers=(instanced==3||(rounded&&!masked))?0:1;
     SDL_GPUShader *fs=SDL_CreateGPUShader(a->gpu,&s);
     if(!fs){SDL_ReleaseGPUShader(a->gpu,vs);return NULL;}

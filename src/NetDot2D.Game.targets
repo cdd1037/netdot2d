@@ -1,4 +1,11 @@
 <Project>
+  <Target Name="CheckNetDot2DPublishBackend" BeforeTargets="PrepareForPublish"
+          Condition="'$(NetDot2DPublishBackend)' != '' and '$(NetDot2DPublishBackend)' != 'vulkan'">
+    <Error Condition="'$(NoBuild)' == 'true'"
+           Text="NetDot2D D3D12 and Metal publish need the build step to prepare the target shader pack. Remove --no-build." />
+    <Error Condition="'$(_IsPublishing)' != 'true'"
+           Text="Set NetDot2DPublishBackend with dotnet publish so the SDK marks the build as a publish." />
+  </Target>
   <Target Name="PrepareNetDot2DGame" BeforeTargets="AssignTargetPaths;CoreCompile;GetCopyToOutputDirectoryItems"
           DependsOnTargets="ResolveProjectReferences"
           Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
@@ -7,6 +14,8 @@
     <Error Condition="'$(OutputType)' != 'Exe' and '$(OutputType)' != 'WinExe'"
            Text="A NetDot2D game is an executable .NET project. Set OutputType to Exe or WinExe." />
     <PropertyGroup>
+      <_NetDot2DBackend Condition="'$(_IsPublishing)' == 'true' and '$(NetDot2DPublishBackend)' != ''">$(NetDot2DPublishBackend.ToLowerInvariant())</_NetDot2DBackend>
+      <_NetDot2DBackend Condition="'$(_NetDot2DBackend)' == ''">vulkan</_NetDot2DBackend>
       <_NetDot2DPrepared>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'netdot2d'))</_NetDot2DPrepared>
       <_NetDot2DExporter Condition="'$(NetDot2DCli)' != ''">$(NetDot2DCli)</_NetDot2DExporter>
       <_NetDot2DExporter Condition="'$(_NetDot2DExporter)' == '' and Exists('$(_NetDot2DBundledExporter)')">$(_NetDot2DBundledExporter)</_NetDot2DExporter>
@@ -27,8 +36,10 @@
            Text="Cannot find the NetDot2D exporter. Build the game project with its project references or set NetDot2DCli to a built NetDot2D.Cli.dll." />
     <Error Condition="'$(NetDot2DNativeDir)' == '' and !Exists('$(_NetDot2DNativePackage)')"
            Text="Restore NetDot2D.Native before building the game." />
+    <Error Condition="'$(_NetDot2DBackend)' != 'vulkan' and '$(_NetDot2DBackend)' != 'd3d12' and '$(_NetDot2DBackend)' != 'metal'"
+           Text="NetDot2DPublishBackend must be vulkan, d3d12, or metal." />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
-          Command="dotnet &quot;$(_NetDot2DExporter)&quot; dev prepare &quot;$(NetDot2DProjectDir)&quot; &quot;$(_NetDot2DPrepared)&quot; --rid &quot;$(_NetDot2DEffectiveRid)&quot; $(_NetDot2DNativeArgs) $(_NetDot2DSceneArg) $(_NetDot2DNoticeArg) $(_NetDot2DEmbedArg)" />
+          Command="dotnet &quot;$(_NetDot2DExporter)&quot; dev prepare &quot;$(NetDot2DProjectDir)&quot; &quot;$(_NetDot2DPrepared)&quot; --rid &quot;$(_NetDot2DEffectiveRid)&quot; --gpu-backend $(_NetDot2DBackend) $(_NetDot2DNativeArgs) $(_NetDot2DSceneArg) $(_NetDot2DNoticeArg) $(_NetDot2DEmbedArg)" />
     <ItemGroup>
       <Compile Include="$(_NetDot2DPrepared)/Bindings.g.cs" Visible="false" />
       <FileWrites Include="$(_NetDot2DPrepared)/**/*" />
@@ -52,7 +63,7 @@
       <FileWrites Include="$(_NetDot2DNoticeFile)" Condition="'$(NetDot2DIncludeNotices)' == 'true'" />
       <Content Include="$(NetDot2DMoltenVk)" Link="libMoltenVK.dylib"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"
-               Condition="'$(NetDot2DMoltenVk)' != '' and $(_NetDot2DEffectiveRid.StartsWith('osx-'))" />
+               Condition="'$(NetDot2DMoltenVk)' != '' and '$(_NetDot2DBackend)' == 'vulkan' and $(_NetDot2DEffectiveRid.StartsWith('osx-'))" />
     </ItemGroup>
   </Target>
 </Project>

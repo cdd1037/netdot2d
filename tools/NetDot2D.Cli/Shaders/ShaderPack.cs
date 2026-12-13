@@ -9,7 +9,7 @@ internal static class ShaderPack
     private static readonly string[] BuiltinKeys = ["default", "solid", "radial", "tiles", "nine_patch", "quad_batch", "rounded", "rounded_mask"];
     private static readonly string[] ProgramSuffixes = [".vert.spv", ".frag.spv", PackBinary.ShaderSuffix];
     private sealed record Shader(string Key, string Path, CanvasProfile Profile, bool External = false);
-    public static void Compile(string root, CancellationToken token, string? output = null)
+    public static void Compile(string root, CancellationToken token, string? output = null, BackendShaders? target = null)
     {
         using var stream = File.OpenRead(Path.Combine(root, PackBinary.SceneFileName));
         var scene = PackBinary.ReadScene(stream);
@@ -51,6 +51,7 @@ internal static class ShaderPack
                 File.WriteAllBytes(Path.Combine(programs, name), bytes);
             Console.WriteLine($"SHADER {shader.Path} uniforms {shader.Profile.Names.Count + shader.Profile.VectorNames.Count}");
         }
+        target?.Convert(programs, token);
     }
 
     // Explicit maintainer command. Keep built-in GLSL templates and their generated archive together.

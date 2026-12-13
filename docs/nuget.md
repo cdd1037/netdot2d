@@ -36,6 +36,20 @@ dotnet publish -c Release -r linux-x64 --self-contained false
 dotnet bin/Release/net10.0/linux-x64/publish/Game.dll /path/to/game.ndpack
 ```
 
+Windows D3D12 和 macOS Metal 可通过发布配置启用。未选择时仍发布 Vulkan；`dotnet run` 和 `dotnet build` 不读取此设置，也不需要下面的转换工具。
+
+```sh
+dotnet publish -c Release -r win-x64 -p:NetDot2DPublishBackend=d3d12
+dotnet publish -c Release -r osx-arm64 -p:NetDot2DPublishBackend=metal
+```
+
+也可在对应的 `.pubxml` 设置 `NetDot2DPublishBackend`。发布需保留构建步骤（不要用 `--no-build`），以便同时支持旁置与内嵌资源包。需要含对应后端的新版本 `NetDot2D.Native`；已有的仅 Vulkan 原生桥不能运行新格式。
+
+- **D3D12**：构建主机需要 [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) 和 [DXC](https://github.com/microsoft/DirectXShaderCompiler/releases)。Windows 或 Linux 均可生成 DXIL。macOS 交叉发布可提供自备的 DXC，也可在 Windows 或 Linux CI 发布。
+- **Metal**：构建主机只需要 SPIRV-Cross。包内是 MSL，由玩家系统的 Metal 编译；不需要 DXC、Xcode 或 MoltenVK。
+- 工具从 `PATH` 查找，也可用 `NETDOT2D_SPIRV_CROSS`、`NETDOT2D_DXC` 指定可执行文件。它们只在对应发布目标使用，不会打进游戏。
+- 现有原生透明子窗支持仍是 Vulkan 路径。D3D12 的透明原生子窗按不透明显示。
+
 发布目录会携带对应平台的原生桥（含 SDL3），无需手动拷贝。目录资源包同样可用。独立导出仍由 CLI 负责；从源码构建原生桥只在修改桥或定制原生功能时需要，与托管编译方式无关。
 
 ## 可选节点裁剪

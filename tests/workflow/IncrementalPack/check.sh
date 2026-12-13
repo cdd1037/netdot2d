@@ -57,7 +57,11 @@ pack="$game/obj/Debug/net10.0/netdot2d/payload/pack.ndpack"
 build
 miss
 stamp="$(stat -c '%i %y' "$pack")"
-build
+# Even with a publish backend configured, ordinary build must use the Vulkan pack
+# and must not probe either target-specific tool.
+NETDOT2D_SPIRV_CROSS="$w/not-installed" NETDOT2D_DXC="$w/not-installed" build -p:NetDot2DPublishBackend=d3d12
+hit
+NETDOT2D_SPIRV_CROSS="$w/not-installed" NETDOT2D_DXC="$w/not-installed" build -p:NetDot2DPublishBackend=metal
 hit
 sed -i 's/BEFORE_EDIT/AFTER_EDIT/' "$game/Main.cs"
 timeout 45 dotnet run --no-restore --verbosity normal --project "$game/Game.csproj" "${props[@]}" >"$w/build.log" 2>&1 || { cat "$w/build.log"; exit 1; }

@@ -52,9 +52,10 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _loop=new(pack.PhysicsHz);Input.UseState(_input);
         if(pack.BootColor is {} boot&&(boot.Length!=4||Array.Exists(boot,c=>!float.IsFinite(c))))
             throw new InvalidDataException("invalid boot splash color");
-        _gpu=_rootGpu=OpenRoot(pack,live);
+        var packBackend=PackGpu.Detect(files.Exists);
+        _gpu=_rootGpu=OpenRoot(pack,live,packBackend);
         if(_gpu==0)throw Gpu.Fail("open");
-        _assets=new(_gpu,files);
+        _assets=new(_gpu,files,packBackend);
         _assets.BeforeTextureChange=texture=>
         {
             if(_quadCount>0&&_quadState.Texture==texture)FlushCanvasQuads();
@@ -235,11 +236,16 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _tree.Flush();
         RefreshTree();
     }
-    private static nint OpenRoot(ScenePack pack,bool live)
+    private static nint OpenRoot(ScenePack pack,bool live,PackGpuBackend backend)
     {
-        if(!live)return Gpu.s2_open(pack.Width,pack.Height,0);
+        if(!live&&backend==PackGpuBackend.Vulkan)return Gpu.s2_open(pack.Width,pack.Height,0);
         static uint Byte(float v)=>(uint)MathF.Round(Math.Clamp(v,0,1)*255);
         uint rgb=pack.BootColor is [var r,var g,var b,_]?(Byte(r)<<16)|(Byte(g)<<8)|Byte(b):0x242424;
+        if(backend!=PackGpuBackend.Vulkan)
+        {
+            try { return Gpu.s2_open_backend(pack.Width,pack.Height,live?1:0,rgb,(int)backend); }
+            catch(EntryPointNotFoundException e) { throw new InvalidDataException("This resource pack requires a newer NetDot2D native bridge.",e); }
+        }
         try { return Gpu.s2_open_with_boot_color(pack.Width,pack.Height,rgb); }
         catch(EntryPointNotFoundException) { return Gpu.s2_open(pack.Width,pack.Height,1); }
     }

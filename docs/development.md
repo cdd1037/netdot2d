@@ -92,7 +92,7 @@
 
 玩家包由游戏项目的标准 .NET 发布生成。要附带运行时，设置 `PublishSelfContained=true`。素材默认收成可执行文件旁的 `pack.ndpack`，不发布散开的 `pack/`。分发时保留整个发布目录。Windows 启动子系统由项目的 `OutputType` 决定，桌面快捷方式、macOS `.app`、签名和安装程序由游戏的发布流程处理。
 
-Windows 和 Linux 的玩家仍需可用的 Vulkan 驱动。macOS 可以提供系统已安装的 Vulkan/MoltenVK，或设 `NetDot2DMoltenVk` 将 `libMoltenVK.dylib` 随游戏发布。修改原生桥时可运行 `dev native bridge`，再让宿主的 `NetDot2DNativeDir` 指向本机的完整桥目录；正常发布不用编 C/C++。
+默认 Vulkan 发布仍需可用的 Vulkan 实现。在 macOS 可提供 MoltenVK，或设 `NetDot2DMoltenVk` 将 `libMoltenVK.dylib` 随游戏发布。修改原生桥时可运行 `dev native bridge`，再让宿主的 `NetDot2DNativeDir` 指向本机的完整桥目录；正常发布不用编 C/C++。使用 [发布后端设置](nuget.md) 时，只为目标后端准备转换工具；发布包不包含这些工具。
 
 
 
@@ -124,3 +124,6 @@ Linux 本机回归用 `check probe EmbeddedPack`。额外的 `--verify-aot` 和 
 ## 第三方声明
 
 游戏可设 `NetDot2DIncludeNotices=true`，将原生桥、游戏运行库自带的 Open Sans 和已知打包字体的声明复制到输出目录。未指定项目或主题字体时，运行库按需用 Open Sans 绘制脚本创建的文字控件。单独执行 `export … --include-notices` 只汇总资源声明。发布者仍应按实际内容附上游戏资产、外部依赖、.NET 运行时或 MoltenVK 等随包组件的许可。
+
+
+GPU 后端发布是按需回归，不加入日常跨平台打包。用配套原生包可运行 `tests/workflow/PublishBackends/check.sh d3d12` 或 `tests/workflow/PublishBackends/check.sh metal` 检查发布包；在目标系统、有相应 GPU 时加 `--run`，验证旁置和内嵌包的渲染输出一致。
