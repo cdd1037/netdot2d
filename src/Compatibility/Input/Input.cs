@@ -41,9 +41,9 @@ public static class Input
     // Handheld vibration is optional and has no device on the SDL desktop profile.
     public static void VibrateHandheld(int durationMs=500,float amplitude=-1){}
     public static bool IsActionPressed(StringName action,bool exactMatch=false)=>GetActionStrength(action,exactMatch)>0;
-    public static bool IsActionJustPressed(StringName action,bool exactMatch=false)=>State.Edge(action.Value,true);
-    public static bool IsActionJustReleased(StringName action,bool exactMatch=false)=>State.Edge(action.Value,false);
-    public static float GetActionStrength(StringName action,bool exactMatch=false)=>State.Strength(action.Value);
+    public static bool IsActionJustPressed(StringName action,bool exactMatch=false)=>State.Edge(action.Value,true,exactMatch);
+    public static bool IsActionJustReleased(StringName action,bool exactMatch=false)=>State.Edge(action.Value,false,exactMatch);
+    public static float GetActionStrength(StringName action,bool exactMatch=false)=>State.Strength(action.Value,exactMatch);
     public static float GetActionRawStrength(StringName action,bool exactMatch=false)=>GetActionStrength(action,exactMatch);
     public static float GetAxis(StringName negativeAction,StringName positiveAction)=>
         GetActionStrength(positiveAction)-GetActionStrength(negativeAction);

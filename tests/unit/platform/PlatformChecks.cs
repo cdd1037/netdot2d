@@ -200,6 +200,43 @@ internal static partial class UnitChecks
         Check(!repeat.IsActionPressed("ui_text_submit")&&repeat.IsActionPressed("ui_text_submit",allowEcho:true),
             "project-independent default submit action respects echo");
         Console.WriteLine("PASS event-specific input actions, modifiers and echo");
+
+        var desktop=new ActionState([new("ctrl_k",.3f,[new(0,(int)Key.K,2)]),
+            new("ui_right",.25f,[new(0,(int)Key.D)]),new("ui_cancel",.5f,[])]);
+        Input.UseState(desktop);
+        var enter=new InputEventKey{Keycode=Key.Enter,Pressed=true};
+        desktop.Key((int)Key.Enter,0,true);
+        Check(InputMap.HasAction("ui_accept")&&enter.IsActionPressed("ui_accept",exactMatch:true)&&
+              Input.IsActionPressed("ui_accept",true)&&Input.IsActionJustPressed("ui_accept",true),"built-in action uses the same map for polling and events");
+        var right=new InputEventKey{Keycode=Key.Right,Pressed=true};
+        var d=new InputEventKey{Keycode=Key.D,Pressed=true};
+        var esc=new InputEventKey{Keycode=Key.Escape,Pressed=true};
+        desktop.Key((int)Key.Right,0,true);desktop.Key((int)Key.Escape,0,true);
+        Check(!right.IsActionPressed("ui_right")&&!Input.IsActionPressed("ui_right")&&
+              !esc.IsActionPressed("ui_cancel")&&!Input.IsActionPressed("ui_cancel"),"explicit project bindings replace defaults including empty events");
+        desktop.Key((int)Key.D,0,true);
+        Check(d.IsActionPressed("ui_right")&&Input.IsActionPressed("ui_right")&&InputMap.ActionGetDeadzone("ui_right")==.25f,"remap shared by InputMap, event and polling");
+
+        var modified=new InputEventKey{Keycode=Key.K,Pressed=true,CtrlPressed=true,ShiftPressed=true};
+        desktop.SetModifiers(3);desktop.Key((int)Key.K,0,true);
+        Check(modified.IsActionPressed("ctrl_k")&&!modified.IsActionPressed("ctrl_k",exactMatch:true)&&
+              Input.IsActionPressed("ctrl_k")&&!Input.IsActionPressed("ctrl_k",true)&&
+              Input.IsActionJustPressed("ctrl_k")&&!Input.IsActionJustPressed("ctrl_k",true)&&
+              Input.GetActionStrength("ctrl_k",true)==0&&Input.GetActionRawStrength("ctrl_k",true)==0,"extra modifiers affect all exact queries");
+        desktop.Key((int)Key.K,0,false);
+        Check(Input.IsActionJustReleased("ctrl_k")&&!Input.IsActionJustReleased("ctrl_k",true),"inexact release is distinguishable");
+        foreach(bool physics in new[]{false,true}){desktop.Enter(physics);desktop.Leave();}
+        desktop.SetModifiers(2);desktop.Key((int)Key.K,0,true);
+        Check(Input.IsActionPressed("ctrl_k",true)&&Input.IsActionJustPressed("ctrl_k",true)&&
+              Input.GetActionStrength("ctrl_k",true)==1&&Input.GetActionRawStrength("ctrl_k",true)==1,"matching modifiers are exact");
+        desktop.Enter(false);desktop.Leave();
+        desktop.Enter(true);
+        Check(Input.IsActionJustPressed("ctrl_k",true),"exactness is preserved for pending physics input");
+        desktop.Leave();
+        desktop.Key((int)Key.K,0,false);
+        Check(Input.IsActionJustReleased("ctrl_k",true)&&!Input.IsActionPressed("ctrl_k",true),"exact release is observable after key-up");
+        Input.UseState(state);
+        Console.WriteLine("PASS shared built-in/remapped actions, exact strengths and frame/physics edges");
     }
 
     private static void WindowNotifications()
