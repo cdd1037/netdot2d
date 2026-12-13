@@ -83,7 +83,7 @@ internal sealed unsafe partial class PlayerHost
                 return;
             }
             _assets.TryGetQuadVariant(state.Program,out var variant);
-            var pipeline=_assets.Program("quad_batch",variant.Blend,variant.Format).Handle;
+            var pipeline=_assets.Pipeline("quad_batch",variant.Blend,variant.Format);
             if(Gpu.s2_draw_quad_batch(_gpu,pipeline,state.Texture,p,count,state.Linear?1:0,state.Repeat)==0)
                 throw Gpu.Fail("draw canvas quads");
         }

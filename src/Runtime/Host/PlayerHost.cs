@@ -70,7 +70,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             ResizeOutput(pixelsX,pixelsY,pointsX,pointsY);
             Console.WriteLine($"GPU {Gpu.String(Gpu.s2_driver(_gpu))}");
             var records=pack.Nodes.Concat((pack.Scenes??new()).Values.SelectMany(n=>n)).ToArray();
-            _white=_assets.CreateTexture(1,1,[255,255,255,255]);_assets.Program("default");
+            _white=_assets.CreateTexture(1,1,[255,255,255,255]);
 #if NETDOT2D_AUDIO
             AudioServer.Configure((pack.AudioBuses??[]).Select(b=>(b.Name,b.VolumeDb,b.Muted)));
             if(records.Any(n=>n.Audio is not null))_audio=new AudioHost(files);

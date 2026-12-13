@@ -9,16 +9,17 @@ internal sealed unsafe partial class PlayerHost
     private void PaintControl(Control control,Transform2D surface,float* rect,float* paint,float* affine)
     {
         var global=control.GlobalPosition;var size=control.Size;
-        var p=CanvasPipeline(control,paint);
+        nint pipeline=0;
         var modulation=control.ResolveModulation();
         void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null,bool clipUv=false,bool repeat=false,CanvasItem.TextureRepeatEnum repeatOverride=default)
         {
             if(w==0||h==0)return;
+            if(pipeline==0)pipeline=CanvasPipeline(control,paint);
             rect[0]=x;rect[1]=y;rect[2]=w;rect[3]=h;
             SetTint(paint,tint*modulation);
             WriteAffine(surface,affine);
-            if(viewTexture is null)DrawAffine(p,control,texture==0?_white:texture,rect,paint,affine);
-            else SubmitTexture(p,control,viewTexture,source,clipUv,rect,paint,affine,repeat,repeatOverride);
+            if(viewTexture is null)DrawAffine(pipeline,control,texture==0?_white:texture,rect,paint,affine);
+            else SubmitTexture(pipeline,control,viewTexture,source,clipUv,rect,paint,affine,repeat,repeatOverride);
         }
         void PaintRepeated(Texture2D texture,Vector2 sourceSize,bool flipH,bool flipV,bool flipWhole=false)
         {

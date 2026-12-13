@@ -48,7 +48,7 @@ internal sealed unsafe partial class PlayerHost
         FlushCanvasQuads();
         float* colors=stackalloc float[8];
         SetTint(colors,fill);SetTint(colors+4,border);
-        var pipe=_assets.Program("rounded",Blend(item.ResolveMaterial()),_canvasFormat).Handle;
+        var pipe=_assets.Pipeline("rounded",Blend(item.ResolveMaterial()),_canvasFormat);
         Gpu.s2_draw_rounded(_gpu,pipe,buffer.Handle,buffer.VertexCount,mesh.Vertices.Length,count,affine,origins,colors);
     }
     private (nint Handle,int VertexCount) GetRoundedBuffer(StyleBoxFlat.RoundedMesh mesh)

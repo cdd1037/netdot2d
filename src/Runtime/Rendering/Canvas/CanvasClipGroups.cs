@@ -74,7 +74,7 @@ internal sealed unsafe partial class PlayerHost
         int x=(int)MathF.Floor(left),y=(int)MathF.Floor(top);
         int w=(int)MathF.Ceiling(right)-x,h=(int)MathF.Ceiling(bottom)-y;
 
-        var pipeline=_assets.Program("rounded_mask",5,_canvasFormat).Handle;
+        var pipeline=_assets.Pipeline("rounded_mask",5,_canvasFormat);
         FlushCanvasQuads();
         if(Gpu.s2_clip_group_begin(_gpu,w,h)==0)throw Gpu.Fail("begin clip group");
         int format=_canvasFormat;

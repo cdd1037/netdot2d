@@ -40,9 +40,9 @@ internal sealed unsafe partial class PlayerHost
             }
             if(!shader.SamplerTextures.IsEmpty)paint[PaintFlags]+=ExtraSamplers;
             if(shaderAsset.CanvasBuiltins)paint[PaintFlags]+=CanvasBuiltins;
-            return _assets.Program(shaderAsset.ProgramId,format:_canvasFormat).Handle;
+            return _assets.Pipeline(shaderAsset.ProgramId,format:_canvasFormat);
         }
-        return _assets.Program(tiles?"tiles":"default",Blend(material),_canvasFormat).Handle;
+        return _assets.Pipeline(tiles?"tiles":"default",Blend(material),_canvasFormat);
     }
     private static int? Blend(Material? material)=>(material as CanvasItemMaterial)?.BlendMode switch
         {
@@ -130,7 +130,7 @@ internal sealed unsafe partial class PlayerHost
                 else
                 {
                     FlushCanvasQuads();
-                    var handle=_assets.Program("solid",Blend(material),_canvasFormat,lineStrip:cmd.ThinStroke).Handle;
+                    var handle=_assets.Pipeline("solid",Blend(material),_canvasFormat,lineStrip:cmd.ThinStroke);
                     Gpu.s2_draw_solid(_gpu,handle,solids,solidOffset,geometry.Length,affine,paint);
                 }
                 solidOffset+=geometry.Length;
@@ -234,9 +234,9 @@ internal sealed unsafe partial class PlayerHost
                !SafeNearest(patch.Vertical,patch.Target.Size.Y,patch.Source.Position.Y,patternY,patch.Insets.Y,patch.Insets.W,aligned))
                 return false;
         }
-        var program=_assets.Program("nine_patch",Blend(material),_canvasFormat);
         if((patch.Horizontal!=StyleBoxTexture.AxisStretchMode.Stretch||patch.Vertical!=StyleBoxTexture.AxisStretchMode.Stretch)&&
-            program.Desc.VectorNames?.Contains("patch_modes")!=true)return false;
+            _assets.ProgramDescriptor("nine_patch").VectorNames?.Contains("patch_modes")!=true)return false;
+        var program=_assets.Pipeline("nine_patch",Blend(material),_canvasFormat);
         var rect=stackalloc float[]{patch.Target.Position.X,patch.Target.Position.Y,patch.Target.Size.X,patch.Target.Size.Y};
         var paint=stackalloc float[PaintLength];
         new Span<float>(paint,PaintLength).Clear();
@@ -249,7 +249,7 @@ internal sealed unsafe partial class PlayerHost
         WriteAffine(transform,affine);
         paint[20]=(int)patch.Horizontal;paint[21]=(int)patch.Vertical;
         FlushCanvasQuads();
-        Gpu.s2_draw_vectors(_gpu,program.Handle,_assets.Get(patch.Texture),rect,paint,affine,null,null,linear?1:0);
+        Gpu.s2_draw_vectors(_gpu,program,_assets.Get(patch.Texture),rect,paint,affine,null,null,linear?1:0);
         return true;
     }
 
@@ -282,7 +282,7 @@ internal sealed unsafe partial class PlayerHost
         // margin causes SubmitTexture to clip and relocate the actual quad.
         new ReadOnlySpan<float>(rect,4).CopyTo(new Span<float>(paint+24,4));
         paint[PaintFlags]=VectorUniforms;
-        SubmitTexture(_assets.Program("radial",Blend(material),_canvasFormat).Handle,item,texture,null,false,rect,paint,affine);
+        SubmitTexture(_assets.Pipeline("radial",Blend(material),_canvasFormat),item,texture,null,false,rect,paint,affine);
     }
 
     private void DrawAffine(nint program,CanvasItem item,nint texture,float* rect,float* paint,float* affine)=>
@@ -349,7 +349,7 @@ internal sealed unsafe partial class PlayerHost
             {
                 if(item.ResolveMaterial() is not null)
                     throw new NotSupportedException("A transparent ViewportTexture requires the default canvas material");
-                program=_assets.Program("default",5,_canvasFormat).Handle;
+                program=_assets.Pipeline("default",5,_canvasFormat);
                 SetTint(paint,new(tint.R*tint.A,tint.G*tint.A,tint.B*tint.A,tint.A));
             }
             if(source is null&&!linear)DrawAffine(program,item,view.TargetHandle,rect,paint,affine);

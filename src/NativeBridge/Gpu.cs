@@ -4,6 +4,8 @@ namespace NetDot2D.Native;
 
 internal static unsafe partial class Gpu
 {
+    // SDL_GPUTextureFormat values carried by the bridge's canvas-format API.
+    internal const int Rgba8Unorm=4;
     [LibraryImport(BridgeContract.LibraryName)] internal static partial int s2_cursor_shape(nint h,int shape);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial int s2_cursor_texture(nint h,int shape,byte* rgba,int w,int hgt,int x,int y);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_error();

@@ -38,7 +38,7 @@ internal sealed unsafe partial class PlayerHost
             try
             {
                 Gpu.s2_target_transparent(host,1);
-                var pipe=_assets.Program("rounded").Handle;
+                var pipe=_assets.Pipeline("rounded");
                 if(Gpu.s2_begin_v2(host,0)==0)return false;
                 float* ink=stackalloc float[8];
                 SetTint(ink,fill);SetTint(ink+4,border);
@@ -55,7 +55,7 @@ internal sealed unsafe partial class PlayerHost
                 if(!ready){Gpu.s2_abort_frame(host);Gpu.s2_close(host);}
             }
         }
-        nint premult=_assets.Program("default",5,_canvasFormat).Handle;
+        nint premult=_assets.Pipeline("default",5,_canvasFormat);
         float* rect=stackalloc float[4]{0,0,stamp.Width,stamp.Height};
         float* affine=stackalloc float[6];
         float* paint=stackalloc float[PaintLength];

@@ -15,7 +15,8 @@ internal sealed unsafe partial class Assets(nint host,PackFiles files,PackGpuBac
     public bool HasRoundedMesh {get;}=files.Exists("programs/rounded"+PackBinary.ShaderSuffix);
     public bool HasRoundedMask {get;}=files.Exists("programs/rounded_mask"+PackBinary.ShaderSuffix);
     public bool HasNinePatch {get;}=files.Exists("programs/nine_patch"+PackBinary.ShaderSuffix);
-    private readonly Dictionary<(string Key,int? Blend,int Format,bool LineStrip),(nint Handle,ShaderDescriptor Desc)> _programs=[];
+    private readonly Dictionary<string,ShaderDescriptor> _descriptors=new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Key,int? Blend,int Format,bool LineStrip),nint> _pipelines=[];
     internal void CollectUnusedTextures()
     {
         DrainGeneratedReleases();
@@ -62,29 +63,41 @@ internal sealed unsafe partial class Assets(nint host,PackFiles files,PackGpuBac
         _=>AcquireTexture(t.Asset).Resident.Handle,
     };
 
-    public (nint Handle,ShaderDescriptor Desc) Program(string key,int? blend=null,int format=0,bool lineStrip=false)
+    public ShaderDescriptor ProgramDescriptor(string key)
     {
+        if(_descriptors.TryGetValue(key,out var cached))return cached;
         if(key is not ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch" or "rounded" or "rounded_mask") && (key.Length!=64||!IsHex(key)))throw new InvalidDataException("invalid shader key");
-        if(_programs.TryGetValue((key,blend,format,lineStrip),out var p))return p;
-        string file="programs/"+key;
-        using var descriptor=files.Open(file+PackBinary.ShaderSuffix);
+        using var descriptor=files.Open("programs/"+key+PackBinary.ShaderSuffix);
         var desc=PackBinary.ReadShader(descriptor);
         int samplers=desc.SamplerNames?.Length??0;
         if(desc.Blend is <0 or >2||desc.Names.Length>4||desc.Defaults.Length!=desc.Names.Length||
             samplers>4||samplers!=(desc.SamplerLinear?.Length??0)||(samplers>0&&key is ("default" or "tiles" or "solid" or "radial" or "nine_patch" or "quad_batch" or "rounded" or "rounded_mask")))
             throw new InvalidDataException("invalid shader metadata");
+        _descriptors.Add(key,desc);
+        return desc;
+    }
+
+    public nint Pipeline(string key,int? blend=null,int format=0,bool lineStrip=false)
+    {
+        // Both the offscreen sentinel and an explicit RGBA8 swapchain require
+        // the same pipeline. Keep BGRA8 separate, and don't change draw mode.
+        if(format==Gpu.Rgba8Unorm)format=0;
+        var variant=(key,blend,format,lineStrip);
+        if(_pipelines.TryGetValue(variant,out var pipeline))return pipeline;
+        var desc=ProgramDescriptor(key);
+        string file="programs/"+key;
         string extension=backend.ShaderExtension();
         var vertex=ReadShader(file+".vert"+extension);var fragment=ReadShader(file+".frag"+extension);
         fixed(byte* v=vertex,f=fragment)
         {
             int instanced=key switch {"tiles"=>1,"solid"=>lineStrip?4:2,"quad_batch"=>3,"rounded"=>5,"rounded_mask"=>6,_=>0};
             nint h=Gpu.s2_pipeline_v4(host,v,vertex.Length,f,fragment.Length,
-                blend??desc.Blend,instanced,samplers,format);
+                blend??desc.Blend,instanced,desc.SamplerNames?.Length??0,format);
             if(h==0)throw Gpu.Fail($"pipeline {key}");
-            _programs.Add((key,blend,format,lineStrip),p=(h,desc));
+            _pipelines.Add(variant,h);
             if(key=="default")_defaultQuadPrograms.Add(h,(blend,format));
+            return h;
         }
-        return p;
     }
     private readonly Dictionary<string,Shader> _namedShaders=new(StringComparer.Ordinal);
     public Shader? LoadNamedShader(IReadOnlyDictionary<string,string>? index,string path)
@@ -101,7 +114,7 @@ internal sealed unsafe partial class Assets(nint host,PackFiles files,PackGpuBac
     }
     private Shader CreateShader(string path,string id)
     {
-        var desc=Program(id).Desc;
+        var desc=ProgramDescriptor(id);
         return new Shader(path,id,desc.Names,desc.Defaults,desc.VectorNames,desc.VectorKinds,desc.VectorDefaults,desc.SamplerNames,desc.SamplerLinear,desc.CanvasBuiltins,desc.ScreenSampler,desc.ScreenMipmaps);
     }
     public ShaderMaterial Material(MaterialRecord meta)
@@ -156,7 +169,7 @@ internal sealed unsafe partial class Assets(nint host,PackFiles files,PackGpuBac
         _disposed=true;
         ClearGenerated();
         foreach(var map in _tileMaps.Values)if(map.Original.Buffer!=0)Gpu.s2_free_tiles(host,map.Original.Buffer);
-        foreach(var v in _programs.Values)Gpu.s2_free_pipeline(host,v.Handle);
+        foreach(var pipeline in _pipelines.Values)Gpu.s2_free_pipeline(host,pipeline);
         ClearPackedTextures();
     }
 }
