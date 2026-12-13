@@ -5,13 +5,17 @@ public static class ProjectSettings
     private const string DefaultUserPath="godot/app_userdata/NetDot2D";
     private static string _userPath=DefaultUserPath;
     private static string? _projectRoot;
-    private static string? _version;
+    private static string? _name,_version;
     private static Func<string,Stream>? _openPacked;
     private static Func<string,bool>? _existsPacked;
     private static Func<string,(string Path,long Offset,long Length)?>? _findPacked;
-    internal static void ConfigureApplicationVersion(string? version)=>_version=version;
-    public static Variant GetSetting(string name,Variant defaultValue=default)=>
-        name=="application/config/version"&&_version is {} version?(Variant)version:defaultValue;
+    internal static void ConfigureApplication(string name,string? version)=>(_name,_version)=(name,version);
+    public static Variant GetSetting(string name,Variant defaultValue=default)=>name switch
+    {
+        "application/config/name" when _name is {} value=>value,
+        "application/config/version" when _version is {} value=>value,
+        _=>defaultValue,
+    };
 
 
     public static bool LoadResourcePack(string pack,bool replaceFiles=true,int offset=0)=>

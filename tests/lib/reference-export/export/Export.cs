@@ -77,7 +77,11 @@ public partial class Export : Node
                 AudioBuses:ReadAudioBuses(),
                 TooltipDelay:ProjectSettings.GetSetting("gui/timers/tooltip_delay_sec").AsDouble(),
                 EmbedSubwindows:ProjectSettings.GetSetting("display/window/subwindows/embed_subwindows",true).AsBool(),
-                FullscreenShortcutEnabled:ProjectSettings.GetSetting("display/window/size/enable_toggle_fullscreen_shortcut",true).AsBool());
+                FullscreenShortcutEnabled:ProjectSettings.GetSetting("display/window/size/enable_toggle_fullscreen_shortcut",true).AsBool(),
+                ApplicationName:ProjectSettings.GetSetting("application/config/name").AsString(),
+                WindowWidth:ProjectSettings.GetSetting("display/window/size/window_width_override").AsInt32(),
+                WindowHeight:ProjectSettings.GetSetting("display/window/size/window_height_override").AsInt32(),
+                WindowResizable:ProjectSettings.GetSetting("display/window/size/resizable",true).AsBool());
             using(var file=File.Create(Path.Combine(_out,"scene.ndb"))) PackBinary.WriteScene(file,pack);
             WriteBindings();
             GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count} named_textures={textures.Count} named_shaders={_shaders.Count}");

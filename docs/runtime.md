@@ -104,6 +104,8 @@ v9 包将场景和着色器参数写入 `scene.ndb` 和 `programs/*.ndb`，SPIR-
 
 `ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v9 目录；传入现有 `base.pck` 时读取旁边的 `base.pck.netdot2d/`，不解析官方 PCK。支持命名贴图和动画库覆盖，不执行包中脚本或场景；损坏的包整包拒绝。
 
+主窗口创建时读取 `project.godot` 的 `application/config/name`（不使用存档目录名或可执行文件名）。`ProjectSettings.GetSetting` 可查询该名称和版本；脚本仍可用 `Window.Title` 改显示标题。初始窗口尺寸由正值的 `window_width_override` / `window_height_override` 分别覆盖，用于拉伸的基准画布仍用 `viewport_width` / `viewport_height`；`window/size/resizable` 控制是否允许用户拖动调整大小。上述启动配置需要 ABI 2 的原生桥（源码开发可用 `NetDot2DNativeDir` 指向本地构建的完整桥）。项目图标、启动图片及初始无边框或全屏模式尚未从这些 Godot 配置导入。
+
 ### 原生 I/O
 
 | 格式 | 运行时行为 |

@@ -1,6 +1,6 @@
 namespace NetDot2D.Pack;
 
-// The pack contains exactly one shader format. Values 1 and 2 are also used by s2_open_backend.
+// The pack contains exactly one shader format. Values match s2_open_root.
 internal enum PackGpuBackend { Vulkan, D3D12, Metal }
 
 internal static class PackGpu

@@ -74,7 +74,9 @@ internal sealed partial class SourceExporter(string project, string output, Pack
             (Setting("display", prefix + "scale_mode")?.Text() ?? "fractional") != "fractional" ||
             mode is not ("disabled" or "canvas_items") || aspect is not ("keep" or "ignore" or "expand" or "keep_width" or "keep_height"))
             throw new InvalidDataException("project.godot: unsupported stretch settings");
-        var config = Setting("application", "config/name")?.Text() ?? "Unnamed Project";
+        var applicationName = Setting("application", "config/name")?.Text();
+        // Folder-safe names are not window titles.
+        var config = applicationName ?? "Unnamed Project";
         string safeName = string.Concat(config.Select(c => c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' || char.IsControl(c) ? '_' : c));
         var special = Setting("application", "config/use_custom_user_dir")?.Bool() ?? false;
         string user = special ? Setting("application", "config/custom_user_dir_name")?.Text() ?? safeName : $"godot/app_userdata/{safeName}";
@@ -121,7 +123,11 @@ internal sealed partial class SourceExporter(string project, string output, Pack
             Videos: _videos.Count==0?null:_videos.ToDictionary(),
             BootColor: Setting("application", "boot_splash/bg_color") is { } boot ? Color(boot) : null,
             ClearColor: Setting("rendering", "environment/defaults/default_clear_color") is { } clear ? Color(clear) : null,
-            FullscreenShortcutEnabled:Setting("display","window/size/enable_toggle_fullscreen_shortcut")?.Bool()??true);
+            FullscreenShortcutEnabled:Setting("display","window/size/enable_toggle_fullscreen_shortcut")?.Bool()??true,
+            ApplicationName: applicationName,
+            WindowWidth: Setting("display", "window/size/window_width_override")?.Int() ?? 0,
+            WindowHeight: Setting("display", "window/size/window_height_override")?.Int() ?? 0,
+            WindowResizable: Setting("display", "window/size/resizable")?.Bool() ?? true);
         WriteBindings(pack);
         using (var stream = File.Create(Path.Combine(output, PackBinary.SceneFileName)))
             PackBinary.WriteScene(stream, pack);

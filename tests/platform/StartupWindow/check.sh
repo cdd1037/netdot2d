@@ -13,12 +13,19 @@ cp "$here/Probe.cs.in" "$p/StartupProbe.cs"
 cat >"$p/project.godot" <<'GODOT'
 config_version=5
 [application]
+config/name="瓦岗：启动窗口 / 测试"
+config/version="1.2.3"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="startup-probe-saves"
 run/main_scene="res://Entry.tscn"
 boot_splash/bg_color=Color(0.2, 0.4, 0.6, 1)
 boot_splash/show_image=false
 [display]
 window/size/viewport_width=120
 window/size/viewport_height=82
+window/size/window_width_override=180
+window/size/window_height_override=123
+window/size/resizable=false
 window/stretch/mode="canvas_items"
 window/stretch/aspect="ignore"
 GODOT
@@ -52,12 +59,18 @@ geometry_is(){
     grep -Fxq "WIDTH=$1" "$work/geometry" && grep -Fxq "HEIGHT=$2" "$work/geometry"
 }
 wait_for grep -Fq 'READY INIT' "$work/startup.log"
-id=$(xdotool search --onlyvisible --name '^StartupScaleProbe$' | head -1)
-geometry_is 120 82
+id=$(xdotool search --onlyvisible --pid "$app" | head -1)
+[[ $(xdotool getwindowname "$id") == "瓦岗：启动窗口 / 测试" ]]
+geometry_is 180 123
+xprop -id "$id" WM_NORMAL_HINTS >"$work/initial-hints"
+grep -Eq 'minimum size: 180 by 123' "$work/initial-hints"
+grep -Eq 'maximum size: 180 by 123' "$work/initial-hints"
 wait_for pixel_is 20 20 'srgb(51,102,153)'
+echo "PASS native startup uses the Unicode project name, independent window size and fixed-size flag"
 touch "$work/resize"
 wait_for grep -Fq 'READY RESIZED 360x240' "$work/startup.log"
 wait_for geometry_is 360 240
+[[ $(xdotool getwindowname "$id") == StartupScaleProbe ]]
 wait_for pixel_is 300 200 'srgb(51,102,153)'
 touch "$work/render"
 wait_for pixel_is 300 200 'srgb(0,255,0)'

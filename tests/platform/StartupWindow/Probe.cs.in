@@ -43,9 +43,17 @@ public partial class StartupProbe:Control
     public override void _Ready()
     {
         var window=GetWindow()!;
-        window.Title="StartupScaleProbe";
+        const string title="瓦岗：启动窗口 / 测试";
+        if(window.Title!=title||ProjectSettings.GetSetting("application/config/name").AsString()!=title
+            ||ProjectSettings.GetSetting("application/config/version").AsString()!="1.2.3"
+            ||!ProjectSettings.GlobalizePath("user://").EndsWith("startup-probe-saves",StringComparison.Ordinal))
+            throw new InvalidOperationException("project identity and save directory");
+        if(window.Size!=new Vector2I(180,123)||window.ContentScaleSize!=new Vector2I(120,82)||!window.Unresizable)
+            throw new InvalidOperationException("startup window settings");
         Console.WriteLine("READY INIT");
         WaitFor("resize");
+        window.Title="StartupScaleProbe";
+        window.Unresizable=false;
         window.Size=new(360,240);
         Console.WriteLine($"READY RESIZED {window.Size.X}x{window.Size.Y}");
         WaitFor("render");

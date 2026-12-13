@@ -56,8 +56,7 @@ internal sealed partial class Workspace
         if (!File.Exists(Path.Combine(project, "project.godot")))
             throw new UsageException($"No project.godot in {project}.");
         output = FullPath(output);
-        if (backend != PackGpuBackend.Vulkan)
-            CheckBackendBridge(bridge, rid, host.Rid);
+        CheckPlayerBridge(bridge, rid, host.Rid);
         PrepareResources(project, output, scene, exporter, backend, cancellation);
 
         bool validateEmbedded = embed && (rid == host.Rid || rid == "win-x64");
@@ -115,9 +114,9 @@ internal sealed partial class Workspace
         }
     }
 
-    private static void CheckBackendBridge(string bridge, string rid, string hostRid)
+    private static void CheckPlayerBridge(string bridge, string rid, string hostRid)
     {
-        const string entry = "s2_open_backend";
+        const string entry = "s2_open_root";
         bool supported;
         if (rid == hostRid)
         {
@@ -128,7 +127,7 @@ internal sealed partial class Workspace
         else if (rid == "win-x64") supported = ReadWindowsExportNames(bridge).Contains(entry);
         else supported = MacBridgeExports.Contains(bridge, "_" + entry);
         if (!supported)
-            throw new UsageException("This publish backend requires an updated NetDot2D native bridge. Use a matching native package or build the bridge from this source checkout.");
+            throw new UsageException("This game requires a matching NetDot2D native bridge. Use a matching native package or build the bridge from this source checkout.");
     }
 
     private static void CheckEmbeddedReaders(string bridge, bool foreignWindows, bool fonts, bool videos)

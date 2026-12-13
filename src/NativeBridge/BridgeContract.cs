@@ -5,7 +5,7 @@ namespace NetDot2D.Native;
 internal static partial class BridgeContract
 {
     internal const string LibraryName="netdot2d";
-    private const uint ExpectedAbi=1;
+    private const uint ExpectedAbi=2;
     private const uint FullFeatures=1|2|4; // Audio, text, OGV
 
     private const uint VulkanWindowAlpha=8;

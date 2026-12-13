@@ -7,7 +7,7 @@ public static partial class PackBinary
 {
     private static ScenePack ReadScenePack(Reader r)
     {
-        uint mask = r.Mask(19);
+        uint mask = r.Mask(23);
         return new(
             ScenePack.CurrentVersion,
             r.Int(),
@@ -31,7 +31,11 @@ public static partial class PackBinary
             (mask & (1u << 15)) != 0 ? r.Array(static x => x.Float()) : null,
             (mask & (1u << 16)) != 0 ? r.Map(static x => x.String()) : null,
             (mask & (1u << 17)) == 0,
-            (mask & (1u << 18)) != 0 ? r.Array(static x => x.Float()) : null);
+            (mask & (1u << 18)) != 0 ? r.Array(static x => x.Float()) : null,
+            (mask & (1u << 19)) != 0 ? r.String() : null,
+            (mask & (1u << 20)) != 0 ? r.Int() : 0,
+            (mask & (1u << 21)) != 0 ? r.Int() : 0,
+            (mask & (1u << 22)) == 0);
     }
 
     private static void WriteScenePack(Writer w, ScenePack v)
@@ -56,6 +60,10 @@ public static partial class PackBinary
         if (v.Videos is not null) mask |= 1u << 16;
         if (!v.FullscreenShortcutEnabled) mask |= 1u << 17;
         if (v.BootColor is not null) mask |= 1u << 18;
+        if (v.ApplicationName is not null) mask |= 1u << 19;
+        if (v.WindowWidth != 0) mask |= 1u << 20;
+        if (v.WindowHeight != 0) mask |= 1u << 21;
+        if (!v.WindowResizable) mask |= 1u << 22;
         w.UInt(mask);
         w.Int(v.Width);
         w.Int(v.Height);
@@ -77,6 +85,9 @@ public static partial class PackBinary
         if ((mask & (1u << 15)) != 0) w.Array(v.ClearColor!, static (x, item) => x.Float(item));
         if ((mask & (1u << 16)) != 0) w.Map(v.Videos!, static (x,item)=>x.String(item));
         if ((mask & (1u << 18)) != 0) w.Array(v.BootColor!, static (x, item) => x.Float(item));
+        if ((mask & (1u << 19)) != 0) w.String(v.ApplicationName!);
+        if ((mask & (1u << 20)) != 0) w.Int(v.WindowWidth);
+        if ((mask & (1u << 21)) != 0) w.Int(v.WindowHeight);
     }
 
     private static ProjectFontRecord ReadProjectFontRecord(Reader r)

@@ -38,6 +38,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     public PlayerHost(ScenePack pack,PackFiles files,bool live,FrameContext frames,PackedNodeProfile nodes,Func<ScriptBinding,Node>? bindScript)
     {
         _frames=frames;
+        var title=pack.ApplicationName??"";
+        ProjectSettings.ConfigureApplication(title,pack.ApplicationVersion);
         ProjectSettings.ConfigurePaths(files.Directory,pack.UserData);
         if(files.IsArchive)ProjectSettings.ConfigurePackedResources(files.Open,files.Exists,files.FindSlice);
         if(pack.Shaders?.Any(entry=>!PackResourcePath.IsShader(entry.Key)||entry.Value is not {Length:64}||!entry.Value.All(char.IsAsciiHexDigitLower))==true)
@@ -54,7 +56,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         if(pack.BootColor is {} boot&&(boot.Length!=4||Array.Exists(boot,c=>!float.IsFinite(c))))
             throw new InvalidDataException("invalid boot splash color");
         var packBackend=_packBackend=PackGpu.Detect(files.Exists);
-        _gpu=_rootGpu=OpenRoot(pack,live,packBackend);
+        _gpu=_rootGpu=OpenRoot(pack,live,packBackend,title);
         if(_gpu==0)throw Gpu.Fail("open");
         _assets=new(_gpu,files,packBackend);
         _assets.BeforeTextureChange=texture=>
@@ -92,6 +94,8 @@ internal sealed unsafe partial class PlayerHost : IDisposable
 #endif
                 );
             _tree=scenes.CreateTree(_surface.LogicalSize);
+            _tree.Root.Title=title;
+            _tree.Root.Unresizable=!pack.WindowResizable;
             _tree.Root.GuiEmbedSubwindows=pack.EmbedSubwindows;
             _tree.Root.FullscreenShortcutEnabled=pack.FullscreenShortcutEnabled;
             _tree.NativeWindowEntered=window=>RegisterChild(window,live);
@@ -129,7 +133,6 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                 _rootWindowId=(uint)_tree.Root.GetWindowId();
                 _tree.ShowNativeFileDialog=new NativeFileDialog(_gpu,_frames).Show;
             }
-            Godot.ProjectSettings.ConfigureApplicationVersion(pack.ApplicationVersion);
             if(pack.ProjectTheme is {} presentTheme)_tree.ProjectTheme=scenes.BindTheme(presentTheme);
             _tooltipDelay=double.IsFinite(pack.TooltipDelay)?Math.Clamp(pack.TooltipDelay,0,10):.5;
             _tree.NodeRemoved+=ReleaseSolidBatch;
@@ -237,18 +240,18 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         _tree.Flush();
         RefreshTree();
     }
-    private static nint OpenRoot(ScenePack pack,bool live,PackGpuBackend backend)
+    private static nint OpenRoot(ScenePack pack,bool live,PackGpuBackend backend,string title)
     {
-        if(!live&&backend==PackGpuBackend.Vulkan)return Gpu.s2_open(pack.Width,pack.Height,0);
+        // Window overrides change the client area, not the project's base canvas size.
+        int width=live&&pack.WindowWidth>0?pack.WindowWidth:pack.Width;
+        int height=live&&pack.WindowHeight>0?pack.WindowHeight:pack.Height;
         static uint Byte(float v)=>(uint)MathF.Round(Math.Clamp(v,0,1)*255);
         uint rgb=pack.BootColor is [var r,var g,var b,_]?(Byte(r)<<16)|(Byte(g)<<8)|Byte(b):0x242424;
-        if(backend!=PackGpuBackend.Vulkan)
+        try { return Gpu.s2_open_root(width,height,live?1:0,rgb,(int)backend,title,pack.WindowResizable?1:0); }
+        catch(EntryPointNotFoundException e)
         {
-            try { return Gpu.s2_open_backend(pack.Width,pack.Height,live?1:0,rgb,(int)backend); }
-            catch(EntryPointNotFoundException e) { throw new InvalidDataException("This resource pack requires a newer NetDot2D native bridge.",e); }
+            throw new InvalidDataException("This game requires a matching NetDot2D native bridge.",e);
         }
-        try { return Gpu.s2_open_with_boot_color(pack.Width,pack.Height,rgb); }
-        catch(EntryPointNotFoundException) { return Gpu.s2_open(pack.Width,pack.Height,1); }
     }
 
     public void Resize(int width,int height)=>ResizeOutput(width,height,width,height);

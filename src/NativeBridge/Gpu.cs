@@ -8,9 +8,8 @@ internal static unsafe partial class Gpu
     [LibraryImport(BridgeContract.LibraryName)] internal static partial int s2_cursor_texture(nint h,int shape,byte* rgba,int w,int hgt,int x,int y);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_error();
     [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_driver(nint h);
-    [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_open(int w,int h,int live);
-    [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_open_backend(int w,int h,int live,uint rgb,int backend);
-    [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_open_with_boot_color(int w,int h,uint rgb);
+    [LibraryImport(BridgeContract.LibraryName,StringMarshalling=StringMarshalling.Utf8)]
+    internal static partial nint s2_open_root(int w,int h,int live,uint rgb,int backend,string title,int resizable);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial void s2_close(nint h);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_open_offscreen(nint root,int width,int height);
     [LibraryImport(BridgeContract.LibraryName)] internal static partial nint s2_target(nint h);

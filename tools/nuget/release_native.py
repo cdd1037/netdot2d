@@ -20,7 +20,7 @@ REQUIRED_NOTICES = {
     "libogg.txt", "libvorbis.txt", "libtheora.txt",
 }
 EXPORTS = (
-    "s2_open", "s2_open_with_boot_color", "s2_open_backend", "s2_pump_live", "s2_poll_queued", "s2_open_file_dialog", "s2_png_open",
+    "s2_open_root", "s2_pump_live", "s2_poll_queued", "s2_open_file_dialog", "s2_png_open",
     "s2_audio_open", "s2_vorbis_open", "s2_font_open_file",
     "s2_mp3_open", "s2_jpeg_decode", "s2_webp_decode", "s2_svg_decode",
     "s2_ogv_open_v2", "s2_font_open_reader", "s2_ogv_open_reader",
@@ -35,7 +35,7 @@ def assert_full_bridge(path):
     library.s2_abi_version.restype = ctypes.c_uint
     library.s2_capabilities.restype = ctypes.c_uint
     required = 1 | 2 | 4 | 16  # Audio, text, OGV, live window pump.
-    if library.s2_abi_version() != 1 or library.s2_capabilities() & required != required:
+    if library.s2_abi_version() != 2 or library.s2_capabilities() & required != required:
         raise RuntimeError(f"Unexpected native ABI or capabilities for {path}")
 
 

@@ -4,7 +4,7 @@
 #include <string.h>
 
 // Bump when changing the ABI incompatibly; adding exports doesn't require a bump.
-NETDOT2D_API uint32_t s2_abi_version(void){return 1;}
+NETDOT2D_API uint32_t s2_abi_version(void){return 2;}
 NETDOT2D_API uint32_t s2_capabilities(void){
     uint32_t features=16; // Explicit pump and modal resize ticks.
 #if NETDOT2D_AUDIO
@@ -91,7 +91,7 @@ bool present_boot_color(Host *h){
     SDL_EndGPURenderPass(pass);
     return SDL_SubmitGPUCommandBuffer(cmd);
 }
-static Host *open_host(int w,int h,bool live,const uint32_t *boot_color,SDL_GPUShaderFormat format,const char *driver){
+static Host *open_host(int w,int h,bool live,uint32_t boot_color,SDL_GPUShaderFormat format,const char *driver,const char *title,bool resizable){
     Host *a=calloc(1,sizeof *a);
     if(!a){SDL_OutOfMemory();return NULL;}
     a->width=w;a->height=h;
@@ -102,15 +102,13 @@ static Host *open_host(int w,int h,bool live,const uint32_t *boot_color,SDL_GPUS
         SDL_SetHintWithPriority(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH,"1",SDL_HINT_DEFAULT);
     if(!SDL_Init(SDL_INIT_VIDEO))goto error;
     if(live){
-        SDL_WindowFlags flags=SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY;
-        // Install the OS background before mapping, not after loading the scene.
-        if(boot_color)flags|=SDL_WINDOW_HIDDEN;
-        if(!(a->window=SDL_CreateWindow("NetDot2D SDL3 GPU",w,h,flags)))goto error;
-        if(boot_color){
-            a->boot_active=true;a->boot_rgb=*boot_color;
-            install_boot_background(a,*boot_color);
-            if(!SDL_ShowWindow(a->window))goto error;
-        }
+        SDL_WindowFlags flags=SDL_WINDOW_HIGH_PIXEL_DENSITY|SDL_WINDOW_HIDDEN;
+        if(resizable)flags|=SDL_WINDOW_RESIZABLE;
+        // Create with the game's title and install the OS background before mapping.
+        if(!(a->window=SDL_CreateWindow(title,w,h,flags)))goto error;
+        a->boot_active=true;a->boot_rgb=boot_color;
+        install_boot_background(a,boot_color);
+        if(!SDL_ShowWindow(a->window))goto error;
     }
     a->gpu=SDL_CreateGPUDevice(format,false,driver);
     if(!a->gpu)goto error;
@@ -133,13 +131,11 @@ error: {
     char message[512];SDL_strlcpy(message,SDL_GetError(),sizeof message);
     s2_close(a);SDL_SetError("%s",message);return NULL;
 }}
-NETDOT2D_API Host *s2_open(int w,int h,int live){return open_host(w,h,live!=0,NULL,SDL_GPU_SHADERFORMAT_SPIRV,"vulkan");}
-NETDOT2D_API Host *s2_open_with_boot_color(int w,int h,uint32_t rgb){return open_host(w,h,true,&rgb,SDL_GPU_SHADERFORMAT_SPIRV,"vulkan");}
-NETDOT2D_API Host *s2_open_backend(int w,int h,int live,uint32_t rgb,int backend){
-    const uint32_t *boot=live?&rgb:NULL;
+NETDOT2D_API Host *s2_open_root(int w,int h,int live,uint32_t rgb,int backend,const char *title,int resizable){
     switch(backend){
-        case 1:return open_host(w,h,live!=0,boot,SDL_GPU_SHADERFORMAT_DXIL,"direct3d12");
-        case 2:return open_host(w,h,live!=0,boot,SDL_GPU_SHADERFORMAT_MSL,"metal");
+        case 0:return open_host(w,h,live!=0,rgb,SDL_GPU_SHADERFORMAT_SPIRV,"vulkan",title,resizable!=0);
+        case 1:return open_host(w,h,live!=0,rgb,SDL_GPU_SHADERFORMAT_DXIL,"direct3d12",title,resizable!=0);
+        case 2:return open_host(w,h,live!=0,rgb,SDL_GPU_SHADERFORMAT_MSL,"metal",title,resizable!=0);
         default:SDL_SetError("Unsupported NetDot2D GPU backend");return NULL;
     }
 }
