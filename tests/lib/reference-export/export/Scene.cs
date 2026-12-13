@@ -59,7 +59,7 @@ public partial class Export
             for(int j=0;j<s.GetNodePropertyCount(i);j++)
             {
                 string n=s.GetNodePropertyName(i,j);
-                bool known=n is "script" or "process_mode" or "unique_name_in_owner" || node is CanvasItem&&n is "z_index" or "texture_filter" or "texture_repeat" or "z_as_relative" or "show_behind_parent" || node is Sprite2D or TextureRect or ColorRect or TextureButton && n=="material" || node switch
+                bool known=n is "script" or "process_mode" or "unique_name_in_owner" || node is CanvasItem&&n is "z_index" or "texture_filter" or "texture_repeat" or "z_as_relative" or "show_behind_parent" or "y_sort_enabled" || node is Sprite2D or TextureRect or ColorRect or TextureButton && n=="material" || node switch
                 {
                     TileMapLayer => NodeTransformProperty(n)||n is "tile_set" or "tile_map_data" or "enabled" or "visible" or "rendering_quadrant_size" ||
                         (n is "collision_enabled" or "navigation_enabled" or "occlusion_enabled" && !s.GetNodePropertyValue(i,j).AsBool()),
@@ -174,7 +174,9 @@ public partial class Export
             n is Node2D transformed?new(transformed.Rotation,transformed.Scale.X,transformed.Scale.Y,transformed.Skew):null,
             n is Camera2D camera?new(camera.Enabled,camera.Zoom.X,camera.Zoom.Y,camera.Offset.X,camera.Offset.Y,(int)camera.AnchorMode,camera.IgnoreRotation,
                 camera.LimitEnabled,camera.LimitLeft,camera.LimitTop,camera.LimitRight,camera.LimitBottom,camera.LimitSmoothed,
-                camera.PositionSmoothingEnabled,camera.PositionSmoothingSpeed,(int)camera.ProcessCallback):null,
+                camera.PositionSmoothingEnabled,camera.PositionSmoothingSpeed,(int)camera.ProcessCallback,
+                camera.RotationSmoothingEnabled,camera.RotationSmoothingSpeed,camera.DragHorizontalEnabled,camera.DragVerticalEnabled,
+                camera.DragHorizontalOffset,camera.DragVerticalOffset,camera.DragLeftMargin,camera.DragTopMargin,camera.DragRightMargin,camera.DragBottomMargin):null,
             n is TileMapLayer tiles?ReadTiles(tiles,here):null,
             n is Godot.Timer timer?new(timer.WaitTime,(int)timer.ProcessCallback,timer.OneShot,timer.Autostart,timer.IgnoreTimeScale):null,
             n is AnimatedSprite2D animated?ReadAnimation(animated,here):null,
@@ -189,7 +191,7 @@ public partial class Export
             OffscreenViewport:n is SubViewport viewport?new(viewport.Size.X,viewport.Size.Y,viewport.TransparentBg,(int)viewport.RenderTargetUpdateMode,viewport.GuiDisableInput):null,
             ViewportDisplay:n is SubViewportContainer display?new(display.Stretch,display.StretchShrink):null,
             BackBuffer:n is BackBufferCopy copy?new((int)copy.CopyMode,copy.Rect.Position.X,copy.Rect.Position.Y,copy.Rect.Size.X,copy.Rect.Size.Y):null,
-            Groups:_authoredGroups.GetValueOrDefault(n)?.Order(StringComparer.Ordinal).ToArray()));
+            Groups:_authoredGroups.GetValueOrDefault(n)?.Order(StringComparer.Ordinal).ToArray(),YSort:n is CanvasItem {YSortEnabled:true}));
         foreach(var child in n.GetChildren())Visit(child,index,here);
     }
     private void BindViewportTextures(Node root,string scene)

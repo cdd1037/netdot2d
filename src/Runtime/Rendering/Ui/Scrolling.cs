@@ -108,6 +108,7 @@ internal sealed unsafe partial class PlayerHost
     private UiRect CanvasClipPixels(UiRect? logical)
     {
         UiRect canvas=new(_surface.X,_surface.Y,_surface.Width,_surface.Height);
+        if(_gpu==_rootGpu)canvas=canvas.Intersect(new(0,0,_width,_height));
         return logical is {} clip
             ?canvas.Intersect(new(_surface.X+clip.X*_surface.ScaleX,_surface.Y+clip.Y*_surface.ScaleY,
                 clip.Width*_surface.ScaleX,clip.Height*_surface.ScaleY))

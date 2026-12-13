@@ -104,7 +104,7 @@ internal sealed unsafe partial class PlayerHost
         {
             if(input is InputEventMouse mouse)
             {
-                var inCanvas=inLocalCoords||window!=owner?mouse:mouse.LocalTo(owner.GetStretchTransform().AffineInverse());
+                var inCanvas=inLocalCoords||window!=owner?mouse:mouse.LocalTo(owner.StretchTransform.AffineInverse());
                 var point=window==owner?inCanvas.Position:inCanvas.Position+window.Position;
                 if(window!=owner&&tree.EmbeddedAt(point)!=window)return;
                 if(_pointerChild!=child){ClearHover();_pointerChild=child;}

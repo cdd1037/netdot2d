@@ -45,6 +45,22 @@ public partial class Window:Viewport
     public enum ModeEnum { Windowed,Minimized,Maximized,Fullscreen,ExclusiveFullscreen }
     public enum ContentScaleModeEnum { Disabled,CanvasItems,Viewport }
     public enum ContentScaleAspectEnum { Ignore,Keep,KeepWidth,KeepHeight,Expand }
+    public enum ContentScaleStretchEnum { Fractional,Integer }
+    private ContentScaleStretchEnum _contentScaleStretch;
+    public ContentScaleStretchEnum ContentScaleStretch
+    {
+        get=>_contentScaleStretch;
+        set
+        {
+            if(value is not (ContentScaleStretchEnum.Fractional or ContentScaleStretchEnum.Integer))throw new ArgumentOutOfRangeException(nameof(value));
+            if(_contentScaleStretch!=value)
+            {
+                _contentScaleStretch=value;
+                _scaleFactor=NormalizeScaleFactor(_scaleFactor);
+                ContentScaleChanged?.Invoke();
+            }
+        }
+    }
     private ContentScaleModeEnum _contentScaleMode;
     private ContentScaleAspectEnum _contentScaleAspect;
     private Vector2I _contentScaleSize;
@@ -124,11 +140,13 @@ public partial class Window:Viewport
         set
         {
             if(!float.IsFinite(value)||value<=0)throw new ArgumentOutOfRangeException(nameof(value));
+            value=NormalizeScaleFactor(value);
             if(_scaleFactor!=value){_scaleFactor=value;ContentScaleChanged?.Invoke();}
         }
     }
+    private float NormalizeScaleFactor(float value)=>ContentScaleStretch==ContentScaleStretchEnum.Integer?MathF.Max(1,MathF.Floor(value)):value;
     internal Transform2D StretchTransform {get;set;}=Transform2D.Identity;
-    public Transform2D GetStretchTransform()=>StretchTransform;
+    public Transform2D GetStretchTransform()=>StretchTransform with {Origin=default};
     internal void UpdateDpi(float scale)
     {
         if(_reportedDpiScale==scale)return;
@@ -223,7 +241,7 @@ public partial class Window:Viewport
         get=>_contentScaleAspect;
         set
         {
-            if(value is not (ContentScaleAspectEnum.Ignore or ContentScaleAspectEnum.Keep or ContentScaleAspectEnum.Expand))
+            if(value is not (ContentScaleAspectEnum.Ignore or ContentScaleAspectEnum.Keep or ContentScaleAspectEnum.KeepWidth or ContentScaleAspectEnum.KeepHeight or ContentScaleAspectEnum.Expand))
                 throw new NotSupportedException($"Desktop content scale aspect {value}");
             if(_contentScaleAspect!=value){_contentScaleAspect=value;ContentScaleChanged?.Invoke();}
         }

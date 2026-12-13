@@ -12,7 +12,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private readonly nint _white;
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TileMapLayer,TileLayerState> _tiles=new();
     private Node[] _nodes=[];
-    private Dictionary<Viewport,CanvasItem[]> _paintOrder=[];
+    private Dictionary<Viewport,CanvasOrder> _paintOrder=[];
     private bool _refreshingTree;
     private BaseButton? _armed,_keyArmed;
     private readonly UiFocus _mainFocus=new([]);
@@ -21,6 +21,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private int _width,_height;
     private readonly int _baseWidth,_baseHeight;
     private readonly CanvasRecord? _canvas;
+    private readonly bool _coloredClear;
     private CanvasSurface _surface,_rootSurface;
     private WindowPixels _windowPixels=new(Vector2.One),_rootPixels=new(Vector2.One);
     private uint _rootWindowId;
@@ -57,7 +58,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         if(pack.ClearColor is {} color&&(color.Length!=4||Array.Exists(color,c=>!float.IsFinite(c))))
             throw new InvalidDataException("invalid project clear color");
         _baseWidth=_width=pack.Width;_baseHeight=_height=pack.Height;_canvas=pack.Canvas;
-        _rootSurface=_surface=CanvasSurface.Fit(_canvas?.Aspect,_baseWidth,_baseHeight,_width,_height);
+        _rootSurface=_surface=CanvasSurface.FromProject(_canvas,_baseWidth,_baseHeight,_width,_height);
         _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
             a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code,b.Modifiers)).ToArray())));
         _loop=new(pack.PhysicsHz);Input.UseState(_input);
@@ -74,6 +75,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         try
         {
             if(pack.ClearColor is [var r,var g,var b,_])Gpu.s2_clear_rgb(_gpu,r,g,b);
+            _coloredClear=pack.ClearColor is [var cr,var cg,var cb,_]&&(cr!=0||cg!=0||cb!=0);
             Gpu.s2_window_extent(_gpu,out int pixelsX,out int pixelsY,out int pointsX,out int pointsY);
             ResizeOutput(pixelsX,pixelsY,pointsX,pointsY);
             Console.WriteLine($"GPU {Gpu.String(Gpu.s2_driver(_gpu))}");
@@ -111,9 +113,12 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tree.Root.ContentScaleSize=new(_baseWidth,_baseHeight);
             if(_canvas is {} startCanvas)
             {
-                _tree.Root.ContentScaleMode=Window.ContentScaleModeEnum.CanvasItems;
+                _tree.Root.ContentScaleMode=startCanvas.Disabled?Window.ContentScaleModeEnum.Disabled:Window.ContentScaleModeEnum.CanvasItems;
+                _tree.Root.ContentScaleStretch=startCanvas.Integer?Window.ContentScaleStretchEnum.Integer:Window.ContentScaleStretchEnum.Fractional;
+                _tree.Root.ContentScaleFactor=startCanvas.Factor;
                 _tree.Root.ContentScaleAspect=(Window.ContentScaleAspectEnum)startCanvas.Aspect;
             }
+            _tree.Root.StretchTransform=_rootSurface.WindowTransform(_rootPixels);
             _tree.Root.ContentScaleChanged+=RecalculateCanvas;
 #if NETDOT2D_TEXT
             _tree.GetEngineDefaultFont=_text!.GetEngineDefaultFont;
@@ -208,21 +213,11 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         static void Flatten(Node n,List<Node> into){into.Add(n);foreach(var c in n.Children)Flatten(c,into);}
         foreach(var child in _tree.Root.Children)Flatten(child,nodes);
         _nodes=nodes.ToArray();
+        RebuildParallaxLayers();
         _viewportNodes=_nodes.OfType<SubViewport>().ToArray();
         _viewportTextureConsumers=_nodes.OfType<CanvasItem>()
             .Where(item=>item is SubViewportContainer or TextureRect or Sprite2D).ToArray();
-        var paintNodes=new List<CanvasItem>();
-        static bool Behind(Node n)=>n is CanvasItem {ShowBehindParent:true,Parent:CanvasItem};
-        static void FlattenPaint(Node n,List<CanvasItem> into)
-        {
-            foreach(var child in n.Children)if(Behind(child))FlattenPaint(child,into);
-            if(n is CanvasItem item)into.Add(item);
-            foreach(var child in n.Children)if(!Behind(child))FlattenPaint(child,into);
-        }
-        foreach(var child in _tree.Root.Children)FlattenPaint(child,paintNodes);
-        _paintOrder=paintNodes.Where(item=>item.ProspectiveViewport() is not null)
-            .GroupBy(item=>item.ProspectiveViewport()!)
-            .ToDictionary(group=>group.Key,group=>group.OrderBy(Layer).ThenBy(CanvasZ).ToArray());
+        _paintOrder=CanvasOrder.Build(_tree.Root,Layer);
         var focusGroups=_nodes.OfType<Control>().ToLookup(c=>c.ProspectiveViewport());
         _mainFocus.Rebind(focusGroups[_tree.Root].ToArray());
         foreach(var child in _childWindows.Values.ToArray())child.Focus.Rebind(focusGroups[child.Node].ToArray());
@@ -282,9 +277,9 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     {
         var tree=_tree;
         var previous=_rootSurface;
-        var previousScale=tree?.Root.StretchTransform.Scale;
+        var previousStretch=tree?.Root.StretchTransform;
         _rootSurface=tree is null
-            ?CanvasSurface.Fit(_canvas?.Aspect,_baseWidth,_baseHeight,_width,_height)
+            ?CanvasSurface.FromProject(_canvas,_baseWidth,_baseHeight,_width,_height)
             :CanvasSurface.ForWindow(tree.Root,_width,_height,_width,_height);
         if(_gpu==_rootGpu&&!_drawingSurface)UseSurface(_rootGpu,_rootSurface,_rootPixels,null,null);
         if(tree is not null)
@@ -297,7 +292,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                 tree.ViewportSize=_rootSurface.LogicalSize;
                 ArrangeRootSurface();
             }
-            else if(previous.Width!=_rootSurface.Width||previous.Height!=_rootSurface.Height||previousScale!=stretch.Scale)
+            else if(previous.Width!=_rootSurface.Width||previous.Height!=_rootSurface.Height||previousStretch!=stretch)
             {
                 // Handlers must see the updated stretch even when the logical canvas did not resize.
                 Control.InvalidateLayout(tree.Root);
@@ -306,7 +301,6 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         }
         if(_gpu==_rootGpu&&!_drawingSurface)RefreshHover(force:true);
     }
-    private static int CanvasZ(Node n)=>n is CanvasItem c?c.ZIndex+(c.ZAsRelative&&n.Parent is CanvasItem p?CanvasZ(p):0):0;
     private static int Layer(Node n)=>n is AcceptDialog dialog?dialog.OverlayLayer:n is PopupPanel?9_000:n is Window {ManagedEmbedded:true} w?w.EmbeddedLayer:n is CanvasLayer l?l.Layer:n.Parent is {} p?Layer(p):0;
     public void Dispose()
     {

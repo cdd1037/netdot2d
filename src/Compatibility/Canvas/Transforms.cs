@@ -55,6 +55,7 @@ public class Node2D : CanvasItem
         }
     }
     protected override Transform2D LocalCanvasTransform=>Transform;
+    internal override Vector2 SortLocalOrigin=>Position;
     public Transform2D GlobalTransform
     {
         get=>GetGlobalTransform();
@@ -90,7 +91,44 @@ public class Camera2D : Node2D
     public bool LimitSmoothed {get;set;}
     public float PositionSmoothingSpeed {get;set;}=5;
     private bool _smoothing;
-    private Vector2 _smoothed;
+    private Vector2 _smoothed,_dragCenter;
+    private bool _dragInitialized,_rotationSmoothing;
+    private float _smoothedAngle,_dragX,_dragY;
+    private bool _dragXChanged,_dragYChanged;
+    public bool DragHorizontalEnabled {get;set;}
+    public bool DragVerticalEnabled {get;set;}
+    public float DragLeftMargin {get;set;}=.2f;
+    public float DragTopMargin {get;set;}=.2f;
+    public float DragRightMargin {get;set;}=.2f;
+    public float DragBottomMargin {get;set;}=.2f;
+    public float DragHorizontalOffset {get=>_dragX;set{if(_dragX!=value){_dragX=value;_dragXChanged=true;}}}
+    public float DragVerticalOffset {get=>_dragY;set{if(_dragY!=value){_dragY=value;_dragYChanged=true;}}}
+    public float GetDragMargin(Side side)=>side switch
+    {
+        Side.Left=>DragLeftMargin,Side.Top=>DragTopMargin,Side.Right=>DragRightMargin,Side.Bottom=>DragBottomMargin,
+        _=>throw new ArgumentOutOfRangeException(nameof(side))
+    };
+    public void SetDragMargin(Side side,float value)
+    {
+        switch(side)
+        {
+            case Side.Left: DragLeftMargin=value;break;
+            case Side.Top: DragTopMargin=value;break;
+            case Side.Right: DragRightMargin=value;break;
+            case Side.Bottom: DragBottomMargin=value;break;
+            default: throw new ArgumentOutOfRangeException(nameof(side));
+        }
+    }
+    public float RotationSmoothingSpeed {get;set;}=5;
+    public bool RotationSmoothingEnabled
+    {
+        get=>_rotationSmoothing;
+        set
+        {
+            if(_rotationSmoothing==value)return;
+            _smoothedAngle=GlobalRotation;_rotationSmoothing=value;RefreshFrameUpdates();
+        }
+    }
     public bool PositionSmoothingEnabled
     {
         get=>_smoothing;
@@ -135,22 +173,56 @@ public class Camera2D : Node2D
     public bool IsCurrent()=>GetViewport()?.Camera==this;
     public void MakeCurrent()=>GetViewport()?.MakeCurrent(this);
     public Vector2 GetTargetPosition()=>Target(GetViewport()?.GetVisibleRect().Size??default);
-    public void ResetSmoothing()=>_smoothed=GetTargetPosition();
-    internal override FrameWork InternalFrameWork=>!_smoothing||!IsCurrent()?FrameWork.None:
+    public void ResetSmoothing()
+    {
+        _smoothed=GetTargetPosition();
+        _smoothedAngle=GlobalRotation;
+    }
+    internal void InitializeCamera()
+    {
+        _dragInitialized=false;
+        _dragCenter=GlobalPosition;
+        _smoothed=_dragCenter;
+        _smoothedAngle=GlobalRotation;
+    }
+    public float GetScreenRotation()=>IgnoreRotation?0:_rotationSmoothing?_smoothedAngle:GlobalRotation;
+    internal override FrameWork InternalFrameWork=>(!_smoothing&&!_rotationSmoothing)||!IsCurrent()?FrameWork.None:
         ProcessCallback==Camera2DProcessCallback.Physics?FrameWork.FixedInternal:FrameWork.IdleInternal;
     internal override void UpdateInternalFrame(double delta,double rawDelta,bool physics)=>Advance(delta,physics);
     internal void Advance(double delta,bool physics)
     {
-        if(!_smoothing||!IsCurrent()||physics!=(ProcessCallback==Camera2DProcessCallback.Physics))return;
-        _smoothed+=(GetTargetPosition()-_smoothed)*(float)(PositionSmoothingSpeed*delta);
+        if(!IsCurrent()||physics!=(ProcessCallback==Camera2DProcessCallback.Physics))return;
+        if(_smoothing)_smoothed+=(GetTargetPosition()-_smoothed)*(float)(PositionSmoothingSpeed*delta);
+        if(_rotationSmoothing&&!IgnoreRotation)
+        {
+            float difference=(GlobalRotation-_smoothedAngle)%MathF.Tau;
+            float shortest=(2*difference)%MathF.Tau-difference;
+            _smoothedAngle+=shortest*(float)(Math.Max(0,RotationSmoothingSpeed)*delta);
+        }
     }
     private Vector2 Target(Vector2 size)
     {
         var target=GlobalPosition;
-        if(!LimitEnabled||!LimitSmoothed)return target;
         var span=new Vector2(size.X/Zoom.X,size.Y/Zoom.Y);
+        if(AnchorMode==AnchorModeEnum.DragCenter&&(DragHorizontalEnabled||DragVerticalEnabled||_dragX!=0||_dragY!=0||_dragXChanged||_dragYChanged))
+        {
+            if(_dragInitialized)
+            {
+                target.X=DragAxis(target.X,_dragCenter.X,size.X,span.X,DragLeftMargin,DragRightMargin,_dragX,DragHorizontalEnabled&&!_dragXChanged);
+                target.Y=DragAxis(target.Y,_dragCenter.Y,size.Y,span.Y,DragTopMargin,DragBottomMargin,_dragY,DragVerticalEnabled&&!_dragYChanged);
+                _dragXChanged=_dragYChanged=false;
+            }
+            _dragInitialized=true;
+        }
+        _dragCenter=target;
+        if(!LimitEnabled||!LimitSmoothed)return target;
         var anchor=AnchorMode==AnchorModeEnum.DragCenter?span*0.5f:default;
         return ClampOrigin(target-anchor,span)+anchor;
+    }
+    private static float DragAxis(float target,float old,float size,float span,float before,float after,float offset,bool follow)
+    {
+        if(follow)return MathF.Max(target-span*.5f*after,MathF.Min(old,target+span*.5f*before));
+        return target+size*.5f*(offset<0?after:before)*offset;
     }
     private Vector2 ClampOrigin(Vector2 origin,Vector2 span)=>new(
         ClampAxis(origin.X,span.X,LimitLeft,LimitRight),
@@ -167,8 +239,12 @@ public class Camera2D : Node2D
     internal Transform2D View(Vector2 size)=>ScreenToWorld(size).AffineInverse();
     private Transform2D ScreenToWorld(Vector2 size)
     {
-        var map=new Transform2D(IgnoreRotation?0:GlobalRotation,new(1/Zoom.X,1/Zoom.Y),0,default);
-        var anchor=AnchorMode==AnchorModeEnum.DragCenter?map.BasisXform(size*0.5f):default;
+        var spanScale=new Vector2(1/Zoom.X,1/Zoom.Y);
+        float angle=IgnoreRotation?0:GetScreenRotation();
+        var basisScale=IgnoreRotation?spanScale:new Vector2(MathF.Abs(spanScale.X),MathF.CopySign(MathF.Abs(spanScale.Y),MathF.Sign(spanScale.X)*MathF.Sign(spanScale.Y)));
+        var map=new Transform2D(angle,basisScale,0,default);
+        var anchor=AnchorMode==AnchorModeEnum.DragCenter
+            ?new Transform2D(angle,Vector2.Zero).BasisXform(new(size.X*spanScale.X*.5f,size.Y*spanScale.Y*.5f)):default;
         var origin=(_smoothing?_smoothed:Target(size))-anchor;
         if(LimitEnabled&&(!_smoothing||!LimitSmoothed))
             origin=ClampOrigin(origin,anchor*2);

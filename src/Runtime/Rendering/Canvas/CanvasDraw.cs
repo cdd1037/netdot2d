@@ -63,7 +63,7 @@ internal sealed unsafe partial class PlayerHost
         affine[4]=transform.Origin.X;affine[5]=transform.Origin.Y;
     }
     private void PaintDrawList(CanvasItem item,Transform2D transform,float* rect,float* paint,float* affine,
-        UiRect? itemClip,ref UiRect? activeClip)
+        UiRect? itemClip,ref UiRect? activeClip,Transform2D? logicalTransform=null)
     {
         var commands=item.DrawList();
         var solids=GetSolidBatch(item,commands);
@@ -81,7 +81,7 @@ internal sealed unsafe partial class PlayerHost
             if(clips is not null&&clipIndex<clips.Count&&clips[clipIndex].Start==i)
             {
                 var clip=clips[clipIndex++];
-                var logical=CanvasClipBounds(item.GetGlobalTransformWithCanvas(),clip.Bounds);
+                var logical=CanvasClipBounds(logicalTransform??item.GetGlobalTransformWithCanvas(),clip.Bounds);
                 if(!clip.Bounds.HasArea()||!SetClip(itemClip?.Intersect(logical)??logical,ref activeClip))
                 {
                     if(restoreClip){SetClip(itemClip,ref activeClip);restoreClip=false;}
@@ -426,7 +426,7 @@ internal sealed unsafe partial class PlayerHost
 #if NETDOT2D_TEXT
         _text?.Prepare();
 #endif
-        var order=_paintOrder.GetValueOrDefault(_activeViewport?.Node??InputViewport)??[];
+        var order=_paintOrder.GetValueOrDefault(_activeViewport?.Node??InputViewport)?.Resolve()??[];
         bool root=_gpu==_rootGpu;
         bool retain=root&&(_rootReadbackRequested||_tree?.HasPostDrawWaiters==true||RenderingServer.HasPostDrawListeners);
         if(root)_rootReadbackReady=false;
@@ -448,6 +448,7 @@ internal sealed unsafe partial class PlayerHost
                 PaintCanvas(order);
             }
             FlushCanvasQuads();
+            PaintIntegerLetterbox();
             var drawsToTarget=_canvasFormat==0;
             if(Gpu.s2_end(_gpu,capture)==0)throw Gpu.Fail("end");
             if(root)
@@ -466,6 +467,7 @@ internal sealed unsafe partial class PlayerHost
         {
             _canvasFormat=0;
             _drawingSurface=false;
+            _parallaxFrames.Clear();
             if(_gpu==_rootGpu&&(_surface!=_rootSurface||_windowPixels!=_rootPixels))
                 UseSurface(_rootGpu,_rootSurface,_rootPixels,null,null);
         }
@@ -473,6 +475,7 @@ internal sealed unsafe partial class PlayerHost
 
     private void PaintCanvas(CanvasItem[] order)
     {
+        _parallaxFrames.Clear();
         UiRect? activeClip=null;
         SetClip(null,ref activeClip);
         float* rect=stackalloc float[4];
@@ -492,9 +495,6 @@ internal sealed unsafe partial class PlayerHost
         if(!InCurrentSurface(n)||n is not CanvasItem item)return;
         item.FlushCanvasTransformNotification();
         if(!item.IsVisibleInTree())return;
-        Texture2D? drawTexture=null;
-        Rect2? sourceRegion=null;
-        var transform=surface;
         if(n is Control control)
         {
             var clipping=control.AncestorClip(_clipGroupOwner);
@@ -510,32 +510,41 @@ internal sealed unsafe partial class PlayerHost
         if(n is BackBufferCopy copy){CopyBackBuffer(copy,surface);return;}
         var clip=item.AncestorClip(_clipGroupOwner);
         if(!SetClip(clip,ref activeClip))return;
-        if(n is Node2D canvas)
+        if(n is not Node2D canvas)return;
+        if(_parallaxLayers?.TryGetValue(canvas,out var layer)==true)
         {
-            PaintDrawList(canvas,surface*canvas.GetGlobalTransformWithCanvas(),rect,paint,affine,clip,ref activeClip);
+            PaintParallaxItem(canvas,layer,surface,rect,paint,affine,clip,ref activeClip);
+            return;
         }
-        if(n is TileMapLayer {Enabled:true,Visible:true} map&&_tiles.TryGetValue(map,out var mesh))
+        PaintNode2D(canvas,surface*canvas.GetGlobalTransformWithCanvas(),rect,paint,affine,clip,ref activeClip);
+    }
+
+    private void PaintNode2D(Node2D item,Transform2D transform,float* rect,float* paint,float* affine,
+        UiRect? clip,ref UiRect? activeClip,Transform2D? logicalTransform=null)
+    {
+        PaintDrawList(item,transform,rect,paint,affine,clip,ref activeClip,logicalTransform);
+        Texture2D drawTexture;
+        Rect2? sourceRegion=null;
+        if(item is TileMapLayer {Enabled:true,Visible:true} map&&_tiles.TryGetValue(map,out var mesh))
         {
             if(map.DirtyChunks.Count!=0||mesh.AnimationDue is {Count:>0})UpdateTiles(map,mesh);
             if(mesh.Atlas.Original.Buffer!=0||mesh.Overrides.Values.Any(m=>m.Buffer!=0))
             {
                 SetTint(paint,map.ResolveModulation());
                 FlushCanvasQuads();
-                PaintTiles(mesh,surface*map.GetGlobalTransformWithCanvas(),CanvasPipeline(map,paint,true),paint);
+                PaintTiles(mesh,transform,CanvasPipeline(map,paint,true),paint);
             }
             return;
         }
-        if(n is Sprite2D {Visible:true,Texture:{} a} s)
+        if(item is Sprite2D {Visible:true,Texture:{} a} s)
         {
-            transform=surface*s.GetGlobalTransformWithCanvas();
             sourceRegion=s.GetFrameRegion();
             var size=sourceRegion?.Size??a.GetSize();
             rect[0]=s.Offset.X-(s.Centered?size.X/2:0);rect[1]=s.Offset.Y-(s.Centered?size.Y/2:0);
             rect[2]=size.X;rect[3]=size.Y;drawTexture=a;
         }
-        else if(n is AnimatedSprite2D {Visible:true,CurrentTexture:{} frame} animated)
+        else if(item is AnimatedSprite2D {Visible:true,CurrentTexture:{} frame} animated)
         {
-            transform=surface*animated.GetGlobalTransformWithCanvas();
             rect[0]=animated.Offset.X-(animated.Centered?frame.GetWidth()/2f:0);
             rect[1]=animated.Offset.Y-(animated.Centered?frame.GetHeight()/2f:0);
             rect[2]=frame.GetWidth();rect[3]=frame.GetHeight();drawTexture=frame;
@@ -546,13 +555,10 @@ internal sealed unsafe partial class PlayerHost
             }
         }
         else return;
-        if(drawTexture is {} viewTexture)
-        {
-            if(IsSpriteOutside(item,viewTexture,transform,rect,activeClip))return;
-            WriteAffine(transform,affine);
-            var pipeline=CanvasPipeline(item,paint);
-            SetTint(paint,item.ResolveModulation());
-            SubmitTexture(pipeline,item,viewTexture,sourceRegion,sourceRegion is not null,rect,paint,affine);
-        }
+        if(IsSpriteOutside(item,drawTexture,transform,rect,activeClip))return;
+        WriteAffine(transform,affine);
+        var pipeline=CanvasPipeline(item,paint);
+        SetTint(paint,item.ResolveModulation());
+        SubmitTexture(pipeline,item,drawTexture,sourceRegion,sourceRegion is not null,rect,paint,affine);
     }
 }

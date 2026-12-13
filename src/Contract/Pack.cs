@@ -1,7 +1,7 @@
 namespace NetDot2D.Pack;
 public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nodes,ActionRecord[]? Actions=null,int PhysicsHz=60,Dictionary<string,NodeRecord[]>? Scenes=null,CanvasRecord? Canvas=null,string? UserData=null,string? EntryScene=null,ProjectFontRecord? ProjectFont=null,Dictionary<string,string>? Textures=null,Dictionary<string,string>? Shaders=null,ThemeRecord? ProjectTheme=null,string? ApplicationVersion=null,Dictionary<string,AnimationLibraryRecord>? AnimationLibraries=null,AudioBusRecord[]? AudioBuses=null,double TooltipDelay=.5,bool EmbedSubwindows=true,float[]? ClearColor=null,Dictionary<string,string>? Videos=null,bool FullscreenShortcutEnabled=true,float[]? BootColor=null,string? ApplicationName=null,int WindowWidth=0,int WindowHeight=0,bool WindowResizable=true)
 {
-    public const int CurrentVersion=9;
+    public const int CurrentVersion=10;
 }
 public static class PackResourcePath
 {
@@ -16,10 +16,11 @@ public static class PackResourcePath
 }
 public sealed record ProjectFontRecord(string ResourcePath,string BasePath,string Asset,bool Variation,float[] Ascent,float[] Descent);
 public enum CanvasAspect { Ignore,Keep,KeepWidth,KeepHeight,Expand }
-public sealed record CanvasRecord(CanvasAspect Aspect);
+public sealed record CanvasRecord(CanvasAspect Aspect,bool Integer=false,float Factor=1,bool Disabled=false);
 public sealed record NodeRecord(int Parent,string Name,string Kind,string? Script,float X,float Y,
     float Width,float Height,int Layer,string? Texture,bool Centered,Dictionary<string,ExportField> Fields,MaterialRecord? Material = null,AudioRecord? Audio = null,UiRecord? Ui=null,LabelRecord? Label=null,
-    TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0,int Owner=-1,bool Unique=false,int Z=0,int TextureFilter=0,bool BehindParent=false,bool ZRelative=true,int Hframes=1,int Vframes=1,int Frame=0,FileDialogRecord? FileDialog=null,int TextureRepeat=0,PressedConnection[]? Pressed=null,AnimationTreeRecord? AnimationTree=null,float SpriteOffsetX=0,float SpriteOffsetY=0,bool Node2DVisible=true,WindowRecord? Window=null,SubViewportRecord? OffscreenViewport=null,SubViewportContainerRecord? ViewportDisplay=null,int? ViewportTexture=null,BackBufferRecord? BackBuffer=null,string[]? Groups=null);
+    TransformRecord? Transform=null,CameraRecord? Camera=null,TileMapRecord? Tiles=null,TimerRecord? Timer=null,SpriteAnimationRecord? Animation=null,AnimationPlayerRecord? AnimationPlayer=null,int ProcessMode=0,int Owner=-1,bool Unique=false,int Z=0,int TextureFilter=0,bool BehindParent=false,bool ZRelative=true,int Hframes=1,int Vframes=1,int Frame=0,FileDialogRecord? FileDialog=null,int TextureRepeat=0,PressedConnection[]? Pressed=null,AnimationTreeRecord? AnimationTree=null,float SpriteOffsetX=0,float SpriteOffsetY=0,bool Node2DVisible=true,WindowRecord? Window=null,SubViewportRecord? OffscreenViewport=null,SubViewportContainerRecord? ViewportDisplay=null,int? ViewportTexture=null,BackBufferRecord? BackBuffer=null,string[]? Groups=null,bool YSort=false,ShapeRecord? Shape=null,PathRecord? Path=null,SceneConnection[]? Connections=null,ParallaxRecord? Parallax=null);
+public sealed record ShapeRecord(float[] Points,float[] Color,float Width,bool Closed,bool Antialiased,float OffsetX,float OffsetY);
 public sealed record BackBufferRecord(int Mode,float X,float Y,float Width,float Height);
 public sealed record SubViewportRecord(int Width,int Height,bool Transparent,int UpdateMode,bool DisableInput=false);
 public sealed record SubViewportContainerRecord(bool Stretch,int Shrink);
@@ -29,17 +30,23 @@ public sealed record TrackClipRecord(string Name,double Length,int Loop,ValueTra
 public sealed record ValueTrackRecord(string Target,string Property,bool Nearest,bool Vector,TrackKeyRecord[] Keys,int Kind=0,bool Wrap=false);
 public sealed record TrackKeyRecord(double Time,float X,float Y,float Z=0,float W=0,float Ease=1,string? Texture=null);
 public sealed record SpriteAnimationRecord(string Animation,string Autoplay,int Frame,float Progress,float Speed,bool Centered,
-    float OffsetX,float OffsetY,bool FlipX,bool FlipY,bool Visible,AnimationClipRecord[] Clips);
+    float OffsetX,float OffsetY,bool FlipX,bool FlipY,bool Visible,AnimationClipRecord[] Clips,string? FrameSetId=null);
 public sealed record AnimationClipRecord(string Name,double Fps,int Loop,AnimationFrameRecord[] Frames);
-public sealed record AnimationFrameRecord(string? Texture,float Duration);
+public sealed record AnimationFrameRecord(string? Texture,float Duration,float[]? Region=null,float[]? Margin=null,bool FilterClip=false);
 public sealed record TimerRecord(double Wait,int Process,bool OneShot,bool Autostart,bool IgnoreTimeScale);
 public sealed record TileMapRecord(int Width,int Height,bool Enabled,bool Visible,TileRecord[] Definitions,int[] Cells);
-public sealed record TileRecord(string Texture,int Source,int AtlasX,int AtlasY,int Alternate,int U,int V,bool FlipX,bool FlipY,TileFrameRecord[]? Frames=null);
+public sealed record TileRecord(string Texture,int Source,int AtlasX,int AtlasY,int Alternate,int U,int V,bool FlipX,bool FlipY,TileFrameRecord[]? Frames=null,bool Transpose=false);
 public sealed record TileFrameRecord(int U,int V,double End);
+public sealed record PathRecord(Curve2DRecord? Curve=null,float Progress=0,float HOffset=0,float VOffset=0,
+    bool Rotates=true,bool Cubic=true,bool Loop=true,float? ProgressRatio=null);
+public sealed record Curve2DRecord(string? Id,float BakeInterval,CurvePointRecord[] Points);
+public sealed record CurvePointRecord(float X,float Y,float InX,float InY,float OutX,float OutY);
 public sealed record TransformRecord(float Rotation,float ScaleX,float ScaleY,float Skew);
 public sealed record CameraRecord(bool Enabled,float ZoomX,float ZoomY,float OffsetX,float OffsetY,int Anchor,bool IgnoreRotation,
     bool LimitEnabled=true,int LimitLeft=-10_000_000,int LimitTop=-10_000_000,int LimitRight=10_000_000,int LimitBottom=10_000_000,
-    bool LimitSmoothed=false,bool PositionSmoothingEnabled=false,float PositionSmoothingSpeed=5,int ProcessCallback=1);
+    bool LimitSmoothed=false,bool PositionSmoothingEnabled=false,float PositionSmoothingSpeed=5,int ProcessCallback=1,
+    bool RotationSmoothingEnabled=false,float RotationSmoothingSpeed=5,bool DragHorizontalEnabled=false,bool DragVerticalEnabled=false,
+    float DragHorizontalOffset=0,float DragVerticalOffset=0,float DragLeftMargin=.2f,float DragTopMargin=.2f,float DragRightMargin=.2f,float DragBottomMargin=.2f);
 public sealed record ExportField(string Kind,int Number,string? Asset,string? Text=null);
 
 public sealed record MaterialRecord(string Shader,Dictionary<string,float> Params,string? SourcePath=null,Dictionary<string,float[]>? VectorParams=null,Dictionary<string,string>? SamplerParams=null,Dictionary<string,int>? IntParams=null,Dictionary<string,bool>? BoolParams=null);
@@ -81,6 +88,8 @@ public sealed record StyleRecord(string Kind,float[] Margins,float[]? Color=null
     bool AntiAliasing=true,float AntiAliasingSize=1,int CornerDetail=8);
 
 public sealed record PressedConnection(int Target,string Method);
+public enum SceneSignal { Pressed, Toggled, ValueChanged, Timeout }
+public sealed record SceneConnection(int Target, SceneSignal Signal, string Method);
 
 public sealed record LineEditRecord(string Text,string Placeholder,bool Editable,bool SelectAll,int MaxLength,bool ContextMenu,bool Clear,int Alignment,bool KeepEditing);
 public sealed record SpinRecord(string Format,string PluralFormat,bool Editable,bool SelectAll,bool Update,double Arrow,int Alignment,int FormatAutoTranslateMode=2);
@@ -94,3 +103,5 @@ public sealed record AnimationLibraryBinding(string Name,string? Path,AnimationL
 public sealed record AnimationTreeRecord(string Root,string Player,bool Active,int Process,AnimationStateRecord[] States,AnimationTransitionRecord[] Transitions,float StartX=0,float StartY=0,float EndX=0,float EndY=0);
 public sealed record AnimationStateRecord(string Name,string Clip,float X=0,float Y=0);
 public sealed record AnimationTransitionRecord(string From,string To,int Switch,int Advance,bool Reset,int Priority);
+
+public sealed record ParallaxRecord(float ScaleX,float ScaleY,float OffsetX,float OffsetY,float RepeatX,float RepeatY,int RepeatTimes);

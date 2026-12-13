@@ -109,7 +109,7 @@ public class Viewport:Node
     public void EndGuiDrag()=>_dragData=default;
     private readonly List<Camera2D> _cameras=[];
     internal Camera2D? Camera {get;private set;}
-    internal void AddCamera(Camera2D camera){camera.ResetSmoothing();_cameras.Add(camera);SelectCamera();}
+    internal void AddCamera(Camera2D camera){camera.InitializeCamera();_cameras.Add(camera);SelectCamera();}
     internal void RemoveCamera(Camera2D camera){_cameras.Remove(camera);SelectCamera();}
     internal void MakeCurrent(Camera2D camera){if(camera.Enabled&&_cameras.Contains(camera))UseCamera(camera);}
     private void UseCamera(Camera2D? camera)

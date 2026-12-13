@@ -59,6 +59,10 @@ public partial class CanvasItem:Node
         if(start<DrawCommandCount)(_drawClips??=[]).Add(new(start,DrawCommandCount,bounds));
     }
 
+    private bool _ySortEnabled;
+    public bool YSortEnabled {get=>_ySortEnabled;set{if(_ySortEnabled==value)return;_ySortEnabled=value;Tree?.Changed();}}
+    internal virtual Vector2 SortLocalOrigin=>LocalCanvasTransform.Origin;
+
     private int _z;
     private bool _zAsRelative=true;
     public bool ZAsRelative {get=>_zAsRelative;set{if(_zAsRelative!=value){_zAsRelative=value;Tree?.Changed();}}}
@@ -112,7 +116,7 @@ public partial class CanvasItem:Node
     public void WarpMouse(Vector2 position)
     {
         if(GetViewport() is Window window)
-            window.Backend?.WarpMouse(window.GetStretchTransform()*(GetGlobalTransformWithCanvas()*position));
+            window.Backend?.WarpMouse(window.StretchTransform*(GetGlobalTransformWithCanvas()*position));
     }
     public Transform2D GetTransform()=>LocalCanvasTransform;
     public Transform2D GetGlobalTransform()=>ParentCanvasItemTransform*LocalCanvasTransform;

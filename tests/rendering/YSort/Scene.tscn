@@ -1,0 +1,45 @@
+[gd_scene format=3]
+
+[node name="Root" type="Node2D"]
+y_sort_enabled = true
+
+[node name="Red" type="ColorRect" parent="."]
+offset_left = 10.0
+offset_top = 20.0
+offset_right = 110.0
+offset_bottom = 100.0
+color = Color(1, 0, 0, 1)
+
+[node name="Green" type="ColorRect" parent="."]
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 35.0
+offset_bottom = 60.0
+color = Color(0, 1, 0, 1)
+
+[node name="YellowTie" type="ColorRect" parent="."]
+offset_left = 40.0
+offset_top = 20.0
+offset_right = 60.0
+offset_bottom = 75.0
+color = Color(1, 1, 0, 1)
+
+[node name="BlueAbove" type="ColorRect" parent="."]
+offset_left = 65.0
+offset_top = 5.0
+offset_right = 85.0
+offset_bottom = 60.0
+z_index = 1
+color = Color(0, 0, 1, 1)
+
+[node name="Nested" type="Node2D" parent="."]
+position = Vector2(0, -10)
+scale = Vector2(1, 2)
+y_sort_enabled = true
+
+[node name="White" type="ColorRect" parent="Nested"]
+offset_left = 88.0
+offset_top = 15.0
+offset_right = 105.0
+offset_bottom = 35.0
+color = Color(1, 1, 1, 1)

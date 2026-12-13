@@ -38,7 +38,7 @@ public partial class Control
         copy._localStyle=_localStyle is null?null:new(_localStyle);
         copy._localConstant=_localConstant is null?null:new(_localConstant);copy._localColor=_localColor is null?null:new(_localColor);
         copy._localFont=_localFont is null?null:new(_localFont);copy._localSize=_localSize is null?null:new(_localSize);
-        copy.ZIndex=ZIndex;copy.ZAsRelative=ZAsRelative;copy.ShowBehindParent=ShowBehindParent;copy.ProcessMode=ProcessMode;
+        copy.YSortEnabled=YSortEnabled;copy.ZIndex=ZIndex;copy.ZAsRelative=ZAsRelative;copy.ShowBehindParent=ShowBehindParent;copy.ProcessMode=ProcessMode;
         copy.MouseFilter=MouseFilter;copy.MouseBehaviorRecursive=MouseBehaviorRecursive;copy.MouseDefaultCursorShape=MouseDefaultCursorShape;
         copy.MouseForcePassScrollEvents=MouseForcePassScrollEvents;copy.TooltipText=TooltipText;copy.ClipContents=ClipContents;copy.ClipChildren=ClipChildren;
         copy.Material=Material;copy.UseParentMaterial=UseParentMaterial;copy.Modulate=Modulate;copy.SelfModulate=SelfModulate;

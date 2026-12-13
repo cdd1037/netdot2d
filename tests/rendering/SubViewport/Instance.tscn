@@ -1,0 +1,19 @@
+[gd_scene format=3]
+
+[ext_resource type="ViewportTexture" path="res://SubviewTexture.tres" id="tex"]
+
+[node name="Instance" type="Node2D"]
+
+[node name="Shown" type="Sprite2D" parent="."]
+texture = ExtResource("tex")
+centered = false
+
+[node name="View" type="SubViewport" parent="."]
+size = Vector2i(24, 24)
+disable_3d = true
+gui_disable_input = true
+
+[node name="Tint" type="ColorRect" parent="View"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(1, 0, 0, 1)

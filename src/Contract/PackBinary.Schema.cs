@@ -113,34 +113,38 @@ public static partial class PackBinary
 
     private static CanvasRecord ReadCanvasRecord(Reader r)
     {
-        uint mask = r.Mask(3);
+        uint mask = r.Mask(6);
         bool keep = r.Bool();
-        return new(mask switch
+        return new((mask & 7) switch
         {
             0 => keep ? CanvasAspect.Keep : CanvasAspect.Ignore,
             1 => CanvasAspect.Expand,
             2 => CanvasAspect.KeepWidth,
             4 => CanvasAspect.KeepHeight,
             _ => throw new InvalidDataException("conflicting canvas aspect flags"),
-        });
+        }, (mask & 8) != 0, (mask & 16) != 0 ? ReadCanvasFactor(r.Float()) : 1, (mask & 32) != 0);
     }
+
+    private static float ReadCanvasFactor(float value) => float.IsFinite(value) && value > 0 ? value :
+        throw new InvalidDataException("invalid canvas scale factor");
 
     private static void WriteCanvasRecord(Writer w, CanvasRecord v)
     {
-        w.UInt(v.Aspect switch
+        w.UInt((v.Aspect switch
         {
             CanvasAspect.Ignore or CanvasAspect.Keep => 0u,
             CanvasAspect.Expand => 1u,
             CanvasAspect.KeepWidth => 2u,
             CanvasAspect.KeepHeight => 4u,
             _ => throw new InvalidDataException("invalid canvas aspect"),
-        });
+        }) | (v.Integer ? 8u : 0) | (v.Factor != 1 ? 16u : 0) | (v.Disabled ? 32u : 0));
         w.Bool(v.Aspect == CanvasAspect.Keep);
+        if (v.Factor != 1) w.Float(ReadCanvasFactor(v.Factor));
     }
 
     private static NodeRecord ReadNodeRecord(Reader r)
     {
-        ulong mask = r.WideMask(33);
+        ulong mask = r.WideMask(38);
         return new(
             r.Int(),
             r.String(),
@@ -186,7 +190,13 @@ public static partial class PackBinary
             (mask & (1u << 29)) != 0 ? ReadSubViewportContainerRecord(r) : null,
             (mask & (1u << 30)) != 0 ? r.Int() : null,
             (mask & (1u << 31)) != 0 ? ReadBackBufferRecord(r) : null,
-            (mask & (1ul << 32)) != 0 ? r.Array(static x=>x.String()) : null);
+            (mask & (1ul << 32)) != 0 ? r.Array(static x=>x.String()) : null,
+            YSort:(mask & (1ul << 33)) != 0,
+            Shape:(mask & (1ul << 34)) != 0 ? new ShapeRecord(r.Array(static x=>x.Float()),
+                r.Array(static x=>x.Float()),r.Float(),r.Bool(),r.Bool(),r.Float(),r.Float()) : null,
+            Path:(mask & (1ul << 35)) != 0 ? ReadPathRecord(r) : null,
+            Connections:(mask & (1ul << 36)) != 0 ? r.Array(ReadSceneConnection) : null,
+            Parallax:(mask & (1ul << 37)) != 0 ? new ParallaxRecord(r.Float(),r.Float(),r.Float(),r.Float(),r.Float(),r.Float(),r.Int()) : null);
     }
 
     private static void WriteNodeRecord(Writer w, NodeRecord v)
@@ -225,6 +235,11 @@ public static partial class PackBinary
         if (v.ViewportTexture is not null) mask |= 1u << 30;
         if (v.BackBuffer is not null) mask |= 1u << 31;
         if (v.Groups is {Length:>0}) mask |= 1ul << 32;
+        if (v.YSort) mask |= 1ul << 33;
+        if (v.Shape is not null) mask |= 1ul << 34;
+        if (v.Path is not null) mask |= 1ul << 35;
+        if (v.Connections is { Length: > 0 }) mask |= 1ul << 36;
+        if (v.Parallax is not null) mask |= 1ul << 37;
         w.UInt(mask);
         w.Int(v.Parent);
         w.String(v.Name);
@@ -267,6 +282,50 @@ public static partial class PackBinary
         if ((mask & (1u << 30)) != 0) w.Int(v.ViewportTexture.GetValueOrDefault());
         if ((mask & (1u << 31)) != 0) WriteBackBufferRecord(w, v.BackBuffer!);
         if ((mask & (1ul << 32)) != 0) w.Array(v.Groups!, static (x, item)=>x.String(item));
+        if(v.Shape is {} shape)
+        {
+            w.Array(shape.Points,static (x,item)=>x.Float(item));
+            w.Array(shape.Color,static (x,item)=>x.Float(item));
+            w.Float(shape.Width);w.Bool(shape.Closed);w.Bool(shape.Antialiased);w.Float(shape.OffsetX);w.Float(shape.OffsetY);
+        }
+        if (v.Path is {} path) WritePathRecord(w,path);
+        if ((mask & (1ul << 36)) != 0) w.Array(v.Connections!, static (x,connection)=>
+        {
+            x.Int(connection.Target);
+            x.UInt((uint)connection.Signal);
+            x.String(connection.Method);
+        });
+        if (v.Parallax is {} layer)
+        {
+            w.Float(layer.ScaleX);w.Float(layer.ScaleY);w.Float(layer.OffsetX);w.Float(layer.OffsetY);
+            w.Float(layer.RepeatX);w.Float(layer.RepeatY);w.Int(layer.RepeatTimes);
+        }
+    }
+
+    private static PathRecord ReadPathRecord(Reader r)
+    {
+        if(r.Bool())
+            return new(Curve:new(r.NullableString(),r.Float(),r.Array(static x=>
+                new CurvePointRecord(x.Float(),x.Float(),x.Float(),x.Float(),x.Float(),x.Float()))));
+        return new(null,r.Float(),r.Float(),r.Float(),r.Bool(),r.Bool(),r.Bool(),r.Bool()?r.Float():null);
+    }
+
+    private static void WritePathRecord(Writer w,PathRecord v)
+    {
+        w.Bool(v.Curve is not null);
+        if(v.Curve is {} curve)
+        {
+            w.NullableString(curve.Id);
+            w.Float(curve.BakeInterval);
+            w.Array(curve.Points,static (x,p)=>
+            {
+                x.Float(p.X);x.Float(p.Y);x.Float(p.InX);x.Float(p.InY);x.Float(p.OutX);x.Float(p.OutY);
+            });
+            return;
+        }
+        w.Float(v.Progress);w.Float(v.HOffset);w.Float(v.VOffset);
+        w.Bool(v.Rotates);w.Bool(v.Cubic);w.Bool(v.Loop);
+        w.Bool(v.ProgressRatio.HasValue);if(v.ProgressRatio is {} ratio)w.Float(ratio);
     }
 
     private static BackBufferRecord ReadBackBufferRecord(Reader r)
@@ -474,7 +533,7 @@ public static partial class PackBinary
             r.Bool(),
             r.Bool(),
             r.Bool(),
-            r.Array(ReadAnimationClipRecord));
+            r.Array(ReadAnimationClipRecord),r.NullableString());
     }
 
     private static void WriteSpriteAnimationRecord(Writer w, SpriteAnimationRecord v)
@@ -491,6 +550,7 @@ public static partial class PackBinary
         w.Bool(v.FlipY);
         w.Bool(v.Visible);
         w.Array(v.Clips, WriteAnimationClipRecord);
+        w.NullableString(v.FrameSetId);
     }
 
     private static AnimationClipRecord ReadAnimationClipRecord(Reader r)
@@ -513,14 +573,20 @@ public static partial class PackBinary
     private static AnimationFrameRecord ReadAnimationFrameRecord(Reader r)
     {
         return new(
-            r.NullableString(),
-            r.Float());
+            r.NullableString(),r.Float(),
+            r.Bool()?[r.Float(),r.Float(),r.Float(),r.Float()]:null,
+            r.Bool()?[r.Float(),r.Float(),r.Float(),r.Float()]:null,r.Bool());
     }
 
     private static void WriteAnimationFrameRecord(Writer w, AnimationFrameRecord v)
     {
         w.NullableString(v.Texture);
         w.Float(v.Duration);
+        w.Bool(v.Region is not null);
+        if(v.Region is {} region) foreach(var item in region) w.Float(item);
+        w.Bool(v.Margin is not null);
+        if(v.Margin is {} margin) foreach(var item in margin) w.Float(item);
+        w.Bool(v.FilterClip);
     }
 
     private static TimerRecord ReadTimerRecord(Reader r)
@@ -565,7 +631,7 @@ public static partial class PackBinary
 
     private static TileRecord ReadTileRecord(Reader r)
     {
-        uint mask = r.Mask(1);
+        uint mask = r.Mask(2);
         return new(
             r.String(),
             r.Int(),
@@ -576,13 +642,15 @@ public static partial class PackBinary
             r.Int(),
             r.Bool(),
             r.Bool(),
-            (mask & (1u << 0)) != 0 ? r.Array(ReadTileFrameRecord) : null);
+            (mask & (1u << 0)) != 0 ? r.Array(ReadTileFrameRecord) : null,
+            (mask & (1u << 1)) != 0);
     }
 
     private static void WriteTileRecord(Writer w, TileRecord v)
     {
         uint mask = 0;
         if (v.Frames is not null) mask |= 1u << 0;
+        if (v.Transpose) mask |= 1u << 1;
         w.UInt(mask);
         w.String(v.Texture);
         w.Int(v.Source);
@@ -630,7 +698,7 @@ public static partial class PackBinary
 
     private static CameraRecord ReadCameraRecord(Reader r)
     {
-        uint mask = r.Mask(9);
+        uint mask = r.Mask(19);
         return new(
             r.Bool(),
             r.Float(),
@@ -647,7 +715,12 @@ public static partial class PackBinary
             (mask & (1u << 5)) != 0,
             (mask & (1u << 6)) != 0,
             (mask & (1u << 7)) != 0 ? r.Float() : 5,
-            (mask & (1u << 8)) != 0 ? r.Int() : 1);
+            (mask & (1u << 8)) != 0 ? r.Int() : 1,
+            (mask & (1u << 9)) != 0, (mask & (1u << 10)) != 0 ? r.Float() : 5,
+            (mask & (1u << 11)) != 0, (mask & (1u << 12)) != 0,
+            (mask & (1u << 13)) != 0 ? r.Float() : 0, (mask & (1u << 14)) != 0 ? r.Float() : 0,
+            (mask & (1u << 15)) != 0 ? r.Float() : .2f, (mask & (1u << 16)) != 0 ? r.Float() : .2f,
+            (mask & (1u << 17)) != 0 ? r.Float() : .2f, (mask & (1u << 18)) != 0 ? r.Float() : .2f);
     }
 
     private static void WriteCameraRecord(Writer w, CameraRecord v)
@@ -662,6 +735,16 @@ public static partial class PackBinary
         if (v.PositionSmoothingEnabled != false) mask |= 1u << 6;
         if (BitConverter.SingleToInt32Bits(v.PositionSmoothingSpeed) != BitConverter.SingleToInt32Bits(5f)) mask |= 1u << 7;
         if (v.ProcessCallback != 1) mask |= 1u << 8;
+        if (v.RotationSmoothingEnabled) mask |= 1u << 9;
+        if (v.RotationSmoothingSpeed != 5) mask |= 1u << 10;
+        if (v.DragHorizontalEnabled) mask |= 1u << 11;
+        if (v.DragVerticalEnabled) mask |= 1u << 12;
+        if (v.DragHorizontalOffset != 0) mask |= 1u << 13;
+        if (v.DragVerticalOffset != 0) mask |= 1u << 14;
+        if (v.DragLeftMargin != .2f) mask |= 1u << 15;
+        if (v.DragTopMargin != .2f) mask |= 1u << 16;
+        if (v.DragRightMargin != .2f) mask |= 1u << 17;
+        if (v.DragBottomMargin != .2f) mask |= 1u << 18;
         w.UInt(mask);
         w.Bool(v.Enabled);
         w.Float(v.ZoomX);
@@ -676,6 +759,13 @@ public static partial class PackBinary
         if ((mask & (1u << 4)) != 0) w.Int(v.LimitBottom);
         if ((mask & (1u << 7)) != 0) w.Float(v.PositionSmoothingSpeed);
         if ((mask & (1u << 8)) != 0) w.Int(v.ProcessCallback);
+        if ((mask & (1u << 10)) != 0) w.Float(v.RotationSmoothingSpeed);
+        if ((mask & (1u << 13)) != 0) w.Float(v.DragHorizontalOffset);
+        if ((mask & (1u << 14)) != 0) w.Float(v.DragVerticalOffset);
+        if ((mask & (1u << 15)) != 0) w.Float(v.DragLeftMargin);
+        if ((mask & (1u << 16)) != 0) w.Float(v.DragTopMargin);
+        if ((mask & (1u << 17)) != 0) w.Float(v.DragRightMargin);
+        if ((mask & (1u << 18)) != 0) w.Float(v.DragBottomMargin);
     }
 
     private static ExportField ReadExportField(Reader r)
@@ -1487,6 +1577,14 @@ public static partial class PackBinary
         if ((mask & (1u << 13)) != 0) w.Array(v.ShadowOffset!, static (x, item) => x.Float(item));
         if ((mask & (1u << 15)) != 0) w.Float(v.AntiAliasingSize);
         if ((mask & (1u << 16)) != 0) w.Int(v.CornerDetail);
+    }
+
+    private static SceneConnection ReadSceneConnection(Reader r)
+    {
+        int target = r.Int();
+        uint signal = r.UInt();
+        if (signal > (uint)SceneSignal.Timeout) throw new InvalidDataException("unknown authored scene signal");
+        return new(target,(SceneSignal)signal,r.String());
     }
 
     private static PressedConnection ReadPressedConnection(Reader r)

@@ -69,6 +69,8 @@ public partial class Probe : Node2D
         using var sub=_sub.GetTexture().GetImage();
         Assert(sub is not null&&sub.GetPixel(3,4)==Colors.Green,"subviewport frame");
         Assert(root!.GetPixel(12,12)==(_checkedFrames==0?Colors.Red:Colors.Blue),"current frame readback");
+        Assert(root.GetPixel(60,14)==new Color(1,0,1),"authored line");
+        Assert(root.GetPixel(63,38)==new Color(0,1,1)&&root.GetPixel(63,52)!=new Color(0,1,1),"concave polygon");
         _checkedFrames++;
         if(_checkedFrames==1)_changing.Color=Colors.Blue;
         else RenderingServer.FramePostDraw-=AfterDraw;

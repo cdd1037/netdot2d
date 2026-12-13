@@ -67,8 +67,10 @@ public class SubViewportContainer:Container
         get
         {
             SubViewport? first=null;
-            foreach(var child in GetChildren().OfType<SubViewport>())
+            var children=GetChildren();
+            for(int i=0;i<children.Count;i++)
             {
+                if(children[i] is not SubViewport child)continue;
                 if(first is not null)throw new NotSupportedException($"{Name}: one SubViewport per container is supported");
                 first=child;
             }

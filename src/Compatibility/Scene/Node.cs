@@ -80,6 +80,7 @@ public partial class Node:GodotObject
         };
     }
     internal bool Freed,Queued;
+    internal event Action? Released;
     public SceneTree? GetTree()=>Tree;
     public Task ToSignal(GodotObject? source,string signal)=>source switch
     {
@@ -462,6 +463,8 @@ public partial class Node:GodotObject
         }
         foreach(var child in Children){child.Parent=null;child.Release();}
         _children.Clear();_childrenByName=null;_snapshot=null;_publicChildren=null;Freed=true;Queued=false;
+        Released?.Invoke();
+        Released=null;
         OnNodeFreed();
     }
     public T? GetNodeOrNull<T>(string path) where T:Node=>FindNode(path) as T;

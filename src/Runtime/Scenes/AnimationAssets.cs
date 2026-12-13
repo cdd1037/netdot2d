@@ -5,7 +5,7 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class Assets
 {
-    private readonly Dictionary<SpriteAnimationRecord,WeakReference<SpriteFrames>> _animationFrames=new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(string? Resource,SpriteAnimationRecord? Inline),WeakReference<SpriteFrames>> _animationFrames=new();
     private readonly Dictionary<string,WeakReference<AnimationLibrary>> _namedAnimations=new(StringComparer.Ordinal);
     public AnimationLibrary? LoadNamedAnimation(IReadOnlyDictionary<string,AnimationLibraryRecord>? libraries,string path)
     {
@@ -78,11 +78,13 @@ internal sealed unsafe partial class Assets
         tree.RootNode=data.Root;tree.AnimPlayer=data.Player;tree.TreeRoot=machine;tree.Active=data.Active;
         tree.CallbackModeProcess=(AnimationMixer.AnimationCallbackModeProcess)data.Process;
     }
+    private static Rect2 Rect(float[] a)=>new(a[0],a[1],a[2],a[3]);
     public void BindAnimation(AnimatedSprite2D sprite,SpriteAnimationRecord data)
     {
-        if(data.Clips.Length>0)
+        if(data.Clips.Length>0||data.FrameSetId is not null)
         {
-            if(!_animationFrames.TryGetValue(data,out var cached)||!cached.TryGetTarget(out var frames))
+            var key=(data.FrameSetId,data.FrameSetId is null?data:null);
+            if(!_animationFrames.TryGetValue(key,out var cached)||!cached.TryGetTarget(out var frames))
             {
                 frames=new();
                 frames.RemoveAnimation("default");
@@ -91,9 +93,19 @@ internal sealed unsafe partial class Assets
                     if(clip.Loop is <0 or >2)throw new InvalidDataException("unknown animation loop");
                     frames.AddAnimation(clip.Name);frames.SetAnimationSpeed(clip.Name,clip.Fps);
                     frames.SetAnimationLoopMode(clip.Name,(SpriteFrames.LoopMode)clip.Loop);
-                    foreach(var frame in clip.Frames)frames.AddFrame(clip.Name,Load(frame.Texture),frame.Duration);
+                    foreach(var frame in clip.Frames)
+                    {
+                        var texture=Load(frame.Texture);
+                        if(frame.Region is {} region)
+                        {
+                            var atlas=new AtlasTexture{Atlas=texture,Region=Rect(region),FilterClip=frame.FilterClip};
+                            if(frame.Margin is {} margin)atlas.Margin=Rect(margin);
+                            texture=atlas;
+                        }
+                        frames.AddFrame(clip.Name,texture,frame.Duration);
+                    }
                 }
-                if(cached is null)_animationFrames.Add(data,new(frames));
+                if(cached is null)_animationFrames.Add(key,new(frames));
                 else cached.SetTarget(frames);
             }
             sprite.SpriteFrames=frames;

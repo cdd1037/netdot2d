@@ -29,11 +29,20 @@ internal readonly record struct CanvasSurface(Vector2 LogicalSize,int X,int Y,in
         var wanted=window.ContentScaleSize;
         var canvas=window.ContentScaleMode==Window.ContentScaleModeEnum.Disabled||wanted.X<=0||wanted.Y<=0
             ?new CanvasSurface(new(unscaledWidth,unscaledHeight),0,0,width,height)
-            :Fit((CanvasAspect)window.ContentScaleAspect,wanted.X,wanted.Y,width,height);
-        return canvas with {LogicalSize=canvas.LogicalSize/window.ContentScaleFactor};
+            :Fit((CanvasAspect)window.ContentScaleAspect,wanted.X,wanted.Y,width,height,window.ContentScaleStretch==Window.ContentScaleStretchEnum.Integer);
+        var factor=window.ContentScaleStretch==Window.ContentScaleStretchEnum.Integer?MathF.Max(1,MathF.Floor(window.ContentScaleFactor)):window.ContentScaleFactor;
+        return canvas with {LogicalSize=canvas.LogicalSize/factor};
     }
 
-    public static CanvasSurface Fit(CanvasAspect? aspect,int wantedX,int wantedY,int pixelsX,int pixelsY)
+    public static CanvasSurface FromProject(CanvasRecord? project,int wantedX,int wantedY,int pixelsX,int pixelsY)
+    {
+        var fit=Fit(project is {Disabled:false}?project.Aspect:null,wantedX,wantedY,pixelsX,pixelsY,project?.Integer??false);
+        float factor=project?.Factor??1;
+        if(project?.Integer==true)factor=MathF.Max(1,MathF.Floor(factor));
+        return fit with {LogicalSize=fit.LogicalSize/factor};
+    }
+
+    public static CanvasSurface Fit(CanvasAspect? aspect,int wantedX,int wantedY,int pixelsX,int pixelsY,bool integer=false)
     {
         if(aspect is null)return new(new(pixelsX,pixelsY),0,0,pixelsX,pixelsY);
         int width=pixelsX,height=pixelsY;
@@ -51,6 +60,11 @@ internal readonly record struct CanvasSurface(Vector2 LogicalSize,int X,int Y,in
                 else height=Math.Max(1,(int)(wide/wantedX));
             }
         }
-        return new(new(wantedX,wantedY),(pixelsX-width+1)/2,(pixelsY-height+1)/2,width,height);
+        if(integer)
+        {
+            int scale=Math.Max(1,Math.Min(width/wantedX,height/wantedY));
+            width=wantedX*scale;height=wantedY*scale;
+        }
+        return new(new(wantedX,wantedY),Math.Max(0,(pixelsX-width+1)/2),Math.Max(0,(pixelsY-height+1)/2),width,height);
     }
 }

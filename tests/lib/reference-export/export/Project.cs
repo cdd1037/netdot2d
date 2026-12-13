@@ -15,12 +15,13 @@ public partial class Export
         const string prefix="display/window/stretch/";
         string mode=ProjectSettings.GetSetting(prefix+"mode").AsString();
         string aspect=ProjectSettings.GetSetting(prefix+"aspect").AsString();
-        if(ProjectSettings.GetSetting(prefix+"scale").AsDouble()!=1)
-            throw new InvalidDataException($"project.godot:{prefix}scale: only 1 is supported");
-        if(mode=="disabled")return null;
-        if(mode!="canvas_items"||aspect is not ("keep" or "ignore" or "expand" or "keep_width" or "keep_height")||
-           ProjectSettings.GetSetting(prefix+"scale_mode").AsString()!="fractional")
-            throw new InvalidDataException($"project.godot:{prefix}: only canvas_items with fractional scaling is supported");
+        float factor=(float)ProjectSettings.GetSetting(prefix+"scale").AsDouble();
+        string scaleMode=ProjectSettings.GetSetting(prefix+"scale_mode").AsString();
+        bool integer=scaleMode=="integer",disabled=mode=="disabled";
+        if(disabled&&!integer&&factor==1)return null;
+        if(mode is not ("canvas_items" or "disabled")||aspect is not ("keep" or "ignore" or "expand" or "keep_width" or "keep_height")||
+           scaleMode is not ("integer" or "fractional")||!float.IsFinite(factor)||factor<=0)
+            throw new InvalidDataException($"project.godot:{prefix}: unsupported stretch settings");
         return new(aspect switch
         {
             "keep" => CanvasAspect.Keep,
@@ -28,7 +29,7 @@ public partial class Export
             "keep_height" => CanvasAspect.KeepHeight,
             "expand" => CanvasAspect.Expand,
             _ => CanvasAspect.Ignore,
-        });
+        },integer,factor,disabled);
     }
     private static ActionRecord[] ReadActions()
     {

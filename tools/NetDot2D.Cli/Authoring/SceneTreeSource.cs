@@ -1,6 +1,6 @@
 namespace NetDot2D.Cli.Authoring;
 
-internal sealed record AuthoredValue(Value Value, TextScene Document);
+internal sealed record AuthoredValue(Value Value, TextScene Document, AuthoredNode? SceneRoot = null);
 internal sealed record TextScene(string Path, Section[] Sections)
 {
     public Section Lookup(string kind, string id, Value at) => Sections.FirstOrDefault(s =>
@@ -16,6 +16,7 @@ internal sealed class AuthoredNode(string name, string kind, string at)
     public Dictionary<string,AuthoredValue> Properties { get; } = new(StringComparer.Ordinal);
     public List<AuthoredNode> Children { get; } = [];
     public HashSet<string> Groups { get; } = new(StringComparer.Ordinal);
+    public List<AuthoredConnection>? Connections { get; set; }
 
     public AuthoredNode Find(string path, Value at)
     {
@@ -87,7 +88,7 @@ internal sealed partial class SourceExporter
             AuthoredNode? root = null;
             foreach (var section in doc.Sections)
             {
-                if (section.Kind is "" or "gd_scene" or "ext_resource" or "sub_resource") continue;
+                if (section.Kind is "" or "gd_scene" or "ext_resource" or "sub_resource" or "connection" or "editable") continue;
                 if (section.Kind != "node") throw new InvalidDataException($"{section.At}: unsupported [{section.Kind}]");
                 foreach (var attr in section.Header.Keys)
                     if (attr is not ("name" or "type" or "parent" or "owner" or "instance" or "index" or "unique_id" or "groups"))
@@ -141,9 +142,22 @@ internal sealed partial class SourceExporter
                         node.Groups.Add(group);
                     }
                 }
-                foreach (var (key,value) in section.Properties) node.Properties[key] = new(value, doc);
+                foreach (var (key,value) in section.Properties) node.Properties[key] = new(value, doc, root);
             }
-            return root ?? throw new InvalidDataException($"{path}: empty scene");
+            if (root is null) throw new InvalidDataException($"{path}: empty scene");
+            foreach (var section in doc.Sections)
+            {
+                if (section.Kind == "connection") ReadConnection(root, section);
+                else if (section.Kind == "editable")
+                {
+                    // This is editor metadata; the source loader already applies instance overrides.
+                    if (section.Header.Count != 1 || section.Properties.Count != 0)
+                        throw new InvalidDataException($"{section.At}: invalid editable instance");
+                    var instancePath = section.Need("path");
+                    root.Find(instancePath.Text(), instancePath);
+                }
+            }
+            return root;
         }
         finally { _opening.Remove(path); }
     }

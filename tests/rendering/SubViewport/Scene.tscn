@@ -1,7 +1,8 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://SubViewportProbe/ViewportProbe.cs" id="1"]
 [ext_resource type="Script" path="res://SubViewportProbe/ViewportWorld.cs" id="2"]
+[ext_resource type="PackedScene" path="res://SubviewInstance.tscn" id="3"]
 
 [sub_resource type="ViewportTexture" id="mirror"]
 resource_local_to_scene = true
@@ -86,3 +87,9 @@ render_target_update_mode = 1
 anchor_right = 1.0
 anchor_bottom = 1.0
 color = Color(1, 0, 0, 1)
+
+[node name="First" parent="Hud" instance=ExtResource("3")]
+position = Vector2(85, 150)
+
+[node name="Second" parent="Hud" instance=ExtResource("3")]
+position = Vector2(120, 150)

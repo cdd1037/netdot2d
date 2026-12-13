@@ -27,12 +27,21 @@ window/size/viewport_width=96
 window/size/viewport_height=72
 GODOT
 check_scene "$project/Entry.tscn" res://Probe.cs Probe Node2D
+cat >>"$project/Entry.tscn" <<'SCENE'
+[node name="Stroke" type="Line2D" parent="."]
+points = PackedVector2Array(48, 14, 78, 14)
+width = 6.0
+default_color = Color(1, 0, 1, 1)
+[node name="Shape" type="Polygon2D" parent="."]
+polygon = PackedVector2Array(48, 32, 78, 32, 78, 56, 63, 44, 48, 56)
+color = Color(0, 1, 1, 1)
+SCENE
 ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=997:sample_rate=48000:duration=3"     -codec:a libmp3lame "$work/tone.mp3"
 dotnet build "$project" -c Release -m:1 -p:UseSharedCompilation=false
-timeout 30 dotnet run --project "$project" -c Release --no-build -- -- dev "$project" "$work/tone.mp3" | tee "$work/dev.log"
+timeout 30 dotnet run --project "$project" -c Release --no-build -- dev "$project" "$work/tone.mp3" | tee "$work/dev.log"
 dotnet publish "$project" -c Release --no-build -o "$work/published"
 test ! -e "$work/published/netdot2d.devroot"
-timeout 30 dotnet "$work/published/Probe.dll" -- publish "$project" "$work/tone.mp3" | tee "$work/publish.log"
+timeout 30 dotnet "$work/published/Probe.dll" publish "$project" "$work/tone.mp3" | tee "$work/publish.log"
 grep -Fxq CLIENT_RUNTIME_OK "$work/dev.log"
 grep -Fxq CLIENT_RUNTIME_OK "$work/publish.log"
 echo 'PASS client runtime through standard dotnet run and publish'

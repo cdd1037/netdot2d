@@ -18,6 +18,10 @@ internal static partial class UnitChecks
                 $"scene canvas aspect round trip: {aspect}");
         }
 
+        var stretch = min with { Canvas = new(CanvasAspect.KeepWidth,true,2.5f) };
+        Check(PackBinary.ReadScene(new MemoryStream(Encode(stretch,PackBinary.WriteScene))).Canvas==stretch.Canvas,
+            "canvas aspect survives with independent integer scaling and project factor");
+
         var track = new ValueTrackRecord("根", "position", true, true, [new(.5, -2, 3, Ease: .75f)], Kind: 2);
         var clip = new TrackClipRecord("walk", 1, 0, [track]);
         var node = new NodeRecord(-1, "根", "Control", null, 0, 0, 320, 180, 0, null, true,
@@ -25,7 +29,7 @@ internal static partial class UnitChecks
             Material: new("res://x.gdshader", new() { ["opacity"] = .5f }, VectorParams: new() { ["tint"] = [1, 0, 1, 1] }),
             AnimationPlayer: new("根", "walk", 1, 0, [clip], [new("file", "res://x.tres", null), new("inline", null, new([clip]))]),
             Owner: int.MinValue, Z: int.MaxValue, SpriteOffsetX: BitConverter.Int32BitsToSingle(int.MinValue),
-            ViewportTexture: 0, BackBuffer: new(1, 2, 3, 4, 5), Groups: ["actors", "值"],
+            ViewportTexture: 0, BackBuffer: new(1, 2, 3, 4, 5), Groups: ["actors", "值"],YSort:true,
             Label: new("fit","font",16,3,2,0,0,[1,1,1,1],FontFit:new(true,12,36)),
             Ui:new([0,0,0,0],[0,0,100,40],0,0,1,1,1,0,4,true,0,
                 new(RichText:new("[font_size=24]fit[/font_size]",true,false,false,false,3,false,-1,0,FontFit:new(false,15,60)))));
@@ -56,7 +60,7 @@ internal static partial class UnitChecks
             && copy.ProjectTheme!.Items.Single().Style is { Center: false, Margins.Length: 4, AntiAliasing: false, AntiAliasingSize: .5f, CornerDetail: 3 }, "binary scene shape");
         Check(c is { Name: "根", Script: null, Owner: int.MinValue, Z: int.MaxValue, ViewportTexture: 0, BackBuffer.Height: 5 }
             && BitConverter.SingleToInt32Bits(c.SpriteOffsetX) == int.MinValue
-            && c.Groups!.SequenceEqual(["actors","值"])
+            && c.YSort && c.Groups!.SequenceEqual(["actors","值"])
             && c.Fields["empty"].Text == "" && c.Fields["null"].Text is null
             && c.Material!.VectorParams!["tint"].SequenceEqual([1f, 0f, 1f, 1f])
             && c.AnimationPlayer!.Libraries![0] is { Inline: null, Path: "res://x.tres" }

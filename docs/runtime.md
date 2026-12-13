@@ -16,8 +16,8 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 | 模块 | 支持 | 主要边界 |
 | --- | --- | --- |
 | 场景与更新 | 生命周期、相对路径和 `%Name`、延迟调用、暂停、场景切换、信号、计时器和 Tween。支持 `_PhysicsProcess` 固定步长。 | 不提供物理引擎；后台线程不可直接修改场景树。 |
-| 动画与瓦片 | 可播放包内动画，含精灵动画、常用属性轨和扁平 AnimationTree 状态机；正交图集、翻转、负坐标、逐帧动画和改格。 | 不支持任意混合树、非正交图集、碰撞或导航，也不支持独立导出 TileMap／TileMapLayer。 |
-| 渲染 | Vulkan 2D、可选的 Windows D3D12 与 macOS Metal 发布、仿射变换、相机、CanvasLayer、贴图、图集、自绘、裁切和部分混合模式。 | 无 2D 灯光；相机暂无旋转平滑和拖拽边界。Web 暂不支持。 |
+| 动画与瓦片 | 可播放包内动画，含精灵动画、常用属性轨和扁平 AnimationTree 状态机；正交图集、翻转、负坐标、逐帧动画和改格。 | 不支持任意混合树、非正交图集、碰撞或导航，不支持旧版 TileMap 或 TileMapLayer 逐格 Y 排序。 |
+| 渲染 | Vulkan 2D、可选的 Windows D3D12 与 macOS Metal 发布、仿射变换、相机、CanvasLayer、贴图、图集、自绘、裁切和部分混合模式。 | 无 2D 灯光；不支持完整的低分辨率 viewport 拉伸。Web 暂不支持。 |
 | UI | 常用布局容器、按钮、滚动、列表、页签、分栏、弹窗与树形表格，可由 C# 创建径向进度条。 | Tree 单元格不可编辑，径向进度条不支持序列化、九宫格及自定义径向着色器；无完整默认皮肤或 RTL 布局。 |
 | 输入与文字 | 键盘、鼠标、焦点、GUI 输入处理、部分 `ui_*` 动作；CJK 基础折行、常用 BBCode、行内图、剪贴板、字素编辑和输入法预编辑。 | 不支持手柄、触屏、完整 Unicode 分行和双向文本。TextEdit 的预编辑不临时折行，实体桌面输入法仍需验收。 |
 | 音频 | WAV、Ogg Vorbis、可选 MP3；48 kHz 混音、完成／停止／循环、音量、静音、位置衰减、有限多声部和直连 Master 的子总线；可选 OGV 视频播放。 | 无立体声声像、链式总线或总线效果；OGV 不支持拖动跳转；变速会改变音高。 |
@@ -30,7 +30,8 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 - 读取 Godot 4 文本场景的继承、实例和属性覆盖。支持基础 Node／Node2D、Sprite2D、Camera2D、部分 Control 和布局容器（含 Label、RichTextLabel、SpinBox、HBox/VBox 反向排列），以及 Timer、AudioStreamPlayer、VideoStreamPlayer（OGV）和 FileDialog 等。支持识别同名 C# 类和若干公开 `[Export]` 字段，不运行 C# 取默认值。
 - 读取普通源贴图、显式 TTF／OTF、PCM8／PCM16 WAV、Ogg Vorbis、MP3、外置 `.gdshader` 的 ShaderMaterial。保留普通纹理的 SVG 缩放与透明边修正；不支持特殊压缩、通道转换、DPITexture 或把 AtlasTexture 子资源直接作为场景贴图。
 - 项目和控件 Theme 可导出颜色、常量、字体、字号、源图标与本地覆盖；支持 StyleBoxFlat（含圆角细分、抗锯齿）、StyleBoxTexture、StyleBoxEmpty，以及只包装基础字体的 FontVariation。无字体设置时可带固定版 Godot 默认 Open Sans（附 OFL）；项目和控件字体优先。
-- 不读二进制场景／资源，不运行编辑器导入插件；不支持场景序列化信号连接、任意 C# 导出类型、自定义样式、StyleBoxLine、样式盒斜切和边框混色。TileMap、动画树、Tree、Window、SubViewport 等运行时能力不等同于独立文本导出支持。超出范围时报告文件和节点位置。
+- 不读二进制场景／资源，不运行编辑器导入插件；不支持任意 C# 导出类型、自定义样式、StyleBoxLine、样式盒斜切和边框混色。动画树、Tree、Window 等运行时能力仍不等同于独立文本导出支持。超出范围时报告文件和节点位置。
+- 常用场景信号支持静态绑定到 C# 方法：Button／CheckBox 的 pressed／toggled（toggled 需切换按钮）、SpinBox 的 value_changed、Timer 的 timeout。任意信号、连接 flags、附带参数及运行时字符串方法调用不在范围内。
 
 [导出与打包命令](development.md#独立文本导出)。
 
@@ -81,15 +82,23 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 
 暂不改变上屏策略。后续可在 Windows、Linux/X11 真机分别测量常态取图和缩放／销毁两类等待。子窗忙时跳过本次上屏只针对前者；重建／销毁仍需跟踪 SDL 的交换链生命周期。
 
-支持相机边界和位置平滑。查询坐标／`ForceUpdateScroll()` 不推进平滑，瞬移用 `ResetSmoothing()`。负线宽保持一个输出像素。
+支持相机边界、位置和最短角度旋转平滑、拖拽边距以及非等比缩放。查询坐标／`ForceUpdateScroll()` 不推进平滑，瞬移用 `ResetSmoothing()`。负线宽保持一个输出像素。
 
 ### 矩形裁切与圆角遮罩
 
 `ClipContents` 总是矩形；圆角 Panel／PanelContainer 的 `ClipChildren` 在连续普通混合组中先合成子节点，再乘一次遮罩 Alpha。复杂材质、读屏、阴影、嵌套或交错组回退到矩形；命中仍为矩形。重新导出旧包可带上圆角程序。[对照与取舍](design-notes.md#圆角遮罩与透明子窗)
 
+### 地图、排序和绘制节点
+
+独立导出支持正交 TileMapLayer 的图集、外部 TileSet、边距、间距、负格坐标、动画及翻转。方形图集格支持转置；不支持地形连接、逐格排序、物理和导航。本地改格复用 16×16 分块；稳定相对顺序的 Y 排序范围不会因普通绘制而重新排序。
+
+Line2D 支持实色线、闭合及抗锯齿，Polygon2D 支持单个简单实色轮廓（可凹）；绘制命令复用已有几何缓存。暂不提供纹理、多轮廓和 Line2D 渐变／宽度曲线。
+
+支持 SpriteFrames 图集帧、AnimatedSprite2D 和常用 AnimationPlayer 值轨；不支持任意方法、音频或曲线动画轨。Curve2D、Path2D 和 PathFollow2D 支持常用脚本及场景用法，曲线修改后才重烘焙，采样按距离二分查找。
+
 ### SubViewport 离屏画布
 
-对兼容 2D 节点，运行时支持独立相机、透明离屏纹理、固定尺寸或随容器拉伸（含 StretchShrink），以及帧保留。容器按显示尺寸转发点位、拖动和键盘焦点；纯纹理副本不转发。无嵌套／循环采样、跨视口拖放、临时通过 ViewportPath 绑定或额外着色器 sampler 支持。直接读取编辑器序列化的此类节点不在当前独立导出范围内。
+对兼容 2D 节点，运行时支持独立相机、透明离屏纹理、固定尺寸或随容器拉伸（含 StretchShrink），以及帧保留。容器按显示尺寸转发点位、拖动和键盘焦点；纯纹理副本不转发。无嵌套／循环采样、跨视口拖放、临时通过 ViewportPath 绑定或额外着色器 sampler 支持。独立导出器可读 SubViewport、SubViewportContainer，以及供 Sprite2D／TextureRect 使用的场景本地 ViewportTexture。
 
 ## 资源与本地 I/O
 
@@ -134,3 +143,21 @@ WAV 支持单／双声道 PCM8 和 PCM16。PCM8 在加载时无损转成 PCM16�
 ## 代码分层
 
 [CLI 导出器](../tools/NetDot2D.Cli/Authoring) 和[运行器](../src/Runtime) 共享[包契约](../src/Contract)。[兼容 API](../src/Compatibility) 不依赖 SDL，实际设备由运行器与[原生桥](../src/native)管理；[源生成器](../src/SourceGenerators) 提供静态 C# 绑定。
+
+### 2D 整数画布缩放
+
+`canvas_items` supports Godot's `window/stretch/scale_mode="integer"` and
+`window/stretch/scale`. Integer mode rounds down to whole multiples after
+applying the requested aspect rule. When the client is smaller than the base
+canvas, it crops at 1× from the top-left, matching Godot's Vulkan renderer.
+Pointer coordinates follow the same canvas placement as drawing.
+This is not low-resolution `viewport` stretch, which is not yet supported.
+
+
+### 游戏客户端调试和媒体
+
+普通 `dotnet run` 构建产物可用 `ProjectSettings.GlobalizePath("res://")` 找到 Godot 源项目目录。引擎资产仍加载构建生成的包，不在运行时读取源项目；发布目录不复制开发路径，既不冒充 Godot 编辑器，也不替游戏决定存档位置。
+
+`Viewport.PushInput` 支持窗口与独立视口的鼠标、键盘输入，不更新全局状态；`Input.ParseInputEvent` 则向主窗路径投递并更新全局键鼠状态，不发送系统级事件。ViewportTexture 的 `GetImage()` 可读主窗和 SubViewport，等待显式 GPU 拷贝；不支持原生子窗回读。主窗没有已保留图像时，第一次读取返回空并请求保留下一帧；等待或订阅 `RenderingServer.FramePostDraw` 会保留这一帧，不会自动回读。
+
+新增从缓冲区加载有界 MP3、音频混音播放位置、PCM 提交前容量查询和 OGV 播放位置读取；不新增 WMA／WMV 解码和视频 seek。`Font.HasChar` 检查显式字体而非自动系统回退，需要配套的原生桥。

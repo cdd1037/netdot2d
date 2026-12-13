@@ -98,7 +98,7 @@ internal sealed partial class SourceExporter
             #nullable enable
             using System.IO;
             using Godot;
-            namespace NetDot2D.Runtime;
+            namespace NetDot2D.Runtime {
             internal static class Bindings
             {
             """);
@@ -138,7 +138,9 @@ internal sealed partial class SourceExporter
                     }
                 }
             }
+            }
             """);
+        WriteSignalBindings(w);
         static string Literal(string text) => JsonSerializer.Serialize(text);
     }
 }

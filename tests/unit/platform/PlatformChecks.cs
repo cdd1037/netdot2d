@@ -70,7 +70,7 @@ internal static partial class UnitChecks
         var popup=new PopupPanel();
         scene.AddChild(window);scene.AddChild(popup);tree.Start(scene);
         int pushes=0;
-        tree.WindowInputPushed=(target,input,local)=>
+        tree.ViewportInputPushed=(target,input,local)=>
         {
             Check(target==tree.Root&&local&&input is InputEventMouseMotion {WindowId:3,Position:{X:10,Y:20}},
                 "pushed event retains window ID and explicit local coordinates");
@@ -99,6 +99,13 @@ internal static partial class UnitChecks
 
     private static void WindowCoordinates()
     {
+        var pixel=CanvasSurface.Fit(CanvasAspect.Keep,96,64,265,175,true);
+        Check(pixel is {X:37,Y:24,Width:192,Height:128,ScaleX:2,ScaleY:2},"integer mode centers the clipped viewport at 2x");
+        Near(pixel.ToLogical(new(41,28)),new(2,2),"pointer subtracts integer letterbox and scales");
+        var small=CanvasSurface.Fit(CanvasAspect.Keep,96,64,80,48,true);
+        Check(small is {X:0,Y:0,Width:96,Height:64,ScaleX:1,ScaleY:1},"integer mode crops at top-left below 1x");
+        var scaled=CanvasSurface.FromProject(new(CanvasAspect.Keep,true,2.5f),96,64,265,175);
+        Check(scaled.LogicalSize==new Vector2(48,32)&&scaled.ScaleX==4,"integer factor rounds down then adjusts logical size");
         {
             var before=CanvasSurface.Fit(CanvasAspect.Keep,320,200,352,200);
             var after=CanvasSurface.Fit(CanvasAspect.Keep,320,200,704,400);

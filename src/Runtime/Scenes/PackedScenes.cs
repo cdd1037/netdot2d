@@ -105,16 +105,48 @@ internal sealed partial class SceneBinder
         BindViewportTextures(records,nodes);
         BindTabTitles(records,nodes);
         ConnectPressedSignals(records,nodes);
+        BindAuthoredSignals(records,nodes);
         return nodes[0];
     }
 
     private void ApplyProperties(Node n,NodeRecord r)
     {
-        if(n is CanvasItem item){item.ZIndex=r.Z;item.TextureFilter=(CanvasItem.TextureFilterEnum)r.TextureFilter;item.ShowBehindParent=r.BehindParent;item.ZAsRelative=r.ZRelative;item.TextureRepeat=(CanvasItem.TextureRepeatEnum)r.TextureRepeat;if(r.Material is {} m)item.Material=_assets.Material(m);}
+        if(n is CanvasItem item){item.YSortEnabled=r.YSort;item.ZIndex=r.Z;item.TextureFilter=(CanvasItem.TextureFilterEnum)r.TextureFilter;item.ShowBehindParent=r.BehindParent;item.ZAsRelative=r.ZRelative;item.TextureRepeat=(CanvasItem.TextureRepeatEnum)r.TextureRepeat;if(r.Material is {} m)item.Material=_assets.Material(m);}
         if(n is Node2D d)
         {
             d.Position=new(r.X,r.Y);d.Visible=r.Node2DVisible;
             if(r.Transform is {} t){d.Rotation=t.Rotation;d.Scale=new(t.ScaleX,t.ScaleY);d.Skew=t.Skew;}
+        }
+        if(r.Shape is {} shape)
+        {
+            if(shape.Points.Length%2!=0||shape.Points.Length>8192||shape.Color.Length!=4||
+                Array.Exists(shape.Color,v=>!float.IsFinite(v)))throw new InvalidDataException("invalid 2D shape");
+            var points=new Vector2[shape.Points.Length/2];
+            for(int i=0;i<points.Length;i++)points[i]=new(shape.Points[2*i],shape.Points[2*i+1]);
+            var tint=new Color(shape.Color[0],shape.Color[1],shape.Color[2],shape.Color[3]);
+            switch(n)
+            {
+                case Line2D line:
+                    line.Closed=shape.Closed;line.Points=points;line.Width=shape.Width;
+                    line.DefaultColor=tint;line.Antialiased=shape.Antialiased;break;
+                case Polygon2D polygon:
+                    polygon.Polygon=points;polygon.Offset=new(shape.OffsetX,shape.OffsetY);polygon.Color=tint;break;
+                default:throw new InvalidDataException("shape attached to an unsupported node");
+            }
+        }
+        if(n is Path2D curvePath&&r.Path?.Curve is {} curve)curvePath.Curve=_assets.BuildCurve2D(curve);
+        if(n is PathFollow2D follow&&r.Path is {} pathSettings)
+        {
+            follow.Loop=pathSettings.Loop;follow.CubicInterp=pathSettings.Cubic;follow.Rotates=pathSettings.Rotates;
+            follow.HOffset=pathSettings.HOffset;follow.VOffset=pathSettings.VOffset;follow.Progress=pathSettings.Progress;
+            follow.AuthoredProgressRatio=pathSettings.ProgressRatio;
+        }
+        if(n is Parallax2D layer&&r.Parallax is {} parallax)
+        {
+            layer.ScrollScale=new(parallax.ScaleX,parallax.ScaleY);
+            layer.ScrollOffset=new(parallax.OffsetX,parallax.OffsetY);
+            layer.RepeatSize=new(parallax.RepeatX,parallax.RepeatY);
+            layer.RepeatTimes=parallax.RepeatTimes;
         }
         if(n is BackBufferCopy copy&&r.BackBuffer is {} buffer)
         {
@@ -133,6 +165,11 @@ internal sealed partial class SceneBinder
             camera.LimitLeft=v.LimitLeft;camera.LimitTop=v.LimitTop;camera.LimitRight=v.LimitRight;camera.LimitBottom=v.LimitBottom;
             camera.PositionSmoothingSpeed=v.PositionSmoothingSpeed;camera.PositionSmoothingEnabled=v.PositionSmoothingEnabled;
             camera.ProcessCallback=(Camera2D.Camera2DProcessCallback)v.ProcessCallback;
+            camera.RotationSmoothingSpeed=v.RotationSmoothingSpeed;camera.RotationSmoothingEnabled=v.RotationSmoothingEnabled;
+            camera.DragHorizontalEnabled=v.DragHorizontalEnabled;camera.DragVerticalEnabled=v.DragVerticalEnabled;
+            camera.DragHorizontalOffset=v.DragHorizontalOffset;camera.DragVerticalOffset=v.DragVerticalOffset;
+            camera.DragLeftMargin=v.DragLeftMargin;camera.DragTopMargin=v.DragTopMargin;
+            camera.DragRightMargin=v.DragRightMargin;camera.DragBottomMargin=v.DragBottomMargin;
         }
         if(n is Godot.Timer timer&&r.Timer is {} time)
         {

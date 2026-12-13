@@ -7,7 +7,7 @@ namespace NetDot2D.Cli.Authoring;
 
 internal sealed partial class SourceExporter
 {
-    private readonly Dictionary<string,string> _imageAssets = new(StringComparer.Ordinal);
+    private readonly Dictionary<string,(string Asset,Vector2I Size)> _imageAssets = new(StringComparer.Ordinal);
     private readonly Dictionary<string,string> _fonts = new(StringComparer.Ordinal);
 
     public static void ConfigureBridge(string? path)
@@ -18,9 +18,15 @@ internal sealed partial class SourceExporter
         BridgeContract.OverridePath(full);
     }
 
-    private string Texture(string path)
+    private string Texture(string path)=>Texture(path,out _);
+
+    private string Texture(string path,out Vector2I size)
     {
-        if (_imageAssets.TryGetValue(path, out var existing)) return existing;
+        if (_imageAssets.TryGetValue(path,out var existing))
+        {
+            size=existing.Size;
+            return existing.Asset;
+        }
         var file = FilePath(path);
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (!PackResourcePath.IsTextureExtension(ext))
@@ -67,8 +73,11 @@ internal sealed partial class SourceExporter
         if (status != Error.Ok) throw new InvalidDataException($"{path}: source image decode failed ({status})");
         image.Convert(Image.Format.Rgba8);
         if (fixAlpha) image.FixAlphaEdges();
-        var rgba = PackTexture.Encode(image.GetWidth(), image.GetHeight(), image.GetData());
-        return _imageAssets[path] = Store("textures", PackTexture.Suffix, rgba);
+        size=new(image.GetWidth(),image.GetHeight());
+        var rgba=PackTexture.Encode(size.X,size.Y,image.GetData());
+        var asset=Store("textures",PackTexture.Suffix,rgba);
+        _imageAssets[path]=(asset,size);
+        return asset;
     }
 
     private string VideoReference(AuthoredValue value)

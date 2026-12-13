@@ -22,7 +22,8 @@ public record struct Vector2I(int X,int Y)
 public class TileMapLayer : Node2D
 {
     public bool Enabled {get;set;}=true;
-    private const int FlipMask=4096|8192;
+    internal const int FlipH=4096,FlipV=8192,Transpose=16384;
+    private const int TransformMask=FlipH|FlipV|Transpose;
     internal const int ChunkSide=16;
     private IReadOnlyDictionary<Vector2I,Cell> _cells=new Dictionary<Vector2I,Cell>();
     private Dictionary<Vector2I,Cell>? _edited;
@@ -30,7 +31,7 @@ public class TileMapLayer : Node2D
     private Vector2I _size;
     internal readonly HashSet<Vector2I> DirtyChunks=new();
     public readonly record struct Cell(int Source,Vector2I Atlas,int Alternate);
-    internal static Cell Unflipped(Cell cell)=>cell with {Alternate=cell.Alternate&~FlipMask};
+    internal static Cell Untransformed(Cell cell)=>cell with {Alternate=cell.Alternate&~TransformMask};
     private static int Chunk(int cell)=>cell>=0?cell/ChunkSide:(cell+1)/ChunkSide-1;
     internal static Vector2I ChunkAt(Vector2I cell)=>new(Chunk(cell.X),Chunk(cell.Y));
     internal bool TryGetCell(Vector2I point,out Cell cell)=>_cells.TryGetValue(point,out cell);
@@ -49,8 +50,10 @@ public class TileMapLayer : Node2D
         }
         if(coords.X is <short.MinValue or >short.MaxValue||coords.Y is <short.MinValue or >short.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(coords),"TileMapLayer coordinates must fit in signed 16 bits.");
+        if((alternativeTile&Transpose)!=0&&_size.X!=_size.Y)
+            throw new NotSupportedException("Transposed atlas tiles require square cells.");
         var cell=new Cell(sourceId,atlas,alternativeTile);
-        if(_definitions is null||!(_definitions.Contains(cell)||_definitions.Contains(Unflipped(cell))))
+        if(_definitions is null||!(_definitions.Contains(cell)||_definitions.Contains(Untransformed(cell))))
             throw new NotSupportedException($"Tile {sourceId}/{atlas}/{alternativeTile} is not in the exported atlas for this layer.");
         if(_cells.TryGetValue(coords,out var current)&&current==cell)return;
         Edit()[coords]=cell;

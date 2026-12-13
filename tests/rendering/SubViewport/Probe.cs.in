@@ -9,8 +9,11 @@ public partial class ViewportProbe : Node
         var mainCamera=GetNode<Camera2D>("MainCamera");
         var previewCamera=sub.GetNode<Camera2D>("Camera");
         var mirror=GetNode<TextureRect>("Hud/Mirror");
-        if(!mainCamera.IsCurrent()||!previewCamera.IsCurrent()||mirror.Texture!=sub.GetTexture())
+        if(!mainCamera.IsCurrent()||!previewCamera.IsCurrent()||mirror.Texture?.GetSize()!=sub.GetTexture().GetSize())
             throw new InvalidOperationException("independent cameras and ViewportTexture binding");
+        if(!GetNode<SubViewport>("Hud/Second/View").GuiDisableInput)
+            throw new InvalidOperationException("authored SubViewport GUI input setting");
+        GetNode<ColorRect>("Hud/Second/View/Tint").Color=new(0,1,0);
         root.SizeChanged+=()=>
         {
             if(root.GetVisibleRect().Size.X>350)

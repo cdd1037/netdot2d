@@ -63,10 +63,10 @@ internal sealed class GodotText(string name, string text)
     {
         while (Next is not ('\r' or '\n' or '\0')) Advance();
     }
-    private string Word()
+    private string Word(bool property=false)
     {
         int begin = _at;
-        while (Next != '\0' && !char.IsWhiteSpace(Next) && !"[]=(),:{}\";".Contains(Next)) Advance();
+        while (Next != '\0' && !char.IsWhiteSpace(Next) && !"[]=(),{}\";".Contains(Next) && (property || Next != ':')) Advance();
         if (_at == begin) throw Error("expected an identifier or number");
         return text[begin.._at];
     }
@@ -181,7 +181,7 @@ internal sealed class GodotText(string name, string text)
             }
             else
             {
-                string key = Next == '"' ? String() : Word();
+                string key = Next == '"' ? String() : Word(property:true);
                 Skip(); Need('=');
                 if (!current.Properties.TryAdd(key, ReadValue())) throw Error($"duplicate property {key}");
             }

@@ -309,6 +309,10 @@ public sealed class PropertyTweener : Tweener
                 "rotation"=>(()=>n.Rotation,value=>n.Rotation=(float)value),
                 "rotation_degrees"=>(()=>n.RotationDegrees,value=>n.RotationDegrees=(float)value),
                 "skew"=>(()=>n.Skew,value=>n.Skew=(float)value),
+                "progress" when n is PathFollow2D f=>(()=>f.Progress,value=>f.Progress=(float)value),
+                "progress_ratio" when n is PathFollow2D f=>(()=>f.ProgressRatio,value=>f.ProgressRatio=(float)value),
+                "h_offset" when n is PathFollow2D f=>(()=>f.HOffset,value=>f.HOffset=(float)value),
+                "v_offset" when n is PathFollow2D f=>(()=>f.VOffset,value=>f.VOffset=(float)value),
                 _=>throw new NotSupportedException($"Tween property {path}")
             };
         }

@@ -10,26 +10,47 @@ internal sealed partial class SourceExporter
         var root = ReadScene(path);
         var result = new List<NodeRecord>();
         var ids = new Dictionary<AuthoredNode,int>();
-        Visit(root, -1);
+        var viewportTextures = new List<(int Consumer, AuthoredNode Source)>();
+        Visit(root, -1, false);
+        foreach (var (consumer, source) in viewportTextures)
+        {
+            int target = ids[source];
+            if (result[target].OffscreenViewport is { Transparent:true } && result[consumer].Material is not null)
+                throw new InvalidDataException($"{source.At}: transparent ViewportTexture requires the default canvas material on {result[consumer].Name}");
+            result[consumer] = result[consumer] with { ViewportTexture = target };
+        }
+        foreach (var (node,index) in ids)
+            if (node.Connections is { Count: > 0 } connections)
+                result[index] = result[index] with { Connections = BakeConnections(connections, ids, result) };
         return result.ToArray();
-        void Visit(AuthoredNode node, int parent)
+        void Visit(AuthoredNode node, int parent, bool insideViewport)
         {
             int index = result.Count;
             ids.Add(node, index);
             int owner = node.Owner is null ? -1 : ids.GetValueOrDefault(node.Owner, -1);
-            result.Add(BakeNode(node, parent, owner));
-            foreach (var child in node.Children) Visit(child, index);
+            if (insideViewport && node.Kind == "SubViewport")
+                throw new InvalidDataException($"{node.At}: nested SubViewport rendering is not supported");
+            var record = BakeNode(node, parent, owner, out var source);
+            if (source is not null)
+            {
+                if (insideViewport)
+                    throw new InvalidDataException($"{node.At}: sampling a ViewportTexture inside a SubViewport is not supported (including self-references and cycles)");
+                viewportTextures.Add((index, source));
+            }
+            result.Add(record);
+            insideViewport |= node.Kind == "SubViewport";
+            foreach (var child in node.Children) Visit(child, index, insideViewport);
         }
     }
 
-    private NodeRecord BakeNode(AuthoredNode node, int parent, int owner)
+    private NodeRecord BakeNode(AuthoredNode node, int parent, int owner, out AuthoredNode? viewportSource)
     {
         string kind = node.Kind;
         string location = $"{node.At} ({node.Name})";
-        bool asNode = kind is "Node2D" or "Sprite2D" or "Camera2D" or "BackBufferCopy";
+        bool asNode = kind is "Node2D" or "Sprite2D" or "Camera2D" or "BackBufferCopy" or "Line2D" or "Polygon2D" or "AnimatedSprite2D" or "Parallax2D" or "Path2D" or "PathFollow2D" or "TileMapLayer";
         bool asUi = kind is "Control" or "Label" or "RichTextLabel" or "Button" or "CheckBox" or "ColorRect" or "TextureRect" or
-            "HBoxContainer" or "VBoxContainer" or "SpinBox" or "Panel" or "PanelContainer" or "VideoStreamPlayer" or "MarginContainer" or "GridContainer" or "CenterContainer" or "ScrollContainer";
-        if (!asNode && !asUi && kind is not ("Node" or "CanvasLayer" or "Timer" or "AudioStreamPlayer" or "FileDialog"))
+            "HBoxContainer" or "VBoxContainer" or "SpinBox" or "Panel" or "PanelContainer" or "VideoStreamPlayer" or "MarginContainer" or "GridContainer" or "CenterContainer" or "ScrollContainer" or "SubViewportContainer";
+        if (!asNode && !asUi && kind is not ("Node" or "CanvasLayer" or "Timer" or "AudioStreamPlayer" or "FileDialog" or "SubViewport" or "AnimationPlayer"))
             throw new InvalidDataException($"{location}: unsupported node type {kind}");
         var properties = new Dictionary<string,AuthoredValue>(node.Properties, StringComparer.Ordinal);
         AuthoredValue? Pop(string key) => properties.Remove(key, out var raw) ? raw : null;
@@ -40,7 +61,6 @@ internal sealed partial class SourceExporter
         string S(string key, string fallback = "") => Get(key)?.Text() ?? fallback;
         float[] V(string key, float x = 0, float y = 0) =>
             Get(key) is { } raw ? raw.AsCall("Vector2", 2).Args.Select(v => v.Float()).ToArray() : [x,y];
-        string? T(string key) => Pop(key) is { } image && image.Value.Data is not null ? Texture(External(image)) : null;
         int process = I("process_mode");
         bool unique = B("unique_name_in_owner");
         int layer = kind == "CanvasLayer" ? I("layer",1) : 0;
@@ -52,6 +72,7 @@ internal sealed partial class SourceExporter
         int z = asNode || asUi ? I("z_index") : 0;
         bool zRelative = asNode || asUi ? B("z_as_relative", true) : true;
         int filter = asNode || asUi ? I("texture_filter") : 0, repeat = asNode || asUi ? I("texture_repeat") : 0;
+        bool ySort = (asNode || asUi) && kind != "TileMapLayer" && B("y_sort_enabled");
         bool behind = asNode || asUi ? B("show_behind_parent") : false;
         TextFitRecord? ReadTextFit()
         {
@@ -60,18 +81,47 @@ internal sealed partial class SourceExporter
         }
         var material = kind is "Sprite2D" or "TextureRect" or "ColorRect" && Pop("material") is { } mat && mat.Value.Data is not null
             ? Material(mat) : null;
-        var texture = kind == "Sprite2D" ? T("texture") : null;
+        string? texture = ReadCanvasTexture(kind is "Sprite2D" or "TextureRect" ? Pop("texture") : null, out viewportSource);
         bool centered = kind == "Sprite2D" && B("centered", true);
         int hframes = kind == "Sprite2D" ? I("hframes", 1) : 1, vframes = kind == "Sprite2D" ? I("vframes", 1) : 1;
         int frame = kind == "Sprite2D" ? I("frame") : 0;
         float[] spriteOffset = kind == "Sprite2D" ? V("offset") : [0,0];
         TimerRecord? timer = kind == "Timer"
             ? new(F("wait_time", 1), I("process_callback", 1), B("one_shot"), B("autostart"), B("ignore_time_scale")) : null;
+        ShapeRecord? shape = null;
+        if(kind is "Line2D" or "Polygon2D")
+        {
+            bool line=kind=="Line2D";
+            bool closed=line&&B("closed");
+            var raw=Get(line?"points":"polygon");
+            float[] points=[];
+            if(raw is {} value)
+            {
+                if(value.Data is not Call {Name:"PackedVector2Array"} pointsCall||pointsCall.Args.Length%2!=0||
+                    pointsCall.Args.Length>(closed?8190:8192))
+                    throw value.Error("expected a bounded PackedVector2Array");
+                points=pointsCall.Args.Select(v=>v.Float()).ToArray();
+                if(Array.Exists(points,v=>!float.IsFinite(v)))throw value.Error("shape point must be finite");
+            }
+            var offset=line?[0f,0f]:V("offset");
+            float strokeWidth=line?F("width",10):0;
+            if(!float.IsFinite(strokeWidth)||strokeWidth<0)throw new InvalidDataException($"{location}: invalid line width");
+            shape=new(points,Color(Get(line?"default_color":"color")),strokeWidth,closed,line&&B("antialiased"),offset[0],offset[1]);
+        }
         BackBufferRecord? buffer = null;
         if (kind == "BackBufferCopy")
         {
             var rect = Get("rect") is { } raw ? raw.AsCall("Rect2",4).Args.Select(v=>v.Float()).ToArray() : [-100,-100,200,200];
             buffer = new(I("copy_mode",1), rect[0], rect[1], rect[2], rect[3]);
+        }
+        TileMapRecord? tiles=null;
+        if (kind=="TileMapLayer")
+        {
+            if(B("y_sort_enabled")||I("y_sort_origin")!=0||B("x_draw_order_reversed"))
+                throw new InvalidDataException($"{location}: per-cell TileMapLayer sorting is not supported");
+            _=I("rendering_quadrant_size",16); // The renderer always uses 16×16 chunks.
+            _=B("collision_enabled");_=B("navigation_enabled");_=B("occlusion_enabled");
+            tiles=ReadTileMap(Pop("tile_set"),Get("tile_map_data"),B("enabled",true),visible);
         }
         CameraRecord? camera = null;
         if (kind == "Camera2D")
@@ -80,7 +130,10 @@ internal sealed partial class SourceExporter
             camera = new(B("enabled",true),zoom[0],zoom[1],offset[0],offset[1],I("anchor_mode",1),B("ignore_rotation",true),
                 B("limit_enabled", true), I("limit_left",-10_000_000), I("limit_top",-10_000_000),
                 I("limit_right",10_000_000),I("limit_bottom",10_000_000),B("limit_smoothed"),
-                B("position_smoothing_enabled"),F("position_smoothing_speed",5),I("process_callback",1));
+                B("position_smoothing_enabled"),F("position_smoothing_speed",5),I("process_callback",1),
+                B("rotation_smoothing_enabled"),F("rotation_smoothing_speed",5),B("drag_horizontal_enabled"),B("drag_vertical_enabled"),
+                F("drag_horizontal_offset"),F("drag_vertical_offset"),F("drag_left_margin",.2f),F("drag_top_margin",.2f),
+                F("drag_right_margin",.2f),F("drag_bottom_margin",.2f));
         }
 
         UiRecord? ui = null;
@@ -94,7 +147,7 @@ internal sealed partial class SourceExporter
             float[] minimum = V("custom_minimum_size"), pivot = V("pivot_offset");
             width = Math.Max(0, offsets[2]-offsets[0]); height = Math.Max(0, offsets[3]-offsets[1]);
             bool asButton = kind is "Button" or "CheckBox";
-            int focus = I("focus_mode",asButton?2:0);
+            int focus = I("focus_mode",asButton?2:kind=="SubViewportContainer"?1:0);
             ThemeRecord? theme = null;
             if (Pop("theme") is { Value.Data: not null } themeRef)
             {
@@ -126,7 +179,7 @@ internal sealed partial class SourceExporter
             if (kind == "ColorRect")
                 common = common with {Color=Color(Get("color"))};
             if (kind == "TextureRect")
-                common = common with {Image=new(T("texture"), I("expand_mode"), I("stretch_mode"), B("flip_h"),B("flip_v"))};
+                common = common with {Image=new(texture, I("expand_mode"), I("stretch_mode"), B("flip_h"),B("flip_v"))};
             if (asButton || kind == "Label")
             {
                 string text = S("text");
@@ -190,6 +243,16 @@ internal sealed partial class SourceExporter
                 BoxReverseSort:kind is "HBoxContainer" or "VBoxContainer" && B("reverse_sort"),
                 FocusNeighbors:neighbors.Any(path=>path.Length!=0)?neighbors:null);
         }
+        var pathData=kind switch
+        {
+            "Path2D"=>ReadPathCurve(Pop("curve")),
+            "PathFollow2D"=>new PathRecord(Progress:F("progress"),HOffset:F("h_offset"),VOffset:F("v_offset"),
+                Rotates:B("rotates",true),Cubic:B("cubic_interp",true),Loop:B("loop",true),
+                ProgressRatio:Get("progress_ratio")?.Float()),
+            _=>null
+        };
+        var animation=kind=="AnimatedSprite2D"?ReadSpriteAnimation(properties,visible):null;
+        var player=kind=="AnimationPlayer"?ReadAnimationPlayer(properties):null;
         FileDialogRecord? dialog = kind=="FileDialog" ? new(S("title"),I("file_mode",4),I("access"),
             B("use_native_dialog"),Get("filters") is { } filters
                 ? filters.Data is Call {Name:"PackedStringArray"} strings
@@ -197,17 +260,30 @@ internal sealed partial class SourceExporter
                     : throw filters.Error("expected PackedStringArray filters")
                 : []) : null;
         AudioRecord? audio = kind=="AudioStreamPlayer"?Audio(Pop("stream"), F("volume_db"), S("bus","Master")):null;
+        ParallaxRecord? parallax=null;
+        if (kind == "Parallax2D")
+        {
+            var scrollScale=V("scroll_scale",1,1);var offset=V("scroll_offset");var period=V("repeat_size");
+            parallax=new(scrollScale[0],scrollScale[1],offset[0],offset[1],period[0],period[1],I("repeat_times",1));
+        }
+        SubViewportRecord? viewport = kind == "SubViewport"
+            ? ReadSubViewport(Get("size"), B("transparent_bg"), I("render_target_update_mode",2), B("gui_disable_input"), location) : null;
+        if (viewport is not null) _ = B("disable_3d");
+        SubViewportContainerRecord? display = kind == "SubViewportContainer"
+            ? ReadViewportDisplay(node, B("stretch"), I("stretch_shrink",1), location) : null;
         var script = Pop("script");
         var fields = new Dictionary<string,ExportField>(StringComparer.Ordinal);
         string? scriptName = script is not null && script.Value.Data is not null ? BindScript(External(script),properties,fields) : null;
         if (properties.FirstOrDefault() is { Key: not null } unexpected)
             throw unexpected.Value.Value.Error($"{location}: unsupported property {unexpected.Key}");
 
-        return new(parent,node.Name,kind,scriptName,position[0],position[1],width,height,layer,texture,centered,fields,material,
-            audio,ui,label,asNode?new(rotation,scale[0],scale[1],skew):null,camera,Timer:timer,ProcessMode:process,Owner:owner,
+        return new(parent,node.Name,kind,scriptName,position[0],position[1],width,height,layer,kind=="Sprite2D"?texture:null,centered,fields,material,
+            audio,ui,label,asNode?new(rotation,scale[0],scale[1],skew):null,camera,Tiles:tiles,Timer:timer,Animation:animation,AnimationPlayer:player,ProcessMode:process,Owner:owner,
             Unique:unique,Z:z,TextureFilter:filter,BehindParent:behind,ZRelative:zRelative,Hframes:hframes,Vframes:vframes,Frame:frame,
             FileDialog:dialog,TextureRepeat:repeat,SpriteOffsetX:spriteOffset[0],SpriteOffsetY:spriteOffset[1],Node2DVisible:visible,BackBuffer:buffer,
-            Groups:node.Groups.Count==0?null:node.Groups.Order(StringComparer.Ordinal).ToArray());
+            OffscreenViewport:viewport,ViewportDisplay:display,
+            Groups:node.Groups.Count==0?null:node.Groups.Order(StringComparer.Ordinal).ToArray(),
+            YSort:ySort,Shape:shape,Path:pathData,Parallax:parallax);
     }
 
     private static float[] Color(Value? raw) => raw?.AsCall("Color",4).Args.Select(v=>v.Float()).ToArray() ?? [1,1,1,1];

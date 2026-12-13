@@ -70,8 +70,10 @@ internal sealed partial class SourceExporter(string project, string output, Pack
         const string prefix = "window/stretch/";
         string mode = Setting("display", prefix + "mode")?.Text() ?? "disabled";
         string aspect = Setting("display", prefix + "aspect")?.Text() ?? "keep";
-        if ((Setting("display", prefix + "scale")?.Number() ?? 1) != 1 ||
-            (Setting("display", prefix + "scale_mode")?.Text() ?? "fractional") != "fractional" ||
+        string scaleMode = Setting("display", prefix + "scale_mode")?.Text() ?? "fractional";
+        float factor = (float)(Setting("display", prefix + "scale")?.Number() ?? 1);
+        bool integer = scaleMode == "integer", disabled = mode == "disabled";
+        if (!float.IsFinite(factor) || factor <= 0 || scaleMode is not ("integer" or "fractional") ||
             mode is not ("disabled" or "canvas_items") || aspect is not ("keep" or "ignore" or "expand" or "keep_width" or "keep_height"))
             throw new InvalidDataException("project.godot: unsupported stretch settings");
         var applicationName = Setting("application", "config/name")?.Text();
@@ -105,20 +107,21 @@ internal sealed partial class SourceExporter(string project, string output, Pack
 
         var pack = new ScenePack(ScenePack.CurrentVersion, width, height, nodes, ReadActions(settings),
             PhysicsHz: Setting("physics", "common/physics_ticks_per_second")?.Int() ?? 60,
-            Scenes: _scenes.ToDictionary(), Canvas: mode == "disabled" ? null : new(aspect switch
+            Scenes: _scenes.ToDictionary(), Canvas: disabled && !integer && factor == 1 ? null : new(aspect switch
             {
                 "keep" => CanvasAspect.Keep,
                 "keep_width" => CanvasAspect.KeepWidth,
                 "keep_height" => CanvasAspect.KeepHeight,
                 "expand" => CanvasAspect.Expand,
                 _ => CanvasAspect.Ignore,
-            }),
+            }, integer, factor, disabled),
             UserData: user, EntryScene: entry, ProjectFont: _font, ProjectTheme: projectTheme,
             Textures: _textures.Count == 0 ? null : _textures.ToDictionary(),
             Shaders: _shaders.Count == 0 ? null : _shaders.ToDictionary(),
             ApplicationVersion: Setting("application", "config/version")?.Text() ?? "",
             TooltipDelay: Setting("gui", "timers/tooltip_delay_sec")?.Number() ?? .5,
             EmbedSubwindows: Setting("display", "window/subwindows/embed_subwindows")?.Bool() ?? true,
+            AnimationLibraries: _animationLibraries.Count==0?null:_animationLibraries,
             AudioBuses: _videoBuses,
             Videos: _videos.Count==0?null:_videos.ToDictionary(),
             BootColor: Setting("application", "boot_splash/bg_color") is { } boot ? Color(boot) : null,
