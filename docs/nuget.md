@@ -50,6 +50,8 @@ dotnet publish -c Release -r osx-arm64 -p:NetDot2DPublishBackend=metal
 - 工具从 `PATH` 查找，也可用 `NETDOT2D_SPIRV_CROSS`、`NETDOT2D_DXC` 指定可执行文件。它们只在对应发布目标使用，不会打进游戏。
 - 现有原生透明子窗支持仍是 Vulkan 路径。D3D12 的透明原生子窗按不透明显示。
 
+引擎维护者可按需运行 `tests/workflow/PublishBackends/check.sh d3d12|metal|vulkan`（选择其一）。默认只检查发布产物；在目标系统加 `--run` 验证离屏像素，加 `--live` 则还测试桌面主窗启动、缩放和原生子窗开关。离屏通过不代表桌面窗口已验证。
+
 发布目录会携带对应平台的原生桥（含 SDL3），无需手动拷贝。目录资源包同样可用。独立导出仍由 CLI 负责；从源码构建原生桥只在修改桥或定制原生功能时需要，与托管编译方式无关。
 
 ## 可选节点裁剪
