@@ -59,6 +59,28 @@ public sealed class Theme:GodotObject
             else for(int i=start;i<types.Length;i++)yield return(theme,types[i]);
         }
     }
+    // All theme item kinds and both themed node types use the same
+    // ordered lookup. A null value is missing; zero/transparent are values.
+    internal static T Lookup<T>(Node node,string? variation,StringName requested,string name,
+        Func<Theme,string,string,T> find)
+    {
+        foreach(var (theme,type) in Candidates(node,variation,requested))
+            if(find(theme,name,type) is {} value)return value;
+        return default!;
+    }
+
+    internal static Font? ScopedDefaultFont(Node node)
+    {
+        foreach(var theme in Scope(node))if(theme.DefaultFont is {} value)return value;
+        return null;
+    }
+
+    internal static int? ScopedDefaultFontSize(Node node)
+    {
+        foreach(var theme in Scope(node))if(theme.DefaultFontSize>0)return theme.DefaultFontSize;
+        return null;
+    }
+
     public Theme Duplicate(bool deep=false)
     {
         if(deep)throw new NotSupportedException("Deep Theme duplication is not supported");

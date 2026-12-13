@@ -13,7 +13,7 @@ internal readonly record struct TextPreedit(string Value,int Cursor,int Selectio
             TextElements.ScalarOffset(value,cursor+Math.Clamp(length,0,count-cursor)));
     }
     public float CursorWidth(Font font,int size)=>font.GetStringSize(Value[..Cursor],fontSize:size).X;
-    public void Paint(Control control,Font font,int size,Vector2 position,float height,float maxWidth,float caretWidth=1)
+    public void Paint(Control control,Font font,int size,Vector2 position,float height,float maxWidth,float caretWidth,TextOutline outline)
     {
         if(maxWidth<=0)return;
         float Width(string value)=>font.GetStringSize(value,fontSize:size).X;
@@ -23,7 +23,7 @@ internal readonly record struct TextPreedit(string Value,int Cursor,int Selectio
             control.DrawRect(new(position.X+cursor,position.Y,end-cursor,height),
                 control.FindThemeColor("selection_color")??new Color(.24f,.38f,.55f));
         var color=control.GetThemeColor("font_color");
-        control.DrawString(font,position+new Vector2(0,font.GetAscent(size)),Value,width:maxWidth,fontSize:size,modulate:color);
+        outline.Draw(control,font,position+new Vector2(0,font.GetAscent(size)),Value,size,color,maxWidth);
         control.DrawRect(new(position.X,position.Y+height-1,width,1),color);
         control.DrawRect(new(position.X+cursor,position.Y,caretWidth,height),control.GetThemeColor("caret_color"));
     }

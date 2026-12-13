@@ -347,6 +347,8 @@ public class TextEdit:Control,ITextInputControl
         if(ContentStyle is {} panel)DrawStyleBox(panel,area);
         else DrawRect(area,new Color(.14f,.14f,.17f));
         if(HasFocus()&&FindStyleBox("focus") is {} focus)DrawStyleBox(focus,area);
+        var background=FindThemeColor("background_color")??Colors.Transparent;
+        if(background.A>.01f)DrawRect(area,background);
         if(FindThemeFont() is not {} font)return;
         int point=FontSize;float h=RowHeight(font);
         var content=ContentBox();
@@ -355,6 +357,8 @@ public class TextEdit:Control,ITextInputControl
         int first=Math.Clamp(_top,0,rows.Count-1);
         int count=Math.Min(rows.Count-first,Math.Max(1,(int)MathF.Ceiling(content.Size.Y/h)+1));
         int selectStart=Math.Min(_caret,_anchor),selectEnd=Math.Max(_caret,_anchor);
+        var outline=TextOutline.Resolve(this);
+        var selectedPaint=FindThemeColor("font_selected_color")??Colors.Transparent;
         var paint=GetThemeColor(Editable?"font_color":"font_readonly_color");
         for(int i=0;i<count;i++)
         {
@@ -368,11 +372,11 @@ public class TextEdit:Control,ITextInputControl
             if(HasFocus()&&Editable&&HasPreedit&&n==Locate(rows,selectStart)&&selectStart>=start&&selectStart<=end)
             {
                 float before=x+Width(font,start,selectStart);
-                if(start<selectStart)DrawString(font,new(x,y+font.GetAscent(point)),_text[start..selectStart].Replace("\t","    "),fontSize:point,modulate:paint);
-                _preedit.Paint(this,font,point,new(before,y),h,limit-before,CaretWidth);
+                if(start<selectStart)outline.Draw(this,font,new(x,y+font.GetAscent(point)),_text[start..selectStart].Replace("\t","    "),point,paint);
+                _preedit.Paint(this,font,point,new(before,y),h,limit-before,CaretWidth,outline);
                 int suffix=Math.Clamp(selectEnd,selectStart,end);
                 float after=before+font.GetStringSize(_preedit.Value,fontSize:point).X;
-                if(after<limit&&suffix<end)DrawString(font,new(after,y+font.GetAscent(point)),_text[suffix..end].Replace("\t","    "),width:limit-after,fontSize:point,modulate:paint);
+                if(after<limit&&suffix<end)outline.Draw(this,font,new(after,y+font.GetAscent(point)),_text[suffix..end].Replace("\t","    "),point,paint,limit-after);
                 continue;
             }
             Rect2 selection=default;
@@ -385,13 +389,13 @@ public class TextEdit:Control,ITextInputControl
             }
             if(start<end)
                 TextElements.DrawSelectedLine(this,font,new(x,y+font.GetAscent(point)),_text[start..end].Replace("\t","    "),
-                    -1,point,paint,FindThemeColor("font_selected_color")??Colors.Transparent,
-                    new(content.Position.X,y,content.Size.X,h),selection);
+                    -1,point,paint,selectedPaint,
+                    new(content.Position.X,y,content.Size.X,h),selection,outline);
             if(HasFocus()&&Editable&&!HasPreedit&&n==caretRow&&_caret>=start&&_caret<=end)
                 DrawRect(new(x+Width(font,start,_caret),y,CaretWidth,h),GetThemeColor("caret_color"));
         }
         if(!HasPreedit&&_text.Length==0&&_placeholder.Length>0)
-            DrawString(font,new(left,top+font.GetAscent(point)),_placeholder.Split('\n')[0],width:ContentWidth,fontSize:point,
-                modulate:FindThemeColor("font_placeholder_color")??new Color(.6f,.6f,.6f));
+            outline.Draw(this,font,new(left,top+font.GetAscent(point)),_placeholder.Split('\n')[0],point,
+                FindThemeColor("font_placeholder_color")??new Color(.6f,.6f,.6f),ContentWidth);
     }
 }

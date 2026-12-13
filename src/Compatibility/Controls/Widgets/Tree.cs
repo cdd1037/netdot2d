@@ -913,8 +913,8 @@ public class Tree:Control
             var face=custom??font;int px=size>0?Math.Min(size,128):point;
             if(face is null||width<1||text.Length==0||x>=g.Left+g.BodyWidth||x+width<=g.Left)return;
             var single=CaptionFit.Trim(face,SingleLine(text),px,width,overrun);
-            DrawString(face,new(x,y+(height-face.GetHeight(px))/2+face.GetAscent(px)),single,
-                align==HorizontalAlignment.Fill?HorizontalAlignment.Left:align,Math.Min(8192,width),px,color);
+            TextOutline.Resolve(this).Draw(this,face,new(x,y+(height-face.GetHeight(px))/2+face.GetAscent(px)),single,
+                px,color,Math.Min(8192,width),align==HorizontalAlignment.Fill?HorizontalAlignment.Left:align);
         }
     }
     internal override void DrawBuiltInOverlay()
@@ -950,7 +950,9 @@ public class Tree:Control
                         _=>(g.Widths[c]-textSize.X)/2
                     };
                     float baseline=g.Top+MathF.Truncate((g.HeaderHeight-textSize.Y)/2)+titleFont.GetAscent(size);
-                    DrawSubpixelString(titleFont,new(x+left,baseline),title,clip,size,titleColor);
+                    var at=new Vector2(x+left,baseline);
+                    TextOutline.Resolve(this).DrawOutline(this,titleFont,at,title,size,clip,subpixel:true);
+                    DrawSubpixelString(titleFont,at,title,clip,size,titleColor);
                 }
             }
             x+=g.Widths[c];

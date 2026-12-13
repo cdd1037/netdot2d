@@ -296,17 +296,18 @@ public class LineEdit:Control,ITextInputControl
             selection=new(left,top,right-left,height);
             if(selection.HasArea())DrawRect(selection,GetThemeColor("selection_color"));
         }
+        var outline=TextOutline.Resolve(this);
         var paint=GetThemeColor(Editable?"font_color":"font_uneditable_color");
         if(composing)
         {
             int from=Math.Clamp(Math.Min(_anchor,_caret),view.Start,view.End);
             int through=Math.Clamp(Math.Max(_anchor,_caret),from,view.End);
             float x=X(from),limit=textBox.Right;
-            if(from>view.Start)DrawString(font,new(view.X,top+ascent),_text[start..ScalarOffset(_text,from)],fontSize:FontSize,modulate:paint);
-            _preedit.Paint(this,font,FontSize,new(x,top),height,limit-x,CaretWidth);
+            if(from>view.Start)outline.Draw(this,font,new(view.X,top+ascent),_text[start..ScalarOffset(_text,from)],FontSize,paint);
+            _preedit.Paint(this,font,FontSize,new(x,top),height,limit-x,CaretWidth,outline);
             float end=x+Width(font,_preedit.Value);
-            if(end<limit&&through<view.End)DrawString(font,new(end,top+ascent),_text[ScalarOffset(_text,through)..ScalarOffset(_text,view.End)],
-                width:limit-end,fontSize:FontSize,modulate:paint);
+            if(end<limit&&through<view.End)outline.Draw(this,font,new(end,top+ascent),_text[ScalarOffset(_text,through)..ScalarOffset(_text,view.End)],
+                FontSize,paint,limit-end);
         }
         else
         {
@@ -315,7 +316,7 @@ public class LineEdit:Control,ITextInputControl
                 DrawSelectedLine(this,font,new(view.X,top+ascent),show,textBox.Right-view.X,FontSize,
                     _text.Length==0?GetThemeColor("font_placeholder_color"):paint,
                     FindThemeColor("font_selected_color")??Colors.Transparent,
-                    new(view.X,top,textBox.Right-view.X,height),selection);
+                    new(view.X,top,textBox.Right-view.X,height),selection,outline);
             if(CaretForceDisplayed||HasFocus()&&Editable)DrawRect(new(X(_caret),top,CaretWidth,height),GetThemeColor("caret_color"));
         }
         if(HasClear)

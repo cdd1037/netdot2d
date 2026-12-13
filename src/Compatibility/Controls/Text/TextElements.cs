@@ -41,9 +41,10 @@ internal static class TextElements
     }
 
     internal static void DrawSelectedLine(Control edit,Font font,Vector2 baseline,string text,
-        float width,int point,Color ink,Color selectedInk,Rect2 line,Rect2 selection)
+        float width,int point,Color ink,Color selectedInk,Rect2 line,Rect2 selection,TextOutline outline=default)
     {
         if(text.Length==0||width==0)return;
+        outline.DrawOutline(edit,font,baseline,text,point,width);
         float selectedLeft=Math.Max(line.Position.X,selection.Position.X);
         float selectedRight=Math.Min(line.End.X,selection.End.X);
         if(selectedInk.A<=0||selectedInk==ink||selection.Size.Y<=0||selectedRight<=selectedLeft)

@@ -164,7 +164,8 @@ internal static class TabCaption
             origin.X+=advance;space.X-=advance;
         }
         if(font is not null&&title.Length>0&&space.X>0)
-            control.DrawString(font,new(origin.X,origin.Y+Math.Max(0,(space.Y-font.GetHeight(size))/2)+font.GetAscent(size)),
-                title,width:space.X,fontSize:size,modulate:color);
+            TextOutline.Resolve(control).Draw(control,font,
+                new(origin.X,origin.Y+Math.Max(0,(space.Y-font.GetHeight(size))/2)+font.GetAscent(size)),
+                title,size,color,space.X);
     }
 }

@@ -15,16 +15,22 @@ public class Button:BaseButton
         set{if(_autowrap!=value){_autowrap=value;InvalidateLayout();QueueRedraw();}}
     }
     public string Language {get;set;}="";
-    public bool HasThemeCaption=>(UsesThemedText||AutowrapMode!=TextServer.AutowrapMode.Off||ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming)&&UsesHostCaption;
+    public bool HasThemeCaption=>!UsesHostCaption||UsesThemedText||AutowrapMode!=TextServer.AutowrapMode.Off||
+        ClipText||TextOverrunBehavior!=TextServer.OverrunBehavior.NoTrimming||GetThemeConstant("outline_size")>0;
     internal virtual bool UsesHostCaption=>true;
+    protected virtual float CaptionRightReserve=>0;
+    protected virtual Vector2 CaptionFallbackPadding=>new(6,6);
     public string Text {get=>_text;set{if(_text!=value){_text=value;InvalidateLayout();QueueRedraw();}}}
-    public HorizontalAlignment Alignment {get;set;}=HorizontalAlignment.Center;
+    private HorizontalAlignment _alignment=HorizontalAlignment.Center;
+    public HorizontalAlignment Alignment {get=>_alignment;set{if(_alignment!=value){_alignment=value;QueueRedraw();}}}
     public bool Flat {get;set;}
     private Texture2D? _icon;
     private bool _expandIcon;
-    public Texture2D? Icon {get=>_icon;set{if(_icon!=value){_icon=value;InvalidateLayout();}}}
-    public bool ExpandIcon {get=>_expandIcon;set{if(_expandIcon!=value){_expandIcon=value;InvalidateLayout();}}}
-    public HorizontalAlignment IconAlignment {get;set;}
+    public Texture2D? Icon {get=>_icon;set{if(_icon!=value){_icon=value;InvalidateLayout();QueueRedraw();}}}
+    internal Texture2D? ResolvedIcon=>_icon??FindThemeIcon("icon");
+    public bool ExpandIcon {get=>_expandIcon;set{if(_expandIcon!=value){_expandIcon=value;InvalidateLayout();QueueRedraw();}}}
+    private HorizontalAlignment _iconAlignment;
+    public HorizontalAlignment IconAlignment {get=>_iconAlignment;set{if(_iconAlignment!=value){_iconAlignment=value;InvalidateLayout();QueueRedraw();}}}
     private string IndicatorName(bool pressed)=>this is CheckBox&&ButtonGroup is not null?
         pressed?"radio_checked":"radio_unchecked":pressed?"checked":"unchecked";
     internal Texture2D? IndicatorIcon(bool pressed)
@@ -72,7 +78,7 @@ public class Button:BaseButton
     public StyleBox? StyleOverride(string state)=>FindStyleBox(state);
     public Vector2 FitIcon(Vector2 available)
     {
-        if(_icon is not {} texture)return default;
+        if(ResolvedIcon is not {} texture)return default;
         var raw=texture.GetSize();
         if(raw.X<=0||raw.Y<=0)return default;
         float fit=_expandIcon?MathF.Min(available.X/raw.X,available.Y/raw.Y):1;
@@ -100,6 +106,8 @@ public class Button:BaseButton
     {
         MouseEntered+=DrawStateChanged;
         MouseExited+=DrawStateChanged;
+        FocusEntered+=QueueRedraw;
+        FocusExited+=QueueRedraw;
     }
     protected override void DrawStateChanged()
     {
@@ -107,16 +115,34 @@ public class Button:BaseButton
         if(Tree is not null&&!AlignToLargestStylebox&&_measuredButtonPadding is {} measured
            && (CurrentButtonStyle?.GetMinimumSize()??UnstyledButtonPadding)!=measured)InvalidateLayout();
     }
+    private string DrawRole=>GetDrawMode() switch
+    {
+        DrawMode.Disabled=>"disabled",DrawMode.Pressed=>"pressed",DrawMode.Hover=>"hover",
+        DrawMode.HoverPressed=>"hover_pressed",_=>"normal"
+    };
+    internal string InkRole
+    {
+        get
+        {
+            string role=DrawRole;
+            return role=="normal"&&HasVisibleFocus()?"focus":role;
+        }
+    }
+    protected Color CaptionColor
+    {
+        get
+        {
+            string role=InkRole;
+            return (role=="normal"?null:FindThemeColor("font_"+role+"_color"))??
+                (role=="disabled"?new Color(.6f,.6f,.6f):GetThemeColor("font_color"));
+        }
+    }
     public StyleBox? CurrentButtonStyle
     {
         get
         {
-            string state=GetDrawMode() switch
-            {
-                DrawMode.Disabled=>"disabled",DrawMode.Pressed=>"pressed",DrawMode.Hover=>"hover",
-                DrawMode.HoverPressed=>"hover_pressed",_=>"normal"
-            };
-            return FindStyleBox(state)??(state=="hover_pressed"?FindStyleBox("pressed"):null)??FindStyleBox("normal");
+            string role=DrawRole;
+            return FindStyleBox(role)??(role=="hover_pressed"?FindStyleBox("pressed"):null)??FindStyleBox("normal");
         }
     }
     private (Vector2 Offset,Vector2 Padding)? StyledButtonInsets()
@@ -171,6 +197,38 @@ public class Button:BaseButton
         var reserve=CaptionIndicatorReserve;
         return new(text.X+reserve.X+reserve.Y,MathF.Max(text.Y,IndicatorSize.Y));
     }
-    internal override Vector2 Intrinsic=>ButtonPadding+MeasureButtonContent(Text,Icon);
+    internal override Vector2 Intrinsic=>ButtonPadding+MeasureButtonContent(Text,ResolvedIcon);
+    internal override void DrawBuiltIn()
+    {
+        if(!HasThemeCaption||Text.Length==0||FindThemeFont() is not {} font)return;
+        var content=ButtonContentArea(CaptionFallbackPadding);
+        var offset=content.Position;
+        var available=content.Size;
+        available.X-=CaptionRightReserve;
+        var reserve=CaptionIndicatorReserve+CaptionIconInsets(available);
+        offset.X+=reserve.X;available.X-=reserve.X+reserve.Y;
+        if(available.X<=0)return;
+        int px=GetThemeFontSize("font_size");
+        var flags=AutowrapMode switch
+        {
+            TextServer.AutowrapMode.Arbitrary=>TextServer.LineBreakFlag.GraphemeBound,
+            TextServer.AutowrapMode.Word=>TextServer.LineBreakFlag.WordBound,
+            _=>TextServer.LineBreakFlag.WordBound|TextServer.LineBreakFlag.Adaptive
+        };
+        var lines=AutowrapMode==TextServer.AutowrapMode.Off?
+            [Text.Replace('\n',' ').Replace('\r',' ')]:
+            TextParagraph.Wrap(Text,font,px,available.X,flags);
+        float height=font.GetHeight(px);
+        float baseline=offset.Y+MathF.Max(0,(available.Y-height*lines.Count)/2)+font.GetAscent(px);
+        var ink=CaptionColor;
+        var outline=TextOutline.Resolve(this);
+        foreach(string line in lines)
+        {
+            var caption=CaptionFit.Trim(font,line,px,available.X,TextOverrunBehavior);
+            var at=new Vector2(offset.X,baseline);
+            outline.Draw(this,font,at,caption,px,ink,available.X,Alignment);
+            baseline+=height;
+        }
+    }
 
 }

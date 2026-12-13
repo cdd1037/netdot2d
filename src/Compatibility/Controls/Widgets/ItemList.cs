@@ -287,9 +287,6 @@ public class ItemList:Control
         return hovered?FindThemeColor(selected?"font_hovered_selected_color":"font_hovered_color")??ink:ink;
     }
 
-    protected virtual void DrawItemCaption(Font font,Vector2 at,string text,float width,int point,Color color)=>
-        DrawString(font,at,text,width:width,fontSize:point,modulate:color);
-
     internal override void DrawBuiltIn()
     {
         var box=RowBox;
@@ -298,6 +295,7 @@ public class ItemList:Control
         else DrawRect(bounds,new Color(.105f,.13f,.16f));
         float offset=(float)_scroll.Value,standard=RowHeight;
         var font=FindThemeFont();
+        var outline=TextOutline.Resolve(this);
         int firstCommand=DrawCommandCount;
         int hover=_pointerPosition is {} pointer?GetItemAtPosition(pointer,true):-1;
         var (start,end)=ItemHorizontalInsets;
@@ -319,7 +317,8 @@ public class ItemList:Control
             if(item.Icon is {} icon&&icon.GetWidth()>0&&icon.GetHeight()>0)
             {
                 var iconSize=MeasureItemIcon(icon,row);
-                DrawTextureRect(icon,new(x,y+(row-iconSize.Y)/2,iconSize.X,iconSize.Y),false);
+                DrawTextureRect(icon,new(x,y+(row-iconSize.Y)/2,iconSize.X,iconSize.Y),false,
+                    item.Disabled?new Color(1,1,1,.5f):Colors.White);
                 x+=iconSize.X+iconGap;
             }
             if(font is not null&&item.Text.Length>0&&DrawsItemCaption(i))
@@ -329,8 +328,8 @@ public class ItemList:Control
                 string text=Trim(font,item.Text.Replace("\n"," ").Replace("\r"," "),available);
                 if(text.Length==0)continue;
                 float baseline=y+(row-font.GetHeight(FontSize))/2+font.GetAscent(FontSize);
-                DrawItemCaption(font,new(x,baseline),text,available,FontSize,
-                    ItemTextColor(item.Disabled,item.Selected,hovered));
+                outline.Draw(this,font,new(x,baseline),text,FontSize,
+                    ItemTextColor(item.Disabled,item.Selected,hovered),available);
             }
         }
         ClipDrawCommandsFrom(firstCommand,box);

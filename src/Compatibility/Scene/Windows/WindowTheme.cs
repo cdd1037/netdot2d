@@ -8,33 +8,25 @@ public partial class Window
     public StringName ThemeTypeVariation
     {get=>_themeVariation;set{if(_themeVariation!=value){_themeVariation=value;Godot.Theme.Invalidate();}}}
 
-    private T? FindWindowResource<T>(string name,StringName type,Func<Theme,string,string,T?> find) where T:class
-    {
-        foreach(var (theme,key) in Godot.Theme.Candidates(this,_themeVariation.Value,type))if(find(theme,name,key) is {} value)return value;
-        return null;
-    }
-    private T? FindWindowValue<T>(string name,StringName type,Func<Theme,string,string,T?> find) where T:struct
-    {
-        foreach(var (theme,key) in Godot.Theme.Candidates(this,_themeVariation.Value,type))if(find(theme,name,key) is {} value)return value;
-        return null;
-    }
-    internal int? FindWindowConstant(string name,StringName type=default)=>FindWindowValue<int>(name,type,static(t,n,k)=>t.FindConstant(n,k));
+    private T FindWindowItem<T>(string name,StringName type,Func<Theme,string,string,T> find)=>
+        Godot.Theme.Lookup(this,_themeVariation.Value,type,name,find);
+    internal int? FindWindowConstant(string name,StringName type=default)=>
+        FindWindowItem(name,type,static(t,n,k)=>t.FindConstant(n,k));
     public int GetThemeConstant(StringName name,StringName type=default)=>FindWindowConstant(name.Value,type)??0;
     public Color GetThemeColor(StringName name,StringName type=default)=>
-        FindWindowValue<Color>(name.Value,type,static(t,n,k)=>t.FindColor(n,k))??Colors.White;
+        FindWindowItem(name.Value,type,static(t,n,k)=>t.FindColor(n,k))??Colors.White;
     public Texture2D? GetThemeIcon(StringName name,StringName type=default)=>
-        FindWindowResource<Texture2D>(name.Value,type,static(t,n,k)=>t.FindIcon(n,k));
+        FindWindowItem(name.Value,type,static(t,n,k)=>t.FindIcon(n,k));
     internal StyleBox? FindWindowStyle(string name,StringName type=default)=>
-        FindWindowResource<StyleBox>(name,type,static(t,n,k)=>t.FindStyle(n,k));
+        FindWindowItem(name,type,static(t,n,k)=>t.FindStyle(n,k));
     public StyleBox GetThemeStylebox(StringName name,StringName type=default)=>FindWindowStyle(name.Value,type)??new StyleBoxEmpty();
     private Font? FindWindowFont(string name,StringName type=default)=>
-        FindWindowResource<Font>(name,type,static(t,n,k)=>t.FindFont(n,k))??
-        Godot.Theme.Scope(this).Select(t=>t.DefaultFont).FirstOrDefault(f=>f is not null)??Tree?.ProjectFont??DefaultTitleFont;
+        FindWindowItem(name,type,static(t,n,k)=>t.FindFont(n,k))??Godot.Theme.ScopedDefaultFont(this)??Tree?.ProjectFont??DefaultTitleFont;
     public Font GetThemeFont(StringName name,StringName type=default)=>FindWindowFont(name.Value,type)??
         throw new InvalidOperationException("No theme font is bound");
     public int GetThemeFontSize(StringName name,StringName type=default)=>
-        FindWindowValue<int>(name.Value,type,static(t,n,k)=>t.FindSize(n,k) is >0 and var v?v:null)??
-        (Godot.Theme.Scope(this).Select(t=>t.DefaultFontSize).FirstOrDefault(s=>s>0) switch {0=>16,var px=>px});
+        FindWindowItem<int?>(name.Value,type,static(t,n,k)=>t.FindSize(n,k) is >0 and var size?size:null)??
+        Godot.Theme.ScopedDefaultFontSize(this)??16;
     internal Font? DefaultTitleFont {get;set;}
     internal StyleBox? FrameStyle {get;private set;}
 }

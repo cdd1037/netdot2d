@@ -1,8 +1,12 @@
 namespace Godot;
 
-public class HSeparator:Control
+public abstract class Separator:Control
 {
-    public HSeparator()=>MouseFilter=MouseFilterEnum.Ignore;
+    protected Separator()=>MouseFilter=MouseFilterEnum.Ignore;
+}
+
+public class HSeparator:Separator
+{
     internal override Vector2 Intrinsic=>new(3,FindThemeConstant("separation")??4);
     internal override void DrawBuiltIn()
     {

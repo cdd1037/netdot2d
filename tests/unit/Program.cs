@@ -29,6 +29,9 @@ internal static partial class UnitChecks
         FractionalGridTracks();
         PopupSeparatorRows();
         PopupMenuOutlineTheme();
+        ButtonCaptionTheme();
+        EditorAndSeparatorPaintTheme();
+        SharedCaptionOutline();
         SpinBoxThemeStates();
         ButtonStateMargins();
         InputEdges(state);

@@ -235,14 +235,13 @@ internal sealed unsafe partial class PlayerHost
                 break;
             case Button b:
             {
-                string state=ButtonState(b);
                 var style=b.CurrentButtonStyle;
                 var focus=b.HasVisibleFocus()?b.StyleOverride("focus"):null;
                 if(!b.Flat&&style is not null)PaintBox(style,new(Vector2.Zero,size));
                 else if(style is null&&(!b.Flat||b.HasVisibleFocus()||b.ButtonPressed))
                     Rect(0,0,size.X,size.Y,Grey((b.Disabled?35f:b==_armed||b==_keyArmed||b.ButtonPressed?90f:b.HasVisibleFocus()?75f:50f)/255f));
                 if(focus is not null)PaintBox(focus,new(Vector2.Zero,size));
-                if(b.Icon is {} icon)
+                if(b.ResolvedIcon is {} icon)
                 {
                     var content=b.ButtonContentArea(Vector2.Zero);
                     var offset=content.Position;
@@ -256,7 +255,7 @@ internal sealed unsafe partial class PlayerHost
                             HorizontalAlignment.Right=>available.X-fit.X,
                             _=>0
                         };
-                        var tint=b.IconTint(state=="normal"&&b.HasVisibleFocus()?"focus":state);
+                        var tint=b.IconTint(b.InkRole);
                         Rect(MathF.Floor(offset.X+ix),MathF.Floor(offset.Y+(available.Y-fit.Y)/2),fit.X,fit.Y,tint,viewTexture:icon);
                     }
                 }
@@ -371,37 +370,7 @@ internal sealed unsafe partial class PlayerHost
             {
                 text.DrawStyled(styled,surface,(bounds,tint,handle)=>Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle));
             }
-            else if(control is Button {HasThemeCaption:true} button&&button.Text.Length>0&&button.FindThemeFont() is {} font)
-            {
-                string state=ButtonState(button);
-                var content=button.ButtonContentArea(new(6,6));
-                var offset=content.Position;
-                var available=content.Size;
-                var reserve=button.CaptionIndicatorReserve+button.CaptionIconInsets(available);
-                offset.X+=reserve.X;available.X-=reserve.X+reserve.Y;
-                int px=button.GetThemeFontSize("font_size");
-                var flags=button.AutowrapMode switch
-                {
-                    TextServer.AutowrapMode.Arbitrary=>TextServer.LineBreakFlag.GraphemeBound,
-                    TextServer.AutowrapMode.Word=>TextServer.LineBreakFlag.WordBound,
-                    _=>TextServer.LineBreakFlag.WordBound|TextServer.LineBreakFlag.Adaptive
-                };
-                var captions=button.AutowrapMode==TextServer.AutowrapMode.Off?
-                    [button.Text.Replace('\n',' ').Replace('\r',' ')]:
-                    TextParagraph.Wrap(button.Text,font,px,Math.Max(1,available.X),flags);
-                float lineHeight=font.GetHeight(px);
-                float baseline=offset.Y+MathF.Max(0,(available.Y-lineHeight*captions.Count)/2)+font.GetAscent(px);
-                var tint=button.FindThemeColor(state=="normal"?"font_color":"font_"+state+"_color")??button.GetThemeColor("font_color");
-                if(available.X>0)
-                    foreach(string line in captions)
-                    {
-                        var caption=CaptionFit.Trim(font,line,px,available.X,button.TextOverrunBehavior);
-                        var (handle,bounds)=text.GetRun(new(font,new(offset.X,baseline),caption,button.Alignment,available.X,px,0),surface);
-                        if(handle!=0)Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle);
-                        baseline+=lineHeight;
-                    }
-            }
-            else
+            else if(control is not Button {HasThemeCaption:true})
             {
                 var (handle,tint)=text.Get(control);
                 if(handle!=0&&tint is {} c)Rect(0,0,MathF.Ceiling(size.X),MathF.Ceiling(size.Y),new(c[0],c[1],c[2],c[3]),handle);

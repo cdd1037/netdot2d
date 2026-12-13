@@ -265,6 +265,8 @@ public partial class CanvasItem:Node
     }
     internal void DrawSubpixelString(Font font,Vector2 pos,string text,float width,int size,Color modulate)=>
         RecordText(font,pos,text,HorizontalAlignment.Left,width,size,0,modulate,preserveSubpixelX:true);
+    internal void DrawSubpixelStringOutline(Font font,Vector2 pos,string text,float width,int point,int size,Color modulate)=>
+        RecordText(font,pos,text,HorizontalAlignment.Left,width,point,size,modulate,preserveSubpixelX:true);
     private void RecordText(Font font,Vector2 pos,string text,HorizontalAlignment alignment,float maxWidth,int size,int outline,Color? modulate,
         bool preserveSubpixelX=false)
     {

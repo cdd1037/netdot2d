@@ -41,12 +41,8 @@ public partial class Control
     public bool HasThemeStylebox(StringName name,StringName type=default)=>FindStyleBox(name.Value,type) is not null;
     public bool HasThemeColor(StringName name,StringName type=default)=>FindThemeColor(name.Value,type).HasValue;
     public bool HasThemeConstant(StringName name,StringName type=default)=>FindThemeConstant(name.Value,type).HasValue;
-    public bool HasThemeFont(StringName name,StringName type=default)=>
-        (HasLocalThemeScope(type)&&HasThemeFontOverride(name))||
-        ThemeCandidates(type).Any(pair=>pair.Theme.FindFont(name.Value,pair.Type) is not null);
-    public bool HasThemeFontSize(StringName name,StringName type=default)=>
-        (HasLocalThemeScope(type)&&HasThemeFontSizeOverride(name))||
-        ThemeCandidates(type).Any(pair=>pair.Theme.FindSize(name.Value,pair.Type).HasValue);
+    public bool HasThemeFont(StringName name,StringName type=default)=>FindNamedFont(name.Value,type) is not null;
+    public bool HasThemeFontSize(StringName name,StringName type=default)=>FindNamedSize(name.Value,type).HasValue;
 
     private void NotifyThemeChanged(bool inherited)
     {
@@ -63,63 +59,48 @@ public partial class Control
 
     private bool HasLocalThemeScope(StringName requested)=>
         string.IsNullOrEmpty(requested.Value)||requested.Value==_themeVariation||requested.Value==Godot.Theme.NativeTypes(this)[0];
-    private IEnumerable<(Theme Theme,string Type)> ThemeCandidates(StringName requested=default)
-        =>Godot.Theme.Candidates(this,_themeVariation,requested);
-    public StyleBox? FindStyleBox(string name,StringName type=default)
+    private T? ResolveThemeResource<T>(string name,StringName type,Dictionary<string,T>? local,
+        Func<Theme,string,string,T?> find) where T:class
     {
-        if(HasLocalThemeScope(type)&&_localStyle?.TryGetValue(name,out var local)==true)return local;
-        foreach(var (theme,key) in ThemeCandidates(type))if(theme.FindStyle(name,key) is {} value)return value;
-        return null;
+        if(HasLocalThemeScope(type)&&local?.TryGetValue(name,out var own)==true)return own;
+        return Godot.Theme.Lookup(this,_themeVariation,type,name,find);
     }
+
+    public StyleBox? FindStyleBox(string name,StringName type=default)=>
+        ResolveThemeResource<StyleBox>(name,type,_localStyle,static(t,n,k)=>t.FindStyle(n,k));
     public StyleBox GetThemeStylebox(StringName name,StringName type=default)=>FindStyleBox(name.Value,type)??new StyleBoxEmpty();
-    public Texture2D? FindThemeIcon(string name,StringName type=default)
-    {
-        if(HasLocalThemeScope(type)&&_localIcon?.TryGetValue(name,out var local)==true)return local;
-        foreach(var (theme,key) in ThemeCandidates(type))if(theme.FindIcon(name,key) is {} value)return value;
-        return null;
-    }
+    public Texture2D? FindThemeIcon(string name,StringName type=default)=>
+        ResolveThemeResource<Texture2D>(name,type,_localIcon,static(t,n,k)=>t.FindIcon(n,k));
     public bool HasThemeIcon(StringName name,StringName type=default)=>FindThemeIcon(name.Value,type) is not null;
     public Texture2D? GetThemeIcon(StringName name,StringName type=default)=>FindThemeIcon(name.Value,type);
     public Color? FindThemeColor(string name,StringName type=default)
     {
         if(HasLocalThemeScope(type)&&_localColor?.TryGetValue(name,out var local)==true)return local;
-        foreach(var (theme,key) in ThemeCandidates(type))if(theme.FindColor(name,key) is {} value)return value;
-        return null;
+        return Godot.Theme.Lookup(this,_themeVariation,type,name,static(t,n,k)=>t.FindColor(n,k));
     }
     public Color GetThemeColor(StringName name,StringName type=default)=>FindThemeColor(name.Value,type)??Colors.White;
     public int? FindThemeConstant(string name,StringName type=default)
     {
         if(HasLocalThemeScope(type)&&_localConstant?.TryGetValue(name,out var local)==true)return local;
-        foreach(var (theme,key) in ThemeCandidates(type))if(theme.FindConstant(name,key) is {} value)return value;
-        return null;
+        return Godot.Theme.Lookup(this,_themeVariation,type,name,static(t,n,k)=>t.FindConstant(n,k));
     }
     public int GetThemeConstant(StringName name,StringName type=default)=>FindThemeConstant(name.Value,type)??0;
+    private int? FindNamedSize(string name,StringName type)
+    {
+        if(HasLocalThemeScope(type)&&_localSize?.TryGetValue(name,out var local)==true&&local>0)return local;
+        return Godot.Theme.Lookup<int?>(this,_themeVariation,type,name,static(t,n,k)=>t.FindSize(n,k) is >0 and var size?size:null);
+    }
     public int GetThemeFontSize(StringName name,StringName type=default)=>FindThemeFontSize(name,type)??16;
-    internal int? FindThemeFontSize(StringName name,StringName type=default)
-    {
-        if(HasLocalThemeScope(type)&&_localSize?.TryGetValue(name.Value,out var local)==true&&local>0)return local;
-        foreach(var (theme,key) in ThemeCandidates(type))if(theme.FindSize(name.Value,key) is >0 and var value)return value;
-        return FindThemeDefaultFontSize();
-    }
-    public int GetThemeDefaultFontSize()=>FindThemeDefaultFontSize()??16;
-    private int? FindThemeDefaultFontSize()
-    {
-        foreach(var theme in ThemesInScope())if(theme.DefaultFontSize>0)return theme.DefaultFontSize;
-        return null;
-    }
-    public Font? FindThemeFont(string name="font",StringName type=default)
-    {
-        if(HasLocalThemeScope(type)&&_localFont?.TryGetValue(name,out var local)==true)return local;
-        foreach(var (theme,key) in ThemeCandidates(type))if(theme.FindFont(name,key) is {} value)return value;
-        foreach(var theme in ThemesInScope())if(theme.DefaultFont is {} fallback)return fallback;
-        return CaptionFont??Tree?.ProjectFont??SceneTree.Active?.ProjectFont;
-    }
-    public Font GetThemeDefaultFont()
-    {
-        foreach(var theme in ThemesInScope())if(theme.DefaultFont is {} fallback)return fallback;
-        return Tree?.ProjectFont??SceneTree.Active?.ProjectFont??CaptionFont??
-            throw new InvalidOperationException("No default theme font is bound");
-    }
+    internal int? FindThemeFontSize(StringName name,StringName type=default)=>
+        FindNamedSize(name.Value,type)??Godot.Theme.ScopedDefaultFontSize(this);
+    public int GetThemeDefaultFontSize()=>Godot.Theme.ScopedDefaultFontSize(this)??16;
+
+    private Font? FindNamedFont(string name,StringName type)=>
+        ResolveThemeResource<Font>(name,type,_localFont,static(t,n,k)=>t.FindFont(n,k));
+    public Font? FindThemeFont(string name="font",StringName type=default)=>
+        FindNamedFont(name,type)??Godot.Theme.ScopedDefaultFont(this)??CaptionFont??Tree?.ProjectFont??SceneTree.Active?.ProjectFont;
+    public Font GetThemeDefaultFont()=>Godot.Theme.ScopedDefaultFont(this)??Tree?.ProjectFont??SceneTree.Active?.ProjectFont??CaptionFont??
+        throw new InvalidOperationException("No default theme font is bound");
     public Font GetThemeFont(StringName name,StringName type=default)=>FindThemeFont(name.Value,type)
         ??throw new InvalidOperationException("No theme font is bound");
 }
