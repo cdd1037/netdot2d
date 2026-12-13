@@ -74,13 +74,11 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             if(records.Any(n=>n.Audio is not null))throw new InvalidDataException("Audio pack requires the audio build");
 #endif
 #if NETDOT2D_TEXT
-            if(UsesText(pack,records,includeEmptyButtonCaptions:true))
-            {
-                _text=new TextHost(_assets,files){RasterScale=_surface.TextScale};
-                _text.EnableSystemFontResolution();
-            }
+            // Scripts can construct text controls even when no packed node uses text.
+            _text=new TextHost(_assets,files){RasterScale=_surface.TextScale};
+            _text.EnableSystemFontResolution();
 #else
-            if(UsesText(pack,records,includeEmptyButtonCaptions:false))
+            if(UsesText(pack,records))
                 throw new InvalidDataException("Label pack requires the text build");
 #endif
             var scenes=new SceneBinder(pack,_assets,(map,atlas)=>_tiles.Add(map,new(atlas,_assets)),nodes,bindScript
@@ -104,6 +102,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             }
             _tree.Root.ContentScaleChanged+=RecalculateCanvas;
 #if NETDOT2D_TEXT
+            _tree.GetEngineDefaultFont=_text!.GetEngineDefaultFont;
             if(pack.ProjectFont is {} font)
             {
                 var (theme,resource)=_text!.BindProjectFont(font);
@@ -155,12 +154,12 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         }
         catch(Exception error) { ResourceCleanup.Dispose(this,error);throw; }
     }
-    private static bool UsesText(ScenePack pack,NodeRecord[] records,bool includeEmptyButtonCaptions)=>
+    private static bool UsesText(ScenePack pack,NodeRecord[] records)=>
         pack.ProjectFont is not null||pack.ProjectTheme is not null||records.Any(r=>
             r.Label is not null||r.Window?.TitleFont is not null||r.Window?.Theme is not null||r.Ui?.Common is { } common&&
             // Empty button captions are a fallback for text-enabled builds,
             // not a requirement for a pack with icon-only buttons in Core.
-            (common.Caption is {} caption&&(includeEmptyButtonCaptions||caption.Text.Length!=0||r.Kind is not ("Button" or "CheckBox"))||
+            (common.Caption is {} caption&&(caption.Text.Length!=0||r.Kind is not ("Button" or "CheckBox"))||
                 common.Theme is not null||common.Overrides?.Any(o=>o.Kind=="font")==true));
 
     private void BindControl(Control control)

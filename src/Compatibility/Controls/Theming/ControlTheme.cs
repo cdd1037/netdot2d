@@ -98,9 +98,10 @@ public partial class Control
     private Font? FindNamedFont(string name,StringName type)=>
         ResolveThemeResource<Font>(name,type,_localFont,static(t,n,k)=>t.FindFont(n,k));
     public Font? FindThemeFont(string name="font",StringName type=default)=>
-        FindNamedFont(name,type)??Godot.Theme.ScopedDefaultFont(this)??CaptionFont??Tree?.ProjectFont??SceneTree.Active?.ProjectFont;
-    public Font GetThemeDefaultFont()=>Godot.Theme.ScopedDefaultFont(this)??Tree?.ProjectFont??SceneTree.Active?.ProjectFont??CaptionFont??
-        throw new InvalidOperationException("No default theme font is bound");
+        FindNamedFont(name,type)??Godot.Theme.ScopedDefaultFont(this)??CaptionFont??(Tree??SceneTree.Active)?.ProjectFont??
+        (Tree??SceneTree.Active)?.GetEngineDefaultFont?.Invoke();
+    public Font GetThemeDefaultFont()=>Godot.Theme.ScopedDefaultFont(this)??(Tree??SceneTree.Active)?.ProjectFont??CaptionFont??
+        (Tree??SceneTree.Active)?.GetEngineDefaultFont?.Invoke()??throw new InvalidOperationException("No default theme font is bound");
     public Font GetThemeFont(StringName name,StringName type=default)=>FindThemeFont(name.Value,type)
         ??throw new InvalidOperationException("No theme font is bound");
 }

@@ -9,6 +9,10 @@
    <DefineConstants Condition="'$(NetDot2DPack)' != ''">$(DefineConstants);NETDOT2D_BOUND_GAME</DefineConstants>
    <DefineConstants Condition="'$(NetDot2DIncludeSamples)' == 'true'">$(DefineConstants);NETDOT2D_SAMPLE</DefineConstants>
  </PropertyGroup>
+ <ItemGroup Condition="'$(NetDot2DText)' == 'true'">
+   <EmbeddedResource Include="../../tools/NetDot2D.Cli/Authoring/Fonts/OpenSans_SemiBold.woff2" LogicalName="NetDot2D.Fonts.OpenSans_SemiBold.woff2" />
+   <EmbeddedResource Include="../../licenses/fonts/OpenSans-OFL.txt" LogicalName="NetDot2D.Fonts.OpenSans-OFL.txt" />
+ </ItemGroup>
  <ItemGroup>
     <None Include="../../docs/nuget.md" Pack="true" PackagePath="/" />
     <None Update="NetDot2D.targets" Pack="true" PackagePath="build/NetDot2D.Trim.targets" />

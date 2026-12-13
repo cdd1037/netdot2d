@@ -45,7 +45,7 @@ internal static partial class UnitChecks
             "disconnected nodes have no resolvable absolute or relative path");
         Check(scene.FindChild("Unit?")==right&&scene.FindChild("Unit*",recursive:false) is null&&
             scene.FindChildren("Unit*",nameof(Node2D)).SequenceEqual([right,left,dot]),"search in tree order including owned internal nodes");
-        Check(scene.FindChildren("Unit?","",owned:false).SequenceEqual([right,left])&&
+        Check(dot.Name=="Unit_"&&scene.FindChildren("Unit?","",owned:false).SequenceEqual([right,left,dot])&&
             scene.FindChild("UnitHidden",owned:false)==deeper&&left.FindParent("Act*")==folder&&folder.GetChild(-1,true)==dot,
             "wildcards, owner filtering and internal child access");
 

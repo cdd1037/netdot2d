@@ -123,4 +123,4 @@ Linux 本机回归用 `check probe EmbeddedPack`。额外的 `--verify-aot` 和 
 
 ## 第三方声明
 
-游戏可设 `NetDot2DIncludeNotices=true`，将原生桥及已知内置字体的声明复制到输出目录。单独执行 `export … --include-notices` 只汇总资源声明。发布者仍应按实际内容附上游戏资产、外部依赖、.NET 运行时或 MoltenVK 等随包组件的许可。
+游戏可设 `NetDot2DIncludeNotices=true`，将原生桥、游戏运行库自带的 Open Sans 和已知打包字体的声明复制到输出目录。未指定项目或主题字体时，运行库按需用 Open Sans 绘制脚本创建的文字控件。单独执行 `export … --include-notices` 只汇总资源声明。发布者仍应按实际内容附上游戏资产、外部依赖、.NET 运行时或 MoltenVK 等随包组件的许可。

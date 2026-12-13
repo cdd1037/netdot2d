@@ -5,6 +5,7 @@ namespace NetDot2D.Runtime;
 internal sealed unsafe partial class PlayerHost
 {
     private Vector2? _hoverWindowPoint;
+    private nint _cursorHost;
     private readonly List<Control> _hovered=[];
     private readonly List<Control> _nextHover=[];
     private (ulong Owner,long Shared,long Local) _hoverLayout;
@@ -14,7 +15,12 @@ internal sealed unsafe partial class PlayerHost
     {
         if(_tree is not {} tree)return;
         var target=_mouseFocus??_hovered.LastOrDefault();
-        (_activeChild?.Node??tree.Root).SetCursorShape(target is null?Input.CursorShape.Arrow:(Input.CursorShape)target.MouseDefaultCursorShape);
+        var window=_pointerChild?.Node??tree.Root;
+        var host=_pointerChild?.Handle??_rootGpu;
+        var shape=target is null?Input.CursorShape.Arrow:(Input.CursorShape)target.MouseDefaultCursorShape;
+        // SDL's active cursor is shared. A window's last shape is not evidence
+        // that its cursor is still applied after crossing another window.
+        if(window.ApplyCursorShape(shape,force:host!=_cursorHost))_cursorHost=host;
     }
 
     private void TrackHover(Vector2 point)

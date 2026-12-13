@@ -1,0 +1,15 @@
+using Godot;
+public partial class CursorProbe:Node
+{
+    public override void _Ready()
+    {
+        var root=GetTree()!.Root;
+        root.Title="NDCursorRoot";
+        AddChild(Panel(Control.CursorShape.Cross));
+        var child=new Window(){Title="NDCursorChild",Size=new(240,140),Position=new(550,80),Visible=false,ForceNative=true};
+        child.AddChild(Panel(Control.CursorShape.Ibeam));
+        AddChild(child); child.Show();
+        System.Console.WriteLine("CURSOR READY");
+    }
+    private static ColorRect Panel(Control.CursorShape shape)=>new(){Color=Colors.White,Size=new(200,110),MouseDefaultCursorShape=shape};
+}

@@ -7,7 +7,7 @@ internal static class PublishNotices
     // The exporter names packed fonts by SHA-256 of their bytes.
     private static readonly (string Asset, string Notice, string Title)[] KnownFonts =
     [
-        ("55809808749613ed9ef9ad4f61424a14d2aa265d74369ad43403b9761aa6bac4.woff2", "OpenSans-OFL.txt", "Open Sans"),
+        (PackBuiltInFonts.DefaultAsset, "OpenSans-OFL.txt", "Open Sans"),
         ("33fdf13829283fcbb355e4cb6541c843678fd98dd1cc7cef83625255ca526d1d.ttf", "NetDot2D-CJK-Test-OFL.txt", "NetDot2D sample CJK font")
     ];
 
@@ -20,7 +20,8 @@ internal static class PublishNotices
     public static void WriteArchive(string output, string nativeNotices, PackArchive archive)
     {
         using var writer = new StringWriter();
-        Write(writer, nativeNotices, asset => archive.TryGet("fonts/" + asset, out _));
+        // The full game runtime carries the default font even if the scene archive has no fonts.
+        Write(writer, nativeNotices, asset => asset == PackBuiltInFonts.DefaultAsset || archive.TryGet("fonts/" + asset, out _));
         string contents = writer.ToString();
         if (!File.Exists(output) || File.ReadAllText(output) != contents)
             File.WriteAllText(output, contents);

@@ -71,7 +71,8 @@ internal static partial class UnitChecks
         Check(missingThrew,"GetNode throws for missing paths");
 
         branch.MoveChild(duplicate,0);
-        Check(root.GetNode<Node>(cached)==duplicate,"duplicate sibling names follow child order");
+        Check(root.GetNode<Node>(cached)==leaf&&duplicate.Name=="武将2"&&branch.GetNode<Node>("武将2")==duplicate,
+            "attached rename keeps the path unique across reordering");
         duplicate.Name="Renamed";
         Check(root.GetNode<Node>(cached)==leaf&&branch.GetNode<Node>("Renamed")==duplicate,"lookup sees renames");
         duplicate.Reparent(peer);
@@ -106,22 +107,50 @@ internal static partial class UnitChecks
         Check(front.GetIndex()==0&&back.GetIndex()==0&&back.GetIndex(true)==41&&last.GetIndex()==39,
             "wide add preserves front/public/back partitions and indices");
         last.Name="Cell0";
-        Check(root.GetNode("Cell0")==first&&!root.HasNode("Cell39"),"renaming updates the wide name index");
+        Check(root.GetNode("Cell0")==first&&root.GetNode("Cell39")==last,
+            "readable rename can keep its existing name when it is the first available suffix");
+        last.Name="Cell99";
+        Check(root.GetNode("Cell99")==last&&!root.HasNode("Cell39"),"renaming updates the wide name index");
         root.MoveChild(last,0);
-        Check(root.GetNode("Cell0")==last&&last.GetIndex()==0,"duplicate names follow current sibling order");
+        Check(root.GetNode("Cell0")==first&&last.GetIndex()==0,"reordering does not change a name lookup");
         root.RemoveChild(last);
-        Check(root.GetNode("Cell0")==first,"removing the first duplicate reveals the other child");
+        Check(!root.HasNode("Cell99"),"removing a sibling removes its indexed name");
         var peer=new Node{Name="Peer"};root.AddChild(peer);
-        peer.AddChild(last);first.Reparent(peer);
-        Check(!root.HasNode("Cell0")&&peer.GetNode("Cell0")==last&&peer.GetNode("Cell02")==first,
-            "reparenting drops the old name and uses the target parent's collision rules");
+        last.Name="Cell0";peer.AddChild(last);first.Reparent(peer);
+        Check(!root.HasNode("Cell0")&&peer.GetNode("Cell0")==last&&
+            first.Name.StartsWith("@Node@",StringComparison.Ordinal)&&peer.GetNode(first.Name)==first,
+            "reparenting drops the old name and applies the target parent's automatic collision rules");
         root.AddChild(new Node{Name="Cell0"});
         Check(root.HasNode("Cell0")&&root.GetChild(-1,true)==back,"vacant names can be reused");
         for(int i=0;i<2000;i++)Check(root.HasNode("Cell20")&&!root.HasNode("Cell39"),"wide index lookup warm-up");
         long bytes=GC.GetAllocatedBytesForCurrentThread();
         for(int i=0;i<4000;i++)Check(root.HasNode("Cell20")&&!root.HasNode("Cell39"),"wide index lookup");
         Check(GC.GetAllocatedBytesForCurrentThread()==bytes,"span lookup in the wide name index allocates nothing");
-        Console.WriteLine("PASS wide scene name index after rename, reorder, remove, and reparent");
+        var batch=new Node();
+        const int count=8000;
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        for(int i=0;i<count;i++)batch.AddChild(new Node2D());
+        clock.Stop();
+        var assigned=batch.GetChildren().Select(child=>child.Name).ToArray();
+        Check(assigned.Distinct(StringComparer.Ordinal).Count()==count&&assigned.All(name=>name.StartsWith("@Node2D@",StringComparison.Ordinal)),
+            "all unnamed children get distinct native-class names, including the first");
+        var script=new ExitLifecycleProbe();
+        batch.AddChild(script);
+        Check(script.Name.StartsWith("@Node@",StringComparison.Ordinal),"script names use the native class");
+        var readable=new Node2D();batch.AddChild(readable,forceReadableName:true);
+        var readable2=new Node2D();batch.AddChild(readable2,forceReadableName:true);
+        Check(readable.Name=="Node2D"&&readable2.Name=="Node2D2","only opt-in produces readable names");
+        batch.AddChild(new Node{Name="Cell009"},forceReadableName:true);
+        var next=new Node{Name="Cell009"};batch.AddChild(next,forceReadableName:true);
+        Check(next.Name=="Cell010","readable numeric tail retains padding");
+        var clean=new Node{Name="A/:%@.B"};batch.AddChild(clean);
+        Check(clean.Name=="A_____B"&&batch.GetNode(clean.Name)==clean,"user-assigned names sanitize reserved path characters");
+        var assignedName=new Node();
+        assignedName.Attach("@Packed@1",batch);
+        bool duplicatePackedRejected=false;
+        try{new Node().Attach("@Packed@1",batch);}catch(InvalidOperationException){duplicatePackedRejected=true;}
+        Check(batch.GetNode("@Packed@1")==assignedName&&duplicatePackedRejected,"packed attachment is strict and keeps the serialized name");
+        Console.WriteLine($"PASS automatic names, strict packed names, and wide index after tree edits ({count} unnamed adds: {clock.Elapsed.TotalMilliseconds:F1} ms)");
     }
 
     private sealed class ExitLifecycleProbe : Node
@@ -294,26 +323,30 @@ internal static partial class UnitChecks
         var loop=new FrameLoop(60);
         void Tick()=>loop.Tick(tree.Root,state,1d/60);
         Check(child.GetWindow()==inner&&child.NativeWindowOwner()==outer,"embedded window and native surface resolve independently");
-        Check(!child.CanProcess()&&!content.IsVisibleInTree(),"hidden outer native window gates visible nested embedded window");
+        Check(child.CanProcess()&&!content.IsVisibleInTree(),"hidden outer native window gates drawing but not processing");
+        var tween=child.CreateTween();
+        int completed=0;
+        tween.TweenCallback(Callable.From(()=>completed++));
         Tick();
-        Check(child.Idle==0&&child.Fixed==0,"both frame phases skip hidden window descendants");
+        Check(child.Idle==1&&child.Fixed==1&&completed==1,
+            "idle, physics and a node-bound tween all advance beneath a hidden window");
 
         outer.Show();Tick();
-        Check(child.Idle==1&&child.Fixed==1&&content.IsVisibleInTree(),"show resumes frame updates and drawing");
+        Check(child.Idle==2&&child.Fixed==2&&content.IsVisibleInTree(),"show restores drawing without interrupting frame callbacks");
         inner.Hide();Tick();
-        Check(child.Idle==1&&child.Fixed==1&&!content.IsVisibleInTree(),"inner hide takes effect without reattaching");
+        Check(child.Idle==3&&child.Fixed==3&&!content.IsVisibleInTree(),"inner hide takes effect without pausing or reattaching");
         group.Reparent(scene);Tick();
-        Check(child.Idle==2&&child.Fixed==2&&content.IsVisibleInTree()&&child.GetWindow()==tree.Root&&child.NativeWindowOwner() is null,
+        Check(child.Idle==4&&child.Fixed==4&&content.IsVisibleInTree()&&child.GetWindow()==tree.Root&&child.NativeWindowOwner() is null,
             "reparent out of window clears visibility and window-owner scopes");
         group.Reparent(inner);Tick();
-        Check(child.Idle==2&&!content.IsVisibleInTree(),"reparent into hidden window inherits visibility immediately");
+        Check(child.Idle==5&&child.Fixed==5&&!content.IsVisibleInTree(),"reparent into hidden window inherits visibility immediately");
         inner.Show();
         var panel=new PopupPanel();
         scene.AddChild(panel);
         group.Reparent(panel);Tick();
-        Check(child.Idle==2&&!content.IsVisibleInTree(),"unshown popup still gates descendants");
+        Check(child.Idle==6&&child.Fixed==6&&!content.IsVisibleInTree(),"unshown popup hides descendants without pausing them");
         panel.Popup(new(new(20,20),new(200,100)));Tick();
-        Check(child.Idle==3&&child.Fixed==3&&content.IsVisibleInTree(),"popup show restores descendants");
+        Check(child.Idle==7&&child.Fixed==7&&content.IsVisibleInTree(),"popup show restores drawing");
         panel.Hide();
         panel.RemoveChild(group);
         Check(group.IsDialogBranchVisible()&&child.NativeWindowOwner() is null&&!child.CanProcess(),
@@ -351,11 +384,11 @@ internal static partial class UnitChecks
 
         var empty=new Window{Visible=false};
         scene.AddChild(empty);
-        Check(empty.NativeWindowOwner() is null&&!empty.CanProcess(),"hidden unmanaged/native scope baseline");
+        Check(empty.NativeWindowOwner() is null&&empty.CanProcess()&&!empty.IsDialogBranchVisible(),"hidden embedded scope baseline");
         empty.ForceNative=true;
-        Check(empty.NativeWindowOwner()==empty&&!empty.CanProcess(),"restyled native window uses its new surface immediately");
+        Check(empty.NativeWindowOwner()==empty&&empty.CanProcess()&&!empty.IsDialogBranchVisible(),"restyled native window uses its new surface immediately");
         empty.ForceNative=false;
-        Check(empty.NativeWindowOwner() is null&&!empty.CanProcess(),"switching surface back leaves no stale native owner");
+        Check(empty.NativeWindowOwner() is null&&empty.CanProcess()&&!empty.IsDialogBranchVisible(),"switching surface back leaves no stale native owner");
         Console.WriteLine("PASS window ancestry, visibility, and live inherited frame modes");
     }
 

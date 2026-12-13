@@ -21,7 +21,7 @@ public partial class Window
         FindWindowItem(name,type,static(t,n,k)=>t.FindStyle(n,k));
     public StyleBox GetThemeStylebox(StringName name,StringName type=default)=>FindWindowStyle(name.Value,type)??new StyleBoxEmpty();
     private Font? FindWindowFont(string name,StringName type=default)=>
-        FindWindowItem(name,type,static(t,n,k)=>t.FindFont(n,k))??Godot.Theme.ScopedDefaultFont(this)??Tree?.ProjectFont??DefaultTitleFont;
+        FindWindowItem(name,type,static(t,n,k)=>t.FindFont(n,k))??Godot.Theme.ScopedDefaultFont(this)??Tree?.ProjectFont??DefaultTitleFont??Tree?.GetEngineDefaultFont?.Invoke();
     public Font GetThemeFont(StringName name,StringName type=default)=>FindWindowFont(name.Value,type)??
         throw new InvalidOperationException("No theme font is bound");
     public int GetThemeFontSize(StringName name,StringName type=default)=>

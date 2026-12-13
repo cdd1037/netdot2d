@@ -370,7 +370,7 @@ internal sealed unsafe partial class PlayerHost
 #if NETDOT2D_TEXT
         if(_text is {} text)
         {
-            if(control is Label styled&&TextHost.HasStyledLabelFont(styled))
+            if(control is Label styled&&text.HasStyledLabelFont(styled))
             {
                 text.DrawStyled(styled,surface,(bounds,tint,handle)=>Rect(bounds.Position.X,bounds.Position.Y,bounds.Size.X,bounds.Size.Y,tint,handle));
             }

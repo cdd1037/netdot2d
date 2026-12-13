@@ -12,7 +12,7 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
     private readonly List<NativeReadStream> _fontReaders=[];
     private readonly Dictionary<(string Key,string Path),FontFile> _faces=[];
     private ProjectFontRecord? _project;
-    private Font? _projectFont,_projectResource;
+    private Font? _projectFont,_projectResource,_engineDefaultFont;
     private FontFile? _projectFace;
     public (Font Theme,Font Resource) BindProjectFont(ProjectFontRecord record)
     {
@@ -40,6 +40,8 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
         _projectResource=record.Variation?new FontVariation(record.ResourcePath,_projectFace):_projectFace;
         return (_projectFont,_projectResource);
     }
+    public Font GetEngineDefaultFont()=>_engineDefaultFont??=SceneFont(PackBuiltInFonts.DefaultAsset,null);
+
     public void EnableSystemFontResolution()
     {
         _systemResolver=ResolveSystem;
@@ -133,27 +135,33 @@ internal sealed unsafe partial class TextHost(Assets assets,PackFiles files):IDi
             string entry="fonts/"+key;
             if(files.FindSlice(entry) is {} region)
                 font=FontNative.s2_font_open_slice(region.Path,region.Offset,region.Length,size,0,int.MaxValue,out _);
+            else if(key==PackBuiltInFonts.DefaultAsset&&!files.Exists(entry))
+                font=OpenFontReader(typeof(TextHost).Assembly.GetManifestResourceStream("NetDot2D.Fonts.OpenSans_SemiBold.woff2")
+                    ??throw new InvalidDataException("missing bundled Open Sans default font"),size);
             else if(files.IsArchive)
-            {
-                var reader=new NativeReadStream(files.Open(entry));
-                try
-                {
-                    font=FontNative.s2_font_open_reader(NativeReadStream.Callback,reader.Context,reader.Length,size,0,int.MaxValue,out _);
-                }
-                catch(EntryPointNotFoundException error)
-                {
-                    reader.Dispose();
-                    throw new NotSupportedException("The embedded pack needs a NetDot2D native bridge with font stream support.",error);
-                }
-                catch {reader.Dispose();throw;}
-                if(font!=0)_fontReaders.Add(reader);
-                else reader.Dispose();
-            }
+                font=OpenFontReader(files.Open(entry),size);
             else font=FontNative.s2_font_open_file(files.PhysicalPath(entry),size,0,int.MaxValue,out _);
             if(font==0)throw new InvalidDataException($"font could not be loaded: {key}");
             _fonts.Add(key,font);
         }
         return font;
+    }
+    private nint OpenFontReader(Stream stream,int size)
+    {
+        var reader=new NativeReadStream(stream);
+        try
+        {
+            nint font=FontNative.s2_font_open_reader(NativeReadStream.Callback,reader.Context,reader.Length,size,0,int.MaxValue,out _);
+            if(font!=0)_fontReaders.Add(reader);
+            else reader.Dispose();
+            return font;
+        }
+        catch(EntryPointNotFoundException error)
+        {
+            reader.Dispose();
+            throw new NotSupportedException("Embedded fonts need a NetDot2D native bridge with font stream support.",error);
+        }
+        catch {reader.Dispose();throw;}
     }
     public void Prepare()
     {

@@ -1,0 +1,31 @@
+using Godot;
+
+public class DynamicLabelProbe : Control
+{
+    public override void _Ready()
+    {
+        bool custom = OS.GetCmdlineUserArgs() is ["custom"];
+        var label = new Label { Text = custom ? "你好世界" : "Script only", Position = new(8, 8), Size = new(140, 30) };
+        AddChild(label);
+        var initial = label.GetMinimumSize();
+        var fallback = label.GetThemeFont("font");
+        if (initial.X < 20 || initial.Y < 10)
+            throw new System.InvalidOperationException($"Dynamic label has no intrinsic size: {initial}");
+        if (!ReferenceEquals(fallback, label.GetThemeDefaultFont())
+            || fallback.ResourcePath != (custom ? "res://Custom.ttf" : ""))
+            throw new System.InvalidOperationException("Dynamic label did not use the default theme font");
+
+        var theme = new Theme { DefaultFont = new FontVariation { BaseFont = fallback }, DefaultFontSize = 26 };
+        theme.SetColor("font_color", "Label", new(0, 1, 0));
+        var panel = new Control { Position = new(8, 55), Size = new(160, 36), Theme = theme };
+        AddChild(panel);
+        var inherited = new Label { Text = custom ? "世界" : "Inherited", Position = new(8, 0), Size = new(136, 36) };
+        AddChild(inherited);
+        var before = inherited.GetMinimumSize();
+        inherited.Reparent(panel, keepGlobalTransform: false);
+        if (!ReferenceEquals(inherited.GetThemeFont("font"), theme.DefaultFont)
+            || inherited.GetMinimumSize().Y <= before.Y)
+            throw new System.InvalidOperationException("Dynamic label did not update font and metrics after reparent");
+        System.Console.WriteLine("DYNAMIC_LABEL measured and inherited");
+    }
+}

@@ -47,7 +47,7 @@ internal sealed unsafe partial class PlayerHost
     }
     private void PushWindowInput(Window window,InputEvent input,bool inLocalCoords)
     {
-        if(_tree is not {} tree||window.GetTree()!=tree||!window.Visible)return;
+        if(_tree is not {} tree||window.GetTree()!=tree||!window.Visible||!window.IsDialogBranchVisible())return;
         if(!tree.AllowsModalInput(window)&&tree.ActivePopup?.Anchor?.GetWindow()!=window)return;
         var owner=window.UsesNativeSurface?window:window.Parent?.NativeWindowOwner()??tree.Root;
         var child=_childWindows.GetValueOrDefault(owner);
@@ -113,7 +113,7 @@ internal sealed unsafe partial class PlayerHost
     {
         if(view is not Window physical||_tree is not {} tree)return;
         var target=physical==tree.Root?(input is InputEventMouse mouse?(tree.ResizingEmbeddedWindow??tree.EmbeddedAt(mouse.Position)):tree.FocusedEmbeddedWindow)??physical:physical;
-        if(!tree.AllowsModalInput(target))return;
+        if(!target.IsDialogBranchVisible()||!tree.AllowsModalInput(target))return;
         if(target==physical){target.DispatchWindowInput(input);return;}
         target.BeginInput();
         var local=input is InputEventMouse pointer?
@@ -134,7 +134,7 @@ internal sealed unsafe partial class PlayerHost
         {
             if(view.IsInputHandled())break;
             var node=member.Node;
-            if((member.Work&phase)==0||node.Tree!=tree||!node.CanProcess()||!InCurrentSurface(node)||
+            if((member.Work&phase)==0||node.Tree!=tree||!node.CanProcess()||!node.IsDialogBranchVisible()||!InCurrentSurface(node)||
                 !tree.AllowsModalInput(node))continue;
             switch(phase)
             {

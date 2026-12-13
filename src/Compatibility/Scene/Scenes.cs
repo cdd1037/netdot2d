@@ -322,6 +322,7 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     }
     internal PackedScene? GetScene(string path)=>_loader(path);
     public Font? ProjectFont {get;private set;}
+    internal Func<Font>? GetEngineDefaultFont {get;set;}
     public Theme? ProjectTheme {get;set;}
     private Font? _projectFontResource,_projectFontBase;
     public void BindProjectFont(Font font,Font resource)

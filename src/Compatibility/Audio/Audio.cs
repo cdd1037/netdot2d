@@ -244,7 +244,7 @@ public class AudioStreamPlayer:Node
         _playback=null;
         Finished?.Invoke();
     }
-    internal void RefreshAudioProcessing()=>_processStopped=!CanProcessByMode();
+    internal void RefreshAudioProcessing()=>_processStopped=!CanProcess();
     internal sealed override void OnEnteringTree()
     {
         Tree!.TrackAudioPlayer(this);

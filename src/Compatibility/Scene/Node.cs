@@ -13,12 +13,18 @@ public partial class Node:GodotObject
         set
         {
             if(_name==value)return;
-            var old=_name;_name=value;
-            if(Parent is {} parent&&parent._childrenByName is not null)
+            if(string.IsNullOrEmpty(value)){GD.PushError("Node name cannot be empty.");return;}
+            var name=SanitizeName(value);
+            if(Parent is {} parent)
             {
-                parent.UnindexChildName(old);
+                name=parent.ReadableChildName(this,name);
+                if(name==_name)return;
+                parent._childrenByName?.Remove(_name);
+                _name=name;
                 parent.IndexChildName(this);
             }
+            else _name=name;
+            Tree?.Changed();
         }
     }
     public Node? Owner {get;set;}
@@ -45,7 +51,7 @@ public partial class Node:GodotObject
     }
 
     // Only the identity of the inherited owner is cached. Its mode, tree
-    // pause state and window visibility are read at the time of each query.
+    // pause state are read at the time of each query.
     private void UpdateProcessOwner(SceneTree tree,Node? owner)
     {
         _processOwner=owner;
@@ -61,10 +67,8 @@ public partial class Node:GodotObject
     }
     internal void LeaveAncestorScopes(){_processOwner=null;_windowScope=null;}
 
-    public bool CanProcess()=>CanProcessByMode()&&(_windowScope is null||IsWindowChainVisible(_windowScope));
-
-    // Godot's audio playback follows the node's process mode, not window visibility.
-    internal bool CanProcessByMode()
+    // Window visibility gates drawing and input, not scene processing.
+    public bool CanProcess()
     {
         if(Tree is not {} tree)return false;
         return (_processOwner?._processMode??ProcessModeEnum.Inherit) switch
@@ -216,12 +220,13 @@ public partial class Node:GodotObject
     public IReadOnlyList<Node> Children=>_snapshot??=_children.ToArray();
     private Node[]? _snapshot;
     private readonly List<Node> _children=[];
-    // Small UI branches keep the simple list. Wide branches allocate the
-    // name index once. A null entry marks a duplicate introduced by renaming.
+    // Small branches use the list. Wide branches allocate a name index once.
     private const int ChildNameIndexThreshold=16;
-    private Dictionary<string,Node?>? _childrenByName;
+    private Dictionary<string,Node>? _childrenByName;
+    private static long _nextAutomaticName;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type,string> NativeClassNames=new();
 
-    private Dictionary<string,Node?>? ChildNameIndex()
+    private Dictionary<string,Node>? ChildNameIndex()
     {
         if(_childrenByName is null&&_children.Count>=ChildNameIndexThreshold)
         {
@@ -230,31 +235,68 @@ public partial class Node:GodotObject
         }
         return _childrenByName;
     }
-    private void IndexChildName(Node child)
+    private void IndexChildName(Node child)=>_childrenByName?.Add(child.Name,child);
+
+    private bool ChildNameIsAvailable(string name,Node? current=null)=>
+        FindDirectChild(name) is not {} child||child==current;
+
+    private static string NativeClassName(Node child)=>NativeClassNames.GetOrAdd(child.GetType(),static type=>
     {
-        if(_childrenByName is {} index&&child.Name is {} name&&!index.TryAdd(name,child))
-            index[name]=null;
-    }
-    private void UnindexChildName(string? name)
+        // A C# script is not itself a native Node class in Godot.
+        while(type.Assembly!=typeof(Node).Assembly)type=type.BaseType!;
+        return type.Name;
+    });
+
+    private static string SanitizeName(string value)
     {
-        if(name is null||_childrenByName is not {} index||!index.TryGetValue(name,out var old))return;
-        if(old is not null){index.Remove(name);return;}
-        // Duplicate names are rare and must still resolve in sibling order.
-        Node? remaining=null;
-        foreach(var child in _children)
+        const string reserved=".:@/\"%";
+        if(value.AsSpan().IndexOfAny(reserved)<0)return value;
+        return string.Create(value.Length,value,static (name,source)=>
         {
-            if(child.Name!=name)continue;
-            if(remaining is not null)return; // Still ambiguous.
-            remaining=child;
-        }
-        if(remaining is null)index.Remove(name);
-        else index[name]=remaining;
+            for(int i=0;i<name.Length;i++)name[i]=reserved.Contains(source[i])?'_':source[i];
+        });
     }
-    private bool HasChildName(string name)
+
+    private string AutomaticChildName(Node child)
     {
-        if(ChildNameIndex() is {} index)return index.ContainsKey(name);
-        foreach(var child in _children)if(child.Name==name)return true;
-        return false;
+        if(child.Name.Length>0&&ChildNameIsAvailable(child.Name))return child.Name;
+        var kind=NativeClassName(child);
+        string name;
+        do
+        {
+            var id=System.Threading.Interlocked.Increment(ref _nextAutomaticName);
+            name=string.Create(System.Globalization.CultureInfo.InvariantCulture,$"@{kind}@{id}");
+        }while(!ChildNameIsAvailable(name));
+        return name;
+    }
+
+    private string ReadableChildName(Node child,string name)
+    {
+        if(name.Length==0)name=NativeClassName(child);
+        if(ChildNameIsAvailable(name,child))return name;
+        // Godot's default number separator is empty. Increment the numeric
+        // tail as text to keep its padding and support arbitrarily long names.
+        int suffix=name.Length;
+        while(suffix>0&&char.IsAsciiDigit(name[suffix-1]))suffix--;
+        var prefix=name[..suffix];
+        var digits=name[suffix..];
+        do
+        {
+            digits=digits.Length==0?"2":IncrementNameDigits(digits);
+            name=prefix+digits;
+        }while(!ChildNameIsAvailable(name,child));
+        return name;
+    }
+
+    private static string IncrementNameDigits(string digits)
+    {
+        var result=digits.ToCharArray();
+        for(int i=result.Length-1;i>=0;i--)
+        {
+            if(result[i]!='9'){result[i]++;return new(result);}
+            result[i]='0';
+        }
+        return "1"+new string(result);
     }
     private bool _removingChild;
     internal bool ExitingTree {get;set;}
@@ -266,19 +308,25 @@ public partial class Node:GodotObject
     public void Attach(string name,Node? parent)
     {
         ValidateAttachment(name,parent);
-        if(parent?.HasChildName(name)==true)
+        if(parent is not null&&!parent.ChildNameIsAvailable(name))
             throw new InvalidOperationException($"Invalid child name or attachment: {name}");
         AttachValidated(name,parent);
     }
     private void ValidateAttachment(string name,Node? parent)
     {
-        if(Freed||Parent is not null||Tree is not null||string.IsNullOrEmpty(name)||name.Contains('/'))
+        if(string.IsNullOrEmpty(name)||name.Contains('/'))
             throw new InvalidOperationException($"Invalid child name or attachment: {name}");
+        ValidateAttachment(parent);
+    }
+    private void ValidateAttachment(Node? parent)
+    {
+        if(Freed||Parent is not null||Tree is not null)
+            throw new InvalidOperationException($"Invalid child attachment: {Name}");
         for(var p=parent;p is not null;p=p.Parent)if(p==this)throw new InvalidOperationException("node cycle");
     }
     private void AttachValidated(string name,Node? parent)
     {
-        Name=name;Parent=parent;
+        _name=name;Parent=parent;
         if(parent is null)return;
 
         int next=parent.FindInternalBoundary(InternalOrder(_internal)+1);
@@ -306,11 +354,9 @@ public partial class Node:GodotObject
     public void AddChild(Node child,bool forceReadableName=false,InternalMode @internal=InternalMode.Disabled)
     {
         ArgumentNullException.ThrowIfNull(child);
-        string name=string.IsNullOrEmpty(child.Name)?child.GetType().Name:child.Name;
-        child.ValidateAttachment(name,this);
-        string unique=name;
-        for(int n=2;HasChildName(unique);n++)unique=$"{name}{n}";
-        child._internal=@internal;child.AttachValidated(unique,this);
+        child.ValidateAttachment(this);
+        string name=forceReadableName?ReadableChildName(child,child.Name):AutomaticChildName(child);
+        child._internal=@internal;child.AttachValidated(name,this);
         if(Tree is {} tree)
         {
             SceneLifecycle.SelectWindowSurfaces(child,tree);
@@ -382,7 +428,7 @@ public partial class Node:GodotObject
         }
         int index=child.FrameSiblingOrder;
         _children.RemoveAt(index);
-        UnindexChildName(child.Name);
+        _childrenByName?.Remove(child.Name);
         UpdateFrameSiblingOrder(index);
         child.Parent=null;InvalidateChildren();
         if(tree is not null)child.NotifyBranchExited();
@@ -457,12 +503,7 @@ public partial class Node:GodotObject
     private Node? FindDirectChild(ReadOnlySpan<char> name)
     {
         if(ChildNameIndex() is {} index)
-        {
-            var lookup=index.GetAlternateLookup<ReadOnlySpan<char>>();
-            if(!lookup.TryGetValue(name,out var indexed))return null;
-            if(indexed is not null)return indexed;
-        }
-        // A rename may introduce duplicate names; the first sibling still wins.
+            return index.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(name,out var childByName)?childByName:null;
         foreach(var child in _children)
             if(child.Name is {} childName&&name.SequenceEqual(childName))return child;
         return null;

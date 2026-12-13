@@ -317,10 +317,13 @@ public partial class Window:Viewport
         return base.DispatchGeneratedSignal(name,args);
     }
     public Input.CursorShape CurrentCursorShape {get;private set;}
-    public void SetCursorShape(Input.CursorShape shape)
+    public void SetCursorShape(Input.CursorShape shape)=>ApplyCursorShape(shape,force:false);
+    internal bool ApplyCursorShape(Input.CursorShape shape,bool force)
     {
-        if(shape==CurrentCursorShape)return;
-        if(Backend?.SetCursor(shape)!=false)CurrentCursorShape=shape;
+        if(!force&&shape==CurrentCursorShape)return true;
+        if(Backend?.SetCursor(shape)==false)return false;
+        CurrentCursorShape=shape;
+        return true;
     }
     public Input.MouseModeEnum MouseMode {get;private set;}
     public void SetMouseMode(Input.MouseModeEnum mode)

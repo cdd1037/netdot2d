@@ -156,6 +156,8 @@ internal sealed unsafe partial class PlayerHost
         {
             if(_textInputHost==handle)StopTextInput();
             Gpu.s2_close(handle);
+            // The native close resets SDL's active cursor even for a different window.
+            _cursorHost=0;
         }
     }
     private void InChild(ChildWindow? child,Action action)

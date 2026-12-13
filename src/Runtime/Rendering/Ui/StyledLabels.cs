@@ -31,11 +31,7 @@ internal sealed unsafe partial class TextHost
     }
     public void BindDynamic(Label label)
     {
-        if(_labels.ContainsKey(label))return;
-        if(_project is not {} font){ConfigureLabel(label);return;}
-        BindText(label,new(label.Text,font.Asset,16,3,0,0,0,[1,1,1,1],font.ResourcePath,true),
-            ()=>label.Text,()=>(int)label.AutowrapMode,()=>(int)label.HorizontalAlignment,()=>(int)label.VerticalAlignment,()=>0);
-        ConfigureLabel(label);
+        if(!_labels.ContainsKey(label))ConfigureLabel(label);
     }
     private void ConfigureLabel(Label label)
     {
@@ -83,8 +79,8 @@ internal sealed unsafe partial class TextHost
             }
         };
     }
-    public static bool HasStyledLabelFont(Label label)=>label.LabelSettings?.Font is not null||
-        (label.ResizeFontToFit||label.LabelSettings is not null||label.NormalStyle is not null||label.UsesThemedText)&&
+    public bool HasStyledLabelFont(Label label)=>label.LabelSettings?.Font is not null||
+        (!_labels.ContainsKey(label)||label.ResizeFontToFit||label.LabelSettings is not null||label.NormalStyle is not null||label.UsesThemedText)&&
         label.FindThemeFont() is not null;
     private StyledLayout StyledLines(Label label,LabelLook styled)
     {

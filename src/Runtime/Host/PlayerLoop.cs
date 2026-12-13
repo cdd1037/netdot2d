@@ -66,9 +66,9 @@ internal sealed unsafe partial class PlayerHost
         {
             RefreshHover();
             TickTooltip(elapsed);
-            UpdateCursorShape();
         });
         DrainReleasedWindows();
+        UpdateCursorShape();
         PaintOffscreenViewports();
         Paint(null);
         PaintChildren();

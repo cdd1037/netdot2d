@@ -27,5 +27,33 @@ public partial class Main:Control
         if(window.GuiGetHoveredControl()!=box||received!=2)throw new System.Exception("restored box not hovered");
         if(motion.Position!=new Vector2(20,20))throw new System.Exception("viewport modified caller input");
         GD.Print("PUSH_INPUT_HOVER_OK");
+
+        var childWindow=new Window {Name="InputProbeWindow",Position=new(188,38),Size=new(100,100),Borderless=true,Visible=false};
+        var listener=new WindowInputProbe {Name="Listener"};
+        var target=new ColorRect {Name="Target",Position=new(6,6),Size=new(45,45)};
+        childWindow.AddChild(listener);
+        childWindow.AddChild(target);
+        AddChild(childWindow);
+        int gui=0;
+        target.GuiInput+=input=>{if(input is InputEventMouseMotion)gui++;};
+        using var overWindow=new InputEventMouseMotion {Position=new(209,58),GlobalPosition=new(209,58)};
+        window.PushInput(overWindow,true);
+        if(!listener.CanProcess()||listener.Raw!=0||gui!=0)
+            throw new System.Exception("hidden window should process its nodes without receiving raw or GUI input");
+        childWindow.Show();
+        window.PushInput(overWindow,true);
+        if(listener.Raw!=1||gui!=1||window.GuiGetHoveredControl()!=target)
+            throw new System.Exception($"visible window expected raw and GUI input; got {listener.Raw} and {gui}");
+        childWindow.Hide();
+        window.PushInput(overWindow,true);
+        if(!listener.CanProcess()||listener.Raw!=1||gui!=1||window.GuiGetHoveredControl()==target)
+            throw new System.Exception("hiding a window leaked input or stopped processing");
+        GD.Print("PUSH_INPUT_WINDOW_VISIBILITY_OK");
     }
+}
+
+public partial class WindowInputProbe:Node
+{
+    public int Raw;
+    public override void _Input(InputEvent input) {if(input is InputEventMouseMotion)Raw++;}
 }
