@@ -59,12 +59,11 @@ internal sealed partial class Workspace
         CheckPlayerBridge(bridge, rid, host.Rid);
         PrepareResources(project, output, scene, exporter, backend, cancellation);
 
-        bool validateEmbedded = embed && (rid == host.Rid || rid == "win-x64");
-        if (notices is not null || validateEmbedded)
+        if (notices is not null || embed)
         {
             var archive = PackArchive.Read(Path.Combine(output, "payload", PackArchive.DefaultFileName));
-            if (validateEmbedded)
-                CheckEmbeddedReaders(bridge, rid != host.Rid, archive.HasGroup("fonts"), archive.HasGroup("videos"));
+            if (embed)
+                CheckEmbeddedReaders(bridge, rid, host.Rid, archive.HasGroup("fonts"), archive.HasGroup("videos"));
             if (notices is not null)
                 PublishNotices.WriteArchive(notices, Path.Combine(native ?? package!, "licenses"), archive);
         }
@@ -116,42 +115,41 @@ internal sealed partial class Workspace
 
     private static void CheckPlayerBridge(string bridge, string rid, string hostRid)
     {
-        const string entry = "s2_open_root";
-        bool supported;
+        string[] required = ["s2_open_root", "s2_font_has_char"];
+        var missing = MissingBridgeExports(bridge, rid, hostRid, required);
+        if (missing.Length != 0)
+            throw new UsageException(
+                $"NetDot2D native bridge for {rid} is missing exports: {string.Join(", ", missing)} ({bridge}). " +
+                "Use matching NetDot2D packages. For a local source build, run from the checkout: " +
+                "dotnet run --project tools/NetDot2D.Cli -- dev native bridge ./out/bridge --profile full --embed-sdl ogv. " +
+                "Then set NetDot2DNativeDir to the absolute path of out/bridge.");
+    }
+
+    private static void CheckEmbeddedReaders(string bridge, string rid, string hostRid, bool fonts, bool videos)
+    {
+        List<string> required = [];
+        if (fonts) required.Add("s2_font_open_reader");
+        if (videos) required.Add("s2_ogv_open_reader");
+        if (required.Count != 0 && MissingBridgeExports(bridge, rid, hostRid, required).Length != 0)
+            throw new UsageException("Embedded fonts or OGV video need a newer native bridge. Use matching NetDot2D packages, or build a full bridge with OGV support for a source checkout.");
+    }
+
+    private static string[] MissingBridgeExports(string bridge, string rid, string hostRid, IEnumerable<string> required)
+    {
+        string[] missing;
         if (rid == hostRid)
         {
             nint library = NativeLibrary.Load(bridge);
-            try { supported = NativeLibrary.TryGetExport(library, entry, out _); }
+            try { missing = required.Where(entry => !NativeLibrary.TryGetExport(library, entry, out _)).ToArray(); }
             finally { NativeLibrary.Free(library); }
         }
-        else if (rid == "win-x64") supported = ReadWindowsExportNames(bridge).Contains(entry);
-        else supported = MacBridgeExports.Contains(bridge, "_" + entry);
-        if (!supported)
-            throw new UsageException("This game requires a matching NetDot2D native bridge. Use a matching native package or build the bridge from this source checkout.");
-    }
-
-    private static void CheckEmbeddedReaders(string bridge, bool foreignWindows, bool fonts, bool videos)
-    {
-        if (!fonts && !videos) return;
-        const string fontReader = "s2_font_open_reader", videoReader = "s2_ogv_open_reader";
-        bool supported;
-        if (foreignWindows)
+        else if (rid == "win-x64")
         {
             var exports = ReadWindowsExportNames(bridge);
-            supported = (!fonts || exports.Contains(fontReader)) && (!videos || exports.Contains(videoReader));
+            missing = required.Where(entry => !exports.Contains(entry)).ToArray();
         }
-        else
-        {
-            var library = NativeLibrary.Load(bridge);
-            try
-            {
-                supported = (!fonts || NativeLibrary.TryGetExport(library, fontReader, out _)) &&
-                    (!videos || NativeLibrary.TryGetExport(library, videoReader, out _));
-            }
-            finally { NativeLibrary.Free(library); }
-        }
-        if (!supported)
-            throw new UsageException("Embedded fonts or OGV video need a newer native bridge. Use matching NetDot2D packages, or build a full bridge with OGV support for a source checkout.");
+        else missing = required.Where(entry => !MacBridgeExports.Contains(bridge, "_" + entry)).ToArray();
+        return missing;
     }
 
     // A Windows DLL cannot be loaded by a Linux/macOS exporter. Read its PE export table instead.

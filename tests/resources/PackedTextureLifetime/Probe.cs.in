@@ -37,7 +37,7 @@ internal static class PackedTextureProbe
             Scenes:new(){{Empty,[new(-1,"B","Node2D",null,0,0,0,0,0,null,false,[])]}},
             EntryScene:Entry,Textures:names);
         using var frames=new FrameContext();
-        using var host=new PlayerHost(scene,new PackFiles(pack),false,frames,null);
+        using var host=new PlayerHost(scene,new PackFiles(pack),false,frames,SceneBinder.FullNodeProfile,null);
         var released=new List<nint>();
         host.ProbeAssets.BeforeTextureChange+=released.Add;
         host.Capture(Path.Combine(output,"a.ppm"));

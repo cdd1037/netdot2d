@@ -1,6 +1,12 @@
 # 原生构建
 
-日常游戏构建默认通过 NuGet 取得内嵌 SDL 的原生桥。只有修改原生代码时才用 `dev native bridge`，再通过游戏项目的 `NetDot2DNativeDir` 使用自建产物。
+日常游戏构建默认通过 NuGet 取得内嵌 SDL 的原生桥。源码检出领先于已发布的原生包时，游戏构建会报告缺失的原生导出（例如 `s2_font_has_char`）。本机构建可在仓库根目录运行：
+
+```sh
+dotnet run --project tools/NetDot2D.Cli -- dev native bridge ./out/bridge --profile full --embed-sdl ogv
+```
+
+然后将游戏项目的 `NetDot2DNativeDir`（或 `-p:NetDot2DNativeDir=...`）设为 `out/bridge` 的绝对路径。跨平台发布仍需与当前代码匹配的原生 NuGet 包。
 
 ## 平台工具链
 

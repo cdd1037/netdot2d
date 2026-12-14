@@ -1,8 +1,6 @@
 <Project>
   <Target Name="CheckNetDot2DPublishBackend" BeforeTargets="PrepareForPublish"
           Condition="'$(NetDot2DPublishBackend)' != '' and '$(NetDot2DPublishBackend)' != 'vulkan'">
-    <Error Condition="'$(NoBuild)' == 'true'"
-           Text="NetDot2D D3D12 and Metal publish need the build step to prepare the target shader pack. Remove --no-build." />
     <Error Condition="'$(_IsPublishing)' != 'true'"
            Text="Set NetDot2DPublishBackend with dotnet publish so the SDK marks the build as a publish." />
   </Target>
@@ -39,14 +37,24 @@
            Text="Restore NetDot2D.Native before building the game." />
     <Error Condition="'$(_NetDot2DBackend)' != 'vulkan' and '$(_NetDot2DBackend)' != 'd3d12' and '$(_NetDot2DBackend)' != 'metal'"
            Text="NetDot2DPublishBackend must be vulkan, d3d12, or metal." />
+    <Error Condition="'$(NoBuild)' == 'true' and '$(_NetDot2DBackend)' != 'vulkan'"
+           Text="NetDot2D D3D12 and Metal publish need the build step to prepare the target shader pack. Remove --no-build." />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
           Command="dotnet &quot;$(_NetDot2DExporter)&quot; dev prepare &quot;$(NetDot2DProjectDir)&quot; &quot;$(_NetDot2DPrepared)&quot; --rid &quot;$(_NetDot2DEffectiveRid)&quot; --gpu-backend $(_NetDot2DBackend) $(_NetDot2DNativeArgs) $(_NetDot2DSceneArg) $(_NetDot2DNoticeArg) $(_NetDot2DEmbedArg)" />
+    <CallTarget Targets="_NetDot2DValidateCompiledPack" Condition="'$(NoBuild)' == 'true'" />
+    <!-- Removing an embedded resource can leave the remaining inputs older than the DLL.
+         Keep layout changes visible to the compiler's incremental input clock. -->
+    <WriteLinesToFile File="$(IntermediateOutputPath)netdot2d.layout.g.cs"
+                      Lines="// NetDot2D layout: $(_NetDot2DEmbedArg) $(_NetDot2DBackend) $(NetDot2DTrimNodes)"
+                      Condition="'$(NoBuild)' != 'true'" Overwrite="true" WriteOnlyWhenDifferent="true" />
     <WriteLinesToFile File="$(_NetDot2DPrepared)/netdot2d.devroot" Lines="$(_NetDot2DSourceRoot)"
                       Encoding="UTF-8" Overwrite="true" WriteOnlyWhenDifferent="true" />
     <ItemGroup>
       <Content Include="$(_NetDot2DPrepared)/netdot2d.devroot" TargetPath="netdot2d.devroot"
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
       <Compile Include="$(_NetDot2DPrepared)/Bindings.g.cs" Visible="false" />
+      <Compile Include="$(IntermediateOutputPath)netdot2d.layout.g.cs" Visible="false" Condition="'$(NoBuild)' != 'true'" />
+      <FileWrites Include="$(IntermediateOutputPath)netdot2d.layout.g.cs" Condition="'$(NoBuild)' != 'true'" />
       <FileWrites Include="$(_NetDot2DPrepared)/**/*" />
       <!-- Source builds provide native assets; packaged games get them from the SDK. -->
       <_NetDot2DNativePayload Include="$(_NetDot2DTargetNativeDir)/netdot2d.dll" Condition="'$(_NetDot2DPackagedGame)' != 'true' and $(_NetDot2DEffectiveRid.StartsWith('win-'))" />
@@ -70,5 +78,52 @@
                CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"
                Condition="'$(NetDot2DMoltenVk)' != '' and '$(_NetDot2DBackend)' == 'vulkan' and $(_NetDot2DEffectiveRid.StartsWith('osx-'))" />
     </ItemGroup>
+  </Target>
+  <!-- The SDK publishes IntermediateAssembly in both build and no-build modes.
+       Keep its receipt outside the prepared pack: preparation may replace that directory. -->
+  <Target Name="_NetDot2DCompiledPackFingerprint">
+    <PropertyGroup>
+      <_NetDot2DFingerprintPack>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'netdot2d', 'payload', 'pack.ndpack'))</_NetDot2DFingerprintPack>
+      <_NetDot2DFingerprintBindings>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'netdot2d', 'Bindings.g.cs'))</_NetDot2DFingerprintBindings>
+      <_NetDot2DCompiledPackReceipt>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'netdot2d.compiled'))</_NetDot2DCompiledPackReceipt>
+      <_NetDot2DCompileLayout>external</_NetDot2DCompileLayout>
+      <_NetDot2DCompileLayout Condition="'$(NetDot2DEmbedPack)' == 'true'">embedded</_NetDot2DCompileLayout>
+      <_NetDot2DCompileBackend>vulkan</_NetDot2DCompileBackend>
+      <_NetDot2DCompileBackend Condition="'$(_IsPublishing)' == 'true' and '$(NetDot2DPublishBackend)' != ''">$(NetDot2DPublishBackend.ToLowerInvariant())</_NetDot2DCompileBackend>
+      <_NetDot2DCompileTrim>false</_NetDot2DCompileTrim>
+      <_NetDot2DCompileTrim Condition="'$(NetDot2DTrimNodes)' == 'true'">true</_NetDot2DCompileTrim>
+    </PropertyGroup>
+    <Error Condition="!Exists('@(IntermediateAssembly)')"
+           Text="Cannot verify the compiled NetDot2D game. Build before publishing without a build." />
+    <ItemGroup>
+      <_NetDot2DCompiledInputs Include="@(IntermediateAssembly);$(_NetDot2DFingerprintBindings)" />
+      <_NetDot2DCompiledInputs Include="$(_NetDot2DFingerprintPack)" Condition="'$(_NetDot2DCompileLayout)' == 'embedded'" />
+    </ItemGroup>
+    <GetFileHash Files="@(_NetDot2DCompiledInputs)">
+      <Output TaskParameter="Items" ItemName="_NetDot2DCompileHashes" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_NetDot2DCompileFingerprint>v1|$(_NetDot2DCompileLayout)|$(_NetDot2DCompileBackend)|$(_NetDot2DCompileTrim)|@(_NetDot2DCompileHashes->'%(FileHash)', '|')</_NetDot2DCompileFingerprint>
+    </PropertyGroup>
+  </Target>
+  <Target Name="_NetDot2DRecordCompiledPack" AfterTargets="CoreCompile"
+          DependsOnTargets="_NetDot2DCompiledPackFingerprint"
+          Condition="'$(NoBuild)' != 'true' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
+    <WriteLinesToFile File="$(_NetDot2DCompiledPackReceipt)" Lines="$(_NetDot2DCompileFingerprint)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_NetDot2DCompiledPackReceipt)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="_NetDot2DValidateCompiledPack" DependsOnTargets="_NetDot2DCompiledPackFingerprint">
+    <ReadLinesFromFile File="$(_NetDot2DCompiledPackReceipt)" Condition="Exists('$(_NetDot2DCompiledPackReceipt)')">
+      <Output TaskParameter="Lines" ItemName="_NetDot2DPreviousCompileFingerprint" />
+    </ReadLinesFromFile>
+    <Error Condition="'@(_NetDot2DPreviousCompileFingerprint)' != '$(_NetDot2DCompileFingerprint)'"
+           Text="The NetDot2D resource pack, bindings or publish settings do not match the compiled game. Remove --no-build and publish again." />
+  </Target>
+  <Target Name="RemoveNetDot2DDevelopmentMarker" AfterTargets="Publish"
+          Condition="'$(PublishDir)' != ''">
+    <Delete Files="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(PublishDir)', 'netdot2d.devroot'))" />
   </Target>
 </Project>

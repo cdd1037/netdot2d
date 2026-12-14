@@ -6,13 +6,14 @@ public sealed partial class VideoSceneProbe : Node2D
     private bool _resume;
     private double _resumedAt;
     private double _elapsed;
+    private bool _observedPlayback;
 
     public override void _Ready()
     {
         var video=GetNode<VideoStreamPlayer>("Movie");
         var stream=ResourceLoader.Load<VideoStreamTheora>("res://clip.ogv");
         int bus=AudioServer.GetBusIndex("Bgm");
-        if(stream is null || !ReferenceEquals(stream,video.Stream) || !video.Autoplay ||
+        if(stream is null || !ReferenceEquals(stream,video.Stream) || !video.Autoplay ||video.StreamPosition!=0||
            !video.IsPlaying() || video.GetVideoTexture()?.GetWidth()!=96 || video.SpeedScale!=.5f ||
            video.BufferingMsec!=250 || video.Bus.ToString()!="Bgm" || bus<1 || AudioServer.GetBusVolumeDb(bus)!=-3)
             throw new System.InvalidOperationException("scene video or named stream is not bound");
@@ -29,6 +30,7 @@ public sealed partial class VideoSceneProbe : Node2D
         {
             video.Finished+=()=>
             {
+                if(!_observedPlayback||video.StreamPosition!=0)throw new System.InvalidOperationException("video position did not advance and reset");
                 if(video.IsPlaying()) throw new System.InvalidOperationException("video must be stopped before Finished");
                 if(_resume||(_resumedAt>0&&_elapsed-_resumedAt<.25))
                     throw new System.InvalidOperationException("video advanced while speed was zero");
@@ -41,9 +43,10 @@ public sealed partial class VideoSceneProbe : Node2D
     public override void _Process(double delta)
     {
         _elapsed+=delta;
+        if(_video?.StreamPosition>0)_observedPlayback=true;
         if(_resume&&_elapsed>=.25)
         {
-            if(!_video!.IsPlaying()) throw new System.InvalidOperationException("zero speed must not stop playback");
+            if(!_video!.IsPlaying()||_video.StreamPosition!=0) throw new System.InvalidOperationException("zero speed must not stop playback");
             _resume=false;
             _resumedAt=_elapsed;
             _video.SpeedScale=2;

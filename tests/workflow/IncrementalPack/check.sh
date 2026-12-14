@@ -122,6 +122,7 @@ build
 miss
 dotnet clean "$game/Game.csproj" -m:1 "${props[@]}" >/dev/null
 test ! -e "$pack"
+test ! -e "$game/obj/Debug/net10.0/netdot2d.compiled"
 build -p:NetDot2DEmbedPack=true
 miss
 test ! -e "$game/bin/Debug/net10.0/pack.ndpack"
@@ -133,4 +134,46 @@ build -p:NetDot2DEmbedPack=true
 hit
 test ! -e "$game/bin/Debug/net10.0/pack.ndpack"
 test "$(stat -c '%i %y' "$pack")" = "$stamp"
-echo 'PASS game build/run/publish reuse the pack for body edits; binding, UID, texture, import, deletion and clean invalidate'
+# A sync tool can overwrite a file in place while preserving its mtime.
+cat >>"$game/Main.tscn" <<'SCENE'
+[node name="Palette" type="ColorRect" parent="."]
+offset_right = 16.0
+offset_bottom = 16.0
+color = Color(1, 0, 0, 1)
+SCENE
+build
+miss
+palette="$(sha256sum "$pack")"
+python3 - "$game/Main.tscn" <<'PYFILE'
+import os, sys
+from pathlib import Path
+file = Path(sys.argv[1])
+stamp = file.stat()
+old = file.read_bytes()
+new = old.replace(b"Color(1, 0, 0, 1)", b"Color(0, 1, 0, 1)")
+assert len(new) == len(old) and new != old
+file.write_bytes(new)
+os.utime(file, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+assert file.stat().st_mtime_ns == stamp.st_mtime_ns
+PYFILE
+build
+miss
+test "$(sha256sum "$pack")" != "$palette"
+build
+hit
+
+# A corrupted prepared archive with preserved metadata must be regenerated too.
+palette="$(sha256sum "$pack")"
+python3 - "$pack" <<'PYFILE'
+import os, sys
+with open(sys.argv[1], "r+b") as f:
+    stamp = os.fstat(f.fileno())
+    f.write(b"\0")
+os.utime(sys.argv[1], ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+PYFILE
+test "$(sha256sum "$pack")" != "$palette"
+build
+miss
+test "$(sha256sum "$pack")" = "$palette"
+
+echo 'PASS game build/run/publish reuse the pack for body edits; binding, UID, texture, import, deletion, clean and same-stamp edits invalidate'

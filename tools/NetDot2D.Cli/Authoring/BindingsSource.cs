@@ -20,7 +20,7 @@ internal sealed partial class SourceExporter
         if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"{path}: only C# scripts are supported");
         var file = FilePath(path, binding: true);
-        var stamp = PackInputs.FileStamp.Read(file);
+        var stamp = PackInputs.FileStamp.Read(file, hashContents: true);
         var script = ReadScript(file, path);
         inputs?.TrackScript(file, stamp, script.Shape);
         return _scriptTypes[path] = script;

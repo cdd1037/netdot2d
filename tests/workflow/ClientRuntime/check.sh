@@ -39,6 +39,8 @@ SCENE
 ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=997:sample_rate=48000:duration=3"     -codec:a libmp3lame "$work/tone.mp3"
 dotnet build "$project" -c Release -m:1 -p:UseSharedCompilation=false
 timeout 30 dotnet run --project "$project" -c Release --no-build -- dev "$project" "$work/tone.mp3" | tee "$work/dev.log"
+mkdir -p "$work/published"
+cp "$project/bin/Release/net10.0/netdot2d.devroot" "$work/published/" # A reused destination must not keep development paths.
 dotnet publish "$project" -c Release --no-build -o "$work/published"
 test ! -e "$work/published/netdot2d.devroot"
 timeout 30 dotnet "$work/published/Probe.dll" publish "$project" "$work/tone.mp3" | tee "$work/publish.log"
