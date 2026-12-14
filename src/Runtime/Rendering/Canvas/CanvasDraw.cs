@@ -68,7 +68,7 @@ internal sealed unsafe partial class PlayerHost
         var commands=item.DrawList();
         var solids=GetSolidBatch(item,commands);
         if(commands.Count==0)return;
-        var program=CanvasPipeline(item,paint);
+        nint program=0;
         var modulation=item.ResolveModulation();
         var previous=transform;
         WriteAffine(transform,affine);
@@ -105,7 +105,7 @@ internal sealed unsafe partial class PlayerHost
                     {
                         rect[0]=slice.Target.Position.X;rect[1]=slice.Target.Position.Y;
                         rect[2]=slice.Target.Size.X;rect[3]=slice.Target.Size.Y;
-                        SubmitTexture(program,item,patch.Texture,slice.Source,false,rect,paint,affine);
+                        SubmitTexture(ref program,item,patch.Texture,slice.Source,false,rect,paint,affine);
                     }
                 continue;
             }
@@ -184,7 +184,7 @@ internal sealed unsafe partial class PlayerHost
                 rect[0]=p.X;rect[1]=p.Y;rect[2]=s.X;rect[3]=s.Y;
                 if(cmd.TextureMask is {} mask)
                     DrawMaskedQuad(item,texture,mask,rect,cmd.Color*modulation,affine);
-                else SubmitTexture(program,item,texture,cmd.Source,cmd.FilterClip,rect,paint,affine,cmd.Tile,cmd.RepeatOverride);
+                else SubmitTexture(ref program,item,texture,cmd.Source,cmd.FilterClip,rect,paint,affine,cmd.Tile,cmd.RepeatOverride);
             }
             else if(cmd.Filled)Draw(p.X,p.Y,s.X,s.Y);
             else
@@ -199,6 +199,7 @@ internal sealed unsafe partial class PlayerHost
         {
             if(w<=0||h<=0)return;
             rect[0]=x;rect[1]=y;rect[2]=w;rect[3]=h;
+            if(program==0)program=CanvasPipeline(item,paint);
             DrawAffine(program,item,texture==0?_white:texture,rect,paint,affine);
         }
     }
@@ -282,7 +283,8 @@ internal sealed unsafe partial class PlayerHost
         // margin causes SubmitTexture to clip and relocate the actual quad.
         new ReadOnlySpan<float>(rect,4).CopyTo(new Span<float>(paint+24,4));
         paint[PaintFlags]=VectorUniforms;
-        SubmitTexture(_assets.Pipeline("radial",Blend(material),_canvasFormat),item,texture,null,false,rect,paint,affine);
+        nint program=0;
+        SubmitTexture(ref program,item,texture,null,false,rect,paint,affine,builtin:"radial");
     }
 
     private void DrawAffine(nint program,CanvasItem item,nint texture,float* rect,float* paint,float* affine)=>
@@ -334,7 +336,8 @@ internal sealed unsafe partial class PlayerHost
         else if((flags&VectorUniforms)!=0)Gpu.s2_draw_vectors(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0);
         else Gpu.s2_draw_region(_gpu,program,primary,rect,paint,affine,uv,clip,linear?1:0);
     }
-    private void SubmitTexture(nint program,CanvasItem item,Texture2D texture,Rect2? source,bool filterClip,float* rect,float* paint,float* affine,bool tile=false,CanvasItem.TextureRepeatEnum repeatOverride=default)
+    private void SubmitTexture(ref nint program,CanvasItem item,Texture2D texture,Rect2? source,bool filterClip,float* rect,float* paint,float* affine,
+        bool tile=false,CanvasItem.TextureRepeatEnum repeatOverride=default,string? builtin=null)
     {
         bool linear=item.UsesLinearTextureFilter();
         if(texture is ViewportTexture viewport)
@@ -345,27 +348,35 @@ internal sealed unsafe partial class PlayerHost
             view.TextureObserved=true;
             if(CurrentViewportTarget(view) is not {} target)return;
             var tint=new Color(paint[0],paint[1],paint[2],paint[3]);
+            nint viewportProgram;
             if(target.Premultiplied)
             {
                 if(item.ResolveMaterial() is not null)
                     throw new NotSupportedException("A transparent ViewportTexture requires the default canvas material");
-                program=_assets.Pipeline("default",5,_canvasFormat);
+                viewportProgram=_assets.Pipeline("default",5,_canvasFormat);
+                paint[PaintFlags]=0;
                 SetTint(paint,new(tint.R*tint.A,tint.G*tint.A,tint.B*tint.A,tint.A));
             }
-            if(source is null&&!linear)DrawAffine(program,item,target.Texture,rect,paint,affine);
+            else
+            {
+                if(program==0)program=TexturePipeline(item,paint,builtin);
+                viewportProgram=program;
+            }
+            if(source is null&&!linear)DrawAffine(viewportProgram,item,target.Texture,rect,paint,affine);
             else
             {
                 var viewportRegion=source??new Rect2(0,0,viewport.GetWidth(),viewport.GetHeight());
                 var coords=stackalloc float[]{viewportRegion.Position.X/viewport.GetWidth(),viewportRegion.Position.Y/viewport.GetHeight(),
                     viewportRegion.Size.X/viewport.GetWidth(),viewportRegion.Size.Y/viewport.GetHeight()};
                 var bounds=stackalloc float[]{1,1,-1,-1};
-                DrawShaderQuad(program,item,target.Texture,rect,paint,affine,coords,bounds,linear);
+                DrawShaderQuad(viewportProgram,item,target.Texture,rect,paint,affine,coords,bounds,linear);
             }
             SetTint(paint,tint);
             return;
         }
         if(texture is not AtlasTexture&&source is null&&!linear)
         {
+            if(program==0)program=TexturePipeline(item,paint,builtin);
             DrawShaderQuad(program,item,_assets.Get(texture),rect,paint,affine,null,null,false,tile,
                 texture.GetWidth(),texture.GetHeight(),repeatOverride);return;
         }
@@ -388,9 +399,13 @@ internal sealed unsafe partial class PlayerHost
             clip[0]=(region.Position.X+x)/w;clip[1]=(region.Position.Y+y)/h;
             clip[2]=(region.End.X-x)/w;clip[3]=(region.End.Y-y)/h;
         }
+        if(program==0)program=TexturePipeline(item,paint,builtin);
         var handle=_assets.Get(texture);
         DrawShaderQuad(program,item,handle,rect,paint,affine,uv,clip,linear,tile,w,h,repeatOverride);
     }
+
+    private nint TexturePipeline(CanvasItem item,float* paint,string? builtin)=>
+        builtin is null?CanvasPipeline(item,paint):_assets.Pipeline(builtin,Blend(item.ResolveMaterial()),_canvasFormat);
 
     private void CopyBackBuffer(BackBufferCopy copy,Transform2D surface)
     {
@@ -527,13 +542,15 @@ internal sealed unsafe partial class PlayerHost
         Rect2? sourceRegion=null;
         if(item is TileMapLayer {Enabled:true,Visible:true} map&&_tiles.TryGetValue(map,out var mesh))
         {
-            if(map.DirtyChunks.Count!=0||mesh.AnimationDue is {Count:>0})UpdateTiles(map,mesh);
-            if(mesh.Atlas.Original.Buffer!=0||mesh.Overrides.Values.Any(m=>m.Buffer!=0))
-            {
-                SetTint(paint,map.ResolveModulation());
-                FlushCanvasQuads();
-                PaintTiles(mesh,transform,CanvasPipeline(map,paint,true),paint);
-            }
+            // SetClip has already snapped this rect to pixels in the current target,
+            // including the origin shift of a rounded clip group.
+            var bounds=activeClip??CanvasClipPixels(null);
+            var visible=TileWindow.FromClip(mesh.Atlas.Size,transform,bounds);
+            if(visible.IsEmpty)return;
+            var original=mesh.Original??(mesh.Atlas.HasVisibleAuthoredTiles(visible,transform,bounds)
+                ?_assets.AcquireOriginalTiles(mesh):TileMesh.Empty);
+            UpdateTiles(map,mesh,original,visible);
+            PaintTiles(map,mesh,original,visible,transform,bounds,paint);
             return;
         }
         if(item is Sprite2D {Visible:true,Texture:{} a} s)
@@ -557,8 +574,8 @@ internal sealed unsafe partial class PlayerHost
         else return;
         if(IsSpriteOutside(item,drawTexture,transform,rect,activeClip))return;
         WriteAffine(transform,affine);
-        var pipeline=CanvasPipeline(item,paint);
+        nint pipeline=0;
         SetTint(paint,item.ResolveModulation());
-        SubmitTexture(pipeline,item,drawTexture,sourceRegion,sourceRegion is not null,rect,paint,affine);
+        SubmitTexture(ref pipeline,item,drawTexture,sourceRegion,sourceRegion is not null,rect,paint,affine);
     }
 }

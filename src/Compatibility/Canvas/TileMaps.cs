@@ -25,8 +25,11 @@ public class TileMapLayer : Node2D
     internal const int FlipH=4096,FlipV=8192,Transpose=16384;
     private const int TransformMask=FlipH|FlipV|Transpose;
     internal const int ChunkSide=16;
-    private IReadOnlyDictionary<Vector2I,Cell> _cells=new Dictionary<Vector2I,Cell>();
-    private Dictionary<Vector2I,Cell>? _edited;
+    // Packed scene instances share the authored grid. A null override is an erased
+    // authored tile; editing a single cell never clones the map.
+    private IReadOnlyDictionary<Vector2I,Cell>? _authored;
+    private Dictionary<Vector2I,Cell?>? _changes;
+    private int _usedCellCount;
     private IReadOnlySet<Cell>? _definitions;
     private Vector2I _size;
     internal readonly HashSet<Vector2I> DirtyChunks=new();
@@ -34,11 +37,40 @@ public class TileMapLayer : Node2D
     internal static Cell Untransformed(Cell cell)=>cell with {Alternate=cell.Alternate&~TransformMask};
     private static int Chunk(int cell)=>cell>=0?cell/ChunkSide:(cell+1)/ChunkSide-1;
     internal static Vector2I ChunkAt(Vector2I cell)=>new(Chunk(cell.X),Chunk(cell.Y));
-    internal bool TryGetCell(Vector2I point,out Cell cell)=>_cells.TryGetValue(point,out cell);
+    internal bool TryGetCell(Vector2I point,out Cell cell)
+    {
+        if(_changes is {} changes&&changes.TryGetValue(point,out var change))
+        {
+            cell=change.GetValueOrDefault();
+            return change.HasValue;
+        }
+        cell=default;
+        return _authored is {} authored&&authored.TryGetValue(point,out cell);
+    }
 
     internal void Bind(Vector2I size,IReadOnlyDictionary<Vector2I,Cell> cells,IReadOnlySet<Cell> definitions)
     {
-        _size=size;_cells=cells;_definitions=definitions;
+        _size=size;_authored=cells;_changes=null;_usedCellCount=cells.Count;_definitions=definitions;
+    }
+
+    internal bool MatchesAuthoredChunk(Vector2I key,IReadOnlyDictionary<Vector2I,Cell> authored)
+    {
+        bool bound=ReferenceEquals(_authored,authored);
+        if(bound&&_changes is not {Count:>0})return true;
+        int x=key.X*ChunkSide,y=key.Y*ChunkSide;
+        for(int row=0;row<ChunkSide;row++)
+        for(int column=0;column<ChunkSide;column++)
+        {
+            var pos=new Vector2I(x+column,y+row);
+            if(bound)
+            {
+                if(_changes!.ContainsKey(pos))return false;
+            }
+            // Clear drops the authored binding. Compare the rebuilt cells, not just its edits.
+            else if(TryGetCell(pos,out var cell)!=authored.TryGetValue(pos,out var original)||cell!=original)
+                return false;
+        }
+        return true;
     }
 
     public void SetCell(Vector2I coords,int sourceId=-1,Vector2I? atlasCoords=null,int alternativeTile=0)
@@ -55,37 +87,57 @@ public class TileMapLayer : Node2D
         var cell=new Cell(sourceId,atlas,alternativeTile);
         if(_definitions is null||!(_definitions.Contains(cell)||_definitions.Contains(Untransformed(cell))))
             throw new NotSupportedException($"Tile {sourceId}/{atlas}/{alternativeTile} is not in the exported atlas for this layer.");
-        if(_cells.TryGetValue(coords,out var current)&&current==cell)return;
-        Edit()[coords]=cell;
+        bool occupied=TryGetCell(coords,out var current);
+        if(occupied&&current==cell)return;
+        if(_authored is {} authored&&authored.TryGetValue(coords,out var original)&&original==cell)
+            _changes?.Remove(coords);
+        else
+            (_changes??=new())[coords]=cell;
+        if(!occupied)_usedCellCount++;
         DirtyChunks.Add(ChunkAt(coords));
     }
 
     public void EraseCell(Vector2I coords)
     {
-        if(!_cells.ContainsKey(coords))return;
-        Edit().Remove(coords);
+        if(!TryGetCell(coords,out _))return;
+        if(_authored?.ContainsKey(coords)==true)
+            (_changes??=new())[coords]=null;
+        else
+            _changes?.Remove(coords);
+        _usedCellCount--;
         DirtyChunks.Add(ChunkAt(coords));
     }
 
     public void Clear()
     {
-        if(_cells.Count==0)return;
-        foreach(var coords in _cells.Keys)DirtyChunks.Add(ChunkAt(coords));
-        Edit().Clear();
+        if(_usedCellCount!=0)
+            foreach(var coords in UsedCells())DirtyChunks.Add(ChunkAt(coords));
+        _authored=null;_changes=null;_usedCellCount=0;
     }
 
-    private Dictionary<Vector2I,Cell> Edit()
+    private IEnumerable<Vector2I> UsedCells()
     {
-        if(_edited is null)
-        {
-            _edited=new(_cells);_cells=_edited;
-        }
-        return _edited;
+        if(_authored is {} authored)
+            foreach(var point in authored.Keys)
+                if(_changes is null||!_changes.TryGetValue(point,out var change)||change.HasValue)
+                    yield return point;
+        if(_changes is {} changes)
+            foreach(var (point,cell) in changes)
+                if(cell.HasValue&&_authored?.ContainsKey(point)!=true)
+                    yield return point;
     }
-    public IReadOnlyList<Vector2I> GetUsedCells()=>_cells.Keys.ToArray();
-    public int GetCellSourceId(Vector2I point)=>_cells.TryGetValue(point,out var c)?c.Source:-1;
-    public Vector2I GetCellAtlasCoords(Vector2I point)=>_cells.TryGetValue(point,out var c)?c.Atlas:new(-1,-1);
-    public int GetCellAlternativeTile(Vector2I point)=>_cells.TryGetValue(point,out var c)?c.Alternate:-1;
+
+    public IReadOnlyList<Vector2I> GetUsedCells()
+    {
+        if(_usedCellCount==0)return [];
+        var points=new Vector2I[_usedCellCount];
+        int i=0;
+        foreach(var point in UsedCells())points[i++]=point;
+        return points;
+    }
+    public int GetCellSourceId(Vector2I point)=>TryGetCell(point,out var c)?c.Source:-1;
+    public Vector2I GetCellAtlasCoords(Vector2I point)=>TryGetCell(point,out var c)?c.Atlas:new(-1,-1);
+    public int GetCellAlternativeTile(Vector2I point)=>TryGetCell(point,out var c)?c.Alternate:-1;
     public Vector2 MapToLocal(Vector2I cell)=>new((cell.X+.5f)*_size.X,(cell.Y+.5f)*_size.Y);
     public Vector2I LocalToMap(Vector2 position)=>_size.X>0&&_size.Y>0?
         new((int)MathF.Floor(position.X/_size.X),(int)MathF.Floor(position.Y/_size.Y)):default;

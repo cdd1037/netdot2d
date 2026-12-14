@@ -4,9 +4,12 @@ using Godot;
 public partial class Probe:Node2D
 {
     private int _frames,_stop;
+    private TileMapLayer _away=null!;
     public override void _Ready()
     {
         _stop=int.Parse(OS.GetCmdlineUserArgs()[0]);
+        _away=GetNode<TileMapLayer>("Away");
+        _away.SetCell(new(1,0),3,new Vector2I(1,0));
         var map=GetNode<TileMapLayer>("Layer");
         if(map.GetUsedCells().Count!=4||map.GetCellSourceId(new(-17,0))!=3||
            map.GetCellAlternativeTile(new(-16,0))!=4096||
@@ -24,6 +27,15 @@ public partial class Probe:Node2D
 
     public override void _Process(double delta)
     {
-        if(++_frames>=_stop)GetTree()!.Quit();
+        ++_frames;
+        if(_frames==10)_away.Position=new(44,24);
+        if(_frames==12)
+        {
+            RemoveChild(_away);
+            _away.EraseCell(new(1,0));
+            _away.Position=new(44,24);
+            AddChild(_away);
+        }
+        if(_frames>=_stop)GetTree()!.Quit();
     }
 }

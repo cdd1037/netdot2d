@@ -9,11 +9,13 @@ internal sealed unsafe partial class PlayerHost
 {
     internal Assets ProbeAssets=>_assets;
     internal SceneTree ProbeTree=>_tree!;
+    internal TileLayerState ProbeTileLayer(TileMapLayer layer)=>_tiles.GetValue(layer,_=>throw new InvalidOperationException("missing tile layer"));
+    internal void ProbeAdvanceTileTime(double elapsed)=>_tileTime+=elapsed;
 }
 
 internal static class PackedTextureProbe
 {
-    private const string Entry="res://a.tscn", Empty="res://b.tscn";
+    private const string Entry="res://a.tscn", Empty="res://b.tscn", Animated="res://animated.tscn", Offscreen="res://offscreen.tscn";
     private const string MainPath="res://image.png", Alias="res://alias.png";
     private const string OverlayPath="res://overlay.png";
     private static void Check(bool condition,string what)
@@ -25,23 +27,52 @@ internal static class PackedTextureProbe
     {
         string pack=args[0],output=args[1];
         var red=WriteTexture(pack,230,14,28);
-        var green=WriteTexture(pack,25,220,50);
+        var green=WriteTexture(pack,25,220,50,split:true);
         var names=new Dictionary<string,string>{{MainPath,red},{Alias,red}};
-        var tiles=new TileMapRecord(8,8,true,true,[new(green,0,0,0,0,0,0,false,false)],[0,0,0]);
+        var still=new TileRecord(green,0,0,0,0,0,0,false,false);
+        var other=still with {AtlasX=1,U=8};
+        var tiles=new TileMapRecord(8,8,true,true,[still,other],[-2,0,0,-1,0,0]);
+        var animated=tiles with
+        {
+            Definitions=[still,other,still with {AtlasX=2,Frames=[new(0,0,1),new(8,0,2)]}],
+            Cells=[0,0,2,-1,0,0]
+        };
+        var far=tiles with {Cells=Enumerable.Range(0,64*64).SelectMany(i=>new[]{i%64,i/64,0}).ToArray()};
         NodeRecord[] root=[
             new(-1,"A","Node2D",null,0,0,0,0,0,null,false,[]),
             new(0,"Sprite","Sprite2D",null,16,0,8,8,0,red,false,[]),
-            new(0,"Tiles","TileMapLayer",null,0,0,0,0,0,null,false,[],Tiles:tiles),
+            new(0,"Tiles","TileMapLayer",null,16,0,0,0,0,null,false,[],Tiles:tiles),
+            new(0,"Tiles2","TileMapLayer",null,16,8,0,0,0,null,false,[],Tiles:tiles),
         ];
         var scene=new ScenePack(ScenePack.CurrentVersion,32,16,root,
-            Scenes:new(){{Empty,[new(-1,"B","Node2D",null,0,0,0,0,0,null,false,[])]}},
+            Scenes:new()
+            {
+                {Empty,[new(-1,"B","Node2D",null,0,0,0,0,0,null,false,[])]},
+                {Offscreen,[
+                    new(-1,"Offscreen","Node2D",null,0,0,0,0,0,null,false,[]),
+                    new(0,"Tiles","TileMapLayer",null,1024,0,0,0,0,null,false,[],Tiles:far)
+                ]},
+                {Animated,[
+                    new(-1,"Animated","Node2D",null,0,0,0,0,0,null,false,[]),
+                    new(0,"Tiles","TileMapLayer",null,8,0,0,0,0,null,false,[],Tiles:animated),
+                    new(0,"Tiles2","TileMapLayer",null,8,8,0,0,0,null,false,[],Tiles:animated)
+                ]}
+            },
             EntryScene:Entry,Textures:names);
         using var frames=new FrameContext();
         using var host=new PlayerHost(scene,new PackFiles(pack),false,frames,SceneBinder.FullNodeProfile,null);
         var released=new List<nint>();
         host.ProbeAssets.BeforeTextureChange+=released.Add;
+        var atlas=host.ProbeAssets.TileMap(tiles);
+        nint beforeDraw=atlas.Original?.Buffer??0;
         host.Capture(Path.Combine(output,"a.ppm"));
+        nint beforeSwitch=atlas.Original?.Buffer??0;
+        Check(beforeSwitch!=0,"rendered tiles have no shared original buffer");
+        CheckSharedTileBuffer(host,output,atlas,beforeSwitch);
+        CheckRestoredTileBuffer(host,output);
         RunSwitchWithTheme(host,output,pack,red,green,released);
+        Check((atlas.Original?.Buffer??0)==0,"the original tile mesh stayed resident after the last layer left");
+        Check(beforeDraw==0,"instantiating an unrendered tile map uploaded its original mesh");
         Sweep(host,output);
         Check(released.Count==2,"the last theme owner went away; expected the sprite texture to be released");
 
@@ -75,7 +106,167 @@ internal static class PackedTextureProbe
         Console.WriteLine("PASS packed texture alias reuse, scene/theme lifetime, tile redraw and MOD replacement");
         CheckGenerated(host,output,released);
         Console.WriteLine("PASS ImageTexture staging, GPU readback, writable buffer and automatic GPU release");
+        CheckAnimatedTileRestore(host,output);
+        Console.WriteLine("PASS static tile buffer reuse and animated tile deadlines");
+        CheckOffscreenTileBuffer(host,output,host.ProbeAssets.TileMap(far),far.Cells.Length/3);
+        Console.WriteLine("PASS offscreen tiles defer base GPU upload while visible instance edits draw");
         return 0;
+    }
+
+    private static void CheckOffscreenTileBuffer(PlayerHost host,string output,TileAtlas atlas,int cells)
+    {
+        Switch(host,Offscreen);
+        var tile=host.ProbeTree.CurrentScene!.GetNode<TileMapLayer>("Tiles");
+        string initial=Path.Combine(output,"tiles-offscreen.ppm");
+        host.Capture(initial);
+        Check(atlas.Original is null&&atlas.OriginalUsers==0,
+            "fully offscreen authored chunks allocated a shared base buffer");
+
+        var added=new Vector2I(-128,0);
+        tile.SetCell(added,0,new(1,0));
+        string edited=Path.Combine(output,"tiles-offscreen-edit.ppm");
+        host.Capture(edited);
+        Check(atlas.Original is null&&host.ProbeTileLayer(tile).Overrides.Count==1&&
+            !File.ReadAllBytes(initial).SequenceEqual(File.ReadAllBytes(edited)),
+            "a visible sparse edit was skipped or forced an offscreen base upload");
+
+        tile.Position=Vector2.Zero;
+        host.Capture(Path.Combine(output,"tiles-first-visible.ppm"));
+        Check(atlas.Original is {Buffer:not 0} mesh&&mesh.Chunks.Sum(chunk=>chunk.Count)==cells&&atlas.OriginalUsers==1,
+            "base tiles were not uploaded on first visible draw");
+        Switch(host,Empty);
+        Check(atlas.Original is null&&atlas.OriginalUsers==0,"the deferred base mesh stayed resident on scene exit");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckSharedTileBuffer(PlayerHost host,string output,TileAtlas atlas,nint original)
+    {
+        var scene=host.ProbeTree.CurrentScene!;
+        var second=scene.GetNode<TileMapLayer>("Tiles2");
+        scene.RemoveChild(second);
+        Check(atlas.Original?.Buffer==original,"detaching one instance evicted another instance's tile buffer");
+        scene.AddChild(second);
+        host.Capture(Path.Combine(output,"a-reentered.ppm"));
+        Check(atlas.Original?.Buffer==original&&File.ReadAllBytes(Path.Combine(output,"a.ppm"))
+            .SequenceEqual(File.ReadAllBytes(Path.Combine(output,"a-reentered.ppm"))),
+            "the reattached instance did not reuse the live shared tile buffer");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckRestoredTileBuffer(PlayerHost host,string output)
+    {
+        var scene=host.ProbeTree.CurrentScene!;
+        var first=scene.GetNode<TileMapLayer>("Tiles");
+        var second=scene.GetNode<TileMapLayer>("Tiles2");
+        var a=host.ProbeTileLayer(first);
+        var b=host.ProbeTileLayer(second);
+        var shared=a.Original;
+        Check(shared is {Buffer:not 0}&&ReferenceEquals(shared,b.Original)&&a.Overrides.Count==0&&b.Overrides.Count==0,
+            "static instances did not start with one shared tile buffer");
+
+        var left=new Vector2I(-2,0);var right=new Vector2I(-1,0);
+        var key=new Vector2I(-1,0);
+        string baseline=Path.Combine(output,"a.ppm");
+        first.SetCell(left,0,new(1,0));
+        first.EraseCell(right);
+        string edited=Capture("tiles-edited");
+        CheckPrivate();
+        Check(!SamePixel(baseline,edited,4,4)&&!SamePixel(baseline,edited,12,4)&&SamePixel(baseline,edited,4,12),
+            "editing the first instance did not change only its pixels");
+
+        first.SetCell(left,0,Vector2I.Zero);
+        string partial=Capture("tiles-partial");
+        CheckPrivate();
+        Check(SamePixel(baseline,partial,4,4)&&!SamePixel(baseline,partial,12,4),
+            "a partially restored chunk must still mask its erased authored cell");
+
+        first.SetCell(right,0,Vector2I.Zero);
+        string restored=Capture("tiles-restored");
+        Console.WriteLine($"static restore: private buffers={a.Overrides.Values.Count(e=>e.Mesh.Buffer!=0)}, shared buffer unchanged={ReferenceEquals(shared,a.Original)}");
+        CheckShared(restored);
+
+        first.Clear();
+        string cleared=Capture("tiles-cleared");
+        Check(a.Overrides.TryGetValue(key,out var empty)&&empty.Mesh.Buffer==0&&!SamePixel(baseline,cleared,4,4),
+            "Clear must mask the authored chunk without holding a private GPU buffer");
+        first.SetCell(right,0,Vector2I.Zero);
+        Capture("tiles-rebuilt-partial");
+        CheckPrivate();
+        first.SetCell(left,0,Vector2I.Zero);
+        CheckShared(Capture("tiles-rebuilt"));
+
+        void CheckPrivate()
+        {
+            Check(a.Overrides.TryGetValue(key,out var own)&&own.Mesh.Buffer!=0&&own.Mesh.Buffer!=shared!.Buffer&&
+                b.Overrides.Count==0&&ReferenceEquals(shared,b.Original),"expected a private buffer for only the edited chunk");
+        }
+
+        void CheckShared(string path)
+        {
+            Check(a.Overrides.Count==0&&b.Overrides.Count==0&&!first.DirtyChunks.Contains(key)&&
+                ReferenceEquals(shared,a.Original)&&ReferenceEquals(shared,b.Original),
+                "restored static chunk did not return to the shared buffer");
+            Check(File.ReadAllBytes(baseline).SequenceEqual(File.ReadAllBytes(path)),
+                "restored static chunk changed the rendered image");
+        }
+
+        string Capture(string name)
+        {
+            string path=Path.Combine(output,name+".ppm");
+            host.Capture(path);
+            return path;
+        }
+    }
+
+    private static void CheckAnimatedTileRestore(PlayerHost host,string output)
+    {
+        Switch(host,Animated);
+        var scene=host.ProbeTree.CurrentScene!;
+        var first=scene.GetNode<TileMapLayer>("Tiles");
+        var a=host.ProbeTileLayer(first);
+        var b=host.ProbeTileLayer(scene.GetNode<TileMapLayer>("Tiles2"));
+        var staticCell=new Vector2I(-1,0);
+        var animCell=Vector2I.Zero;
+        string baseline=Capture("tiles-anim-initial");
+
+        first.SetCell(animCell,0,Vector2I.Zero); // Mask the authored animation.
+        first.SetCell(staticCell,0,new(2,0)); // Animate an originally static chunk.
+        Capture("tiles-anim-edited");
+        Check(a.OverrideDue?.ContainsKey(staticCell)==true&&a.OverrideDue.ContainsKey(animCell)==false,
+            "deadlines did not follow the edited tile definitions");
+        host.ProbeAdvanceTileTime(1.25);
+        string later=Capture("tiles-anim-advanced");
+        Check(SamePixel(baseline,later,12,4)&&!SamePixel(baseline,later,12,12),
+            "the second instance should animate while the first masks the animation");
+
+        first.SetCell(animCell,0,new(2,0));
+        first.SetCell(staticCell,0,Vector2I.Zero);
+        string restored=Capture("tiles-anim-restored");
+        Check(!a.Overrides.ContainsKey(staticCell)&&a.OverrideDue?.ContainsKey(staticCell)==false,
+            "restoring a static chunk did not drop the animated override deadline");
+        Check(ReferenceEquals(a.Original,b.Original)&&a.Overrides.TryGetValue(animCell,out var live)&&live.Mesh.Buffer!=0&&
+            a.OverrideDue?.GetValueOrDefault(animCell)>1.25&&SamePixel(restored,restored,12,4,12,12)&&
+            !SamePixel(baseline,restored,12,4),
+            "restoring an animated chunk drew the time-zero shared frame instead of the current frame");
+
+        host.ProbeAdvanceTileTime(1);
+        string cycled=Capture("tiles-anim-cycled");
+        Check(SamePixel(baseline,cycled,12,4)&&SamePixel(cycled,cycled,12,4,12,12)&&
+            !a.Overrides.ContainsKey(staticCell),"restored animation did not keep advancing");
+
+        string Capture(string name)
+        {
+            string path=Path.Combine(output,name+".ppm");
+            host.Capture(path);
+            return path;
+        }
+    }
+
+    private static bool SamePixel(string a,string b,int x,int y,int? otherX=null,int? otherY=null)
+    {
+        const int header=13,width=32; // P6\n32 16\n255\n
+        return File.ReadAllBytes(a).AsSpan(header+(y*width+x)*3,3).SequenceEqual(
+            File.ReadAllBytes(b).AsSpan(header+((otherY??y)*width+(otherX??x))*3,3));
     }
 
     private static void CheckGenerated(PlayerHost host,string output,List<nint> released)
@@ -224,11 +415,16 @@ internal static class PackedTextureProbe
         return key;
     }
 
-    private static string WriteTexture(string pack,byte r,byte g,byte b)
+    private static string WriteTexture(string pack,byte r,byte g,byte b,bool split=false)
     {
-        byte[] pixels=new byte[8*8*4];
-        for(int i=0;i<pixels.Length;i+=4){pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=255;}
-        byte[] data=PackTexture.Encode(8,8,pixels);
+        int width=split?16:8;
+        byte[] pixels=new byte[width*8*4];
+        for(int i=0;i<pixels.Length;i+=4)
+        {
+            bool other=split&&i/4%width>=8;
+            pixels[i]=other?g:r;pixels[i+1]=other?r:g;pixels[i+2]=b;pixels[i+3]=255;
+        }
+        byte[] data=PackTexture.Encode(width,8,pixels);
         string key=Convert.ToHexStringLower(SHA256.HashData(data))+PackTexture.Suffix;
         Directory.CreateDirectory(Path.Combine(pack,"textures"));
         File.WriteAllBytes(Path.Combine(pack,"textures",key),data);

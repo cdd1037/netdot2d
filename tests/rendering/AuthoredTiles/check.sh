@@ -56,6 +56,7 @@ texture_region_size = Vector2i(4, 4)
 tile_size = Vector2i(4, 4)
 sources/3 = SubResource("Atlas")
 """)
+away=base64.b64encode(b'\0\0'+struct.pack('<hhHHHH',0,0,3,0,0,0)).decode()
 (w/'Main.tscn').write_text(f"""[gd_scene format=3]
 [ext_resource type="Script" path="res://Probe.cs" id="Probe"]
 [ext_resource type="TileSet" path="res://Tiles.tres" id="Tiles"]
@@ -68,6 +69,10 @@ tile_map_data = PackedByteArray("{encoded}")
 [node name="ScriptLayer" type="TileMapLayer" parent="."]
 position = Vector2(72, 24)
 tile_set = ExtResource("Tiles")
+[node name="Away" type="TileMapLayer" parent="."]
+position = Vector2(2048, 24)
+tile_set = ExtResource("Tiles")
+tile_map_data = PackedByteArray("{away}")
 """)
 PY
 check_build_bridge "$w/native" --embed-sdl --profile full
@@ -104,5 +109,11 @@ for frame,colors in [(1,palettes[0]),(10,palettes[1]),(20,palettes[0])]:
                 expected=tuple(colors[(sy//2)*2+sx//2].to_bytes(3,'big'))
                 assert p(u+x,v+y)==expected, (frame,u,v,x,y,p(u+x,v+y),expected)
     assert p(4,24)==(0,0,0), ("erased cell",frame,p(4,24))
-print("PASS external TileSet, atlas margins and frame separation, signed chunks, authored and scripted transforms and animation loop")
+    if frame == 1:
+        assert p(44,24)==(0,0,0) and p(49,24)==(0,0,0),("offscreen",frame)
+    else:
+        expected=tuple(colors[0].to_bytes(3,'big'))
+        assert p(44,24)==expected,("current animation on first visible frame or re-entry",frame,p(44,24),expected)
+        assert p(49,24)==((255,255,255) if frame==10 else (0,0,0)),("offscreen edit and erase across re-entry",frame,p(49,24))
+print("PASS external TileSet, atlas margins, animated signed chunks, offscreen edits and re-entry pixels")
 PY

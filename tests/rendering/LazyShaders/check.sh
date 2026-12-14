@@ -33,6 +33,11 @@ cat >"$w/game/Probe.cs" <<'CS'
 using Godot;
 public partial class Probe : Control
 {
+    private ViewportTexture? _mirror;
+    public override void _Draw()
+    {
+        if(_mirror is not null)DrawTexture(_mirror,new(32,0));
+    }
     public override void _Ready()
     {
         var shader = ResourceLoader.Load<Shader>("res://effect.gdshader") ?? throw new Exception("no shader");
@@ -42,6 +47,16 @@ public partial class Probe : Control
         // A visible layout-only Control has no rectangles to submit.
         Material = material;
         Console.WriteLine("PASS shader metadata loaded");
+        if (Environment.GetEnvironmentVariable("NETDOT2D_LAZY_TEST_VIEWPORT") is {} mode)
+        {
+            var view=new SubViewport{Size=new(12,12),RenderTargetUpdateMode=mode=="ready"
+                ?SubViewport.UpdateMode.Always:SubViewport.UpdateMode.Disabled};
+            view.AddChild(new ColorRect{Size=new(12,12),Color=Colors.White});
+            AddChild(view);
+            _mirror=view.GetTexture();
+            AddChild(new Sprite2D{Centered=false,Texture=_mirror,Material=material});
+            AddChild(new TextureRect{Position=new(16,0),Size=new(12,12),Texture=_mirror,Material=material});
+        }
         if (Environment.GetEnvironmentVariable("NETDOT2D_LAZY_TEST_DRAW") == "1")
             AddChild(new ColorRect { Size = new(64, 64), Material = material });
     }
@@ -72,6 +87,8 @@ export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 check_runtime_path "$w/native"
 dotnet "$out/Game.dll" capture "$w/no-stages" "$w/unused.ppm" | tee "$w/load.log"
 grep -Fxq 'PASS shader metadata loaded' "$w/load.log"
+NETDOT2D_LAZY_TEST_VIEWPORT=empty dotnet "$out/Game.dll" capture "$w/no-stages" "$w/viewport-empty.ppm"
+NETDOT2D_LAZY_TEST_VIEWPORT=ready dotnet "$out/Game.dll" capture "$out/pack.ndpack" "$w/viewport-ready.ppm"
 NETDOT2D_LAZY_TEST_DRAW=1 dotnet "$out/Game.dll" capture "$out/pack.ndpack" "$w/used.ppm"
 if NETDOT2D_LAZY_TEST_DRAW=1 dotnet "$out/Game.dll" capture "$w/no-stages" "$w/missing.ppm" >"$w/missing.log" 2>&1; then
     echo "Drawing unexpectedly succeeded without shader stages" >&2
@@ -96,5 +113,10 @@ u = ppm_pixels(w/"unused.ppm",64,64)(32,32)
 d = ppm_pixels(w/"used.ppm",64,64)(32,32)
 assert u == (0,0,0),u
 assert d in ((0,127,0),(0,128,0)),d
+empty = ppm_pixels(w/"viewport-empty.ppm",64,64)
+ready = ppm_pixels(w/"viewport-ready.ppm",64,64)
+for x in (5,21,37):
+    assert empty(x,5) == (0,0,0),empty(x,5)
+    assert ready(x,5) in ((0,127,0),(0,128,0)),ready(x,5)
 PY
 echo "PASS unused shaders need only metadata, drawn shaders validate stages and render correctly"

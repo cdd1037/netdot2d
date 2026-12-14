@@ -3,11 +3,6 @@ using NetDot2D.Pack;
 
 namespace NetDot2D.Runtime;
 
-internal sealed record TileMesh(nint Buffer,TileChunk[] Chunks,Dictionary<Vector2I,double>? AnimationDue=null)
-{
-    public static readonly TileMesh Empty=new(0,[]);
-}
-internal readonly record struct TileChunk(Vector2I Key,string Texture,bool Transpose,int First,int Count,Vector2 Min,Vector2 Max);
 internal readonly record struct TileVisual(string Texture,float U,float V,float DU,float DV,bool FlipX,bool FlipY,bool Transpose)
 {
     public TileVisual Orient(int flags)
@@ -35,8 +30,28 @@ internal sealed record TileDefinition(TileVisual Still,TileFrame[]? Frames)
     }
 }
 internal sealed record TileAtlas(Vector2I Size,Dictionary<TileMapLayer.Cell,TileDefinition> Definitions,
-    HashSet<TileMapLayer.Cell> CellKinds,Dictionary<Vector2I,TileMapLayer.Cell> Cells,TileMesh Original,string[] TextureKeys)
+    HashSet<TileMapLayer.Cell> CellKinds,Dictionary<Vector2I,TileMapLayer.Cell> Cells,string[] TextureKeys)
 {
+    // CPU data belongs to the pack. The shared GPU mesh belongs to the
+    // rendered instances that are still in the scene tree.
+    public TileMesh? Original;
+    public int OriginalUsers;
+    // Occupied local bounds per authored chunk, available before allocating GPU storage.
+    public readonly Dictionary<Vector2I,(Vector2 Min,Vector2 Max)> AuthoredBounds=new();
+    public bool HasVisibleAuthoredTiles(TileWindow visible,Transform2D transform,UiRect bounds)
+    {
+        if(visible.ShouldLookup(AuthoredBounds.Count))
+        {
+            foreach(var key in visible)
+                if(AuthoredBounds.TryGetValue(key,out var occupied)&&
+                    TileWindow.Overlaps(occupied.Min,occupied.Max,transform,bounds))return true;
+        }
+        else
+            foreach(var (key,occupied) in AuthoredBounds)
+                if(visible.Contains(key)&&TileWindow.Overlaps(occupied.Min,occupied.Max,transform,bounds))return true;
+        return false;
+    }
+
     public TileVisual Resolve(TileMapLayer.Cell cell,double time,out double next)
     {
         if(Definitions.TryGetValue(cell,out var definition))return definition.At(time,out next);
@@ -46,11 +61,16 @@ internal sealed record TileAtlas(Vector2I Size,Dictionary<TileMapLayer.Cell,Tile
 internal sealed class TileLayerState(TileAtlas atlas,Assets assets)
 {
     public readonly TileAtlas Atlas=atlas;
+    public TileMesh? Original;
     // The cached mesh only names textures. The actual tile layer keeps them resident.
     public readonly Dictionary<string,Texture2D> Textures=atlas.TextureKeys.ToDictionary(key=>key,key=>assets.Load(key)!,StringComparer.Ordinal);
-    public readonly Dictionary<Vector2I,TileMesh> Overrides=new();
-    public readonly Dictionary<Vector2I,double>? AnimationDue=atlas.Definitions.Values.Any(d=>d.Frames is not null)
-        ?new(atlas.Original.AnimationDue??[]):null;
+    public readonly Dictionary<Vector2I,TileOverride> Overrides=new();
+    public readonly List<int> OriginalDraws=[];
+    public readonly List<TileOverride> OverrideDraws=[];
+    public long NextOverride;
+    public readonly List<Vector2I> ReadyUpdates=[];
+    // Unedited animation deadlines live on the shared original mesh.
+    public readonly Dictionary<Vector2I,double>? OverrideDue=atlas.Definitions.Values.Any(d=>d.Frames is not null)?new():null;
 }
 
 internal sealed unsafe partial class Assets
@@ -63,7 +83,7 @@ internal sealed unsafe partial class Assets
         var cells=new Dictionary<Vector2I,TileMapLayer.Cell>();
         var size=new Vector2I(map.Width,map.Height);
         var visuals=new Dictionary<TileMapLayer.Cell,TileDefinition>();
-        if(map.Cells.Length==0&&map.Definitions.Length==0)return _tileMaps[map]=new(size,visuals,[],cells,TileMesh.Empty,[]);
+        if(map.Cells.Length==0&&map.Definitions.Length==0)return _tileMaps[map]=new(size,visuals,[],cells,[]);
         if(map.Width<1||map.Height<1||map.Cells.Length%3!=0||map.Cells.Length/3>2_000_000)
             throw new InvalidDataException("invalid tile map dimensions or cell data");
         var definitions=map.Definitions.Select(d=>
@@ -95,16 +115,48 @@ internal sealed unsafe partial class Assets
             if(!visuals.TryAdd(cell,new(Visual(d.U,d.V),frames)))throw new InvalidDataException("duplicate tile definition");
             return cell;
         }).ToArray();
+        var atlas=new TileAtlas(size,visuals,new(visuals.Keys),cells,
+            map.Definitions.Select(d=>d.Texture).Distinct(StringComparer.Ordinal).ToArray());
         for(int i=0;i<map.Cells.Length;i+=3)
         {
             int x=map.Cells[i],y=map.Cells[i+1],def=map.Cells[i+2];
             if(x is <short.MinValue or >short.MaxValue||y is <short.MinValue or >short.MaxValue||
                (uint)def>=definitions.Length||!cells.TryAdd(new(x,y),definitions[def]))
                 throw new InvalidDataException("invalid or duplicate tile cell");
+            var key=TileMapLayer.ChunkAt(new(x,y));
+            var min=new Vector2((float)x*size.X,(float)y*size.Y);
+            var max=min+size;
+            atlas.AuthoredBounds[key]=atlas.AuthoredBounds.TryGetValue(key,out var occupied)
+                ?(new(MathF.Min(min.X,occupied.Min.X),MathF.Min(min.Y,occupied.Min.Y)),
+                   new(MathF.Max(max.X,occupied.Max.X),MathF.Max(max.Y,occupied.Max.Y)))
+                :(min,max);
         }
-        var atlas=new TileAtlas(size,visuals,new(visuals.Keys),cells,TileMesh.Empty,
-            map.Definitions.Select(d=>d.Texture).Distinct(StringComparer.Ordinal).ToArray());
-        return _tileMaps[map]=atlas with {Original=UploadTiles(atlas,cells)};
+        return _tileMaps[map]=atlas;
+    }
+
+    public TileMesh AcquireOriginalTiles(TileLayerState layer)
+    {
+        if(layer.Original is {} resident)return resident;
+        var atlas=layer.Atlas;
+        var mesh=atlas.Original??=UploadTiles(atlas,atlas.Cells);
+        if(mesh.Buffer!=0)mesh.Index??=TileChunkIndex.Create(mesh.Chunks);
+        layer.Original=mesh;
+        atlas.OriginalUsers++;
+        return mesh;
+    }
+
+    public void ReleaseOriginalTiles(TileLayerState layer)
+    {
+        if(layer.Original is null)return;
+        layer.Original=null;
+        var atlas=layer.Atlas;
+        if(--atlas.OriginalUsers==0)FreeOriginalTiles(atlas);
+    }
+
+    private void FreeOriginalTiles(TileAtlas atlas)
+    {
+        if(atlas.Original is {Buffer: not 0} mesh)Gpu.s2_free_tiles(host,mesh.Buffer);
+        atlas.Original=null;
     }
 
     public TileMesh UploadTiles(TileAtlas atlas,IEnumerable<KeyValuePair<Vector2I,TileMapLayer.Cell>> cells,double time=0)
@@ -160,23 +212,35 @@ internal sealed unsafe partial class Assets
 
 internal sealed unsafe partial class PlayerHost
 {
-    private void UpdateTiles(TileMapLayer map,TileLayerState layer)
+    private void UpdateTiles(TileMapLayer map,TileLayerState layer,TileMesh original,TileWindow visible)
     {
-        if(layer.AnimationDue is {} deadlines)
-            foreach(var (chunk,end) in deadlines)
-                if(_tileTime>=end)map.DirtyChunks.Add(chunk);
-        foreach(var key in map.DirtyChunks)
+        TileUpdates.Collect(layer.ReadyUpdates,map.DirtyChunks,original.AnimationDue,layer.OverrideDue,layer.Overrides,_tileTime,visible);
+        foreach(var key in layer.ReadyUpdates)
         {
+            // Authored animation frames in the shared mesh were sampled at time zero.
+            // Only a restored static chunk can unmask that mesh at any time.
+            if(map.DirtyChunks.Contains(key)&&original.AnimationDue?.ContainsKey(key)!=true&&
+                layer.Atlas.AuthoredBounds.ContainsKey(key)&&map.MatchesAuthoredChunk(key,layer.Atlas.Cells))
+            {
+                if(layer.Overrides.Remove(key,out var restored)&&restored.Mesh.Buffer!=0)
+                    Gpu.s2_free_tiles(_gpu,restored.Mesh.Buffer);
+                layer.OverrideDue?.Remove(key);
+                map.DirtyChunks.Remove(key);
+                continue;
+            }
             var updated=_assets.UploadTiles(layer.Atlas,CellsInChunk(map,key),_tileTime);
-            if(layer.AnimationDue is {} next)
+            if(layer.OverrideDue is {} next)
             {
                 if(updated.AnimationDue is {} due)next[key]=due[key];
                 else next.Remove(key);
             }
-            if(layer.Overrides.TryGetValue(key,out var old)&&old.Buffer!=0)Gpu.s2_free_tiles(_gpu,old.Buffer);
-            layer.Overrides[key]=updated;
+            bool replacing=layer.Overrides.TryGetValue(key,out var old);
+            if(old.Mesh is {Buffer:not 0} previous)Gpu.s2_free_tiles(_gpu,previous.Buffer);
+            // An empty edit only matters when it masks an authored chunk.
+            if(updated.Buffer==0&&!layer.Atlas.AuthoredBounds.ContainsKey(key))layer.Overrides.Remove(key);
+            else layer.Overrides[key]=new(updated,replacing?old.Order:++layer.NextOverride);
+            map.DirtyChunks.Remove(key);
         }
-        map.DirtyChunks.Clear();
     }
 
     private static IEnumerable<KeyValuePair<Vector2I,TileMapLayer.Cell>> CellsInChunk(TileMapLayer map,Vector2I key)
@@ -193,37 +257,58 @@ internal sealed unsafe partial class PlayerHost
     private void ReleaseTileOverrides(Node node)
     {
         if(node is not TileMapLayer map||!_tiles.TryGetValue(map,out var layer))return;
-        foreach(var (key,mesh) in layer.Overrides)
+        foreach(var (key,entry) in layer.Overrides)
         {
-            if(mesh.Buffer!=0)Gpu.s2_free_tiles(_gpu,mesh.Buffer);
+            if(entry.Mesh.Buffer!=0)Gpu.s2_free_tiles(_gpu,entry.Mesh.Buffer);
             // The same node can return to the tree. Its C# cell state survives.
             map.DirtyChunks.Add(key);
         }
         layer.Overrides.Clear();
+        layer.OverrideDue?.Clear();
+        layer.OverrideDraws.Clear();
+        layer.OriginalDraws.Clear();
+        layer.NextOverride=0;
+        _assets.ReleaseOriginalTiles(layer);
     }
 
-    private void PaintTiles(TileLayerState layer,Transform2D transform,nint pipeline,float* paint)
+    private void PaintTiles(TileMapLayer map,TileLayerState layer,TileMesh original,TileWindow visible,
+        Transform2D transform,UiRect bounds,float* paint)
     {
+        if(visible.IsEmpty)return;
+        bool indexed=TileDraws.IndexOriginal(layer.OriginalDraws,original,layer.Overrides,visible);
+        TileDraws.CollectOverrides(layer.OverrideDraws,layer.Overrides,visible);
+        if((indexed?layer.OriginalDraws.Count:original.Chunks.Length)==0&&layer.OverrideDraws.Count==0)return;
+
+        SetTint(paint,map.ResolveModulation());
+        nint pipeline=0;
         float* affine=stackalloc float[6]{transform.X.X,transform.X.Y,transform.Y.X,transform.Y.Y,transform.Origin.X,transform.Origin.Y};
         float* transposed=stackalloc float[6]{affine[2],affine[3],affine[0],affine[1],affine[4],affine[5]};
-        var original=layer.Atlas.Original;
-        foreach(var chunk in original.Chunks)
-            if(!layer.Overrides.ContainsKey(chunk.Key))DrawTileChunk(layer,original.Buffer,chunk,transform,pipeline,chunk.Transpose?transposed:affine,paint);
-        foreach(var mesh in layer.Overrides.Values)
-        foreach(var chunk in mesh.Chunks)DrawTileChunk(layer,mesh.Buffer,chunk,transform,pipeline,chunk.Transpose?transposed:affine,paint);
+        if(indexed)
+        {
+            foreach(int i in layer.OriginalDraws)
+            {
+                var chunk=original.Chunks[i];
+                DrawTileChunk(map,layer,original.Buffer,chunk,transform,bounds,ref pipeline,chunk.Transpose?transposed:affine,paint);
+            }
+        }
+        else
+            foreach(var chunk in original.Chunks)
+                if(visible.Contains(chunk.Key)&&!layer.Overrides.ContainsKey(chunk.Key))
+                    DrawTileChunk(map,layer,original.Buffer,chunk,transform,bounds,ref pipeline,chunk.Transpose?transposed:affine,paint);
+        foreach(var edit in layer.OverrideDraws)
+            foreach(var chunk in edit.Mesh.Chunks)
+                DrawTileChunk(map,layer,edit.Mesh.Buffer,chunk,transform,bounds,ref pipeline,chunk.Transpose?transposed:affine,paint);
     }
 
-    private void DrawTileChunk(TileLayerState layer,nint buffer,TileChunk chunk,Transform2D transform,nint pipeline,float* affine,float* paint)
+    private void DrawTileChunk(TileMapLayer map,TileLayerState layer,nint buffer,TileChunk chunk,
+        Transform2D transform,UiRect bounds,ref nint pipeline,float* affine,float* paint)
     {
-        // Transform the occupied bounds, not the potentially much larger map.
-        var a=transform*chunk.Min;var b=transform*new Vector2(chunk.Max.X,chunk.Min.Y);
-        var c=transform*new Vector2(chunk.Min.X,chunk.Max.Y);var d=transform*chunk.Max;
-        var bounds=_clipGroupPixels is {} group ? new UiRect(0,0,group.Width,group.Height) :
-            new UiRect(_surface.X,_surface.Y,_surface.Width,_surface.Height);
-        if(MathF.Max(MathF.Max(a.X,b.X),MathF.Max(c.X,d.X))<=bounds.X||
-           MathF.Min(MathF.Min(a.X,b.X),MathF.Min(c.X,d.X))>=bounds.Right||
-           MathF.Max(MathF.Max(a.Y,b.Y),MathF.Max(c.Y,d.Y))<=bounds.Y||
-           MathF.Min(MathF.Min(a.Y,b.Y),MathF.Min(c.Y,d.Y))>=bounds.Bottom)return;
+        if(!TileWindow.Overlaps(chunk.Min,chunk.Max,transform,bounds))return;
+        if(pipeline==0)
+        {
+            FlushCanvasQuads();
+            pipeline=CanvasPipeline(map,paint,true);
+        }
         Gpu.s2_draw_tiles_v2(_gpu,pipeline,_assets.Get(layer.Textures[chunk.Texture]),buffer,chunk.First,chunk.Count,affine,paint);
     }
 }

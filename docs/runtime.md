@@ -90,7 +90,7 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 
 ### 地图、排序和绘制节点
 
-独立导出支持正交 TileMapLayer 的图集、外部 TileSet、边距、间距、负格坐标、动画及翻转。方形图集格支持转置；不支持地形连接、逐格排序、物理和导航。本地改格复用 16×16 分块；稳定相对顺序的 Y 排序范围不会因普通绘制而重新排序。
+独立导出支持正交 TileMapLayer 的图集、外部 TileSet、边距、间距、负格坐标、动画及翻转。方形图集格支持转置；不支持地形连接、逐格排序、物理和导航。本地改格复用 16×16 分块，格子查询立即生效；不可见分块的 GPU 更新延后，进入画面时直接用当前格子和动画帧。绘制、改格和动画共用可见分块范围：近景按坐标查找，视野很大时只遍历实际存在的分块。同一张地图的渲染实例共享基础 GPU 缓冲，基础格子进入画面后才会分配；完全恢复的静态分块释放私有缓冲并重新共享。最后一个使用它的图层离树时释放，再次绘制时按需创建。稳定相对顺序的 Y 排序范围不会因普通绘制而重新排序。
 
 Line2D 支持实色线、闭合及抗锯齿，Polygon2D 支持单个简单实色轮廓（可凹）；绘制命令复用已有几何缓存。暂不提供纹理、多轮廓和 Line2D 渐变／宽度曲线。
 
@@ -158,6 +158,6 @@ This is not low-resolution `viewport` stretch, which is not yet supported.
 
 普通 `dotnet run` 构建产物可用 `ProjectSettings.GlobalizePath("res://")` 找到 Godot 源项目目录。引擎资产仍加载构建生成的包，不在运行时读取源项目；发布目录不复制开发路径，既不冒充 Godot 编辑器，也不替游戏决定存档位置。
 
-`Viewport.PushInput` 支持窗口与独立视口的鼠标、键盘输入，不更新全局状态，也不会结束其他 SubViewport 的点击或按键手势。设置 `GuiDisableInput` 会丢弃已有手势，屏蔽该视口的后续输入，包括代码注入的事件。`Input.ParseInputEvent` 则向主窗路径投递并更新全局键鼠状态，不发送系统级事件。ViewportTexture 的 `GetImage()` 可读主窗和 SubViewport，等待显式 GPU 拷贝；不支持原生子窗回读。主窗没有已保留图像时，第一次读取返回空并请求保留下一帧；等待或订阅 `RenderingServer.FramePostDraw` 会保留这一帧，不会自动回读。
+`Viewport.PushInput` 支持窗口与独立视口的鼠标、键盘输入，不更新全局状态，也不会结束其他 SubViewport 的点击或按键手势。设置 `GuiDisableInput` 会丢弃已有手势，屏蔽该视口的后续输入，包括代码注入的事件。`Input.ParseInputEvent` 则向主窗路径投递并更新全局键鼠状态，不发送系统级事件。ViewportTexture 的 `GetImage()` 可读主窗和 SubViewport，等待显式 GPU 拷贝；不支持原生子窗回读。主窗没有已保留图像时，第一次读取返回空并请求保留下一帧；等待或订阅 `RenderingServer.FramePostDraw` 会保留这一帧，不会自动回读。读取子视口图像会让仅按可见性更新的子视口在下一帧刷新，即使没有使用该纹理的画布节点。
 
 新增从缓冲区加载有界 MP3、音频混音播放位置、PCM 提交前容量查询和 OGV 播放位置读取；不新增 WMA／WMV 解码和视频 seek。`Font.HasChar` 检查显式字体而非自动系统回退，需要配套的原生桥。

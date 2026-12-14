@@ -168,7 +168,7 @@ internal sealed unsafe partial class Assets(nint host,PackFiles files,PackGpuBac
         if(_disposed)return;
         _disposed=true;
         ClearGenerated();
-        foreach(var map in _tileMaps.Values)if(map.Original.Buffer!=0)Gpu.s2_free_tiles(host,map.Original.Buffer);
+        foreach(var map in _tileMaps.Values)FreeOriginalTiles(map);
         foreach(var pipeline in _pipelines.Values)Gpu.s2_free_pipeline(host,pipeline);
         ClearPackedTextures();
     }
