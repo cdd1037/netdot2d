@@ -4,6 +4,7 @@ public partial class Control:CanvasItem
 {
     internal virtual bool ClipsBuiltInDrawing=>false;
     internal virtual bool BuiltInEditKey(InputEventKey key)=>false;
+    internal virtual void CancelPointerGesture(){}
     internal virtual bool BuiltInPointerDown(Vector2 at)=>false;
     public Font? CaptionFont {get;set;}
     public string AccessibilityName {get;set;}="";

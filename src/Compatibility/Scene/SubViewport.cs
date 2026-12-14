@@ -7,9 +7,7 @@ public class SubViewport:Viewport
     private Vector2I _size=new(512,512);
     internal UiFocus InputFocus {get;}=new([]);
     public SubViewport()=>FocusOwner=()=>InputFocus.Focused is { } control&&control.IsInsideTree()&&control.IsVisibleInTree()?control:null;
-    internal nint TargetHandle {get;set;}
     internal bool TextureObserved {get;set;}
-    internal bool TargetPremultiplied {get;set;}
 
     public Vector2I Size
     {
@@ -25,7 +23,17 @@ public class SubViewport:Viewport
     }
 
     public bool TransparentBg {get;set;}
-    public UpdateMode RenderTargetUpdateMode {get;set;}=UpdateMode.WhenVisible;
+    private UpdateMode _updateMode=UpdateMode.WhenVisible;
+    internal ulong UpdateModeRevision {get;private set;}
+    public UpdateMode RenderTargetUpdateMode
+    {
+        get=>_updateMode;
+        set
+        {
+            if(value==_updateMode)return;
+            _updateMode=value;UpdateModeRevision++;
+        }
+    }
 }
 
 public class ViewportTexture:Texture2D
@@ -50,6 +58,26 @@ public class SubViewportContainer:Container
             if(ChildViewport?.InputFocus is {} focus&&focus.Focused is {} previous)focus.Clear(previous);
         };
     }
+    internal override void OnEnteringTree()
+    {
+        base.OnEnteringTree();
+        SyncViewportUpdateMode();
+    }
+
+    protected override void OnCanvasVisibilityChanged()
+    {
+        if(Tree is not null)SyncViewportUpdateMode();
+        base.OnCanvasVisibilityChanged();
+    }
+
+    private void SyncViewportUpdateMode()
+    {
+        // This is a visibility-transition policy, not a per-frame override.
+        // Scripts may pick a different mode after the transition.
+        if(ChildViewport is {} child)
+            child.RenderTargetUpdateMode=IsVisibleInTree()?SubViewport.UpdateMode.Always:SubViewport.UpdateMode.Disabled;
+    }
+
     private bool _stretch;
     private int _stretchShrink=1;
     public new bool Stretch {get=>_stretch;set{if(_stretch!=value){_stretch=value;InvalidateLayout();}}}

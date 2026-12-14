@@ -44,6 +44,7 @@ internal static partial class UnitChecks
         SceneQueryAndGroupApis();
         SceneInputSubscriptions();
         ListAndOptionQueries();
+        SubViewportContainerUpdates();
         SceneExitLifecycle();
         SceneLifecycleCallbackOrder();
         ProcessOrder(state);
@@ -51,6 +52,7 @@ internal static partial class UnitChecks
         AncestorScopes(state);
         CameraTransforms(state);
         TweensAndTime(state);
+        LineEditActionRouting();
         AnimationPlaybackAudit();
         ScrollClips();
         ThemedScrollbars();

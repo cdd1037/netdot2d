@@ -31,6 +31,15 @@ internal static partial class UnitChecks
         Near(new(camera.GetScreenRotation(),0),new(MathF.PI,0),"rotation smoothing crosses ±pi by the shortest path");
         var before=tree.Root.CanvasTransform;
         Check(tree.Root.CanvasTransform==before,"reading the camera transform does not advance rotation smoothing");
+        camera.PositionSmoothingEnabled=true;
+        camera.PositionSmoothingSpeed=-5;
+        camera.RotationSmoothingSpeed=-5;
+        before=tree.Root.CanvasTransform;
+        camera.Position+=new Vector2(30,20);
+        camera.RotationDegrees=45;
+        camera.Advance(.1,false);
+        Check(camera.PositionSmoothingSpeed==0&&camera.RotationSmoothingSpeed==0&&tree.Root.CanvasTransform==before,
+            "negative smoothing speeds clamp to zero rather than moving the camera away from its target");
         Console.WriteLine("PASS camera drag margins, nonuniform zoom and shortest-arc rotation smoothing");
     }
 }

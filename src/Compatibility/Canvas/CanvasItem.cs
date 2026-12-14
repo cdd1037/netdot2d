@@ -199,6 +199,8 @@ public partial class CanvasItem:Node
         {
             if(_visible==value)return;
             _visible=value;
+            if(!value)Tree?.NotifyGuiBranchUnavailable(this);
+            if(_visible!=value)return;
             ChangeVisibility(_parentVisible);
         }
     }

@@ -5,7 +5,6 @@ namespace NetDot2D.Runtime;
 internal sealed unsafe partial class PlayerHost
 {
     private readonly record struct ScrollPress(ScrollBar Bar,ScrollContainer? Owner,ScrollPart Part,float Pointer,double Value);
-    private ScrollPress? _scrollPress;
 
     private static Vector2 ScrollOrigin(ScrollContainer owner,bool vertical)
     {
@@ -22,13 +21,13 @@ internal sealed unsafe partial class PlayerHost
         if(part==ScrollPart.None)return false;
         if(part==ScrollPart.Grab)
         {
-            _scrollPress=new(bar,owner,part,bar.Axis(point),bar.Value);
+            Gesture.Scroll=new(bar,owner,part,bar.Axis(point),bar.Value);
             owner?.BeginScrollGesture();
         }
         else
         {
             if(part is ScrollPart.Decrement or ScrollPart.Increment)
-                _scrollPress=new(bar,owner,part,bar.Axis(point),bar.Value);
+                Gesture.Scroll=new(bar,owner,part,bar.Axis(point),bar.Value);
             var previous=bar.Value;
             bar.Value+=bar.StepFor(part);
             if(owner is not null&&bar.Value!=previous)
@@ -39,12 +38,12 @@ internal sealed unsafe partial class PlayerHost
         return true;
     }
 
-    private static bool MoveStandaloneKey(ScrollBar bar,Godot.Key key)
+    private static bool MoveStandaloneKey(ScrollBar bar,InputEventKey key)
     {
-        if(key==Godot.Key.Home){bar.Value=bar.MinValue;return true;}
-        if(key==Godot.Key.End){bar.Value=bar.ScrollLimit;return true;}
-        int direction=key==(bar.Vertical?Godot.Key.Up:Godot.Key.Left)?-1:
-            key==(bar.Vertical?Godot.Key.Down:Godot.Key.Right)?1:0;
+        if(key.IsActionPressed("ui_home",allowEcho:true,exactMatch:true)){bar.Value=bar.MinValue;return true;}
+        if(key.IsActionPressed("ui_end",allowEcho:true,exactMatch:true)){bar.Value=bar.ScrollLimit;return true;}
+        int direction=key.IsActionPressed(bar.Vertical?"ui_up":"ui_left",allowEcho:true,exactMatch:true)?-1:
+            key.IsActionPressed(bar.Vertical?"ui_down":"ui_right",allowEcho:true,exactMatch:true)?1:0;
         if(direction==0)return false;
         bar.Value+=direction*(bar.CustomStep>=0?bar.CustomStep:bar.Step);return true;
     }
@@ -79,7 +78,7 @@ internal sealed unsafe partial class PlayerHost
     }
     private void MoveScrollBar(Vector2 point)
     {
-        if(_scrollPress is not {Part:ScrollPart.Grab} press)return;
+        if(Gesture.Scroll is not {Part:ScrollPart.Grab} press)return;
         Control target=press.Owner is {} owner?owner:press.Bar;
         var bar=press.Bar;
         if(!target.CanProcess()||!target.IsVisibleInTree()||!bar.Visible||bar.TrackArea<=0)return;

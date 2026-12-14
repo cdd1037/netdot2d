@@ -75,7 +75,15 @@ public class Viewport:Node
     }
     private bool _guiDisableInput;
     public bool GuiDisableInput
-    {get=>_guiDisableInput;set{if(_guiDisableInput!=value){_guiDisableInput=value;Control.InvalidateLayout(this);}}}
+    {
+        get=>_guiDisableInput;
+        set
+        {
+            if(_guiDisableInput==value)return;
+            _guiDisableInput=value;Control.InvalidateLayout(this);
+            if(value)Tree?.NotifyGuiBranchUnavailable(this,SceneTree.GuiInterruption.InputDisabled);
+        }
+    }
     private bool _inputHandled,_queryingDrag;
     private Variant _dragData;
     private Control? _pendingDragPreview;

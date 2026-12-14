@@ -14,12 +14,15 @@ internal sealed unsafe partial class PlayerHost
         void Rect(float x,float y,float w,float h,Color tint,nint texture=0,Texture2D? viewTexture=null,Rect2? source=null,bool clipUv=false,bool repeat=false,CanvasItem.TextureRepeatEnum repeatOverride=default)
         {
             if(w==0||h==0)return;
-            if(pipeline==0)pipeline=CanvasPipeline(control,paint);
             rect[0]=x;rect[1]=y;rect[2]=w;rect[3]=h;
             SetTint(paint,tint*modulation);
             WriteAffine(surface,affine);
-            if(viewTexture is null)DrawAffine(pipeline,control,texture==0?_white:texture,rect,paint,affine);
-            else SubmitTexture(pipeline,control,viewTexture,source,clipUv,rect,paint,affine,repeat,repeatOverride);
+            if(viewTexture is null)
+            {
+                if(pipeline==0)pipeline=CanvasPipeline(control,paint);
+                DrawAffine(pipeline,control,texture==0?_white:texture,rect,paint,affine);
+            }
+            else SubmitTexture(ref pipeline,control,viewTexture,source,clipUv,rect,paint,affine,repeat,repeatOverride);
         }
         void PaintRepeated(Texture2D texture,Vector2 sourceSize,bool flipH,bool flipV,bool flipWhole=false)
         {
@@ -105,7 +108,7 @@ internal sealed unsafe partial class PlayerHost
         {
             var origin=owner is null?Vector2.Zero:ScrollOrigin(owner,bar.Vertical);
             Rect2 Move(Rect2 bounds)=>new(bounds.Position+origin,bounds.Size);
-            var pressed=_scrollPress is {} press&&press.Bar==bar?press.Part:ScrollPart.None;
+            var pressed=Gesture.Scroll is {} press&&press.Bar==bar?press.Part:ScrollPart.None;
             // Use the viewport pointer already used by input dispatch; the window pixel
             // mapping may belong to another native window or a parent viewport.
             var hovered=control.IsHovered()&&control.GetViewport() is {} view?
@@ -244,7 +247,7 @@ internal sealed unsafe partial class PlayerHost
                 var focus=b.HasVisibleFocus()?b.StyleOverride("focus"):null;
                 if(!b.Flat&&style is not null)PaintBox(style,new(Vector2.Zero,size));
                 else if(style is null&&(!b.Flat||b.HasVisibleFocus()||b.ButtonPressed))
-                    Rect(0,0,size.X,size.Y,Grey((b.Disabled?35f:b==_armed||b==_keyArmed||b.ButtonPressed?90f:b.HasVisibleFocus()?75f:50f)/255f));
+                    Rect(0,0,size.X,size.Y,Grey((b.Disabled?35f:b==Gesture.Armed||b==Gesture.KeyArmed||b.ButtonPressed?90f:b.HasVisibleFocus()?75f:50f)/255f));
                 if(focus is not null)PaintBox(focus,new(Vector2.Zero,size));
                 if(b.ResolvedIcon is {} icon)
                 {

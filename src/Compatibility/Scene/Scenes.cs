@@ -159,6 +159,10 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     internal FrameUpdateRegistry FrameUpdates {get;}=new();
     internal SceneInputRegistry InputUpdates {get;}=new();
     internal Action<Viewport,InputEvent,bool>? ViewportInputPushed {get;set;}
+    internal enum GuiInterruption { BranchUnavailable, InputDisabled, ButtonDisabled }
+    internal Action<Node,GuiInterruption>? GuiBranchUnavailable {get;set;}
+    internal void NotifyGuiBranchUnavailable(Node branch,GuiInterruption cause=GuiInterruption.BranchUnavailable)=>
+        GuiBranchUnavailable?.Invoke(branch,cause);
     internal Action<InputEvent>? GlobalInputPushed {get;set;}
     internal Func<Viewport,Image?>? ViewportReadback {get;set;}
     internal Window? ResizingEmbeddedWindow {get;set;}
@@ -220,18 +224,24 @@ public sealed partial class SceneTree : GodotObject,IDisposable
         if(FocusedEmbeddedWindow is not {PopupWindow:true,Exclusive:false} popup||EmbeddedAt(point)==popup)return false;
         popup.Hide();return true;
     }
-    private Window? ExclusiveWindow=>_embeddedWindows.LastOrDefault(window=>window.Visible&&window.Exclusive);
+
     internal int EmbeddedLayer(Window window)=>4_000+Math.Clamp(_embeddedWindows.IndexOf(window),0,999);
     private readonly List<AcceptDialog> _dialogs=[];
     public AcceptDialog? TopDialog=>_dialogs.Count==0?null:_dialogs[^1];
+    internal bool IsTopDialog(AcceptDialog dialog)
+    {
+        var surface=NativeInputSurface(dialog);
+        return _dialogs.LastOrDefault(window=>NativeInputSurface(window)==surface)==dialog;
+    }
     public AcceptDialog? ActiveDialog
     {
         get{for(int i=_dialogs.Count-1;i>=0;i--)if(_dialogs[i].Exclusive)return _dialogs[i];return null;}
     }
     internal void PushDialog(AcceptDialog dialog)
     {
-        ActivePopup?.ClosePopup(false);
-        ActivePopupPanel?.Hide();
+        var surface=NativeInputSurface(dialog);
+        if(ActivePopup is {} menu&&NativeInputSurface(menu)==surface)menu.ClosePopup(false);
+        if(ActivePopupPanel is {} popup&&NativeInputSurface(popup)==surface)popup.Hide();
         _dialogs.Remove(dialog);_dialogs.Add(dialog);OrderDialogs();
     }
     internal void RemoveDialog(AcceptDialog dialog)
@@ -241,17 +251,27 @@ public sealed partial class SceneTree : GodotObject,IDisposable
         for(int i=0;i<_dialogs.Count;i++)_dialogs[i].OverlayLayer=5_000+Math.Min(i,4_900);
         Changed();Control.InvalidateSharedLayout();
     }
+    private Window NativeInputSurface(Node node)=>node.NativeWindowOwner()??Root;
+    internal bool IsNativeModalBlocked(Node node)=>_nativeModals.ContainsKey(NativeInputSurface(node));
+
     public bool AllowsModalInput(Node node)
     {
-        if(ActivePopup is {} menu)return node==menu||menu.IsAncestorOf(node);
-        if(ActivePopupPanel is {} popup)return node==popup||popup.IsAncestorOf(node);
-        if(ActiveDialog is not {} dialog)
+        var surface=NativeInputSurface(node);
+        // The owner surface cannot bypass its native modal by opening an embedded
+        // dialog or popup. A modal on another surface must not capture input here.
+        if(_nativeModals.ContainsKey(surface))return false;
+        if(ActivePopup is {} menu&&NativeInputSurface(menu)==surface)
+            return node==menu||menu.IsAncestorOf(node);
+        if(ActivePopupPanel is {} popup&&NativeInputSurface(popup)==surface)
+            return node==popup||popup.IsAncestorOf(node);
+
+        var dialog=_dialogs.LastOrDefault(window=>window.Exclusive&&NativeInputSurface(window)==surface);
+        if(dialog is null)
         {
-            if(_nativeModals.ContainsKey(node.NativeWindowOwner()??Root))return false;
-            var modal=ExclusiveWindow;
+            var modal=_embeddedWindows.LastOrDefault(window=>window.Visible&&window.Exclusive&&NativeInputSurface(window)==surface);
             return modal is null||ReferenceEquals(modal,node)||modal.IsAncestorOf(node);
         }
-        for(Node? parent=node;parent is not null;parent=parent.Parent)
+        for(Node? parent=node;parent is not null&&NativeInputSurface(parent)==surface;parent=parent.Parent)
             if(parent is AcceptDialog {Visible:true} window)return window.OverlayLayer>=dialog.OverlayLayer;
         return false;
     }
@@ -458,7 +478,7 @@ public sealed partial class SceneTree : GodotObject,IDisposable
     {
         if(IsDisposed)return;
         Root.Release();_pending?.Release();FrameUpdates.Clear();InputUpdates.Clear();
-        IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;ViewportInputPushed=null;GlobalInputPushed=null;ViewportReadback=null;PrepareControl=null;ResizingEmbeddedWindow=null;
+        IsDisposed=true;ProcessFrame=null;PhysicsFrame=null;ViewportInputPushed=null;GuiBranchUnavailable=null;GlobalInputPushed=null;ViewportReadback=null;PrepareControl=null;ResizingEmbeddedWindow=null;
         foreach(var wait in _frameWaiters)wait.TrySetCanceled();
         _frameWaiters.Clear();
         foreach(var wait in _postDrawWaiters)wait.TrySetCanceled();

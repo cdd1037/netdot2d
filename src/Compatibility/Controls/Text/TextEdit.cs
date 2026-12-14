@@ -253,6 +253,7 @@ public class TextEdit:Control,ITextInputControl
         int caret=edit.Start+edit.Added.Length;
         Rewrite(edit.Start,edit.Start+edit.Removed.Length,edit.Added,caret,caret);
     }
+    internal override void CancelPointerGesture()=>_dragging=false;
     public override void _GuiInput(InputEvent input)
     {
         if(input is InputEventKey key&&EditKey(key)){AcceptEvent();return;}

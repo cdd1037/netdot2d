@@ -343,23 +343,23 @@ internal sealed unsafe partial class PlayerHost
                 throw new NotSupportedException("Sampling a ViewportTexture from inside a SubViewport is not supported");
             if(viewport.Source is not {} view)return;
             view.TextureObserved=true;
-            if(view.TargetHandle==0)return;
+            if(CurrentViewportTarget(view) is not {} target)return;
             var tint=new Color(paint[0],paint[1],paint[2],paint[3]);
-            if(view.TargetPremultiplied)
+            if(target.Premultiplied)
             {
                 if(item.ResolveMaterial() is not null)
                     throw new NotSupportedException("A transparent ViewportTexture requires the default canvas material");
                 program=_assets.Pipeline("default",5,_canvasFormat);
                 SetTint(paint,new(tint.R*tint.A,tint.G*tint.A,tint.B*tint.A,tint.A));
             }
-            if(source is null&&!linear)DrawAffine(program,item,view.TargetHandle,rect,paint,affine);
+            if(source is null&&!linear)DrawAffine(program,item,target.Texture,rect,paint,affine);
             else
             {
                 var viewportRegion=source??new Rect2(0,0,viewport.GetWidth(),viewport.GetHeight());
                 var coords=stackalloc float[]{viewportRegion.Position.X/viewport.GetWidth(),viewportRegion.Position.Y/viewport.GetHeight(),
                     viewportRegion.Size.X/viewport.GetWidth(),viewportRegion.Size.Y/viewport.GetHeight()};
                 var bounds=stackalloc float[]{1,1,-1,-1};
-                DrawShaderQuad(program,item,view.TargetHandle,rect,paint,affine,coords,bounds,linear);
+                DrawShaderQuad(program,item,target.Texture,rect,paint,affine,coords,bounds,linear);
             }
             SetTint(paint,tint);
             return;

@@ -72,6 +72,7 @@ internal static class SceneLifecycle
         node.ExitingTree=true;
         try
         {
+            tree.NotifyGuiBranchUnavailable(node);
             var children=node.Children;
             for(int i=children.Count-1;i>=0;i--)
                 if(children[i].Parent==node&&children[i].Tree==tree)Exit(children[i]);

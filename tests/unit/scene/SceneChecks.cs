@@ -2,6 +2,35 @@ using Godot;
 
 internal static partial class UnitChecks
 {
+    private static void SubViewportContainerUpdates()
+    {
+        using var tree=new SceneTree(_=>null);
+        var root=new Control();
+        var container=new SubViewportContainer();
+        var view=new SubViewport {RenderTargetUpdateMode=SubViewport.UpdateMode.Once};
+        container.AddChild(view);root.AddChild(container);
+        tree.Start(root);
+        Check(view.RenderTargetUpdateMode==SubViewport.UpdateMode.Always,"visible container switches its existing viewport to Always on entry");
+        root.Hide();
+        Check(view.RenderTargetUpdateMode==SubViewport.UpdateMode.Disabled,"hiding an ancestor pauses the container's viewport");
+        root.Show();
+        Check(view.RenderTargetUpdateMode==SubViewport.UpdateMode.Always,"showing an ancestor resumes the container's viewport");
+
+        // Godot applies this policy at entry and visibility changes, not
+        // continuously. A child added afterward can retain a script override.
+        var lateContainer=new SubViewportContainer();
+        root.AddChild(lateContainer);
+        var late=new SubViewport {RenderTargetUpdateMode=SubViewport.UpdateMode.Once};
+        lateContainer.AddChild(late);
+        Check(late.RenderTargetUpdateMode==SubViewport.UpdateMode.Once,"late child retains explicitly selected Once");
+        lateContainer.Hide();
+        Check(late.RenderTargetUpdateMode==SubViewport.UpdateMode.Disabled,"hiding also suspends a late child");
+        lateContainer.Show();
+        late.RenderTargetUpdateMode=SubViewport.UpdateMode.Once;
+        Check(late.RenderTargetUpdateMode==SubViewport.UpdateMode.Once,"script can override a visible container between visibility changes");
+        Console.WriteLine("PASS SubViewportContainer entry, visibility transitions and explicit update mode");
+    }
+
     private static void ScenePathUsesResourceCache()
     {
         const string path="res://regular.tscn",alias="res://alias.tscn",missing="res://missing.tscn";

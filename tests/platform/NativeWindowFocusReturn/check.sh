@@ -29,7 +29,7 @@ cat >"$w/Game.csproj" <<PROJECT
  <Import Project="$root/src/NetDot2D.Game.props" />
 </Project>
 PROJECT
-dotnet build "$w/Game.csproj" -c Release
+dotnet build "$w/Game.csproj" -c Release -m:1 -p:UseSharedCompilation=false
 window(){ timeout 5 xdotool search --sync --onlyvisible --name "^$1\$" | head -1; }
 click(){
     timeout 5 xdotool windowfocus "$1" mousemove --window "$1" 45 40
@@ -54,7 +54,7 @@ focus_is(){
     echo "Expected focus $1, found $(xdotool getwindowfocus 2>/dev/null || echo none)" >&2
     return 1
 }
-for mode in hide free nested branch away; do
+for mode in hide free nested branch away overlay; do
     rm -f "$w/close"
     FOCUS_RETURN_MODE="$mode" FOCUS_RETURN_CLOSE="$w/close" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy \
         dotnet "$w/bin/Release/net10.0/Game.dll" >"$w/run.log" 2>&1 & app=$!
@@ -62,7 +62,7 @@ for mode in hide free nested branch away; do
     main=$(window FocusReturnRoot)
     child=$(window FocusReturnChild)
     case "$mode" in
-        hide|free) click "$child"; expected=$main;;
+        hide|free|overlay) click "$child"; expected=$main;;
         nested|branch) click "$child"; wait_log "FOCUS NESTED"; confirmation=$(window FocusReturnNested); click "$confirmation"
             if [[ "$mode" == nested ]]; then expected=$child; else expected=$main; fi;;
         away)

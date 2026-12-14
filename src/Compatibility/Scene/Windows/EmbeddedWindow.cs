@@ -36,13 +36,18 @@ public partial class Window
         set
         {
             if(value==_embeddedVisible)return;
-            _embeddedVisible=value;NativeVisibilityChanged?.Invoke(value);
+            _embeddedVisible=value;
+            if(!value)Tree?.NotifyGuiBranchUnavailable(this);
+            if(_embeddedVisible!=value)return;
+            NativeVisibilityChanged?.Invoke(value);
+            if(_embeddedVisible!=value)return;
             if(value)Raise();else
             {
                 RemoveEmbedded();
                 var focus=Tree?.Root.GuiGetFocusOwner();
                 if(focus is not null&&IsAncestorOf(focus))focus.ReleaseFocus();
             }
+            if(_embeddedVisible!=value)return;
             if(ManagedEmbedded||UsesNativeSurface)RefreshContentVisibility();
             Control.InvalidateLayout(this);Tree?.Changed();VisibilityChanged?.Invoke();
         }

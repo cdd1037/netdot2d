@@ -25,6 +25,7 @@ public class HSplitContainer:SplitContainer
         MouseEntered+=QueueRedraw;
         MouseExited+=QueueRedraw;
     }
+    internal override void CancelPointerGesture()=>EndDrag();
     private void EndDrag()
     {
         if(!_dragging)return;

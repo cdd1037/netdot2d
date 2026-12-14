@@ -4,8 +4,6 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
-    private Control? _mouseFocus;
-    private MouseButtonMask _mouseFocusButtons;
 
     private void Pointer(bool down,float x,float y)=>MouseButtonEvent(MouseButton.Left,down,new(x,y),0);
     private void MouseWheel(MouseButton button,Vector2 point,int mods,float factor)
@@ -33,9 +31,9 @@ internal sealed unsafe partial class PlayerHost
         var held=_input.MouseMask;
         var capturedViewport=_subPointer?.Viewport;
         _input.Reset();
-        _mouseFocus=null;_mouseFocusButtons=0;_subPointer=null;_subPointerButtons=0;
-        EndLeft(default,false);
-        _keyArmed?.EmitUp(false);_keyArmed=null;
+        _subPointer=null;_subPointerButtons=0;_canceledPointers.Clear();
+        if(capturedViewport is not null)InSubview(capturedViewport,CancelGuiGesture);
+        CancelGuiGesture();
         // Give global gesture listeners a release even when the backend loses its mouse grab.
         foreach(var button in new[]{MouseButton.Left,MouseButton.Right,MouseButton.Middle,MouseButton.Xbutton1,MouseButton.Xbutton2})
             if((held&InputEventMouse.MaskFor(button))!=0)
@@ -52,7 +50,10 @@ internal sealed unsafe partial class PlayerHost
         if(input is InputEventKey key)
         {
             using var surface=new SurfaceScope(this,_rootGpu,_rootSurface,_rootPixels,null,null);
-            DispatchKey((int)key.Keycode,(int)key.PhysicalKeycode,Modifiers(key)|(key.Echo?16:0),key.Unicode,key.Pressed);
+            var previous=_inputSubview;
+            _inputSubview=null;
+            try{DispatchKey((int)key.Keycode,(int)key.PhysicalKeycode,Modifiers(key)|(key.Echo?16:0),key.Unicode,key.Pressed);}
+            finally{_inputSubview=previous;}
         }
         else if(input is InputEventMouse pointer)
         {
@@ -68,12 +69,13 @@ internal sealed unsafe partial class PlayerHost
     private void PushViewportInput(Viewport viewport,InputEvent input,bool inLocalCoords)
     {
         if(viewport is Window window){PushWindowInput(window,input,inLocalCoords);return;}
-        if(viewport is not SubViewport sub||_tree is not {} tree||sub.Tree!=tree||
-            !sub.IsDialogBranchVisible()||!tree.AllowsModalInput(sub)||sub.Parent?.GetViewport() is SubViewport)return;
+        if(viewport is not SubViewport {GuiDisableInput:false} sub||_tree is not {} tree||sub.Tree!=tree||
+            !sub.IsDialogBranchVisible()||!sub.IsWindowGuiInputEnabled()||!tree.AllowsModalInput(sub)||sub.Parent?.GetViewport() is SubViewport)return;
         var owner=sub.NativeWindowOwner()??tree.Root;
         var child=_childWindows.GetValueOrDefault(owner);
         if(owner!=tree.Root&&child is not {Shown:true})return;
         using var surface=new SurfaceScope(this,child?.Handle??_rootGpu,child?.Surface??_rootSurface,child?.Pixels??_rootPixels,child,null);
+        SyncInputLayout();
         InSubview(sub,()=>
         {
             if(input is InputEventKey key){DispatchKeyToViewport(key);return;}
@@ -83,18 +85,21 @@ internal sealed unsafe partial class PlayerHost
             if(!inLocalCoords&&sub.Parent is SubViewportContainer container)
             {
                 // Map the containing canvas to the displayed viewport, as for normal input forwarding.
-                var scale=container.Stretch&&container.Size.X>0&&container.Size.Y>0
-                    ?new Vector2(sub.Size.X/container.Size.X,sub.Size.Y/container.Size.Y):Vector2.One;
-                point=point.LocalTo(new Transform2D(new(scale.X,0),new(0,scale.Y),default)*container.GetGlobalTransformWithCanvas().AffineInverse());
+                if(!TryMapSubview(container,sub,out var map))return;
+                point=point.LocalTo(map);
             }
             DispatchSubviewMouse(sub,point);
         });
     }
     private void PushWindowInput(Window window,InputEvent input,bool inLocalCoords)
     {
-        if(_tree is not {} tree||window.GetTree()!=tree||!window.Visible||!window.IsDialogBranchVisible())return;
-        if(!tree.AllowsModalInput(window)&&tree.ActivePopup?.Anchor?.GetWindow()!=window)return;
+        if(_tree is not {} tree||window.GetTree()!=tree||window.GuiDisableInput||!window.IsWindowGuiInputEnabled()||!window.Visible||!window.IsDialogBranchVisible())return;
+        if(tree.IsNativeModalBlocked(window))return;
         var owner=window.UsesNativeSurface?window:window.Parent?.NativeWindowOwner()??tree.Root;
+        // A surface's own input still needs to reach its embedded modal. The
+        // dispatch below filters recipients; only a direct embedded-window
+        // injection needs to be rejected at this boundary.
+        if(window!=owner&&!tree.AllowsModalInput(window)&&tree.ActivePopup?.Anchor?.GetWindow()!=window)return;
         var child=_childWindows.GetValueOrDefault(owner);
         if(owner!=tree.Root&&child is not {Shown:true})return;
         using var surface=new SurfaceScope(this,child?.Handle??_rootGpu,child?.Surface??_rootSurface,child?.Pixels??_rootPixels,child,null);
@@ -119,6 +124,7 @@ internal sealed unsafe partial class PlayerHost
     {
         SyncInputLayout();
         var view=InputViewport;
+        if(view.GuiDisableInput)return;
         view.MousePosition=@event.Position=@event.GlobalPosition=point;
         if(!globalOnly)TrackHover(_windowPixels.ToPoints(_surface.Transform*point));
         if(!injected)
@@ -135,6 +141,7 @@ internal sealed unsafe partial class PlayerHost
         {view.SetInputAsHandled();return;}
         if(!globalOnly)DispatchWindowInput(view,@event);
         DispatchNodeInput(@event,InputWork.Raw);
+        if(view.GuiDisableInput)return;
         if(globalOnly||_activeChild is null&&GuiDragInput(@event,view.IsInputHandled()))return;
         if(!view.IsInputHandled())
         {
@@ -145,8 +152,13 @@ internal sealed unsafe partial class PlayerHost
         else if(@event is InputEventMouseButton {Pressed:false} button)
         {
             // An early listener may eat a release, but never leave a GUI drag armed.
-            CancelMouseRelease(button,point);
-            ReleaseSubviewPointer(button.ButtonIndex);
+            if(_subPointer is {} capture&&capture.Container.GetViewport()==view)
+            {
+                InSubview(capture.Viewport,()=>CancelMouseRelease(button,capture.Viewport.MousePosition));
+                ReleaseSubviewPointer(button.ButtonIndex);
+            }
+            else CancelMouseRelease(button,point);
+            TakeCanceledForwardedRelease(button.ButtonIndex);
         }
         if(!view.IsInputHandled())
         {
@@ -158,7 +170,7 @@ internal sealed unsafe partial class PlayerHost
     {
         if(view is not Window physical||_tree is not {} tree)return;
         var target=physical==tree.Root?(input is InputEventMouse mouse?(tree.ResizingEmbeddedWindow??tree.EmbeddedAt(mouse.Position)):tree.FocusedEmbeddedWindow)??physical:physical;
-        if(!target.IsDialogBranchVisible()||!tree.AllowsModalInput(target))return;
+        if(!target.IsWindowGuiInputEnabled()||!target.IsDialogBranchVisible()||!tree.AllowsModalInput(target))return;
         if(target==physical){target.DispatchWindowInput(input);return;}
         target.BeginInput();
         var local=input is InputEventMouse pointer?
@@ -169,17 +181,22 @@ internal sealed unsafe partial class PlayerHost
     }
     private void CancelMouseRelease(InputEventMouseButton button,Vector2 point)
     {
-        ReleaseMouseFocus(button.ButtonIndex);
-        if(button.ButtonIndex==MouseButton.Left)EndLeft(point,false);
+        if(Gesture.MouseFocus is {} owner&&owner.GetViewport()!=InputViewport)return;
+        var target=ReleaseMouseFocus(button.ButtonIndex);
+        if(button.ButtonIndex==MouseButton.Left)
+        {
+            EndLeft(point,false);
+            CancelControlPointerGesture(target);
+        }
     }
     private void DispatchNodeInput(InputEvent @event,InputWork phase)
     {
         var view=InputViewport;var tree=_tree!;
         foreach(var member in tree.InputUpdates.Snapshot(phase))
         {
-            if(view.IsInputHandled())break;
+            if(view.GuiDisableInput||view.IsInputHandled())break;
             var node=member.Node;
-            if((member.Work&phase)==0||node.Tree!=tree||!node.CanProcess()||!node.IsDialogBranchVisible()||!InCurrentSurface(node)||
+            if((member.Work&phase)==0||node.Tree!=tree||!node.CanProcess()||!node.IsDialogBranchVisible()||!node.IsWindowGuiInputEnabled()||!InCurrentSurface(node)||
                 !tree.AllowsModalInput(node))continue;
             switch(phase)
             {
@@ -209,7 +226,7 @@ internal sealed unsafe partial class PlayerHost
         for(int i=controls.Count-1;i>=0;i--)
         {
             var c=controls[i];
-            if(InCurrentSurface(c)&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&
+            if(InCurrentSurface(c)&&!_tree!.IsNativeModalBlocked(c)&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&c.IsWindowGuiInputEnabled()&&
                 c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer&&!IsTooltipBranch(c)&&
                 (_tree!.AllowsModalInput(c)||openMenu is not null&&c is MenuButton candidate&&candidate.CanSwitchFrom(openMenu)))
             {best=c;layer=Layer(c);}
@@ -218,17 +235,27 @@ internal sealed unsafe partial class PlayerHost
     }
     private Control? ReleaseMouseFocus(MouseButton button)
     {
-        var focus=_mouseFocus;
-        _mouseFocusButtons&=~InputEventMouse.MaskFor(button);
-        if(_mouseFocusButtons==0)_mouseFocus=null;
+        var focus=Gesture.MouseFocus;
+        var mask=InputEventMouse.MaskFor(button);
+        if((Gesture.Buttons&mask)==0)return null;
+        Gesture.Buttons&=~mask;
+        if(Gesture.Buttons==0)Gesture.MouseFocus=null;
         return focus;
     }
     private void DispatchGuiMouse(InputEventMouse @event)
     {
         var view=InputViewport;var point=@event.Position;
-        if(_mouseFocus is {} focus&&(focus.GetTree()!=_tree||!focus.IsVisibleInTree()||focus.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore))
-        {_mouseFocus=null;_mouseFocusButtons=0;EndLeft(point,false);}
-        Control? target=_mouseFocus;
+        if(Gesture.MouseFocus is {} focus)
+        {
+            if(focus.GetViewport()!=view)return;
+            if(focus.GetTree()!=_tree||!focus.IsVisibleInTree()||_tree!.IsNativeModalBlocked(focus)||
+                focus.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore)
+            {
+                CancelPointerGesture(Gesture);
+                if(@event is InputEventMouseButton {Pressed:false})return;
+            }
+        }
+        Control? target=Gesture.MouseFocus;
         bool wheel=false,intercepted=false;
         if(@event is InputEventMouseButton button)
         {
@@ -243,10 +270,10 @@ internal sealed unsafe partial class PlayerHost
                 }
                 if(target is not null)
                 {
-                    _mouseFocus=target;_mouseFocusButtons|=InputEventMouse.MaskFor(button.ButtonIndex);
+                    if(!wheel){Gesture.MouseFocus=target;Gesture.Buttons|=InputEventMouse.MaskFor(button.ButtonIndex);}
                     if(button.ButtonIndex==MouseButton.Left)
                     {
-                        if(_inputSubview is null)_dragPress=new(target,point);
+                        if(_inputSubview is null&&_activeChild is null)_dragPress=new(target,point);
                         for(var p=target;p is not null;p=p.Parent as Control)
                         {
                             if(p.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore)continue;
@@ -261,12 +288,15 @@ internal sealed unsafe partial class PlayerHost
         }
         else target??=HitMouse(point);
 
-        if(target?.CanProcess()==true)
+        bool leftDown=@event is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true};
+        if(target?.CanProcess()==true&&(!leftDown||Gesture.MouseFocus==target))
             for(var c=target;c is not null;c=c.Parent as Control)
             {
                 if(c.GetMouseFilterWithOverride()==Control.MouseFilterEnum.Ignore)continue;
                 c.ReceiveGuiInput(@event.LocalTo(c.GetGlobalTransformWithCanvas().AffineInverse()));
-                if(c.GetTree()!=_tree||view.IsInputHandled()){intercepted=true;break;}
+                if(c.GetTree()!=_tree||view.GuiDisableInput||view.IsInputHandled()||
+                    !c.IsVisibleInTree()||!c.IsWindowGuiInputEnabled()||leftDown&&Gesture.MouseFocus!=target)
+                {intercepted=true;break;}
                 bool handled=@event switch
                 {
                     InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true}=>BeginLeft(c,point),
@@ -279,12 +309,14 @@ internal sealed unsafe partial class PlayerHost
 
         if(@event is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:false})
         {
-            if(EndLeft(point,!intercepted))view.SetInputAsHandled();
+            bool activate=!intercepted&&target?.CanProcess()!=false;
+            if(EndLeft(point,activate))view.SetInputAsHandled();
+            if(!activate)CancelControlPointerGesture(target);
         }
         else if(!intercepted&&@event is InputEventMouseMotion)
         {
-            if(_drag is {Editable:true} active&&active.IsVisibleInTree()&&active.CanProcess())active.MoveDrag(point.X,point.Y);
-            _clearEdit?.UpdateClearPress(point);
+            if(Gesture.Slider is {Editable:true} active&&active.IsVisibleInTree()&&active.CanProcess())active.MoveDrag(point.X,point.Y);
+            Gesture.ClearEdit?.UpdateClearPress(point);
             MoveScrollBar(point);
         }
     }

@@ -127,7 +127,24 @@ public class BaseButton:Control
         return inside!=latched?DrawMode.Pressed:DrawMode.Normal;
     }
     private bool _disabled,_toggle;
-    public bool Disabled {get=>_disabled;set{if(_disabled!=value){_disabled=value;DrawStateChanged();}}}
+    public bool Disabled
+    {
+        get=>_disabled;
+        set
+        {
+            if(_disabled==value)return;
+            bool endPress=value&&_momentary;
+            _disabled=value;
+            if(value)
+            {
+                Tree?.NotifyGuiBranchUnavailable(this,SceneTree.GuiInterruption.ButtonDisabled);
+                _momentary=false;PressedByPointer=false;
+            }
+            DrawStateChanged();
+            // Disabling ends a held press even though it must not activate it.
+            if(endPress)ButtonUp?.Invoke();
+        }
+    }
     public bool ToggleMode {get=>_toggle;set{if(_toggle!=value){_toggle=value;DrawStateChanged();}}}
     protected virtual void DrawStateChanged()=>QueueRedraw();
     public ActionModeEnum ActionMode {get;set;}=ActionModeEnum.Release;
@@ -174,14 +191,20 @@ public class BaseButton:Control
     {
         if(Disabled)return;
         PressedByPointer=pointer;_momentary=true;DrawStateChanged();
-        ButtonDown?.Invoke();if(ActionMode==ActionModeEnum.Press)EmitPressed();
+        ButtonDown?.Invoke();if(_momentary&&ActionMode==ActionModeEnum.Press)EmitPressed();
     }
     public void EmitUp(bool activate)
     {
         if(!_momentary)return;
         if(!Disabled&&activate&&ActionMode==ActionModeEnum.Release)EmitPressed();
+        if(!_momentary)return; // Pressed may synchronously disable and end this press.
         _momentary=false;DrawStateChanged();
         if(!Disabled)ButtonUp?.Invoke();
+    }
+    internal void CancelPointerPress()
+    {
+        if(!_momentary||!PressedByPointer)return;
+        PressedByPointer=false;_momentary=false;DrawStateChanged();
     }
     public void Press(){PressedByPointer=false;EmitPressed();}
     public void EmitPressed()

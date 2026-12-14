@@ -189,7 +189,9 @@ internal sealed unsafe partial class PlayerHost
         while(owner!=null&&(!owner.Shown||owner.Removing||owner.Node.ExitingTree||!owner.Node.Visible||
               owner.Node.IsQueuedForDeletion()||!owner.Node.IsDialogBranchVisible()))owner=owner.Owner;
         var target=owner?.Node??tree.Root;
-        if(target.GetTree()==tree&&target.Visible&&!target.Unfocusable&&tree.AllowsModalInput(target)&&
+        // Native focus is on the surface, not on its embedded controls.
+        // An embedded modal needs that surface focused to receive input.
+        if(target.GetTree()==tree&&target.Visible&&!target.Unfocusable&&!tree.IsNativeModalBlocked(target)&&
             target.Backend is SdlWindow backend&&backend.Mode!=Window.ModeEnum.Minimized)
             backend.RestoreFocus();
     }

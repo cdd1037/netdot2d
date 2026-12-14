@@ -310,7 +310,7 @@ public class PopupMenu:ItemList
         if(!IsPopupVisible)return;
         WindowInput?.Invoke(input);
         if(!IsPopupVisible||GetViewport()?.IsInputHandled()==true)return;
-        if(input is InputEventKey {Pressed:true,Keycode:Key.Escape})
+        if(input is InputEventKey&&input.IsActionPressed("ui_cancel",exactMatch:true))
         {SetInputAsHandled();ClosePopup();return;}
         if(input is not InputEventMouseButton b)return;
         if(b.Pressed&&!GetGlobalRect().HasPoint(b.Position))
@@ -325,6 +325,7 @@ public class PopupMenu:ItemList
         if(Environment.TickCount64-_openedAt>=400)
             Activate(GetItemAtPosition(GetGlobalTransformWithCanvas().AffineInverse()*b.Position,true),pointer:true);
     }
+    internal override void CancelPointerGesture()=>_openingPress=_itemPress=false;
     public override void _GuiInput(InputEvent input)
     {
         if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left} b)
@@ -350,17 +351,29 @@ public class PopupMenu:ItemList
             else DeselectAll();
             return;
         }
-        if(input is InputEventKey {Pressed:true,Keycode:Key.Up or Key.Down} key&&ItemCount>0)
+        if(input is InputEventKey key&&ItemCount>0)
         {
-            int step=key.Keycode==Key.Up?-1:1;
-            int start=CurrentItem<0?(step>0?-1:0):CurrentItem;
-            for(int i=1;i<=ItemCount;i++)
+            if(key.IsActionPressed("ui_accept",exactMatch:true))
             {
-                int candidate=(start+step*i+ItemCount*2)%ItemCount;
-                if(IsItemDisabled(candidate)||!IsItemSelectable(candidate))continue;
-                Select(candidate);EnsureCurrentIsVisible();break;
+                AcceptEvent();
+                Activate(CurrentItem);
+                return;
             }
-            AcceptEvent();return;
+            int step=key.IsActionPressed("ui_up",allowEcho:true,exactMatch:true)?-1:
+                key.IsActionPressed("ui_down",allowEcho:true,exactMatch:true)?1:0;
+            if(step!=0)
+            {
+                int start=CurrentItem<0?(step>0?-1:0):CurrentItem;
+                for(int i=1;i<=ItemCount;i++)
+                {
+                    int candidate=(start+step*i+ItemCount*2)%ItemCount;
+                    if(IsItemDisabled(candidate)||!IsItemSelectable(candidate))continue;
+                    Select(candidate);EnsureCurrentIsVisible();break;
+                }
+                AcceptEvent();return;
+            }
+            // ItemList permits Shift navigation for range selection; a popup does not.
+            if(key.IsActionPressed("ui_up",allowEcho:true)||key.IsActionPressed("ui_down",allowEcho:true))return;
         }
         base._GuiInput(input);
     }

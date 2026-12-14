@@ -1184,6 +1184,33 @@ internal static partial class UnitChecks
             Check(focus.Focused is null,"exiting a popup clears its focus without restoring storage from the prior open");
             popup.Free();
         }
+        using(var tree=new SceneTree(_=>null){ViewportSize=new(640,360)})
+        {
+            var owner=new Control();
+            tree.Start(owner);
+            var modal=new Window{ForceNative=true};
+            var modalButton=new Button();
+            modal.AddChild(modalButton);owner.AddChild(modal);
+            var dialog=new AcceptDialog();
+            owner.AddChild(dialog);dialog.Show();
+            Check(tree.AllowsModalInput(dialog.GetOkButton()),"embedded dialog takes input on the owner surface");
+            tree.SetNativeModal(tree.Root,modal);
+            Check(!tree.AllowsModalInput(dialog.GetOkButton())&&tree.AllowsModalInput(modalButton),
+                "an embedded dialog cannot bypass the owner block or stop the native modal receiving input");
+            var panel=new PopupPanel();var panelButton=new Button();
+            panel.AddChild(panelButton);owner.AddChild(panel);panel.Popup(new(new(20,20),new(200,100)));
+            Check(!tree.AllowsModalInput(panelButton)&&tree.AllowsModalInput(modalButton),
+                "an embedded popup is also local to the blocked owner surface");
+            tree.SetNativeModal(tree.Root,null);
+            Check(tree.AllowsModalInput(panelButton),"closing the native modal restores embedded popup input");
+            panel.Hide();
+            var childDialog=new AcceptDialog();
+            modal.AddChild(childDialog);childDialog.Show();
+            int canceled=0;dialog.Canceled+=()=>canceled++;
+            dialog._Input(new InputEventKey {Keycode=Key.Escape,Pressed=true});
+            Check(canceled==1&&childDialog.Visible,
+                "a newer dialog on another surface cannot intercept this surface's modal cancel");
+        }
         Console.WriteLine("PASS dialog visibility, modality, hide-on-ok and popup focus restoration");
     }
 

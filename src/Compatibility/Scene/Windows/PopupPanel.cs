@@ -44,7 +44,9 @@ public class PopupPanel : Window
         if(!_shown)return;
         var tree=GetTree();
         var focus=GetViewport()?.GuiGetFocusOwner();
-        _shown=false;RefreshContentVisibility();
+        _shown=false;tree?.NotifyGuiBranchUnavailable(this);
+        if(_shown)return; // A GUI exit callback may have popped it up again.
+        RefreshContentVisibility();
         if(tree?.ActivePopupPanel==this)tree.ActivePopupPanel=null;
         RestoreModalFocus(focus,ref _returnFocus,restoreFocus);
         Control.InvalidateLayout(this);tree?.Changed();VisibilityChanged?.Invoke();PopupHide?.Invoke();
@@ -52,7 +54,7 @@ public class PopupPanel : Window
     public override void _Input(InputEvent input)
     {
         if(!_shown||GetTree()?.ActivePopupPanel!=this)return;
-        if(input is InputEventKey {Pressed:true,Echo:false,Keycode:Key.Escape}||
+        if(input is InputEventKey&&input.IsActionPressed("ui_cancel",exactMatch:true)||
            input is InputEventMouseButton {Pressed:true} b&&!ScreenBox.HasPoint(b.Position))
         {
             GetViewport()?.SetInputAsHandled();

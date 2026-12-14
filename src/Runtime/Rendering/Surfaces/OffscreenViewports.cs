@@ -7,8 +7,10 @@ internal sealed partial class PlayerHost
     private sealed class OffscreenViewport(SubViewport node)
     {
         public SubViewport Node {get;}=node;
-        public nint Handle;
+        public nint Handle,Texture;
+        public bool Premultiplied;
         public Vector2I Size;
+        public bool HasFrame=>Texture!=0&&Size==Node.Size;
     }
 
     private bool _rootReadbackReady,_rootReadbackRequested;
@@ -18,6 +20,7 @@ internal sealed partial class PlayerHost
         if(_drawingSurface||view.Tree!=_tree)return null;
         nint handle,texture;
         int width,height;
+        bool premultiplied=false;
         if(view==_tree?.Root)
         {
             if(!_rootReadbackReady){_rootReadbackRequested=true;return null;}
@@ -25,9 +28,11 @@ internal sealed partial class PlayerHost
         }
         else if(view is SubViewport sub)
         {
-            if(!_offscreenViewports.TryGetValue(sub,out var target)||target.Size!=sub.Size||sub.TargetHandle==0)
-            {sub.TextureObserved=true;return null;}
-            handle=target.Handle;texture=sub.TargetHandle;width=target.Size.X;height=target.Size.Y;
+            // A readback-only consumer still observes the target on the next frame.
+            sub.TextureObserved=true;
+            if(CurrentViewportTarget(sub) is not {} target)return null;
+            handle=target.Handle;texture=target.Texture;width=target.Size.X;height=target.Size.Y;
+            premultiplied=target.Premultiplied;
         }
         else return null;
         if(texture==0||width<1||height<1)return null;
@@ -35,7 +40,7 @@ internal sealed partial class PlayerHost
         var rgba=new byte[length];
         fixed(byte* pixels=rgba)
             if(Gpu.s2_read_texture_rgba(handle,texture,width,height,pixels)==0)throw Gpu.Fail("read viewport texture");
-        if(view is SubViewport {TargetPremultiplied:true})
+        if(premultiplied)
             for(int i=0;i<rgba.Length;i+=4)
             {
                 int a=rgba[i+3];
@@ -52,18 +57,24 @@ internal sealed partial class PlayerHost
     private readonly List<SubViewport> _detachedViewports=[];
     private readonly HashSet<SubViewport> _visibleViewportTextures=[];
 
+    private OffscreenViewport? CurrentViewportTarget(SubViewport viewport)=>
+        viewport.Tree==_tree&&_offscreenViewports.TryGetValue(viewport,out var target)&&
+        target.HasFrame?target:null;
+
     private void RetireDetachedViewport(Node node)
     {
         if(node is SubViewport view)_detachedViewports.Add(view);
     }
 
-    private void PaintOffscreenViewports()
+    private void RetireDetachedViewports()
     {
         foreach(var stale in _detachedViewports)
-            if(stale.GetTree()!=_tree&&_offscreenViewports.Remove(stale,out var target))RetireViewport(target);
+            if(stale.GetTree()!=_tree)RetireViewport(stale);
         _detachedViewports.Clear();
-        if(_viewportNodes.Length==0)return;
+    }
 
+    private void FindVisibleViewportTextures()
+    {
         var visibleTextures=_visibleViewportTextures;
         visibleTextures.Clear();
         foreach(var node in _viewportTextureConsumers)
@@ -75,24 +86,47 @@ internal sealed partial class PlayerHost
                 SubViewportContainer container=>container.ChildViewport,
                 TextureRect {Texture:ViewportTexture texture}=>texture.Source,
                 Sprite2D {Texture:ViewportTexture texture}=>texture.Source,
+                AnimatedSprite2D {CurrentTexture:ViewportTexture texture}=>texture.Source,
                 _=>null
             };
             if(source is not null)visibleTextures.Add(source);
         }
 
+    }
+
+    private bool ShouldDrawViewport(SubViewport view,SubViewport.UpdateMode mode)
+    {
+        if(!view.IsDialogBranchVisible())return false;
+        bool observed=view.TextureObserved;
+        view.TextureObserved=false;
+        // WhenParentVisible observes the enclosing render surface, not the
+        // immediate scene parent. The visibility check above covers it.
+        return mode switch
+        {
+            SubViewport.UpdateMode.Disabled=>false,
+            SubViewport.UpdateMode.WhenVisible=>observed||_visibleViewportTextures.Contains(view),
+            _=>true
+        };
+    }
+
+    private void PaintOffscreenViewports()
+    {
+        RetireDetachedViewports();
+        if(_viewportNodes.Length==0)return;
+        FindVisibleViewportTextures();
         foreach(var viewport in _viewportNodes)
         {
             if(viewport.GetTree()!=_tree)continue;
             if(viewport.Parent?.GetViewport() is SubViewport)
                 throw new NotSupportedException($"{viewport.Name}: nested SubViewport rendering");
-            if(!viewport.IsDialogBranchVisible())continue;
             var mode=viewport.RenderTargetUpdateMode;
-            bool observed=viewport.TextureObserved;
-            viewport.TextureObserved=false;
-            if(mode==SubViewport.UpdateMode.Disabled||
-                mode==SubViewport.UpdateMode.WhenVisible&&!visibleTextures.Contains(viewport)&&!observed||
-                mode==SubViewport.UpdateMode.WhenParentVisible&&viewport.Parent is CanvasItem parent&&!parent.IsVisibleInTree())
+            if(!ShouldDrawViewport(viewport,mode))
+            {
+                // Keep a same-size frozen frame but discard obsolete storage.
+                if(_offscreenViewports.TryGetValue(viewport,out var stale)&&stale.Size!=viewport.Size)
+                    RetireViewport(viewport);
                 continue;
+            }
 
             if(!_offscreenViewports.TryGetValue(viewport,out var target))
             {
@@ -100,6 +134,7 @@ internal sealed partial class PlayerHost
                 _offscreenViewports.Add(viewport,target);
             }
             var size=viewport.Size;
+            var updateRevision=viewport.UpdateModeRevision;
             if(target.Handle==0)
             {
                 target.Handle=Gpu.s2_open_offscreen(_rootGpu,size.X,size.Y);
@@ -107,11 +142,18 @@ internal sealed partial class PlayerHost
             }
             else if(size!=target.Size&&Gpu.s2_resize(target.Handle,size.X,size.Y)==0)throw Gpu.Fail("resize SubViewport");
             target.Size=size;
-            Gpu.s2_target_transparent(target.Handle,viewport.TransparentBg?1:0);
-            viewport.TargetHandle=Gpu.s2_target(target.Handle);
+            bool transparent=viewport.TransparentBg;
+            Gpu.s2_target_transparent(target.Handle,transparent?1:0);
             DrawOffscreen(target);
-            viewport.TargetPremultiplied=viewport.TransparentBg;
-            if(mode==SubViewport.UpdateMode.Once)viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Disabled;
+            // Publish a frame only after submit. A draw callback may have
+            // changed the desired size or transparency in the meantime.
+            target.Texture=Gpu.s2_target(target.Handle);
+            target.Premultiplied=transparent;
+            // A callback can invalidate this render or choose another mode. Only
+            // consume Once if the frame still matches the outstanding request.
+            if(mode==SubViewport.UpdateMode.Once&&viewport.UpdateModeRevision==updateRevision&&
+                viewport.Tree==_tree&&target.HasFrame&&viewport.TransparentBg==transparent)
+                viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Disabled;
         }
     }
 
@@ -122,15 +164,18 @@ internal sealed partial class PlayerHost
         Paint(null);
     }
 
-    private static void RetireViewport(OffscreenViewport target)
+    private void RetireViewport(SubViewport node)
     {
-        target.Node.TargetHandle=0;
+        if(_offscreenViewports.Remove(node,out var target))CloseViewportTarget(target);
+    }
+    private static void CloseViewportTarget(OffscreenViewport target)
+    {
         if(target.Handle!=0)Gpu.s2_close(target.Handle);
     }
 
     private void DisposeOffscreenViewports()
     {
-        foreach(var target in _offscreenViewports.Values)RetireViewport(target);
+        foreach(var target in _offscreenViewports.Values)CloseViewportTarget(target);
         _offscreenViewports.Clear();
         _detachedViewports.Clear();
         _visibleViewportTextures.Clear();

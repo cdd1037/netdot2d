@@ -150,6 +150,12 @@ public partial class Node:GodotObject
             if(IsWindowBlockingVisibility(w))return false;
         return true;
     }
+    internal bool IsWindowGuiInputEnabled()
+    {
+        for(var window=_windowScope;window is not null;window=window.Parent?._windowScope)
+            if(window.GuiDisableInput)return false;
+        return true;
+    }
     private static bool IsWindowBlockingVisibility(Window w)=>
         (w is AcceptDialog or PopupPanel||w.ManagedEmbedded||w.UsesNativeSurface)&&!w.Visible;
     public bool IsQueuedForDeletion()=>Queued;

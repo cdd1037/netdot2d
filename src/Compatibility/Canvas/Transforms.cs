@@ -89,7 +89,9 @@ public class Camera2D : Node2D
     public int LimitRight {get;set;}=10_000_000;
     public int LimitBottom {get;set;}=10_000_000;
     public bool LimitSmoothed {get;set;}
-    public float PositionSmoothingSpeed {get;set;}=5;
+    private float _positionSmoothingSpeed=5,_rotationSmoothingSpeed=5;
+    public float PositionSmoothingSpeed
+    {get=>_positionSmoothingSpeed;set=>_positionSmoothingSpeed=SmoothingSpeed(value);}
     private bool _smoothing;
     private Vector2 _smoothed,_dragCenter;
     private bool _dragInitialized,_rotationSmoothing;
@@ -119,7 +121,10 @@ public class Camera2D : Node2D
             default: throw new ArgumentOutOfRangeException(nameof(side));
         }
     }
-    public float RotationSmoothingSpeed {get;set;}=5;
+    public float RotationSmoothingSpeed
+    {get=>_rotationSmoothingSpeed;set=>_rotationSmoothingSpeed=SmoothingSpeed(value);}
+    private static float SmoothingSpeed(float value)=>
+        float.IsFinite(value)?Math.Max(0,value):throw new ArgumentOutOfRangeException(nameof(value));
     public bool RotationSmoothingEnabled
     {
         get=>_rotationSmoothing;
@@ -197,7 +202,7 @@ public class Camera2D : Node2D
         {
             float difference=(GlobalRotation-_smoothedAngle)%MathF.Tau;
             float shortest=(2*difference)%MathF.Tau-difference;
-            _smoothedAngle+=shortest*(float)(Math.Max(0,RotationSmoothingSpeed)*delta);
+            _smoothedAngle+=shortest*(float)(RotationSmoothingSpeed*delta);
         }
     }
     private Vector2 Target(Vector2 size)

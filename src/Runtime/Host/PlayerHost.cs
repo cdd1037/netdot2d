@@ -14,7 +14,6 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private Node[] _nodes=[];
     private Dictionary<Viewport,CanvasOrder> _paintOrder=[];
     private bool _refreshingTree;
-    private BaseButton? _armed,_keyArmed;
     private readonly UiFocus _mainFocus=new([]);
     private readonly ActionState _input;
     private readonly FrameLoop _loop;
@@ -152,6 +151,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             _tree.NodeRemoved+=ReleaseTileOverrides;
             _tree.NodeRemoved+=RetireDetachedViewport;
             _tree.ViewportInputPushed=PushViewportInput;
+            _tree.GuiBranchUnavailable=CancelGuiBranch;
             _tree.GlobalInputPushed=PushGlobalInput;
             _tree.ViewportReadback=ReadViewportImage;
             _tree.Root.ForceDragRequested=BeginForcedDrag;
@@ -216,7 +216,7 @@ internal sealed unsafe partial class PlayerHost : IDisposable
         RebuildParallaxLayers();
         _viewportNodes=_nodes.OfType<SubViewport>().ToArray();
         _viewportTextureConsumers=_nodes.OfType<CanvasItem>()
-            .Where(item=>item is SubViewportContainer or TextureRect or Sprite2D).ToArray();
+            .Where(item=>item is SubViewportContainer or TextureRect or Sprite2D or AnimatedSprite2D).ToArray();
         _paintOrder=CanvasOrder.Build(_tree.Root,Layer);
         var focusGroups=_nodes.OfType<Control>().ToLookup(c=>c.ProspectiveViewport());
         _mainFocus.Rebind(focusGroups[_tree.Root].ToArray());
@@ -229,10 +229,6 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                 viewport.HoveredControl=()=>HoveredIn(viewport);
             }
         }
-        if(_armed!=null&&!_nodes.Contains(_armed))_armed=null;
-        if(_keyArmed!=null&&!_nodes.Contains(_keyArmed))_keyArmed=null;
-        if(_drag!=null&&!_nodes.Contains(_drag))_drag=null;
-        if(_scrollPress is {} press&&!_nodes.Contains(press.Owner is {} owner?owner:press.Bar))_scrollPress=null;
         _layoutRevision=Control.LayoutRevision;
         ArrangeAllSurfaces();
     }

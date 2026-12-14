@@ -147,6 +147,8 @@ public class LineEdit:Control,ITextInputControl
     public bool EditKey(InputEventKey key)
     {
         if(!key.Pressed)return false;
+        if(key.IsActionPressed("ui_text_submit",exactMatch:true))
+        {TextSubmitted?.Invoke(_text);if(!KeepEditingOnTextSubmit)ReleaseFocus();return true;}
         bool command=key.CtrlPressed||key.MetaPressed;
         if(key.AltPressed)return false;
         if(command)
@@ -170,8 +172,6 @@ public class LineEdit:Control,ITextInputControl
                 default:return false;
             }
         }
-        if(key.Keycode is Key.Enter or Key.KpEnter)
-        {TextSubmitted?.Invoke(_text);if(!KeepEditingOnTextSubmit)ReleaseFocus();return true;}
         if(key.Keycode is Key.Left or Key.Right or Key.Home or Key.End)
         {
             bool left=key.Keycode==Key.Left;

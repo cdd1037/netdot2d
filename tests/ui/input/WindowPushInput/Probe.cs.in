@@ -5,6 +5,9 @@ public partial class Main:Control
     public override void _Ready()
     {
         var window=GetWindow()!;
+        CheckCustomActions(window);
+        CheckModalActions(window);
+        CheckSplitRelease(window);
         var box=GetNode<ColorRect>("Box");
         int received=0;
         box.GuiInput+=input=>
@@ -49,11 +52,243 @@ public partial class Main:Control
         if(!listener.CanProcess()||listener.Raw!=1||gui!=1||window.GuiGetHoveredControl()==target)
             throw new System.Exception("hiding a window leaked input or stopped processing");
         GD.Print("PUSH_INPUT_WINDOW_VISIBILITY_OK");
+
+        // A down from a previous visible/attached interval must never activate
+        // when its release arrives after that interval, even without a frame in between.
+        var button=new Button {Position=new(6,57),Size=new(65,32)};
+        childWindow.AddChild(button);
+        childWindow.Show();
+        var down=new InputEventMouseButton {ButtonIndex=MouseButton.Left,Pressed=true,ButtonMask=MouseButtonMask.Left,Position=new(210,109)};
+        var up=new InputEventMouseButton {ButtonIndex=MouseButton.Left,Position=down.Position};
+        int starts=0,clicks=0,ups=0;
+        button.ButtonDown+=()=>starts++;
+        button.ButtonUp+=()=>ups++;
+        button.Pressed+=()=>clicks++;
+        void Interrupt(System.Action interruption)
+        {
+            var before=starts;
+            var oldClicks=clicks;
+            window.PushInput(down,true);
+            if(starts!=before+1||!button.ButtonPressed)throw new System.Exception("button never armed");
+            interruption();
+            if(button.ButtonPressed)throw new System.Exception("interrupt left button visually pressed");
+            window.PushInput(up,true);
+            if(clicks!=oldClicks)throw new System.Exception("canceled press triggered a click");
+        }
+        Interrupt(()=>{childWindow.Hide();childWindow.Show();});
+        Interrupt(()=>{childWindow.GuiDisableInput=true;childWindow.GuiDisableInput=false;});
+        Interrupt(()=>{childWindow.RemoveChild(button);childWindow.AddChild(button);});
+        Interrupt(()=>{button.Hide();button.Show();});
+        var oldUps=ups;
+        Interrupt(()=>{button.Disabled=true;button.Disabled=false;});
+        if(ups!=oldUps+1)throw new System.Exception("disabling a pressed button should emit one ButtonUp");
+        window.PushInput(down,true);window.PushInput(up,true);
+        if(clicks!=1)throw new System.Exception("button stopped working after cancellation");
+
+        button.FocusMode=FocusModeEnum.All;
+        button.GrabFocus();
+        window.PushInput(new InputEventKey {Keycode=Key.Enter,Pressed=true},true);
+        if(!button.ButtonPressed)throw new System.Exception("keyboard press never armed");
+        childWindow.GuiDisableInput=true;childWindow.GuiDisableInput=false;
+        window.PushInput(new InputEventKey {Keycode=Key.Enter},true);
+        if(clicks!=1||button.ButtonPressed)throw new System.Exception("canceled key activated the window button");
+
+        childWindow.GuiDisableInput=true;
+        window.PushInput(down,true);window.PushInput(up,true);
+        if(clicks!=1||button.ButtonPressed)throw new System.Exception("disabled embedded viewport received GUI input");
+        childWindow.GuiDisableInput=false;
+
+        // GUI handlers can change the branch while the down event is being delivered,
+        // before the built-in BaseButton press would normally arm.
+        button.GuiInput+=input=>
+        {
+            if(input is InputEventMouseButton {Pressed:true}){childWindow.Hide();childWindow.Show();}
+        };
+        int oldStarts=starts;
+        window.PushInput(down,true);window.PushInput(up,true);
+        if(starts!=oldStarts||clicks!=1||button.ButtonPressed)
+            throw new System.Exception("handler hid and re-showed the branch but still armed a stale click");
+        button.MouseExited+=childWindow.Show;
+        childWindow.Hide();
+        if(!childWindow.Visible||!childWindow.ManagedEmbedded)
+            throw new System.Exception("older hide undid a synchronous show from MouseExited");
+        button.MouseExited-=childWindow.Show;
+        GD.Print("PUSH_INPUT_GESTURE_CANCEL_OK");
+
+        var container=new SubViewportContainer {Position=new(165,145),Size=new(80,45)};
+        var sub=new SubViewport {Size=new(80,45)};
+        var subButton=new Button {Size=new(80,45)};
+        var subListener=new WindowInputProbe();
+        sub.AddChild(subButton);
+        sub.AddChild(subListener);
+        container.AddChild(sub);
+        AddChild(container);
+        down.Position=new(180,160);up.Position=down.Position;
+        window.PushInput(down,true);
+        if(!subButton.ButtonPressed)throw new System.Exception("forwarded viewport press never armed");
+        subButton.Hide();subButton.Show();
+        var releases=subListener.Releases;
+        window.PushInput(up,true);
+        if(subButton.ButtonPressed||subListener.Releases!=releases)
+            throw new System.Exception("release after cancellation was forwarded to a viewport again");
+        window.PushInput(down,true);window.PushInput(up,true);
+        if(subListener.Releases!=releases+1)throw new System.Exception("valid subsequent release was discarded");
+
+        down.Position=new(15,15);up.Position=down.Position;
+        sub.PushInput(down,true);
+        if(!subButton.ButtonPressed)throw new System.Exception("direct viewport press never armed");
+        container.Hide();container.Show();
+        sub.PushInput(up,true);
+        if(subButton.ButtonPressed)throw new System.Exception("hidden parent did not cancel direct viewport gesture");
+        GD.Print("PUSH_INPUT_SUBVIEW_CANCEL_OK");
+
+        if(window.GetWindowId()!=0)
+        {
+            CheckNativeWindow(window);
+            GetTree()!.Quit();
+        }
+    }
+
+    private void CheckCustomActions(Window root)
+    {
+        var a=new Button {Position=new(40,110),Size=new(32,24),FocusMode=FocusModeEnum.All};
+        var b=new Button {Position=new(78,110),Size=new(32,24),FocusMode=FocusModeEnum.All};
+        AddChild(a);AddChild(b);a.GrabFocus();
+        int clicks=0;a.Pressed+=()=>clicks++;
+        void KeyEvent(Key key,bool pressed=false,bool shift=false)=>root.PushInput(new InputEventKey
+            {Keycode=key,Pressed=pressed,ShiftPressed=shift});
+        if(!new InputEventKey {Keycode=Key.Z,Pressed=true}.IsActionPressed("ui_accept",exactMatch:true))
+            throw new System.Exception("test needs custom Z binding");
+        KeyEvent(Key.Space,true);KeyEvent(Key.Space);
+        KeyEvent(Key.Z,true,shift:true);KeyEvent(Key.Z,shift:true);
+        if(clicks!=0||a.ButtonPressed)throw new System.Exception("removed default or modified accept key activated the button");
+        KeyEvent(Key.Z,true);KeyEvent(Key.Enter);
+        if(clicks!=0||!a.ButtonPressed)throw new System.Exception("another accept key released the wrong gesture");
+        KeyEvent(Key.Z);
+        if(clicks!=1||a.ButtonPressed)throw new System.Exception("rebound accept did not activate the button");
+        KeyEvent(Key.Tab,true);KeyEvent(Key.Tab);
+        if(!a.HasFocus())throw new System.Exception("removed Tab binding moved focus");
+        KeyEvent(Key.F4,true);KeyEvent(Key.F4);
+        if(!b.HasFocus())throw new System.Exception("rebound focus-next did not move focus");
+        a.Free();b.Free();
+        GD.Print("PUSH_INPUT_CUSTOM_ACTIONS_OK");
+    }
+
+    private void CheckModalActions(Window root)
+    {
+        void Send(Key key,bool shift=false)=>root.PushInput(new InputEventKey
+            {Keycode=key,Pressed=true,ShiftPressed=shift});
+        var dialog=new AcceptDialog();AddChild(dialog);
+        int canceled=0;dialog.Canceled+=()=>canceled++;
+        dialog.PopupCentered(new(180,95));
+        Send(Key.Escape);Send(Key.X,shift:true);
+        if(canceled!=0)throw new System.Exception("unbound or modified cancel dismissed the dialog");
+        Send(Key.X);
+        if(canceled!=1)throw new System.Exception("rebound cancel did not reach AcceptDialog");
+        GetTree()!.Flush();
+        if(dialog.Visible)throw new System.Exception("cancel did not close the dialog");
+        dialog.Free();
+
+        var menu=new MenuButton {Position=new(65,110),Size=new(40,24)};
+        AddChild(menu);
+        var list=menu.GetPopup();list.AddItem("First",10);list.AddItem("Second",20);
+        long selected=-1;list.IdPressed+=id=>selected=id;
+        menu.ShowPopup();
+        Send(Key.Down);
+        Send(Key.Z);
+        if(selected!=10)throw new System.Exception("unbound Down moved the popup selection");
+        menu.ShowPopup();
+        Send(Key.Y);
+        Send(Key.Z,shift:true);
+        if(selected!=10||!list.Visible)throw new System.Exception("modified accept activated a popup item");
+        Send(Key.Z);
+        if(selected!=20)throw new System.Exception("popup ignored rebound navigation or accept");
+        menu.ShowPopup();Send(Key.X);
+        if(list.Visible)throw new System.Exception("popup ignored rebound cancel");
+        menu.Free();
+        GD.Print("PUSH_INPUT_MODAL_ACTIONS_OK");
+    }
+
+    private void CheckSplitRelease(Window root)
+    {
+        var split=new HSplitContainer {Position=new(100,10),Size=new(80,24),SplitOffsets=[30]};
+        split.AddChild(new Control {MouseFilter=Control.MouseFilterEnum.Ignore});
+        split.AddChild(new Control {MouseFilter=Control.MouseFilterEnum.Ignore});
+        var listener=new WindowInputProbe();
+        AddChild(split);AddChild(listener);
+        int starts=0,ends=0,rightUps=0;
+        split.DragStarted+=()=>starts++;split.DragEnded+=()=>ends++;
+        split.GuiInput+=input=>{if(input is InputEventMouseButton {Pressed:false,ButtonIndex:MouseButton.Right})rightUps++;};
+        void Pointer(MouseButton button,bool pressed,Vector2 point)=>
+            root.PushInput(new InputEventMouseButton {ButtonIndex=button,Pressed=pressed,Position=point});
+        Pointer(MouseButton.Left,true,new(132,20));
+        Pointer(MouseButton.Right,true,new(132,20));
+        listener.EatLeftRelease=true;
+        Pointer(MouseButton.Left,false,new(132,20));
+        if(starts!=1||ends!=1)throw new System.Exception("an intercepted release left the split drag armed");
+        Pointer(MouseButton.Right,false,new(210,120));
+        if(rightUps!=1)throw new System.Exception("canceling left release cleared the unrelated right capture");
+        listener.Free();split.Free();
+        GD.Print("PUSH_INPUT_SPLIT_RELEASE_OK");
+    }
+
+    private void CheckNativeWindow(Window root)
+    {
+        var window=new Window
+        {
+            Title="Native input probe",Position=root.Position+new Vector2I(20,20),Size=new(100,100),
+            ForceNative=true,Borderless=true,Visible=false,
+        };
+        var button=new Button {Position=new(8,8),Size=new(60,45)};
+        window.AddChild(button);
+        AddChild(window);
+        window.Show();
+        if(window.GetWindowId()==0)throw new System.Exception("native-window test did not create a native surface");
+        var down=new InputEventMouseButton {ButtonIndex=MouseButton.Left,Pressed=true,ButtonMask=MouseButtonMask.Left,Position=new(20,20)};
+        var up=new InputEventMouseButton {ButtonIndex=MouseButton.Left,Position=down.Position};
+        int clicks=0;
+        button.Pressed+=()=>clicks++;
+        window.PushInput(down,true);
+        root.PushInput(up,true);
+        if(!button.ButtonPressed||clicks!=0)throw new System.Exception("root release reached a native window's capture");
+        window.Hide();window.Show();
+        window.PushInput(up,true);
+        if(button.ButtonPressed||clicks!=0)throw new System.Exception("stale native click after hiding");
+        window.PushInput(down,true);window.PushInput(up,true);
+        if(clicks!=1)throw new System.Exception("new native click did not work");
+        button.FocusMode=FocusModeEnum.All;
+        button.GrabFocus();
+        window.PushInput(new InputEventKey {Keycode=Key.Enter,Pressed=true},true);
+        root.PushInput(new InputEventKey {Keycode=Key.Enter},true);
+        if(!button.ButtonPressed||clicks!=1)throw new System.Exception("root key release reached native focus");
+        window.PushInput(new InputEventKey {Keycode=Key.Enter},true);
+        if(button.ButtonPressed||clicks!=2)throw new System.Exception("native button did not receive matching key release");
+        window.FullscreenShortcutEnabled=true;
+        int shortcuts=0;
+        window.WindowInput+=input=>
+        {
+            if(!input.IsActionPressed("ui_toggle_fullscreen"))return;
+            shortcuts++;
+            window.SetInputAsHandled();
+        };
+        window.PushInput(new InputEventKey {Keycode=Key.Enter,Pressed=true,AltPressed=true});
+        if(shortcuts!=1||window.Mode!=Window.ModeEnum.Windowed)
+            throw new System.Exception("fullscreen shortcuts must pass through WindowInput and honor consumption");
+        GD.Print("PUSH_INPUT_NATIVE_CANCEL_OK");
     }
 }
 
 public partial class WindowInputProbe:Node
 {
-    public int Raw;
-    public override void _Input(InputEvent input) {if(input is InputEventMouseMotion)Raw++;}
+    public int Raw,Releases;
+    public bool EatLeftRelease;
+    public override void _Input(InputEvent input)
+    {
+        if(input is InputEventMouseMotion)Raw++;
+        if(input is InputEventMouseButton {Pressed:false} released)
+        {
+            Releases++;
+            if(EatLeftRelease&&released.ButtonIndex==MouseButton.Left)GetViewport()!.SetInputAsHandled();
+        }
+    }
 }

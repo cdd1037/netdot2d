@@ -65,7 +65,7 @@ internal sealed unsafe partial class PlayerHost
     private void StartGuiDrag(Control source,Control? preview,Vector2 point,bool forced)
     {
         _guiDragSource=source;_guiDragForced=forced;
-        _mouseFocus=null;_mouseFocusButtons=0;
+        Gesture.MouseFocus=null;Gesture.Buttons=0;
         EndLeft(point,false);
         if(preview is not null)
         {

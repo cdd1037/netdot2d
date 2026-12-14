@@ -11,6 +11,12 @@ public partial class Probe:Control
     {
         GetWindow()!.Title="FocusReturnRoot";
         _child=Open(this,"FocusReturnChild",_mode=="nested"||_mode=="branch"?OpenNested:CloseChild);
+        if(_mode=="overlay")
+        {
+            var dialog=new AcceptDialog{Title="Embedded dialog",Visible=false};
+            AddChild(dialog);
+            dialog.PopupCentered(new(240,130));
+        }
         Console.WriteLine("FOCUS READY");
     }
 

@@ -98,7 +98,7 @@ Line2D 支持实色线、闭合及抗锯齿，Polygon2D 支持单个简单实色
 
 ### SubViewport 离屏画布
 
-对兼容 2D 节点，运行时支持独立相机、透明离屏纹理、固定尺寸或随容器拉伸（含 StretchShrink），以及帧保留。容器按显示尺寸转发点位、拖动和键盘焦点；纯纹理副本不转发。无嵌套／循环采样、跨视口拖放、临时通过 ViewportPath 绑定或额外着色器 sampler 支持。独立导出器可读 SubViewport、SubViewportContainer，以及供 Sprite2D／TextureRect 使用的场景本地 ViewportTexture。
+对兼容 2D 节点，运行时支持独立相机、透明离屏纹理、固定尺寸或随容器拉伸（含 StretchShrink），以及帧保留。暂停更新时保留同尺寸的末帧；改变尺寸后旧帧不再供纹理显示或回读，等下一次渲染再提供新图像。`WhenParentVisible` 看的是上一级渲染视口，不是场景树里直接父控件的可见性。容器进入场景或显隐切换时，可见则启用持续更新，隐藏则停更并保留末帧；脚本可在切换之间覆盖更新模式。容器按显示尺寸转发点位、拖动和键盘焦点；隐藏时取消已经转发的鼠标按压，重新显示不会触发旧点击；纯纹理副本不转发。独立导出器可读 SubViewport、SubViewportContainer，以及供 Sprite2D／TextureRect 使用的场景本地 ViewportTexture；脚本也可以把它作为 AnimatedSprite2D 的帧纹理。无嵌套／循环采样、跨视口拖放、临时通过 ViewportPath 绑定或额外着色器 sampler 支持。
 
 ## 资源与本地 I/O
 
@@ -158,6 +158,6 @@ This is not low-resolution `viewport` stretch, which is not yet supported.
 
 普通 `dotnet run` 构建产物可用 `ProjectSettings.GlobalizePath("res://")` 找到 Godot 源项目目录。引擎资产仍加载构建生成的包，不在运行时读取源项目；发布目录不复制开发路径，既不冒充 Godot 编辑器，也不替游戏决定存档位置。
 
-`Viewport.PushInput` 支持窗口与独立视口的鼠标、键盘输入，不更新全局状态；`Input.ParseInputEvent` 则向主窗路径投递并更新全局键鼠状态，不发送系统级事件。ViewportTexture 的 `GetImage()` 可读主窗和 SubViewport，等待显式 GPU 拷贝；不支持原生子窗回读。主窗没有已保留图像时，第一次读取返回空并请求保留下一帧；等待或订阅 `RenderingServer.FramePostDraw` 会保留这一帧，不会自动回读。
+`Viewport.PushInput` 支持窗口与独立视口的鼠标、键盘输入，不更新全局状态，也不会结束其他 SubViewport 的点击或按键手势。设置 `GuiDisableInput` 会丢弃已有手势，屏蔽该视口的后续输入，包括代码注入的事件。`Input.ParseInputEvent` 则向主窗路径投递并更新全局键鼠状态，不发送系统级事件。ViewportTexture 的 `GetImage()` 可读主窗和 SubViewport，等待显式 GPU 拷贝；不支持原生子窗回读。主窗没有已保留图像时，第一次读取返回空并请求保留下一帧；等待或订阅 `RenderingServer.FramePostDraw` 会保留这一帧，不会自动回读。
 
 新增从缓冲区加载有界 MP3、音频混音播放位置、PCM 提交前容量查询和 OGV 播放位置读取；不新增 WMA／WMV 解码和视频 seek。`Font.HasChar` 检查显式字体而非自动系统回退，需要配套的原生桥。

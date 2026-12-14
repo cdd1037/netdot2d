@@ -3,7 +3,7 @@ namespace Godot;
 public class CanvasLayer : Node
 {
     private bool _visible=true;
-    private int _layer;
+    private int _layer=1;
     public int Layer
     {
         get=>_layer;
@@ -15,7 +15,10 @@ public class CanvasLayer : Node
         set
         {
             if(_visible==value)return;
-            _visible=value;VisibilityChanged?.Invoke();
+            _visible=value;
+            if(!value)Tree?.NotifyGuiBranchUnavailable(this);
+            if(_visible!=value)return;
+            VisibilityChanged?.Invoke();
             foreach(var child in Children)
                 if(child is CanvasItem item&&item.Parent==this&&item.IsInsideTree())item.SetParentVisible(Visible);
         }

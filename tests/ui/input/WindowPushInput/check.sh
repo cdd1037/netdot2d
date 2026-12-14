@@ -16,6 +16,23 @@ run/main_scene="res://Main.tscn"
 [display]
 window/size/viewport_width=320
 window/size/viewport_height=200
+[input]
+ui_accept={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"keycode":90), Object(InputEventKey,"keycode":4194309)]
+}
+ui_focus_next={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"keycode":4194335)]
+}
+ui_cancel={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"keycode":88)]
+}
+ui_down={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"keycode":89)]
+}
 GODOT
 cat > "$w/Main.tscn" <<'SCENE'
 [gd_scene load_steps=2 format=3]
@@ -40,6 +57,16 @@ if [[ -n "${NETDOT2D_TEST_BRIDGE_DIR:-}" ]]; then
 fi
 dotnet build "$w/Game.csproj" -m:1 -p:UseSharedCompilation=false "${props[@]}"
 out="$w/bin/Debug/net10.0"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$out/Game" capture "$out/pack.ndpack" "$w/frame.ppm" | tee "$w/run.log"
+if [[ "${1:-}" == --live ]]; then
+    SDL_AUDIODRIVER=dummy "$out/Game" | tee "$w/run.log"
+    grep -Fxq PUSH_INPUT_NATIVE_CANCEL_OK "$w/run.log"
+else
+    SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$out/Game" capture "$out/pack.ndpack" "$w/frame.ppm" | tee "$w/run.log"
+fi
 grep -Fxq PUSH_INPUT_HOVER_OK "$w/run.log"
 grep -Fxq PUSH_INPUT_WINDOW_VISIBILITY_OK "$w/run.log"
+grep -Fxq PUSH_INPUT_GESTURE_CANCEL_OK "$w/run.log"
+grep -Fxq PUSH_INPUT_SUBVIEW_CANCEL_OK "$w/run.log"
+grep -Fxq PUSH_INPUT_CUSTOM_ACTIONS_OK "$w/run.log"
+grep -Fxq PUSH_INPUT_SPLIT_RELEASE_OK "$w/run.log"
+grep -Fxq PUSH_INPUT_MODAL_ACTIONS_OK "$w/run.log"

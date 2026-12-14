@@ -19,6 +19,254 @@ public partial class ViewportProbe : Node
             if(root.GetVisibleRect().Size.X>350)
                 GetNode<ColorRect>("Frozen/Tint").Color=new(0,1,0);
         };
+        // Unlike Frozen above (which keeps its size), this target is resized
+        // while UPDATE_ONCE is still frozen. Its old pixels must not be stretched.
+        var resized=new SubViewport {Size=new(12,12),TransparentBg=true,RenderTargetUpdateMode=SubViewport.UpdateMode.Once};
+        var resizedFill=new ColorRect {Size=new(20,20),Color=Colors.Red};
+        resized.AddChild(resizedFill);
+        AddChild(resized);
+        var resizedLayer=new CanvasLayer {Layer=3};
+        resizedLayer.AddChild(new ColorRect {Position=new(265,180),Size=new(45,20),Color=Colors.Blue});
+        resizedLayer.AddChild(new Sprite2D {Position=new(265,180),Centered=false,Texture=resized.GetTexture()});
+        AddChild(resizedLayer);
+        root.SizeChanged+=()=>
+        {
+            float width=root.GetVisibleRect().Size.X;
+            if(width>470)resized.RenderTargetUpdateMode=SubViewport.UpdateMode.Once;
+            else if(width>350)
+            {
+                resized.Size=new(20,20);
+                resizedFill.Color=new(0,1,0);
+            }
+        };
+        // Once must survive a size change made by the rendering callback itself.
+        var resizeDuringDraw=new SubViewport {Size=new(10,10),RenderTargetUpdateMode=SubViewport.UpdateMode.Once};
+        var drawFill=new ColorRect {Size=new(20,20),Color=new Color(0,1,1)};
+        drawFill.Draw+=()=>
+        {
+            if(resizeDuringDraw.Size==new Vector2I(10,10))resizeDuringDraw.Size=new(20,20);
+        };
+        resizeDuringDraw.AddChild(drawFill);
+        AddChild(resizeDuringDraw);
+        resizedLayer.AddChild(new ColorRect {Position=new(20,180),Size=new(20,20),Color=Colors.Black});
+        resizedLayer.AddChild(new Sprite2D {Position=new(20,180),Centered=false,Texture=resizeDuringDraw.GetTexture()});
+        root.SizeChanged+=()=>
+        {
+            if(root.GetVisibleRect().Size.X>470)drawFill.Color=Colors.Red;
+        };
+        // Cancelling and then rearming Once from a callback is a new request even at the same size.
+        var rearmed=new SubViewport {Size=new(20,20),RenderTargetUpdateMode=SubViewport.UpdateMode.Once};
+        var rearmedFill=new ColorRect {Size=new(20,20),Color=Colors.Red};
+        bool askedAgain=false;
+        rearmedFill.Draw+=()=>
+        {
+            if(askedAgain)return;
+            askedAgain=true;
+            rearmed.RenderTargetUpdateMode=SubViewport.UpdateMode.Disabled;
+            rearmed.RenderTargetUpdateMode=SubViewport.UpdateMode.Once;
+            rearmedFill.Color=Colors.Green;
+        };
+        rearmed.AddChild(rearmedFill);
+        AddChild(rearmed);
+        resizedLayer.AddChild(new Sprite2D {Position=new(60,180),Centered=false,Texture=rearmed.GetTexture()});
+
+        // Readback is observation even when no visible canvas item consumes this texture.
+        var readback=new SubViewport {Size=new(8,8)};
+        var readbackFill=new ColorRect {Size=new(8,8),Color=Colors.Red};
+        readback.AddChild(readbackFill);
+        AddChild(readback);
+        Expect(readback.GetTexture().GetImage() is null,"an unrendered viewport has no image yet");
+        root.SizeChanged+=()=>
+        {
+            float width=root.GetVisibleRect().Size.X;
+            if(width<=350)return;
+            using var image=readback.GetTexture().GetImage();
+            Expect(image is not null&&image.GetPixel(4,4)==(width>470?Colors.Green:Colors.Red),
+                "a readback-only WhenVisible viewport must render again after a successful read");
+            readbackFill.Color=Colors.Green;
+        };
+        // WHEN_PARENT_VISIBLE follows the enclosing viewport, not the
+        // visibility of the scene node used to organize it.
+        var hiddenFolder=new Control {Visible=false};
+        var parentVisible=new SubViewport {Size=new(12,12),RenderTargetUpdateMode=SubViewport.UpdateMode.WhenParentVisible};
+        var parentFill=new ColorRect {Size=new(12,12),Color=Colors.Red};
+        parentVisible.AddChild(parentFill);
+        hiddenFolder.AddChild(parentVisible);
+        AddChild(hiddenFolder);
+        resizedLayer.AddChild(new Sprite2D {Position=new(305,180),Centered=false,Texture=parentVisible.GetTexture()});
+        root.SizeChanged+=()=>
+        {
+            if(root.GetVisibleRect().Size.X>350)parentFill.Color=new(0,1,0);
+        };
+        var previews=new Control();
+        var embedded=new SubViewportContainer {Position=new(235,180)};
+        var live=new SubViewport {Size=new(12,12),RenderTargetUpdateMode=SubViewport.UpdateMode.Always};
+        var liveFill=new ColorRect {Size=new(12,12),Color=Colors.Red};
+        live.AddChild(liveFill);
+        embedded.AddChild(live);
+        previews.AddChild(embedded);
+        resizedLayer.AddChild(previews);
+        resizedLayer.AddChild(new Sprite2D {Position=new(250,180),Centered=false,Texture=live.GetTexture()});
+        root.SizeChanged+=()=>
+        {
+            float width=root.GetVisibleRect().Size.X;
+            if(width>470)previews.Show();
+            else if(width>350)
+            {
+                previews.Hide();
+                liveFill.Color=new(0,1,0);
+            }
+        };
+        CheckViewportInput(root);
+        // This is the only consumer of a WhenVisible viewport. Its first
+        // visible animation frame must already contain the offscreen image.
+        var animatedLayer=new CanvasLayer();
+        Expect(animatedLayer.Layer==1,"programmatic CanvasLayer matches the Godot default used by scene import");
+        animatedLayer.Layer=2;
+        var animatedView=new SubViewport {Size=new(12,12)};
+        animatedView.AddChild(new ColorRect {Size=new(12,12),Color=new(1,0,1)});
+        var frames=new SpriteFrames();
+        frames.AddFrame("default",animatedView.GetTexture());
+        animatedLayer.AddChild(animatedView);
+        animatedLayer.AddChild(new AnimatedSprite2D {Position=new(290,161),Centered=false,SpriteFrames=frames});
+        AddChild(animatedLayer);
         GD.Print("SUBVIEW ready independent cameras and bound texture");
+    }
+
+    private void CheckViewportInput(Viewport root)
+    {
+        var test=new CanvasLayer {Layer=90};
+        AddChild(test);
+        var main=new Button {Size=new(32,24)};
+        test.AddChild(main);
+        var mainProbe=new InputProbe();
+        test.AddChild(mainProbe);
+        var a=AddView(new(40,115));var b=AddView(new(90,115));
+        int mainClicks=0,aClicks=0,bClicks=0,aUps=0;
+        main.Pressed+=()=>mainClicks++;
+        a.Button.Pressed+=()=>aClicks++;
+        a.Button.ButtonUp+=()=>aUps++;
+        b.Button.Pressed+=()=>bClicks++;
+
+        a.View.GuiDisableInput=true;
+        Pointer(a.View,true,new(6,6));Pointer(a.View,false,new(6,6));
+        a.View.PushInput(new InputEventKey{Keycode=Key.F1,Pressed=true});
+        Expect(a.Probe.Count==0&&aClicks==0,"disabled subviewport rejects raw, GUI and keyboard input");
+        a.View.GuiDisableInput=false;
+
+        Pointer(root,true,new(6,6));Pointer(a.View,true,new(6,6));Pointer(b.View,true,new(6,6));
+        Pointer(b.View,false,new(6,6));Pointer(a.View,false,new(6,6));Pointer(root,false,new(6,6));
+        Expect((mainClicks,aClicks,bClicks)==(1,1,1),"pointer captures are independent across all three viewports");
+
+        main.GrabFocus();a.Button.GrabFocus();b.Button.GrabFocus();
+        KeyAccept(root,true);KeyAccept(a.View,true);KeyAccept(b.View,true);
+        KeyAccept(a.View,false);KeyAccept(b.View,false);KeyAccept(root,false);
+        Expect((mainClicks,aClicks,bClicks)==(2,2,2),"keyboard accept gestures are independent across viewports");
+        KeyAccept(a.View,true);
+        int before=aUps;
+        a.Button.ReleaseFocus();
+        KeyAccept(a.View,false);
+        Expect(aUps==before+1&&aClicks==2,"losing focus drops the key gesture without activating the old button");
+
+        Pointer(a.View,true,new(45,120),false);
+        before=aUps;
+        a.View.GuiDisableInput=true;
+        Expect(aUps==before+1&&aClicks==2,"disabling ends the mapped gesture without activating the button");
+        a.View.GuiDisableInput=false;
+        Pointer(a.View,false,new(45,120),false);
+        Expect(aUps==before+1&&aClicks==2,"reenabling does not restore a stale press");
+
+        before=aUps;
+        Pointer(root,true,new(45,120));
+        mainProbe.EatRelease=true;
+        Pointer(root,false,new(45,120));
+        mainProbe.EatRelease=false;
+        Expect(aUps==before+1&&aClicks==2,"parent-consumed release cancels the forwarded subviewport gesture");
+
+        before=aUps;
+        Pointer(root,true,new(45,120));
+        a.Container.Hide();
+        a.Container.Show();
+        Pointer(root,false,new(45,120));
+        Expect(aUps==before&&aClicks==2,
+            "hiding and showing the container silently cancels the old forwarded press");
+        Pointer(root,true,new(45,120));Pointer(root,false,new(45,120));
+        Expect(aUps==before+1&&aClicks==3,"a new click works normally after showing the container");
+
+        // Reentrant mouse movement from a hover callback changes the current
+        // target immediately. The older transition must not leave its branch armed.
+        int aExits=0,mainEnters=0,mainExits=0;
+        a.Button.MouseExited+=()=>
+        {
+            aExits++;
+            root.PushInput(new InputEventMouseMotion {Position=new(6,6)});
+        };
+        main.MouseEntered+=()=>mainEnters++;
+        main.MouseExited+=()=>mainExits++;
+        root.PushInput(new InputEventMouseMotion {Position=new(45,120)});
+        root.PushInput(new InputEventMouseMotion {Position=new(95,120)});
+        Expect(aExits==1&&mainEnters==1&&main.IsHovered()&&!a.Button.IsHovered()&&!b.Button.IsHovered(),
+            "nested hover movement wins without stale transitions or duplicate signals");
+        root.PushInput(new InputEventMouseMotion {Position=new(313,193)});
+        Expect(mainExits==1&&!main.IsHovered(),"the nested target stays tracked and exits on the next movement");
+
+        var menu=new Control {Position=new(160,115),Size=new(55,24)};
+        var left=new Button {Size=new(22,24),MouseFilter=Control.MouseFilterEnum.Pass};
+        var right=new Button {Position=new(25,0),Size=new(22,24),MouseFilter=Control.MouseFilterEnum.Pass};
+        menu.AddChild(left);menu.AddChild(right);test.AddChild(menu);
+        left.MouseExited+=()=>root.PushInput(new InputEventMouseMotion {Position=new(-20,-20)});
+        root.PushInput(new InputEventMouseMotion {Position=new(165,120)});
+        Expect(menu.IsHovered()&&left.IsHovered(),"pass-through hover tracks the parent and the child");
+        root.PushInput(new InputEventMouseMotion {Position=new(190,120)});
+        Expect(!menu.IsHovered()&&!left.IsHovered()&&!right.IsHovered(),
+            "moving outside recursively during a sibling transition clears the whole branch");
+
+        main.GrabFocus();
+        a.Probe.InjectGlobalOnF1=true;
+        int subBefore=a.Probe.Count;
+        a.View.PushInput(new InputEventKey{Keycode=Key.F1,Pressed=true});
+        Expect(mainProbe.GlobalKeys==1&&a.Probe.GlobalKeys==0&&a.Probe.Count==subBefore+1,
+            "global input injected from a subviewport callback is delivered to the root");
+        Input.ParseInputEvent(new InputEventKey{Keycode=Key.F2});
+
+        root.GuiDisableInput=true;
+        before=mainProbe.Count;
+        Pointer(root,true,new(6,6));KeyAccept(root,true);
+        Expect(mainProbe.Count==before&&mainClicks==2,"disabled root viewport rejects explicit mouse and keyboard input");
+        root.GuiDisableInput=false;
+        test.Free();
+        GD.Print("SUBVIEW_INPUT_ISOLATION_OK");
+
+        (SubViewport View, Button Button, InputProbe Probe, SubViewportContainer Container) AddView(Vector2 at)
+        {
+            var container=new SubViewportContainer {Position=at,Size=new(40,32),Stretch=true,StretchShrink=2};
+            var view=new SubViewport {Size=new(20,16)};
+            var btn=new Button {Size=new(20,16)};
+            var probe=new InputProbe();
+            view.AddChild(btn);view.AddChild(probe);
+            container.AddChild(view);test.AddChild(container);
+            return (view,btn,probe,container);
+        }
+    }
+
+    private static void Pointer(Viewport view,bool pressed,Vector2 where,bool local=true)=>
+        view.PushInput(new InputEventMouseButton {Position=where,ButtonIndex=MouseButton.Left,Pressed=pressed},local);
+    private static void KeyAccept(Viewport view,bool pressed)=>view.PushInput(new InputEventKey{Keycode=Key.Enter,Pressed=pressed});
+    private static void Expect(bool success,string what)
+    { if(!success)throw new InvalidOperationException(what); }
+
+    private sealed partial class InputProbe : Node
+    {
+        public int Count,GlobalKeys;
+        public bool EatRelease,InjectGlobalOnF1;
+        public override void _Input(InputEvent input)
+        {
+            Count++;
+            if(input is InputEventKey {Keycode:Key.F2,Pressed:true})GlobalKeys++;
+            if(InjectGlobalOnF1&&input is InputEventKey {Keycode:Key.F1,Pressed:true})
+                Input.ParseInputEvent(new InputEventKey {Keycode=Key.F2,Pressed=true});
+            if(EatRelease&&input is InputEventMouseButton {Pressed:false})
+                GetViewport()!.SetInputAsHandled();
+        }
     }
 }

@@ -104,7 +104,9 @@ public class AcceptDialog:Window
         if(!_visible)return;
         var tree=GetTree();var focus=GetViewport()?.GuiGetFocusOwner();
         tree?.ActivePopup?.ClosePopup(false);
-        _visible=false;RefreshContentVisibility();tree?.RemoveDialog(this);
+        _visible=false;tree?.NotifyGuiBranchUnavailable(this);
+        if(_visible)return; // A GUI exit callback may have shown it again.
+        RefreshContentVisibility();tree?.RemoveDialog(this);
         RestoreModalFocus(focus,ref _restoreFocus,restore);
         VisibilityChanged?.Invoke();
     }
@@ -131,8 +133,8 @@ public class AcceptDialog:Window
     }
     public override void _Input(InputEvent input)
     {
-        if(!_visible||GetTree()?.TopDialog!=this)return;
-        if(input is InputEventKey {Pressed:true,Echo:false,Keycode:Key.Escape}&&DialogCloseOnEscape){Cancel();return;}
+        if(!_visible||GetTree()?.IsTopDialog(this)!=true)return;
+        if(input is InputEventKey&&input.IsActionPressed("ui_cancel",exactMatch:true)&&DialogCloseOnEscape){Cancel();return;}
         if(Exclusive&&input is InputEventMouseButton b&&!ScreenBox.HasPoint(b.Position))
             GetViewport()?.SetInputAsHandled();
     }

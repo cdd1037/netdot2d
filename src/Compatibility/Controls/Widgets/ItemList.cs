@@ -238,19 +238,21 @@ public class ItemList:Control
             return;
         }
         if(input is not InputEventKey {Pressed:true} key)return;
-        if(key.Keycode is Key.Enter or Key.KpEnter&&CanSelect(_current))
+        if(key.IsActionPressed("ui_accept",exactMatch:true)&&CanSelect(_current))
         {AcceptEvent();ItemActivated?.Invoke(_current);return;}
-        if(key.Keycode is not (Key.Up or Key.Down or Key.Home or Key.End or Key.Pageup or Key.Pagedown)||ItemCount==0)return;
-        int step=key.Keycode is Key.Up or Key.End or Key.Pageup?-1:1;
+        if(ItemCount==0)return;
+        // Keep Shift navigation for range selection while honoring the binding table.
+        bool Action(string name)=>key.IsActionPressed(name,allowEcho:true);
+        bool up=Action("ui_up"),down=Action("ui_down"),home=Action("ui_home"),end=Action("ui_end"),
+            pageUp=Action("ui_page_up"),pageDown=Action("ui_page_down");
+        if(!up&&!down&&!home&&!end&&!pageUp&&!pageDown)return;
+        int step=up||end||pageUp?-1:1;
         float standard=RowHeight;
         int page=Math.Max(1,(int)(_scroll.Page/standard));
-        int target=key.Keycode switch
-        {
-            Key.Home=>0,Key.End=>ItemCount-1,
-            Key.Pageup or Key.Pagedown=>HasVariableRows&&_current>=0?
-                RowAt(RowTop(_current,standard)+step*(float)_scroll.Page,standard):_current+step*page,
-            _=>_current+step
-        };
+        int target=home?0:end?ItemCount-1:pageUp||pageDown
+            ?HasVariableRows&&_current>=0
+                ?RowAt(RowTop(_current,standard)+step*(float)_scroll.Page,standard):_current+step*page
+            :_current+step;
         target=Math.Clamp(target,0,ItemCount-1);
         while(Valid(target)&&!CanSelect(target))target+=step;
         if(CanSelect(target))
