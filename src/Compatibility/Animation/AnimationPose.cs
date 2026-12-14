@@ -5,13 +5,18 @@ internal sealed class AnimationPose
     private Node? _root;
     private Animation? _clip;
     private long _revision=-1;
+    private long _evaluation;
+    private int _trackCount;
     private readonly List<(Action<object?> Set,Animation.ValueTrack Track)> _bindings=[];
+
+    internal void Invalidate()=>_evaluation++;
 
     public void Apply(Node root,Animation clip,double time)
     {
-        if(root!=_root||clip!=_clip||_revision!=(root.Tree?.Revision??-1))
+        long evaluation=++_evaluation;
+        if(root!=_root||clip!=_clip||_revision!=(root.Tree?.Revision??-1)||_trackCount!=clip.Tracks.Count)
         {
-            _root=root;_clip=clip;_revision=root.Tree?.Revision??-1;
+            _root=root;_clip=clip;_revision=root.Tree?.Revision??-1;_trackCount=clip.Tracks.Count;
             _bindings.Clear();
             foreach(var track in clip.Tracks)
             {
@@ -48,10 +53,17 @@ internal sealed class AnimationPose
                 Animation.ValueKind.Texture=>a.Texture,
                 _=>x
             });
+            // A setter can change playback without evaluating another pose. A
+            // superseded evaluation must not write any remaining tracks.
+            if(evaluation!=_evaluation)return;
         }
     }
     private static float Lerp(float a,float b,float t)=>a+(b-a)*t;
-    internal static double PositiveModulo(double n,double length)=>(n%length+length)%length;
+    internal static double PositiveModulo(double n,double length)
+    {
+        var remainder=n%length;
+        return remainder<0?(remainder+length)%length:remainder;
+    }
     private static float Ease(float sample,float curve)
     {
         if(curve>0)return curve<1?1-MathF.Pow(1-sample,1/curve):MathF.Pow(sample,curve);

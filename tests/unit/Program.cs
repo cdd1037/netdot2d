@@ -51,6 +51,7 @@ internal static partial class UnitChecks
         AncestorScopes(state);
         CameraTransforms(state);
         TweensAndTime(state);
+        AnimationPlaybackAudit();
         ScrollClips();
         ThemedScrollbars();
         SystemFontSubpixelMode();

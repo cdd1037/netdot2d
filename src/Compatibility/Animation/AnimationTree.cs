@@ -45,7 +45,7 @@ public sealed class AnimationNodeStateMachinePlayback : GodotObject
     internal string Current="Start";
     internal bool Restart,TeleportReset=true;
     private bool _playing=true;
-    internal event Action? PlayingChanged;
+    internal event Action? PlayingChanged,Interrupted;
     internal bool Playing {get=>_playing;set{if(_playing!=value){_playing=value;PlayingChanged?.Invoke();}}}
     internal double Position,Length;
     internal void Reset()
@@ -57,10 +57,10 @@ public sealed class AnimationNodeStateMachinePlayback : GodotObject
     public double GetCurrentLength()=>Length;
     public bool IsPlaying()=>Playing;
     public void Travel(StringName toNode,bool resetOnTeleport=true)
-    {Requested=toNode.Value;TeleportReset=resetOnTeleport;Restart=false;Playing=true;}
+    {Interrupted?.Invoke();Requested=toNode.Value;TeleportReset=resetOnTeleport;Restart=false;Playing=true;}
     public void Start(StringName node,bool reset=true)
-    {Requested=node.Value;TeleportReset=reset;Restart=true;Playing=true;}
-    public void Stop(){Playing=false;Requested=null;}
+    {Interrupted?.Invoke();Requested=node.Value;TeleportReset=reset;Restart=true;Playing=true;}
+    public void Stop(){Interrupted?.Invoke();Playing=false;Requested=null;}
 }
 
 public class AnimationTree : AnimationMixer
@@ -72,16 +72,24 @@ public class AnimationTree : AnimationMixer
     private readonly Dictionary<string,Animation> _clips=new(StringComparer.Ordinal);
     private bool _seekPending=true,_sourceUpdatePending;
     private bool _active=true;
-    public bool Active {get=>_active;set{if(_active!=value){_active=value;RefreshFrameUpdates();}}}
-    public AnimationTree()=>_playback.PlayingChanged+=RefreshFrameUpdates;
+    private long _advanceRevision;
+    public bool Active {get=>_active;set{if(_active!=value){InvalidateAdvance();_active=value;RefreshFrameUpdates();}}}
+    public AnimationTree()
+    {
+        _playback.PlayingChanged+=RefreshFrameUpdates;
+        _playback.Interrupted+=InvalidateAdvance;
+    }
+    private void InvalidateAdvance(){_advanceRevision++;_pose.Invalidate();}
+    private protected override void OnPoseRootChanged()=>InvalidateAdvance();
     internal override FrameWork InternalFrameWork=>Active&&_playback.Playing&&_treeRoot is AnimationNodeStateMachine
         ?AnimationFrameWork:FrameWork.None;
     internal override void UpdateInternalFrame(double delta,double rawDelta,bool physics)=>Advance(delta);
-    public string AnimPlayer {get;set;}="";
+    private string _animPlayer="";
+    public string AnimPlayer {get=>_animPlayer;set{if(_animPlayer!=value){InvalidateAdvance();_animPlayer=value;}}}
     public AnimationRootNode? TreeRoot
     {
         get=>_treeRoot;
-        set {if(_treeRoot!=value){_treeRoot=value;_playback.Reset();_seekPending=true;RefreshFrameUpdates();}}
+        set {if(_treeRoot!=value){InvalidateAdvance();_treeRoot=value;_playback.Reset();_seekPending=true;RefreshFrameUpdates();}}
     }
     public Variant Get(string path)=>path=="parameters/playback"?_playback:default;
     public override void _EnterTree()=>BindSource(GetNodeOrNull<AnimationPlayer>(AnimPlayer));
@@ -89,16 +97,28 @@ public class AnimationTree : AnimationMixer
     private void BindSource(AnimationPlayer? source)
     {
         if(_source==source)return;
-        if(_source is {} old)old.AnimationListChanged-=QueueSourceUpdate;
+        if(_source is {} old)
+        {
+            old.AnimationListChanged-=QueueSourceUpdate;
+            old.PoseRootChanged-=InvalidateAdvance;
+        }
         _source=source;
+        if(_source is {} now)
+        {
+            now.AnimationListChanged+=QueueSourceUpdate;
+            now.PoseRootChanged+=InvalidateAdvance;
+        }
         TakeSnapshot();
-        if(_source is {} now)now.AnimationListChanged+=QueueSourceUpdate;
     }
     private void TakeSnapshot()
     {
+        InvalidateAdvance();
+        long revision=_advanceRevision;
+        var source=_source;
+        string[] names=source?.GetAnimationList()??[];
+        if(revision!=_advanceRevision)return;
         _clips.Clear();
-        if(_source is {} source)
-            foreach(string name in source.GetAnimationList())_clips.Add(name,source.GetAnimation(name));
+        foreach(string name in names)_clips.Add(name,source!.GetAnimation(name));
     }
     private void QueueSourceUpdate()
     {
@@ -119,7 +139,11 @@ public class AnimationTree : AnimationMixer
             GetNodeOrNull<AnimationPlayer>(AnimPlayer) is not {} source)return;
         if(!double.IsFinite(delta)||delta<0)throw new ArgumentOutOfRangeException(nameof(delta));
         BindSource(source);
+        if(!Active||!_playback.Playing||machine!=_treeRoot||source!=GetNodeOrNull<AnimationPlayer>(AnimPlayer))return;
+        long revision=++_advanceRevision;
+        _pose.Invalidate();
         _=source.LibraryRevision; // Probe mutable installed libraries and queue snapshot updates when needed.
+        if(revision!=_advanceRevision)return;
         if(_playback.Requested is {} request&&!machine.Known(request)){_playback.Requested=null;_playback.Restart=false;}
         if(_playback.Restart&&_playback.Requested is {} restart)
         {
@@ -139,17 +163,24 @@ public class AnimationTree : AnimationMixer
         double end=current?.Length??0;
         double next=_playback.Position+(_seekPending?0:delta);
         bool crossedEnd=end>0&&next>=end;
-        if(crossedEnd&&current?.LoopMode==Animation.LoopModeEnum.None&&_playback.Position<end)
-            NotifyFinished(machine.States[state].Animation.Value);
+        bool finished=crossedEnd&&current?.LoopMode==Animation.LoopModeEnum.None&&_playback.Position<end;
         double time=end==0?0:current?.LoopMode switch
         {
             Animation.LoopModeEnum.Linear=>AnimationPose.PositiveModulo(next,end),
             Animation.LoopModeEnum.Pingpong=>AnimationPose.PositiveModulo(next,end*2),
             _=>Math.Min(next,end)
         };
-        Sample(current,current?.LoopMode==Animation.LoopModeEnum.Pingpong&&time>end?2*end-time:time);
+        // Publish the position before callbacks so a nested advance cannot
+        // finish the same interval again. Never write old state after a callback.
         _seekPending=false;
         _playback.Position=time;_playback.Length=end;
+        if(finished)
+        {
+            NotifyFinished(machine.States[state].Animation.Value);
+            if(revision!=_advanceRevision)return;
+        }
+        Sample(current,current?.LoopMode==Animation.LoopModeEnum.Pingpong&&time>end?2*end-time:time);
+        if(revision!=_advanceRevision)return;
 
         // Travel can cross multiple immediate edges in one tick. At-end edges still wait for the
         // traversed state's running clip, and every cycle is bounded by the number of states.

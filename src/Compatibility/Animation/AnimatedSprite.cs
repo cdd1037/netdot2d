@@ -41,6 +41,7 @@ public class AnimatedSprite2D : Node2D
     private int _frame;
     private double _progress;
     private bool _playing;
+    private long _playbackRevision;
     private SpriteFrames? _frames;
     public SpriteFrames? SpriteFrames
     {
@@ -60,13 +61,18 @@ public class AnimatedSprite2D : Node2D
         {
             if(_animation==value)return;
             if(SpriteFrames?.HasAnimation(value)!=true)throw new ArgumentException($"Unknown animation: {value}");
+            long revision=++_playbackRevision;
             _animation=value;AnimationChanged?.Invoke();
+            if(_animation!=value||SpriteFrames is not {} frames)return;
+            int count=frames.GetFrameCount(value);
+            if(count==0){Stop();return;}
+            if(revision!=_playbackRevision&&_frame<count)return;
             var backwards=GetPlayingSpeed()<0;
-            SetFrameAndProgress(backwards?SpriteFrames.GetFrameCount(value)-1:0,backwards?1:0);
+            SetFrameCore(backwards?count-1:0,backwards?1:0);
         }
     }
     public string Autoplay {get;set;}="";
-    public int Frame{get=>_frame;set=>SetFrameAndProgress(value,0);}
+    public int Frame{get=>_frame;set=>SetFrameAndProgress(value,GetPlayingSpeed()<0?1:0);}
     public float FrameProgress{get=>(float)_progress;set=>SetFrameAndProgress(_frame,value);}
     public float SpeedScale {get;set;}=1;
     public bool Centered {get;set;}=true;
@@ -79,7 +85,8 @@ public class AnimatedSprite2D : Node2D
     internal override void UpdateInternalFrame(double delta,double rawDelta,bool physics)=>Advance(delta);
     public bool IsPlaying()=>_playing;
     public float GetPlayingSpeed()=>_playing?SpeedScale*_custom:0;
-    public void SetFrameAndProgress(int frame,float progress)=>SetFrameCore(frame,Math.Clamp(progress,0,1));
+    public void SetFrameAndProgress(int frame,float progress)
+    {_playbackRevision++;SetFrameCore(frame,Math.Clamp(progress,0,1));}
     private void SetFrameCore(int frame,double progress)
     {
         int previous=_frame;
@@ -93,28 +100,32 @@ public class AnimatedSprite2D : Node2D
         if(frames?.HasAnimation(name)!=true)throw new ArgumentException($"Unknown animation: {name}");
         int end=frames.GetFrameCount(name)-1;
         if(end<0)return;
+        _playbackRevision++;
         _playing=true;_custom=customSpeed;RefreshFrameUpdates();
         if(name!=_animation)
         {
-            _animation=name;SetFrameCore(fromEnd?end:0,fromEnd?1:0);AnimationChanged?.Invoke();
+            _animation=name;SetFrameCore(fromEnd?end:0,fromEnd?1:0);
+            if(_animation==name&&ReferenceEquals(SpriteFrames,frames))AnimationChanged?.Invoke();
         }
         else if(fromEnd&&GetPlayingSpeed()<0&&_frame==0&&_progress<=0)SetFrameCore(end,1);
         else if(!fromEnd&&GetPlayingSpeed()>=0&&_frame==end&&_progress>=1)SetFrameCore(0,0);
     }
     public void PlayBackwards(string name="")=>Play(name,-1,true);
-    public void Pause(){_playing=false;RefreshFrameUpdates();}
+    public void Pause(){_playbackRevision++;_playing=false;RefreshFrameUpdates();}
     public void Stop(){Pause();_custom=1;SetFrameCore(0,0);}
     internal void StartIfAutomatic(){if(!string.IsNullOrEmpty(Autoplay)&&SpriteFrames?.HasAnimation(Autoplay)==true)Play(Autoplay);}
     internal void Advance(double elapsed)
     {
-        // A signal handler may change the animation, frame or speed.
-        for(int transitions=0;_playing&&elapsed>1e-12&&transitions<1024;transitions++)
+        // Do not spend the old elapsed time on replacement playback.
+        long revision=++_playbackRevision;
+        for(int transitions=0;revision==_playbackRevision&&_playing&&elapsed>1e-12&&transitions<1024;transitions++)
         {
             var frames=SpriteFrames;
-            int count=frames?.GetFrameCount(_animation)??0;
-            if(frames is null||count==0)return;
-            if(_frame>=count)SetFrameCore(count-1,0);
-            double speed=frames.GetAnimationSpeed(_animation)*GetPlayingSpeed()/frames.GetFrameDuration(_animation,_frame);
+            string animation=_animation;
+            int count=frames?.GetFrameCount(animation)??0;
+            if(frames is null||count==0){Pause();return;}
+            if(_frame>=count){SetFrameCore(count-1,0);continue;}
+            double speed=frames.GetAnimationSpeed(animation)*GetPlayingSpeed()/frames.GetFrameDuration(animation,_frame);
             if(speed==0||!double.IsFinite(speed))return;
             bool reverse=speed<0;
             double progress=reverse?_progress:1-_progress;
@@ -122,18 +133,18 @@ public class AnimatedSprite2D : Node2D
             {
                 if(reverse?_frame==0:_frame==count-1)
                 {
-                    var loop=frames.GetAnimationLoopMode(_animation);
+                    var loop=frames.GetAnimationLoopMode(animation);
                     if(loop==SpriteFrames.LoopMode.None){Pause();AnimationFinished?.Invoke();return;}
                     if(loop==SpriteFrames.LoopMode.Pingpong)
                     {
                         _custom=-_custom;
-                        AnimationLooped?.Invoke();FrameChanged?.Invoke();
                     }
                     else
                     {
                         _frame=reverse?count-1:0;_progress=reverse?1:0;
-                        AnimationLooped?.Invoke();FrameChanged?.Invoke();
                     }
+                    AnimationLooped?.Invoke();
+                    if(revision==_playbackRevision)FrameChanged?.Invoke();
                 }
                 else SetFrameCore(_frame+(reverse?-1:1),reverse?1:0);
                 continue;

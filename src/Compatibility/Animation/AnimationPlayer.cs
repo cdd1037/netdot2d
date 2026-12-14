@@ -50,7 +50,11 @@ public class AnimationMixer : Node
         AnimationCallbackModeProcess.Physics=>FrameWork.FixedInternal,
         _=>FrameWork.None
     };
-    public string RootNode {get;set;}="..";
+    private string _rootNode="..";
+    public string RootNode
+    {get=>_rootNode;set{if(_rootNode!=value){_rootNode=value;OnPoseRootChanged();PoseRootChanged?.Invoke();}}}
+    internal event Action? PoseRootChanged;
+    private protected virtual void OnPoseRootChanged(){}
     private readonly Dictionary<string,Animation> _clips=new(StringComparer.Ordinal);
     protected Dictionary<string,Animation> Clips {get{RefreshLibraries();return _clips;}}
     private readonly Dictionary<string,AnimationLibrary> _libraries=new(StringComparer.Ordinal);
@@ -104,6 +108,7 @@ public class AnimationPlayer : AnimationMixer
     private float _customSpeed=1;
     private bool _playing,_active;
     private string _assigned="";
+    private long _playbackRevision;
     private readonly AnimationPose _pose=new();
     public string Autoplay {get;set;}="";
     public float SpeedScale {get;set;}=1;
@@ -112,9 +117,12 @@ public class AnimationPlayer : AnimationMixer
         get=>_assigned;
         set
         {
-            if(!HasAnimation(value))throw new ArgumentException($"Unknown AnimationPlayer clip: {value}");
+            long revision=_playbackRevision;
+            bool exists=HasAnimation(value);
+            if(revision!=_playbackRevision)return;
+            if(!exists)throw new ArgumentException($"Unknown AnimationPlayer clip: {value}");
             if(_playing)Play(value);
-            else {_assigned=value;_position=0;_active=true;}
+            else {InvalidatePlayback();_assigned=value;_position=0;_active=true;}
         }
     }
     public string CurrentAnimation
@@ -142,32 +150,48 @@ public class AnimationPlayer : AnimationMixer
     {
         if(customBlend>0)throw new NotSupportedException("AnimationPlayer blending");
         if(name=="")name=_assigned;
-        if(!Clips.TryGetValue(name,out var clip))throw new ArgumentException($"Unknown AnimationPlayer clip: {name}");
-        bool changed=_assigned!=name,wasPlaying=IsPlaying();
+        long revision=_playbackRevision;
+        var clips=Clips;
+        if(revision!=_playbackRevision)return;
+        if(!clips.TryGetValue(name,out var clip))throw new ArgumentException($"Unknown AnimationPlayer clip: {name}");
+        bool changed=_assigned!=name,wasPlaying=_playing&&clips.ContainsKey(_assigned);
+        revision=InvalidatePlayback();
         _assigned=name;_customSpeed=customSpeed;_playing=true;_active=true;RefreshFrameUpdates();
         if(changed||(!fromEnd&&_position>=clip.Length)||(fromEnd&&_position<=0))_position=fromEnd?clip.Length:0;
         if(changed)CurrentAnimationChanged?.Invoke(name);
-        if(changed||!wasPlaying)AnimationStarted?.Invoke(name);
+        if(revision==_playbackRevision&&(changed||!wasPlaying))AnimationStarted?.Invoke(name);
     }
     public void PlayBackwards(string name="",double customBlend=-1)=>Play(name,customBlend,-1,true);
-    public void Pause(){_playing=false;RefreshFrameUpdates();}
+    public void Pause(){InvalidatePlayback();_playing=false;RefreshFrameUpdates();}
     public void Stop(bool keepState=false)
     {
-        if(_active&&!keepState)Seek(0,true,true);
+        long revision=_playbackRevision;
+        var reset=_active&&!keepState?Clips.GetValueOrDefault(_assigned):null;
+        if(revision!=_playbackRevision)return;
+        revision=InvalidatePlayback();
         _position=0;_playing=false;_active=false;_customSpeed=1;RefreshFrameUpdates();
-        CurrentAnimationChanged?.Invoke("");
+        if(reset is not null)Apply(reset);
+        if(revision==_playbackRevision)CurrentAnimationChanged?.Invoke("");
     }
     public void Seek(double seconds,bool update=false,bool updateOnly=false)
     {
-        if(!Clips.TryGetValue(_assigned,out var clip))return;
+        long revision=_playbackRevision;
+        var clip=Clips.GetValueOrDefault(_assigned);
+        if(revision!=_playbackRevision||clip is null)return;
+        InvalidatePlayback();
         _position=Math.Clamp(seconds,0,clip.Length);
         if(update)Apply(clip);
     }
     internal void StartIfAutomatic(){if(HasAnimation(Autoplay))Play(Autoplay);}
     public void Advance(double delta)
     {
-        if(!_playing||!Clips.TryGetValue(_assigned,out var clip))return;
-        double speed=GetPlayingSpeed();
+        if(!_playing)return;
+        long revision=_playbackRevision;
+        var clip=Clips.GetValueOrDefault(_assigned);
+        if(revision!=_playbackRevision)return;
+        if(clip is null){Pause();return;}
+        revision=InvalidatePlayback();
+        double speed=SpeedScale*_customSpeed;
         double next=_position+delta*speed;
         bool finished=false;
         if((speed>0&&next>=clip.Length)||(speed<0&&next<=0))
@@ -176,15 +200,22 @@ public class AnimationPlayer : AnimationMixer
                 next=AnimationPose.PositiveModulo(next,clip.Length);
             else if(clip.LoopMode==Animation.LoopModeEnum.Pingpong&&clip.Length>0)
             {
-                double period=2d*clip.Length;
-                double phase=AnimationPose.PositiveModulo(next,period);
-                if(phase>=clip.Length)_customSpeed=-_customSpeed;
-                next=phase>=clip.Length?period-phase:phase;
+                next=PingPongPosition(next,clip.Length,speed);
             }
             else {next=Math.Clamp(next,0,clip.Length);finished=true;}
         }
         _position=next;Apply(clip);
-        if(finished){Pause();NotifyFinished(_assigned);}
+        if(finished&&revision==_playbackRevision){Pause();NotifyFinished(_assigned);}
     }
+    private double PingPongPosition(double position,double length,double speed)
+    {
+        double period=2d*length,phase=AnimationPose.PositiveModulo(position,period);
+        // At an exact endpoint, leave in the direction of the clip interior.
+        bool mirror=phase>length;
+        if(mirror||phase==length&&speed>0||phase==0&&speed<0)_customSpeed=-_customSpeed;
+        return mirror?period-phase:phase;
+    }
+    private long InvalidatePlayback(){_pose.Invalidate();return ++_playbackRevision;}
+    private protected override void OnPoseRootChanged()=>InvalidatePlayback();
     private void Apply(Animation clip)=>_pose.Apply(GetNode<Node>(RootNode.Length==0?".":RootNode),clip,_position);
 }

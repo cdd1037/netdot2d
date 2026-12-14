@@ -51,6 +51,7 @@ public sealed class Tween:GodotObject
     private readonly List<List<Tweener>> _groups=[];
     private Node? _bound;
     private int _index,_completed,_loops=1;
+    private long _runRevision;
     private double _speed=1;
     private bool _started,_done,_running=true,_defaultParallel,_nextParallel;
     internal TweenProcessMode ProcessMode=TweenProcessMode.Idle;
@@ -73,7 +74,7 @@ public sealed class Tween:GodotObject
     public bool IsRunning()=>!_done&&_running;
     public void Pause()=>_running=false;
     public void Play(){if(!_done)_running=true;}
-    public void Stop(){if(!_done){Reset();_running=false;_started=false;_completed=0;}}
+    public void Stop(){if(!_done){_runRevision++;Reset();_running=false;_started=false;_completed=0;}}
     public void Kill(){_done=true;_running=false;_waiters?.Clear();}
     private void Complete(){_done=true;_running=false;try{Finished?.Invoke();}finally{_waiters?.Emit();}}
     public PropertyTweener TweenProperty(Node target,string property,object finalVal,double duration)=>
@@ -100,6 +101,7 @@ public sealed class Tween:GodotObject
         if(_done)return false;
         if(!_running||_bound is not null&&(_bound.GetTree()!=tree||!_bound.CanProcess())||_bound is null&&tree.Paused)return true;
         if(_groups.Count==0){Kill();return false;}
+        long revision=_runRevision;
         _started=true;delta*=_speed;
         for(int guard=0;!_done&&_running&&guard<1024;guard++)
         {
@@ -108,19 +110,20 @@ public sealed class Tween:GodotObject
             foreach(var step in _groups[_index])
             {
                 var result=step.Advance(delta);
-                if(_done||!_running)return !_done;
+                if(revision!=_runRevision||_done||!_running)return !_done;
                 if(result is {} remaining)left=Math.Min(left,remaining);
                 else waiting=true;
             }
             if(waiting)return true;
             StepFinished?.Invoke(_index);
-            if(!_started||_done)return !_done;
+            if(revision!=_runRevision||_done)return !_done;
             _index++;
             if(_index==_groups.Count)
             {
                 _completed++;
                 if(_loops!=0&&_completed>=_loops){Complete();return false;}
                 Reset();LoopFinished?.Invoke(_completed);
+                if(revision!=_runRevision||_done)return !_done;
                 if(left>=delta&&_loops==0){Kill();return false;} // Endless zero-duration sequence.
             }
             delta=left;
@@ -131,6 +134,7 @@ public sealed class Tween:GodotObject
 public abstract class Tweener
 {
     private double _elapsed;
+    private long _resetRevision;
     private bool _started,_finished;
     protected double Delay,Duration;
     protected Tweener(double duration)=>Duration=ValidateTime(duration);
@@ -139,17 +143,19 @@ public abstract class Tweener
     protected virtual void Begin(){}
     protected virtual void Apply(double progress){}
     protected virtual void Complete(){}
-    internal void Reset(){_elapsed=0;_started=_finished=false;}
+    internal void Reset(){_resetRevision++;_elapsed=0;_started=_finished=false;}
     internal double? Advance(double delta)
     {
         if(_finished)return delta;
+        long revision=_resetRevision;
         _elapsed+=delta;
         if(_elapsed<Delay)return null;
         if(!_started){_started=true;Begin();}
+        if(revision!=_resetRevision)return null;
         double active=_elapsed-Delay;
         bool finished=active+1e-12>=Duration;
         Apply(finished?1:Math.Max(0,active/Duration));
-        if(!finished)return null;
+        if(revision!=_resetRevision||!finished)return null;
         _finished=true;Complete();
         return Math.Max(0,active-Duration);
     }
