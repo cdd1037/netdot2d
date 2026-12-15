@@ -70,16 +70,26 @@ netdot2d export MyGame -o dist/export --bridge out/bridge/netdot2d.dll -- res://
 
 ## 离线准备着色器编译器
 
-第一次需要编译外置 `.gdshader` 时，导出器会按构建机平台下载固定版 shaderc，校验库文件并缓存在用户数据目录。复用有效包、使用内置着色器或已命中工具缓存时，无需下载。
+只有需要编译自定义着色器时才自动下载工具。导出器根据构建机平台选择 ZIP，校验每个程序和依赖库的 SHA-256，缓存在用户数据目录的 `NetDot2D/<工具>/<版本>/<RID>/`。使用内置着色器或命中资源包缓存时无需下载。
 
-可联网时执行 `netdot2d dev shaders setup` 预装。离线环境可下载[对应平台的 ZIP](https://github.com/cdd1037/netdot2d/releases/tag/shaderc-2.23.0)，在构建机上显式安装。下面复用前面查到的 `$cli`。
+联网时运行 `netdot2d dev shaders setup` 一次预装当前主机可用的全部工具。离线主机也可按下表下载需要的 ZIP，保留原文件名，逐个安装。
+
+| 工具 | 用途 | 可用构建机 |
+| --- | --- | --- |
+| [shaderc 2.23.0](https://github.com/cdd1037/netdot2d/releases/tag/shaderc-2.23.0) | 编译自定义源码 | win-x64、linux-x64、osx-arm64 |
+| [SPIRV-Cross 1.4.321.0](https://github.com/cdd1037/netdot2d/releases/tag/spirv-cross-1.4.321.0) | 转换到 Metal 或 D3D12 | win-x64、linux-x64、osx-arm64 |
+| [DXC 1.8.2505.1](https://github.com/cdd1037/netdot2d/releases/tag/dxc-1.8.2505.1) | 生成 D3D12 的 DXIL | win-x64、linux-x64 |
+
+例如在 Windows x64 上准备全部工具。下面复用前面查到的 `$cli`。
 
 ```powershell
 dotnet "$cli" dev shaders setup ./shaderc-2.23.0-win-x64.zip
-$env:NETDOT2D_SHADERC_AUTO_DOWNLOAD = "0"
+dotnet "$cli" dev shaders setup ./spirv-cross-1.4.321.0-win-x64.zip
+dotnet "$cli" dev shaders setup ./dxc-1.8.2505.1-win-x64.zip
+$env:NETDOT2D_SHADER_TOOLS_AUTO_DOWNLOAD = "0"
 ```
 
-设为 `0` 后，缺少匹配工具时构建会报错。Linux x64 和 macOS arm64 分别选用 `linux-x64` 和 `osx-arm64` 的 ZIP。shaderc 只在构建机上使用。
+设为 `0` 后，构建时缺少工具或校验失败会直接报错。显式执行 `setup` 不受此开关限制。
 
 ## 运行游戏并截图
 

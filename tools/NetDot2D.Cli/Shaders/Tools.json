@@ -1,0 +1,78 @@
+[
+  {
+    "Tool": "shaderc",
+    "Version": "2.23.0",
+    "Rid": "win-x64",
+    "Entry": "shaderc_shared.dll",
+    "Files": {
+      "shaderc_shared.dll": "8e13592eac48b94755e4aa4c41552b210b41ca906d0bfe35b0a6d47a97d0b7c6"
+    }
+  },
+  {
+    "Tool": "shaderc",
+    "Version": "2.23.0",
+    "Rid": "linux-x64",
+    "Entry": "libshaderc_shared.so",
+    "Files": {
+      "libshaderc_shared.so": "9f2d5c6f53c191e59376251c614043019c6a7e325809703cad186da9b9dce6d3"
+    }
+  },
+  {
+    "Tool": "shaderc",
+    "Version": "2.23.0",
+    "Rid": "osx-arm64",
+    "Entry": "libshaderc_shared.dylib",
+    "Files": {
+      "libshaderc_shared.dylib": "1a4b2d850e6d967346565ae3c5c5a3d60e543eccd5d643543ce7572312e50965"
+    }
+  },
+  {
+    "Tool": "dxc",
+    "Version": "1.8.2505.1",
+    "Rid": "linux-x64",
+    "Entry": "bin/dxc",
+    "Files": {
+      "bin/dxc": "25927f0c2eb2eb22ebdf72ecf4798345a53b997ef1b05fea0280410d220427bb",
+      "lib/libdxcompiler.so": "72832c39c5dfdf537586ca6500de94ef28cbf69d148ab3abe573da6ea209bad0",
+      "lib/libdxil.so": "51f6a6eb5c77391a86c03b82a79affdb7fa5ea9a3a67be37f5f573ca112ad931"
+    }
+  },
+  {
+    "Tool": "dxc",
+    "Version": "1.8.2505.1",
+    "Rid": "win-x64",
+    "Entry": "dxc.exe",
+    "Files": {
+      "dxc.exe": "ce11bb02f6027055e0b9f8c062d13b14f373c876a16557a4fa744314117d31e7",
+      "dxcompiler.dll": "5888d3e590f5bfd8743484e7f31313996734adec5741506271a5c6368cbe8ba9",
+      "dxil.dll": "0cf5fa4b90f74550166108b3870c883f4a85243976b246b1da3ea90ad5b92015"
+    }
+  },
+  {
+    "Tool": "spirv-cross",
+    "Version": "1.4.321.0",
+    "Rid": "linux-x64",
+    "Entry": "spirv-cross",
+    "Files": {
+      "spirv-cross": "2deda02cdc72b5e40a45c05dab5c2d3ac8b027dd97abcf8e1aca6b932ffd588d"
+    }
+  },
+  {
+    "Tool": "spirv-cross",
+    "Version": "1.4.321.0",
+    "Rid": "osx-arm64",
+    "Entry": "spirv-cross",
+    "Files": {
+      "spirv-cross": "dc606d00f5d0c49a92e0fae8ed00e35a44a1f646024fad661f1abfa40f9e4a94"
+    }
+  },
+  {
+    "Tool": "spirv-cross",
+    "Version": "1.4.321.0",
+    "Rid": "win-x64",
+    "Entry": "spirv-cross.exe",
+    "Files": {
+      "spirv-cross.exe": "0c6a67bd5e08bd62aaeaea97cc8dbc6c31bb8c39f6d41afaef82d7675ba59299"
+    }
+  }
+]

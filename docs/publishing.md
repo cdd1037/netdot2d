@@ -16,21 +16,24 @@ Linux x64 和 Apple Silicon 分别将 `-r` 改为 `linux-x64`、`osx-arm64`，�
 
 ## 选择图形后端
 
-`dotnet run` 和 `dotnet build` 使用 Vulkan。`NetDot2DPublishBackend` 只在 `dotnet publish` 时决定如何转换游戏着色器。每次切换后端都保留构建步骤。
+开发时 `dotnet run` 和 `dotnet build` 使用 Vulkan。发布时根据目标 RID 选择后端，未指定 RID 时使用当前 SDK 的平台。每份游戏包只包含一种着色器格式。
 
-| 目标 | `NetDot2DPublishBackend` | 构建机额外工具 | 玩家端 |
+| 目标 | 默认后端 | 玩家端要求 | 自定义 Shader 需要的构建工具 |
 | --- | --- | --- | --- |
-| 三个桌面目标 | `vulkan`，默认 | 无需后端转换工具 | 可用的 Vulkan 实现。macOS 使用 MoltenVK |
-| Windows x64 | `d3d12` | SPIRV-Cross、DXC | D3D12，使用已生成的 DXIL |
-| macOS arm64 | `metal` | SPIRV-Cross | Metal 在本机编译 MSL，无需 MoltenVK |
+| Windows x64 | D3D12 | 支持 Shader Model 6 的 D3D12 设备和驱动 | shaderc、SPIRV-Cross、DXC |
+| macOS arm64 | Metal | Metal，在目标设备编译 MSL，无需 MoltenVK | shaderc、SPIRV-Cross |
+| Linux x64 | Vulkan | 可用的 Vulkan 实现 | shaderc |
+
+内置着色器随导出器预先生成，发布时直接提取，无需下载编译工具。项目包含自定义 `.gdshader` 时，首次构建按需获取[构建机对应的工具](cli.md#离线准备着色器编译器)。工具不会打入游戏。
+
+需要为 Windows 或 macOS 显式选择 Vulkan 时，可覆盖 `NetDot2DPublishBackend`。这也适用于希望开发和发布使用相同后端的项目。
 
 ```sh
-dotnet publish netdot2d/Game.csproj -c Release -r win-x64 -p:NetDot2DPublishBackend=d3d12 -o dist/d3d12
-dotnet publish netdot2d/Game.csproj -c Release -r osx-arm64 -p:NetDot2DPublishBackend=metal -o dist/metal
+dotnet publish netdot2d -r win-x64 -p:NetDot2DPublishBackend=vulkan -o dist/win-vulkan
 ```
 
-- 构建工具从 `PATH` 查找。也可用 `NETDOT2D_SPIRV_CROSS` 和 `NETDOT2D_DXC` 指向 [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) 与 [DXC](https://github.com/microsoft/DirectXShaderCompiler/releases) 可执行文件。目标是 D3D12 时，构建机也必须能运行 DXC。
-- 若项目使用外置 `.gdshader`，还需在构建机上[准备 shaderc](cli.md#离线准备着色器编译器)。这些编译工具都不需要分发给玩家。
+- 可选值为 `vulkan`、`d3d12`（仅 Windows x64）、`metal`（仅 macOS arm64）。运行时不会自动回退。
+- 只有自定义 Shader 转换为 DXIL 时才需要 DXC。目前提供 Windows 和 Linux x64 版 DXC。从 Apple Silicon 发布包含自定义 Shader 的 Windows 游戏时，请改用 Vulkan，或在 Windows / Linux x64 上发布。
 - macOS 的 Vulkan 包可用 `-p:NetDot2DMoltenVk=/absolute/path/libMoltenVK.dylib` 随程序复制动态库。运行时也可用 `SDL_VULKAN_LIBRARY` 指定加载路径。使用 Metal 时跳过这一步。
 
 ## 资源包放在哪里

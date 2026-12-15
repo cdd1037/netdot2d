@@ -105,7 +105,7 @@ MSYS2_ARG_CONV_EXCL='res://' bash tests/workflow/SampleScenes/check.sh --bridge 
 
 ## 重建内置着色器
 
-只在修改[着色器模板](../tools/NetDot2D.Cli/Shaders/Templates)或描述格式时执行。需要匹配构建机的 [shaderc](cli.md#离线准备着色器编译器)。提交模板时一并提交重建后的归档。
+只在修改[着色器模板](../tools/NetDot2D.Cli/Shaders/Templates)或描述格式时执行。在 Windows 或 Linux x64 上准备 [shaderc、SPIRV-Cross 和 DXC](cli.md#离线准备着色器编译器)。重建一次生成 8 组着色器的 SPIR-V、DXIL、MSL 和共用描述。提交模板时一并提交重建后的归档。
 
 ```sh
 dotnet run --project tools/NetDot2D.Cli -- dev shaders rebuild tools/NetDot2D.Cli/Shaders/Builtins.zip

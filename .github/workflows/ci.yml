@@ -164,6 +164,13 @@ jobs:
           cp -r native-assets/licenses smoke-bridge/
       - name: Verify release packages and run default game hosts
         run: python tools/nuget/verify_release.py packages "$(cat tools/nuget/release-version.txt)" --live-games
+      - name: Verify default shader formats with the packaged exporter
+        run: |
+          export NETDOT2D_TEST_PACKAGE_FEED="$PWD/packages"
+          export NETDOT2D_TEST_PACKAGE_VERSION="$(cat tools/nuget/release-version.txt)"
+          bash tests/workflow/PublishBackends/check.sh vulkan --run
+          bash tests/workflow/PublishBackends/check.sh d3d12
+          bash tests/workflow/PublishBackends/check.sh metal
       - name: Run managed-only consumer and source-build smoke
         run: bash tests/packaging/check.sh smoke-bridge
       - uses: actions/upload-artifact@v4

@@ -64,7 +64,7 @@ internal static class Program
             if (args is ["dev", "shaders", "setup", .. var source])
             {
                 if (source.Length > 1) throw new UsageException("Usage: dev shaders setup [ZIP]");
-                await Shaders.ShadercTool.Setup(source.FirstOrDefault(), cancel.Token);
+                await Shaders.ShaderTools.Setup(source.FirstOrDefault(), cancel.Token);
                 return 0;
             }
             if (args is ["dev", "prepare", .. var prepare])

@@ -107,7 +107,7 @@ PYTEST
 fi
 
 if [[ -n "$moltenvk" ]]; then
-    dotnet publish "$w/project/netdot2d" -r osx-arm64 -o "$w/Mac" "-p:NetDot2DMoltenVk=$moltenvk" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    dotnet publish "$w/project/netdot2d" -r osx-arm64 -o "$w/Mac" -p:NetDot2DPublishBackend=vulkan "-p:NetDot2DMoltenVk=$moltenvk" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     test ! -e "$w/Mac/libnetdot2d.dylib"
     test ! -e "$w/Mac/Game.dll"
     test -s "$w/Mac/pack.ndpack"

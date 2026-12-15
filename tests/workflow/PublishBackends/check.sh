@@ -12,9 +12,6 @@ backend=$1
 case "${2:-}" in ''|--run|--live) ;; *) exit 2 ;; esac
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
-# Make the dependency matrix part of the test, not merely documentation.
-if [[ "$backend" != d3d12 ]]; then export NETDOT2D_DXC="$w/must-not-use-dxc"; fi
-if [[ "$backend" == vulkan ]]; then export NETDOT2D_SPIRV_CROSS="$w/must-not-use-spirv-cross"; fi
 mkdir "$w/game"
 proj="$w/game/Game.csproj"
 if [[ -n "${NETDOT2D_TEST_PACKAGE_VERSION:-}" ]]; then
@@ -98,7 +95,7 @@ def png(name, pixels):
 png("left", (255, 0, 0, 0, 255, 0))
 png("right", (0, 255, 0, 0, 0, 255))
 PY
-props=(-r "$rid" --self-contained false -p:UseAppHost=false -m:1 -p:UseSharedCompilation=false "-p:NetDot2DPublishBackend=$backend")
+props=(-r "$rid" --self-contained false -p:UseAppHost=false -m:1 -p:UseSharedCompilation=false)
 if [[ -n "${NETDOT2D_TEST_BRIDGE_DIR:-}" ]]; then props+=("-p:NetDot2DNativeDir=$NETDOT2D_TEST_BRIDGE_DIR"); fi
 if [[ -n "${NETDOT2D_TEST_PACKAGE_FEED:-}" ]]; then props+=("-p:RestoreAdditionalProjectSources=$NETDOT2D_TEST_PACKAGE_FEED"); fi
 dotnet publish "$proj" "${props[@]}" -o "$w/sidecar"

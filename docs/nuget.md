@@ -10,7 +10,7 @@
 
 ## 运行已有游戏
 
-需要 .NET SDK 10 和可用的 Vulkan 实现。macOS 的默认后端还需要 MoltenVK。构建普通游戏无需安装 CMake、C++ 编译器或单独的 NetDot2D CLI。
+需要 .NET SDK 10 和可用的 Vulkan 实现。macOS 开发运行时还需要 MoltenVK。发布时 Windows x64、macOS arm64、Linux x64 分别默认使用 D3D12、Metal、Vulkan。构建普通游戏无需安装 CMake、C++ 编译器或单独的 NetDot2D CLI。
 
 在含 `project.godot` 的目录设置主场景。若游戏还没有宿主，按[完整接入示例](https://github.com/cdd1037/netdot2d/blob/main/docs/game.md)创建 `netdot2d/Game.csproj`。若已有普通的 .NET 10 可执行项目，添加以下依赖。
 
@@ -29,7 +29,7 @@ dotnet run --project netdot2d/Game.csproj
 dotnet publish netdot2d/Game.csproj -c Release -o dist/game
 ```
 
-构建目标把 `Bindings.g.cs` 编入游戏，将 `pack.ndpack` 放在程序旁。发布时保留整个输出目录。需要嵌入素材、选择 D3D12 或 Metal、裁剪或启用 Native AOT 时，参见[发布游戏](https://github.com/cdd1037/netdot2d/blob/main/docs/publishing.md)。
+构建目标把 `Bindings.g.cs` 编入游戏，将 `pack.ndpack` 放在程序旁。发布时保留整个输出目录。需要嵌入素材、覆盖默认图形后端、裁剪或启用 Native AOT 时，参见[发布游戏](https://github.com/cdd1037/netdot2d/blob/main/docs/publishing.md)。
 
 ## 直接使用运行库
 

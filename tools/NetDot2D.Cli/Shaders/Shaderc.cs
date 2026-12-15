@@ -27,7 +27,7 @@ internal sealed unsafe class Shaderc : IDisposable
             lock (LibraryLock)
             {
                 if (_library == 0)
-                    _library = NativeLibrary.Load(ShadercTool.EnsureLibrary(cancellation));
+                    _library = NativeLibrary.Load(ShaderTools.Ensure("shaderc", cancellation));
                 library = _library;
             }
         }

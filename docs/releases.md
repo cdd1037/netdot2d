@@ -48,4 +48,4 @@ bash tools/nuget/pack.sh managed dist/feed 0.2.0-local.1 0.2.0-local.1
 
 重试时先检查失败任务和已上传包的状态。重试标记只在工作流校验来源、提交差异和原生产物有效期后才复用原生桥。发布步骤使用 `--skip-duplicate`，已发布的同版本包不会被新内容替换。
 
-[shaderc 工具发布](../.github/workflows/shaderc.yml)独立维护。它核对三个平台的工具归档，创建或复用版本化 GitHub Release，不发布引擎 NuGet。
+[shaderc](../.github/workflows/shaderc.yml) 与 [SPIRV-Cross、DXC](../.github/workflows/shader-tools.yml) 独立发版。后者在各构建机验证转换或签名，按工具创建版本化 GitHub Release，已有版本不会覆盖。升级时将发布归档对应的 JSON 校验信息同步至 [Tools.json](../tools/NetDot2D.Cli/Shaders/Tools.json)，核对版本和 SHA-256，按[开发指南](development.md#重建内置着色器)重建内置着色器后提交。

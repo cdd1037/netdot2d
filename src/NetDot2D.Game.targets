@@ -18,14 +18,16 @@
     <Error Condition="'$(OutputType)' != 'Exe' and '$(OutputType)' != 'WinExe'"
            Text="A NetDot2D game is an executable .NET project. Set OutputType to Exe or WinExe." />
     <PropertyGroup>
-      <_NetDot2DBackend Condition="'$(_IsPublishing)' == 'true' and '$(NetDot2DPublishBackend)' != ''">$(NetDot2DPublishBackend.ToLowerInvariant())</_NetDot2DBackend>
-      <_NetDot2DBackend Condition="'$(_NetDot2DBackend)' == ''">vulkan</_NetDot2DBackend>
       <_NetDot2DSourceRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(NetDot2DProjectDir)'))</_NetDot2DSourceRoot>
       <_NetDot2DPrepared>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'netdot2d'))</_NetDot2DPrepared>
       <_NetDot2DExporter Condition="'$(NetDot2DCli)' != ''">$(NetDot2DCli)</_NetDot2DExporter>
       <_NetDot2DExporter Condition="'$(_NetDot2DExporter)' == ''">@(_NetDot2DBuiltExporter)</_NetDot2DExporter>
       <_NetDot2DEffectiveRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_NetDot2DEffectiveRid>
       <_NetDot2DEffectiveRid Condition="'$(_NetDot2DEffectiveRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_NetDot2DEffectiveRid>
+      <_NetDot2DBackend Condition="'$(_IsPublishing)' == 'true'">$(NetDot2DPublishBackend.ToLowerInvariant())</_NetDot2DBackend>
+      <_NetDot2DBackend Condition="'$(_IsPublishing)' == 'true' and '$(_NetDot2DBackend)' == '' and '$(_NetDot2DEffectiveRid)' == 'win-x64'">d3d12</_NetDot2DBackend>
+      <_NetDot2DBackend Condition="'$(_IsPublishing)' == 'true' and '$(_NetDot2DBackend)' == '' and '$(_NetDot2DEffectiveRid)' == 'osx-arm64'">metal</_NetDot2DBackend>
+      <_NetDot2DBackend Condition="'$(_NetDot2DBackend)' == ''">vulkan</_NetDot2DBackend>
       <_NetDot2DNativePackage Condition="'$(NuGetPackageRoot)' != ''">$([MSBuild]::NormalizePath('$(NuGetPackageRoot)', 'netdot2d.native', '$(_NetDot2DNativeVersion)'))</_NetDot2DNativePackage>
       <_NetDot2DNativeArgs Condition="'$(NetDot2DNativeDir)' == ''">--native-package &quot;$(_NetDot2DNativePackage)&quot;</_NetDot2DNativeArgs>
       <_NetDot2DNativeArgs Condition="'$(NetDot2DNativeDir)' != ''">--native-dir &quot;$(NetDot2DNativeDir)&quot;</_NetDot2DNativeArgs>

@@ -7,9 +7,8 @@ internal static class ShaderPack
 {
     private const string BuiltinResource = "NetDot2D.Shaders.Builtins.zip";
     private static readonly string[] BuiltinKeys = ["default", "solid", "radial", "tiles", "nine_patch", "quad_batch", "rounded", "rounded_mask"];
-    private static readonly string[] ProgramSuffixes = [".vert.spv", ".frag.spv", PackBinary.ShaderSuffix];
     private sealed record Shader(string Key, string Path, CanvasProfile Profile, bool External = false);
-    public static void Compile(string root, CancellationToken token, string? output = null, BackendShaders? target = null)
+    public static void Compile(string root, CancellationToken token, string? output = null, PackGpuBackend backend = PackGpuBackend.Vulkan)
     {
         using var stream = File.OpenRead(Path.Combine(root, PackBinary.SceneFileName));
         var scene = PackBinary.ReadScene(stream);
@@ -26,8 +25,10 @@ internal static class ShaderPack
                 shaders.Add(new(Path.GetFileNameWithoutExtension(file), path, profile, External: true));
             }
 
-        // Built-in SPIR-V is already prepared. Only source shaders need the compiler on this machine.
+        // All built-in formats are already prepared. Only source shaders need the compiler on this machine.
         using var compiler = shaders.Count == 0 ? null : new Shaderc(token);
+        var converter = shaders.Count == 0 || backend == PackGpuBackend.Vulkan ? null : BackendShaders.For(backend, token);
+        string ext = backend.ShaderExtension();
         var programs = Directory.CreateDirectory(output ?? Path.Combine(root, "programs")).FullName;
         using var data = typeof(ShaderPack).Assembly.GetManifestResourceStream(BuiltinResource)
             ?? throw new ToolException("Missing built-in shader archive.");
@@ -36,7 +37,7 @@ internal static class ShaderPack
         {
             if (key == "tiles" && !tiles) continue;
             token.ThrowIfCancellationRequested();
-            foreach (string suffix in ProgramSuffixes)
+            foreach (string suffix in new[] { ".vert" + ext, ".frag" + ext, PackBinary.ShaderSuffix })
             {
                 string name = key + suffix;
                 var entry = archive.GetEntry(name) ?? throw new ToolException($"Missing built-in shader entry {name}.");
@@ -48,9 +49,9 @@ internal static class ShaderPack
             token.ThrowIfCancellationRequested();
             foreach (var (name, bytes) in CompileProgram(compiler!, shader))
                 File.WriteAllBytes(Path.Combine(programs, name), bytes);
+            converter?.Convert(Path.Combine(programs, shader.Key), token);
             Console.WriteLine($"SHADER {shader.Path} uniforms {shader.Profile.Names.Count + shader.Profile.VectorNames.Count}");
         }
-        target?.Convert(programs, token);
     }
 
     // Explicit maintainer command. Keep built-in GLSL templates and their generated archive together.
@@ -73,12 +74,37 @@ internal static class ShaderPack
         ninePatch.Helpers.Add(("s2_patch_axis",CanvasGlsl.Template("nine_patch_helpers")));
 
         using var compiler = new Shaderc(token);
+        var dx = BackendShaders.For(PackGpuBackend.D3D12, token);
+        var metal = BackendShaders.For(PackGpuBackend.Metal, token);
         using var bytes = new MemoryStream();
         using (var archive = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
             foreach (string key in BuiltinKeys)
             {
                 token.ThrowIfCancellationRequested();
-                foreach (var (name, payload) in CompileProgram(compiler, new(key, "builtin " + key, key switch { "radial"=>radial, "nine_patch"=>ninePatch, _=>new() })))
+                var files = CompileProgram(compiler, new(key, "builtin " + key, key switch { "radial"=>radial, "nine_patch"=>ninePatch, _=>new() }));
+                foreach (var (name, payload) in files) Add(name, payload);
+                Convert(dx, PackGpuBackend.D3D12);
+                Convert(metal, PackGpuBackend.Metal);
+
+                void Convert(BackendShaders converter, PackGpuBackend backend)
+                {
+                    string dir = Directory.CreateTempSubdirectory("netdot2d-shaders-").FullName;
+                    try
+                    {
+                        foreach (var (name, payload) in files)
+                            if (name.EndsWith(".spv", StringComparison.Ordinal))
+                                File.WriteAllBytes(Path.Combine(dir, name), payload);
+                        converter.Convert(Path.Combine(dir, key), token);
+                        foreach (string stage in new[] { ".vert", ".frag" })
+                        {
+                            string name = key + stage + backend.ShaderExtension();
+                            Add(name, File.ReadAllBytes(Path.Combine(dir, name)));
+                        }
+                    }
+                    finally { Directory.Delete(dir, recursive: true); }
+                }
+
+                void Add(string name, byte[] payload)
                 {
                     var entry = archive.CreateEntry(name, CompressionLevel.SmallestSize);
                     entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);

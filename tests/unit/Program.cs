@@ -49,6 +49,7 @@ internal static partial class UnitChecks
     private static void RunWorkflow()
     {
         PortableExporter();
+        BuiltinShaderFormats();
         ExportWorkflow();
         ResourceDiscovery();
         WidgetExport();

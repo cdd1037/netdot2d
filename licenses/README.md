@@ -20,4 +20,4 @@ dotnet publish netdot2d/Game.csproj -c Release -p:NetDot2DIncludeNotices=true -o
 | --- | --- |
 | [native/](native/) | 仓库直接维护的原生组件声明。CMake 安装时也从锁定的第三方源码中收集许可证，随原生桥和原生 NuGet 保留 |
 | [fonts/](fonts/) | 内置 Open Sans 及仓库测试字体的声明 |
-| [shaderc/](shaderc/) | 随着色器编译工具分发的声明。游戏发布目录不包含 shaderc |
+| [shaderc/](shaderc/) | 随着色器编译工具分发的声明。SPIRV-Cross 和 DXC 的声明随各自 GitHub Release 的 ZIP 分发，游戏发布目录不包含这些工具 |

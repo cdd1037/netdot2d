@@ -22,6 +22,7 @@
     <ProjectReference Include="../../src/Contract/NetDot2D.Contract.csproj" />
     <!-- The same exporter is shipped to all platforms. SDK binaries may be host-specific ReadyToRun images. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <EmbeddedResource Include="Shaders/Tools.json" LogicalName="NetDot2D.Shaders.Tools.json" />
     <EmbeddedResource Include="Shaders/Templates/*.glsl" LogicalName="NetDot2D.Shaders.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Shaders/Builtins.zip" LogicalName="NetDot2D.Shaders.Builtins.zip" Condition="Exists('Shaders/Builtins.zip')" />
     <EmbeddedResource Include="../../licenses/fonts/*.txt" LogicalName="NetDot2D.Authoring.Notices.%(Filename)%(Extension)" />

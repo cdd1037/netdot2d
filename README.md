@@ -29,7 +29,7 @@ dotnet run --project netdot2d
 dotnet publish netdot2d -c Release -o dist/game
 ```
 
-默认发布目录包含程序、运行库和 `pack.ndpack`。分发时保留整个目录。升级到 **SND v10** 后，手工维护的旧场景包需要从源工程重新导出。
+发布默认使用 Windows D3D12、macOS Metal 或 Linux Vulkan。只使用内置着色器时无须安装着色器编译工具。默认发布目录包含程序、运行库和 `pack.ndpack`。分发时保留整个目录。升级到 **SND v10** 后，手工维护的旧场景包需要从源工程重新导出。
 
 ## 按任务查文档
 

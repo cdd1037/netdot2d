@@ -72,13 +72,11 @@ internal sealed partial class Workspace
 
     private static void PrepareResources(string project, string output, string? scene, string exporter, PackGpuBackend backend, CancellationToken cancellation)
     {
-        var shaderTarget = NetDot2D.Cli.Shaders.BackendShaders.For(backend);
-        string[] tools = shaderTarget?.Executables ?? [];
         string[] options = [typeof(Workspace).Module.ModuleVersionId.ToString(),
             typeof(ScenePack).Module.ModuleVersionId.ToString(),
             typeof(Godot.Image).Module.ModuleVersionId.ToString(),
             typeof(NetDot2D.Native.BridgeContract).Module.ModuleVersionId.ToString(),
-            project, exporter, scene ?? "", backend.ToString(), ..tools];
+            project, exporter, scene ?? "", backend.ToString()];
         if (PackInputs.IsCurrent(project, output, options))
         {
             Console.WriteLine("NetDot2D pack up to date");
@@ -88,7 +86,6 @@ internal sealed partial class Workspace
         var inputs = new PackInputs { Options = options };
         inputs.Track(Path.Combine(project, "project.godot"));
         inputs.Track(exporter);
-        foreach (string tool in tools) inputs.Track(tool);
 
         var parent = Path.GetDirectoryName(output) ?? throw new UsageException("Invalid intermediate directory.");
         var stage = Directory.CreateDirectory(Path.Combine(parent, $".prepare-{Guid.NewGuid():N}")).FullName;
@@ -98,7 +95,7 @@ internal sealed partial class Workspace
             var pack = Directory.CreateDirectory(Path.Combine(stage, "export")).FullName;
             SourceExporter.ConfigureBridge(exporter);
             new SourceExporter(project, pack, inputs).Export(scene);
-            NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation, target: shaderTarget);
+            NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation, backend: backend);
             File.Move(Path.Combine(pack, PackInputs.Bindings), Path.Combine(stage, PackInputs.Bindings));
             var shaderSources = Path.Combine(pack, "shader-source");
             if (Directory.Exists(shaderSources)) Directory.Delete(shaderSources, recursive: true);
@@ -148,8 +145,62 @@ internal sealed partial class Workspace
             var exports = ReadWindowsExportNames(bridge);
             missing = required.Where(entry => !exports.Contains(entry)).ToArray();
         }
+        else if (rid == "linux-x64")
+        {
+            var exports = ReadLinuxExportNames(bridge);
+            missing = required.Where(entry => !exports.Contains(entry)).ToArray();
+        }
         else missing = required.Where(entry => !MacBridgeExports.Contains(bridge, "_" + entry)).ToArray();
         return missing;
+    }
+
+    // Cross-publishing from Windows or macOS cannot load a Linux shared library.
+    private static HashSet<string> ReadLinuxExportNames(string bridge)
+    {
+        using var reader = new BinaryReader(File.OpenRead(bridge));
+        var file = reader.BaseStream;
+        if (file.Length < 64 || reader.ReadUInt32() != 0x464c457f || reader.ReadByte() != 2 || reader.ReadByte() != 1)
+            throw new InvalidDataException("Expected a little-endian ELF64 bridge.");
+        file.Position = 18;
+        if (reader.ReadUInt16() != 62) throw new InvalidDataException("Expected a Linux x64 bridge.");
+        file.Position = 40;
+        long table = reader.ReadInt64();
+        file.Position = 58;
+        int stride = reader.ReadUInt16(), count = reader.ReadUInt16();
+        if (stride != 64 || table < 0 || table > file.Length - (long)stride * count)
+            throw new InvalidDataException("Invalid ELF section table.");
+        (long Offset, long Size) Section(int index)
+        {
+            if ((uint)index >= count) throw new InvalidDataException("Invalid ELF section index.");
+            file.Position = table + index * stride + 24;
+            long offset = reader.ReadInt64(), size = reader.ReadInt64();
+            if (offset < 0 || size < 0 || offset > file.Length - size)
+                throw new InvalidDataException("Invalid ELF section bounds.");
+            return (offset, size);
+        }
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < count; i++)
+        {
+            file.Position = table + i * stride + 4;
+            if (reader.ReadUInt32() != 11) continue; // SHT_DYNSYM
+            var symbols = Section(i);
+            var strings = Section(reader.ReadInt32());
+            if (symbols.Size % 24 != 0 || strings.Size > 64 * 1024 * 1024)
+                throw new InvalidDataException("Invalid ELF dynamic symbol table.");
+            file.Position = strings.Offset;
+            byte[] data = reader.ReadBytes((int)strings.Size);
+            for (long pos = 0; pos < symbols.Size; pos += 24)
+            {
+                file.Position = symbols.Offset + pos;
+                int name = reader.ReadInt32(), binding = reader.ReadByte() >> 4, visibility = reader.ReadByte() & 3;
+                if (reader.ReadUInt16() == 0 || binding is not (1 or 2) || visibility is 1 or 2) continue;
+                if ((uint)name >= data.Length) throw new InvalidDataException("Invalid ELF symbol name.");
+                int end = Array.IndexOf(data, (byte)0, name);
+                if (end < 0) throw new InvalidDataException("Unterminated ELF symbol name.");
+                names.Add(System.Text.Encoding.ASCII.GetString(data, name, end - name));
+            }
+        }
+        return names;
     }
 
     // A Windows DLL cannot be loaded by a Linux/macOS exporter. Read its PE export table instead.

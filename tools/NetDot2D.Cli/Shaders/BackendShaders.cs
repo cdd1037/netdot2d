@@ -7,36 +7,34 @@ namespace NetDot2D.Cli.Shaders;
 
 internal sealed partial class BackendShaders(string cross, string? dxc)
 {
-    internal static BackendShaders? For(PackGpuBackend backend) => backend == PackGpuBackend.Vulkan ? null :
-        new(Find("spirv-cross", "NETDOT2D_SPIRV_CROSS"),
-            backend == PackGpuBackend.D3D12 ? Find("dxc", "NETDOT2D_DXC") : null);
-    internal string[] Executables => dxc is null ? [cross] : [cross, dxc];
-
-    internal void Convert(string programs, CancellationToken token)
+    internal static BackendShaders For(PackGpuBackend backend, CancellationToken token)
     {
-        foreach (string vertex in Directory.GetFiles(programs, "*.vert.spv").Order(StringComparer.Ordinal))
+        string? compiler = backend == PackGpuBackend.D3D12 ? ShaderTools.Ensure("dxc", token) : null;
+        return new(ShaderTools.Ensure("spirv-cross", token), compiler);
+    }
+
+    internal void Convert(string key, CancellationToken token)
+    {
+        string vertex = key + ".vert.spv";
+        string fragment = key + ".frag.spv";
+        if (dxc is null)
         {
-            string key = vertex[..^".vert.spv".Length];
-            string fragment = key + ".frag.spv";
-            if (dxc is null)
-            {
-                ConvertMetal(cross, vertex, "vert", "nd_vertex", token);
-                ConvertMetal(cross, fragment, "frag", "nd_fragment", token);
-            }
-            else
-            {
-                string vs = vertex + ".hlsl", ps = fragment + ".hlsl";
-                Run(cross, [vertex, "--hlsl", "--shader-model", "60", "--output", vs], token);
-                Run(cross, [fragment, "--hlsl", "--shader-model", "60", "--output", ps], token);
-                LinkHlsl(vs, ps);
-                CompileDxil(dxc, vs, key + ".vert.dxil", "vs_6_0", token);
-                CompileDxil(dxc, ps, key + ".frag.dxil", "ps_6_0", token);
-                File.Delete(vs);
-                File.Delete(ps);
-            }
-            File.Delete(vertex);
-            File.Delete(fragment);
+            ConvertMetal(cross, vertex, "vert", "nd_vertex", token);
+            ConvertMetal(cross, fragment, "frag", "nd_fragment", token);
         }
+        else
+        {
+            string vs = vertex + ".hlsl", ps = fragment + ".hlsl";
+            Run(cross, [vertex, "--hlsl", "--shader-model", "60", "--output", vs], token);
+            Run(cross, [fragment, "--hlsl", "--shader-model", "60", "--output", ps], token);
+            LinkHlsl(vs, ps);
+            CompileDxil(dxc, vs, key + ".vert.dxil", "vs_6_0", token);
+            CompileDxil(dxc, ps, key + ".frag.dxil", "ps_6_0", token);
+            File.Delete(vs);
+            File.Delete(ps);
+        }
+        File.Delete(vertex);
+        File.Delete(fragment);
     }
 
     private static void ConvertMetal(string cross, string path, string stage, string entry, CancellationToken token)
@@ -104,24 +102,6 @@ internal sealed partial class BackendShaders(string cross, string? dxc)
     private static partial Regex HlslStruct();
     [GeneratedRegex(@"^(.+?)\s+(\w+)\s*:\s*(\w+)\s*;$")]
     private static partial Regex HlslField();
-
-    private static string Find(string tool, string variable)
-    {
-        string name = OperatingSystem.IsWindows() ? tool + ".exe" : tool;
-        var configured = Environment.GetEnvironmentVariable(variable);
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            string path = Path.GetFullPath(configured);
-            if (File.Exists(path)) return path;
-            throw new ToolException($"{variable} does not point to a file: {path}");
-        }
-        foreach (string directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            string path = Path.Combine(directory.Trim('"'), name);
-            if (File.Exists(path)) return Path.GetFullPath(path);
-        }
-        throw new ToolException($"Publishing this GPU backend requires {name}. Install it on the build host or set {variable} to its executable path.");
-    }
 
     private static void Run(string tool, string[] arguments, CancellationToken token)
     {
