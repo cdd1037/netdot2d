@@ -98,7 +98,7 @@ public class TabContainer:Container
         TabSelected?.Invoke(index);
         if(changed)TabChanged?.Invoke(index);
     }
-    internal void PagesChanged()
+    internal override void OnChildrenChanged(Node? removed)
     {
         var pages=Pages;
         foreach(var page in _titles.Keys.Where(page=>page.Parent!=this).ToArray())_titles.Remove(page);

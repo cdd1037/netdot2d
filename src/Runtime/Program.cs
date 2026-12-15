@@ -49,22 +49,11 @@ public static class Player
             BridgeContract.RequireFull();
 #endif
             using var frames=new FrameContext();
-            using var run=new PlayerHost(pack,files,launch.Capture is null,frames,nodes,bindScript);
-            if(launch.Capture is not {} capture)run.Run();
-            else
-            {
-                string output=Path.GetFullPath(capture.Output);
-                if(capture.Sizes.Length==0)
-                    run.RunCapture(output,capture.Audio is null?null:Path.GetFullPath(capture.Audio),capture.Probe);
-                else
-                    for(int i=0;i<capture.Sizes.Length;i++)
-                    {
-                        var size=capture.Sizes[i];
-                        run.Resize(size.X,size.Y);
-                        run.Capture(capture.Sizes.Length==1?output:$"{output}.{i+1}.ppm");
-                    }
-            }
-            return run.ExitCode;
+            var run = new PlayerHost(pack, files, launch.Capture is null, frames, nodes, bindScript);
+            Exception? primary = null;
+            try { return Execute(run, launch); }
+            catch (Exception failure) { primary = failure; throw; }
+            finally { ResourceCleanup.Dispose(run, primary); }
         }
         catch(Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or KeyNotFoundException or NotSupportedException)
         {
@@ -73,5 +62,24 @@ public static class Player
                 foreach(var failure in failures)Console.Error.WriteLine($"Cleanup also failed: {failure.Message}");
             return 1;
         }
+    }
+
+    private static int Execute(PlayerHost run, LaunchOptions launch)
+    {
+        if(launch.Capture is not {} capture)run.Run();
+        else
+        {
+            string output=Path.GetFullPath(capture.Output);
+            if(capture.Sizes.Length==0)
+                run.RunCapture(output,capture.Audio is null?null:Path.GetFullPath(capture.Audio),capture.Probe);
+            else
+                for(int i=0;i<capture.Sizes.Length;i++)
+                {
+                    var size=capture.Sizes[i];
+                    run.Resize(size.X,size.Y);
+                    run.Capture(capture.Sizes.Length==1?output:$"{output}.{i+1}.ppm");
+                }
+        }
+        return run.ExitCode;
     }
 }

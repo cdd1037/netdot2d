@@ -61,7 +61,7 @@ public static class ProjectSettings
 
     public static void ConfigureUserData(string path)
     {
-        if(string.IsNullOrWhiteSpace(path)||!IsRelative(path)||path.Split('/').Any(p=>p is "" or "." or ".."))
+        if (string.IsNullOrWhiteSpace(path) || !NetDot2D.Pack.PackResourcePath.IsRelative(path))
             throw new InvalidDataException("invalid exported user data directory");
         _userPath=path;
     }

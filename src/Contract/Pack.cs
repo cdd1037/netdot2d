@@ -3,17 +3,6 @@ public sealed record ScenePack(int Version,int Width,int Height,NodeRecord[] Nod
 {
     public const int CurrentVersion=10;
 }
-public static class PackResourcePath
-{
-    public static bool IsVideo(string path)=>Canonical(path)&&path.EndsWith(".ogv",StringComparison.OrdinalIgnoreCase);
-    public static bool IsTexture(string path)=>Canonical(path)&&IsTextureExtension(Path.GetExtension(path));
-    public static bool IsTextureExtension(string extension)=>extension.ToLowerInvariant() is ".png" or ".svg" or ".jpg" or ".jpeg" or ".webp";
-    public static bool IsAnimationLibrary(string path)=>Canonical(path)&&!path.Contains("::",StringComparison.Ordinal)&&
-        (path.EndsWith(".tres",StringComparison.Ordinal)||path.EndsWith(".res",StringComparison.Ordinal));
-    public static bool IsShader(string path)=>Canonical(path)&&path.EndsWith(".gdshader",StringComparison.Ordinal);
-    private static bool Canonical(string path)=>path.StartsWith("res://",StringComparison.Ordinal)&&
-        !path.Contains('\\')&&!path.AsSpan(6).Contains(':')&&path[6..].Split('/').All(p=>p is not ("" or "." or ".."));
-}
 public sealed record ProjectFontRecord(string ResourcePath,string BasePath,string Asset,bool Variation,float[] Ascent,float[] Descent);
 public enum CanvasAspect { Ignore,Keep,KeepWidth,KeepHeight,Expand }
 public sealed record CanvasRecord(CanvasAspect Aspect,bool Integer=false,float Factor=1,bool Disabled=false);

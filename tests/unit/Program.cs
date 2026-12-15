@@ -66,6 +66,8 @@ internal static partial class UnitChecks
 
     private static void RunScene()
     {
+        SceneMutations();
+        SceneCleanup();
         ScenePathUsesResourceCache();
         NodePathLookup();
         WideChildNameIndex();
@@ -81,6 +83,7 @@ internal static partial class UnitChecks
         TweensAndTime(TestActions());
         AnimationPlaybackAudit();
         FrameWaiters();
+        ScheduledCallbacks();
     }
 
     private static void RunPlatform()
@@ -91,6 +94,7 @@ internal static partial class UnitChecks
         EmbeddedWindowFocusSignals();
         EmbeddedMenuWindowFocusSignals();
         InputEdges(TestActions());
+        InputFrameIsolation();
         WindowNotifications();
         NativeChildCanvasLayout();
     }
