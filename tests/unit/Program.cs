@@ -48,6 +48,7 @@ internal static partial class UnitChecks
 
     private static void RunWorkflow()
     {
+        PortableExporter();
         ExportWorkflow();
         WidgetExport();
     }

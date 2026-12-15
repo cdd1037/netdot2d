@@ -10,20 +10,20 @@
     <PackageId>NetDot2D.Cli</PackageId>
     <PackageVersion Condition="'$(PackageVersion)' == ''">$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../nuget/release-version.txt').Trim())</PackageVersion>
     <PackageProjectUrl>https://github.com/cdd1037/netdot2d</PackageProjectUrl>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReadmeFile>cli.md</PackageReadmeFile>
     <Description>Build and run Godot 2D C# games with NetDot2D.</Description>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="NetDot2D.Checks" />
     <ProjectReference Include="../../src/Compatibility/NetDot2D.Compatibility.csproj" />
     <ProjectReference Include="../../src/Contract/NetDot2D.Contract.csproj" />
-    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" />
-    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />
+    <!-- The same exporter is shipped to all platforms. SDK binaries may be host-specific ReadyToRun images. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
     <EmbeddedResource Include="Shaders/Templates/*.glsl" LogicalName="NetDot2D.Shaders.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Shaders/Builtins.zip" LogicalName="NetDot2D.Shaders.Builtins.zip" Condition="Exists('Shaders/Builtins.zip')" />
     <EmbeddedResource Include="../../licenses/fonts/*.txt" LogicalName="NetDot2D.Authoring.Notices.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Authoring/Fonts/*" LogicalName="NetDot2D.Authoring.Fonts.%(Filename)%(Extension)" />
     <Compile Include="../../src/SourceGenerators/PackNodeProfileSource.cs" Link="PackNodeProfileSource.cs" />
-    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../docs/cli.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

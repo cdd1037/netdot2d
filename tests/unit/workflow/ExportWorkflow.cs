@@ -1,8 +1,25 @@
+using System.Reflection.PortableExecutable;
 using NetDot2D.Cli.Authoring;
 using NetDot2D.Pack;
 
 internal static partial class UnitChecks
 {
+    // The exporter ships in a single package for all build hosts. Roslyn
+    // binaries copied from an SDK can be specific to its OS and architecture.
+    private static void PortableExporter()
+    {
+        foreach (var file in new[] { "Microsoft.CodeAnalysis.dll", "Microsoft.CodeAnalysis.CSharp.dll" })
+        {
+            using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, file));
+            using var image = new PEReader(stream);
+            var header = image.PEHeaders.CorHeader;
+            Check(header is not null && (header.Flags & (CorFlags.ILOnly | CorFlags.Requires32Bit)) == CorFlags.ILOnly &&
+                  header.ManagedNativeHeaderDirectory.Size == 0,
+                $"{file} must contain portable IL for Windows, Linux and macOS build hosts");
+        }
+        Console.WriteLine("PASS exporter ships portable Roslyn assemblies");
+    }
+
     private static void ExportWorkflow()
     {
         var temp = Directory.CreateTempSubdirectory("netdot-export-");
