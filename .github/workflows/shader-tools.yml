@@ -39,7 +39,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main'
     needs: package
     runs-on: ubuntu-24.04
     permissions:
@@ -58,6 +58,6 @@ jobs:
           for dir in assets/*; do
             tag=${dir##*/}
             if gh release view "$tag" >/dev/null 2>&1; then continue; fi
-            (cd "$dir" && sha256sum *.zip > SHA256SUMS.txt)
+            (cd "$dir" && sha256sum *.zip *.json > SHA256SUMS.txt)
             gh release create "$tag" "$dir"/* --target "$GITHUB_SHA" --latest=false --title "$tag (CLI tool binaries)" --notes "Host tools for NetDot2D custom shaders. See the licenses inside each archive."
           done

@@ -1,6 +1,7 @@
 """Build or repackage one pinned host tool. Run from the repository root."""
 import hashlib
 import io
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -83,6 +84,13 @@ def main(tool, rid, output):
         for name, data in sorted(files.items()):
             archive.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
             print(hashlib.sha256(data).hexdigest(), name)
+    entry = ("spirv-cross" if tool == "spirv-cross" else ("bin/dxc" if rid == "linux-x64" else "dxc"))
+    if rid == "win-x64":
+        entry += ".exe"
+    pin = dict(Tool=tool, Version=tag.removeprefix(tool + "-"), Rid=rid, Entry=entry,
+               Files={key: hashlib.sha256(data).hexdigest() for key, data in sorted(files.items())
+                      if not key.lower().startswith("license")})
+    path.with_suffix(".json").write_text(json.dumps(pin, indent=2) + "\n", encoding="utf-8")
     print(hashlib.sha256(path.read_bytes()).hexdigest(), path.name)
 
 
