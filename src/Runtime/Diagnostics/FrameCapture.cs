@@ -1,11 +1,10 @@
 using System.Text;
-using Godot;
 
 namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
-    public void RunCapture(string capture,string? audioCapture,CaptureProbe mode)
+    public void RunCapture(string capture,string? audioCapture,bool probeScenes)
     {
         if(audioCapture is not null)
         {
@@ -15,7 +14,7 @@ internal sealed unsafe partial class PlayerHost
             throw new InvalidDataException("Audio capture requires the audio build");
 #endif
         }
-        if(mode==CaptureProbe.Scenes)
+        if(probeScenes)
         {
             for(int i=0;i<30&&!_tree!.QuitRequested;i++)
             {
@@ -25,38 +24,13 @@ internal sealed unsafe partial class PlayerHost
             }
             if(!_tree!.QuitRequested)throw new InvalidDataException("scene check did not finish");
         }
-        else if(mode==CaptureProbe.Text)
-        {
-#if NETDOT2D_TEXT && NETDOT2D_SAMPLE
-            var demo=_tree!.CurrentScene!.GetNode<Demo.TextProbe>("TextLayer/Example");
-            demo.Report("small");
-            Pointer(true,270,55);Pointer(false,270,55);
-            demo.Report("changed");
-            Resize(448,264);demo.Report("large");
-#else
-            throw new InvalidDataException("text check requires a sample build with text support");
-#endif
-        }
-        else if(mode==CaptureProbe.Ui)
-        {
-#if NETDOT2D_SAMPLE
-            var probe=_tree!.CurrentScene!.GetNode<Demo.UiProbe>("Hud/Panel");
-            probe.Report("small");Resize(448,264);probe.Report("large");
-            probe.BeginFocus();
-            MoveGuiFocus();MoveGuiFocus();PressFocusedButton();ReleaseFocusedButton();
-            MoveGuiFocus(reverse:true);PressFocusedButton();ReleaseFocusedButton();
-#else
-            throw new InvalidDataException("UI check requires a sample build");
-#endif
-        }
-        else
-        {
-            Pointer(true,40,140);Pointer(false,190,145);
-            Pointer(true,40,140);Pointer(false,40,140);
-            Pointer(true,40,140);Pointer(false,40,140);
-        }
+        else BeforeCapture();
         Capture(capture);
     }
+
+    // Only the test runner supplies an implementation. Other builds omit the call.
+    partial void BeforeCapture();
+
     public void Capture(string capture)
     {
         SyncInputLayout();

@@ -136,13 +136,12 @@ for tool in spirv-cross spirv-cross.exe dxc dxc.exe dxcompiler.dll libdxcompiler
 done
 dotnet publish "$proj" "${props[@]}" --no-restore -p:NetDot2DEmbedPack=true -o "$w/embedded"
 test ! -e "$w/embedded/pack.ndpack"
-if [[ "$backend" != vulkan ]]; then
-    if dotnet publish "$proj" "${props[@]}" --no-build -o "$w/no-build" >"$w/no-build.log" 2>&1; then
-        echo "Unexpectedly published alternate backend without building" >&2
-        exit 1
-    fi
-    grep -F 'Remove --no-build' "$w/no-build.log"
+if dotnet publish "$proj" "${props[@]}" --no-build -o "$w/no-build" >"$w/no-build.log" 2>&1; then
+    echo "Unexpectedly published without building" >&2
+    exit 1
 fi
+grep -F 'Remove --no-build' "$w/no-build.log"
+test ! -e "$w/no-build/Game.dll"
 if [[ "${2:-}" == --run || "${2:-}" == --live ]]; then
     # On Linux an offscreen SDL driver is appropriate; on Windows and macOS
     # use the normal OS video driver to create the D3D12/Metal device.

@@ -22,7 +22,7 @@ dotnet run --project tests/unit -c Release --no-build -- --list
 dotnet run --project tests/unit -c Release --no-build -- scene rendering
 ```
 
-`--list` 列出可用模块。名称不匹配时退出码为 2。也可直接用 `dotnet run --project tools/NetDot2D.Cli -- check unit scene rendering`，由 CLI 构建再执行。各模块负责什么、改代码后优先验证哪里，见[模块表](architecture.md#从编辑到运行)。
+`--list` 列出可用模块。名称不匹配时退出码为 2。各模块负责什么、改代码后优先验证哪里，见[模块表](architecture.md#从编辑到运行)。
 
 ## 离屏冒烟
 
@@ -32,15 +32,21 @@ dotnet run --project tools/NetDot2D.Cli -- check smoke
 
 命令会临时构建按钮样例，使用 SDL 离屏视频和虚拟音频驱动捕获画面。成功时输出 `Quick start smoke passed`。需要可用的 Vulkan 实现，内置样例无需下载 shaderc。要检查真实窗口和点击行为，直接[运行样例宿主](../README.md#试跑内置样例)。
 
+### 截图与交互测试
+
+普通 `capture` 直接截图。只有包含样例的测试构建才编入 [SampleCapture](../tests/lib/SampleCapture.cs)。测试脚本在单次运行中设置 `NETDOT2D_TEST_CAPTURE`，不设置时不注入操作。
+
+- [SampleScenes](../tests/workflow/SampleScenes/check.sh) 对照原始画面、固定点击序列（`clicks`）、焦点切换（`ui`）和文字变化（`text`）。
+- [StartupUi](../tests/workflow/StartupUi/check.sh) 先检查普通截图没有触发点击，再用 `clicks` 验证最上层控件接收输入。
+- [发布对照](../tests/release/check.sh) 用 `text` 比较 JIT 和 AOT 的日志、截图及音频。
+
+场景推进仍使用 [`--probe scenes`](cli.md#运行游戏并截图)，按 60 Hz 最多推进 30 帧，脚本未主动退出时检查失败。
+
 ## 用源码调试游戏
 
-[样例宿主](../samples/Host/Game.csproj)导入 [NetDot2D.Game.props](../src/NetDot2D.Game.props)，编译当前检出的运行器和导出器。原生包版本由 [release-version.txt](../tools/nuget/release-version.txt) 指定。只改 C# 时可复用预编译桥。
+[样例宿主](../samples/netdot2d/Game.csproj)导入 [NetDot2D.Game.props](../src/NetDot2D.Game.props)，编译当前检出的运行器和导出器。原生包版本由 [release-version.txt](../tools/nuget/release-version.txt) 指定。只改 C# 时可复用预编译桥。
 
-自己的游戏也可采用同一方式。假设引擎仓库名为 `netdot2d`，与 `MyGame` 同级。保留[宿主项目](game.md#手工创建)中的属性和 `Compile` 项，移除 `NetDot2D` 的 `PackageReference`，在 `</Project>` 前添加以下导入。
-
-```xml
-<Import Project="../../netdot2d/src/NetDot2D.Game.props" />
-```
+在仓库根目录运行 `dotnet run --project tools/NetDot2D.Cli -- init ../MyGame` 即可为外部工程生成同样的源码宿主。
 
 | 调试目标 | 方法 |
 | --- | --- |
@@ -48,7 +54,7 @@ dotnet run --project tools/NetDot2D.Cli -- check smoke
 | 让运行器直接引用已打包的互操作程序集 | 构建 `src/Runtime` 时传 `-p:NetDot2DNativeVersion=版本号`，需要音频和文字时同时打开对应开关 |
 | 从本地或团队源还原 | 加 `-p:RestoreAdditionalProjectSources=绝对目录`，并确保所需版本可用 |
 | 调试已导出的绑定 | 构建 `src/Runtime` 时传 `-p:NetDot2DPack=导出目录`，其中必须有 `Bindings.g.cs`。外部游戏仍以自己的宿主编译脚本 |
-| 临时构建外部工程 | `dotnet run --project tools/NetDot2D.Cli -- dev build --project ../MyGame -o dist/probe`，用于复现源码集成问题 |
+| 构建已接入的外部工程 | `dotnet build ../MyGame/netdot2d -o dist/probe`，用于复现源码集成问题 |
 
 ## 选择集成测试
 
@@ -67,7 +73,7 @@ dotnet run --project tools/NetDot2D.Cli -- check probe workflow/SourceEntry
 | 外部工程入口、脚本编译与 UID | `check probe ProjectBuild` |
 | 文本场景、资源、主题和动画 | `check probe SourceExport`、`check probe SourceEntry`、`check probe SourceTheme`、`check probe SourceAnimation` |
 | 本地 NuGet 消费、生成器、裁剪和发布配置 | `check probe GameTool`，追加 `--verify-aot` 可测 Native AOT |
-| 缓存失效、嵌入和发布复用 | `check probe IncrementalPack`、`check probe EmbeddedPack`、`check probe PublishWithoutBuild`、`check probe SingleFileBridge` |
+| 缓存失效、嵌入和发布布局 | `check probe IncrementalPack`、`check probe EmbeddedPack`、`check probe PublishLayout`、`check probe SingleFileBridge` |
 | Godot 重新保存后的场景与交互结果 | `check probe Godot48` |
 | 全部样例的两种导出结果 | `check probe SampleScenes` |
 | 真实桌面与发布对照 | `check probe expedition`、`check release` |

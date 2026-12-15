@@ -72,14 +72,13 @@ internal sealed partial class Workspace
 
     private static void PrepareResources(string project, string output, string? scene, string exporter, PackGpuBackend backend, CancellationToken cancellation)
     {
-        var exports = GameSettings.Read(project).ExportArguments().ToArray();
         var shaderTarget = NetDot2D.Cli.Shaders.BackendShaders.For(backend);
         string[] tools = shaderTarget?.Executables ?? [];
         string[] options = [typeof(Workspace).Module.ModuleVersionId.ToString(),
             typeof(ScenePack).Module.ModuleVersionId.ToString(),
             typeof(Godot.Image).Module.ModuleVersionId.ToString(),
             typeof(NetDot2D.Native.BridgeContract).Module.ModuleVersionId.ToString(),
-            project, exporter, scene ?? "", backend.ToString(), ..tools, ..exports];
+            project, exporter, scene ?? "", backend.ToString(), ..tools];
         if (PackInputs.IsCurrent(project, output, options))
         {
             Console.WriteLine("NetDot2D pack up to date");
@@ -98,7 +97,7 @@ internal sealed partial class Workspace
             var payload = Directory.CreateDirectory(Path.Combine(stage, "payload")).FullName;
             var pack = Directory.CreateDirectory(Path.Combine(stage, "export")).FullName;
             SourceExporter.ConfigureBridge(exporter);
-            new SourceExporter(project, pack, inputs).Export(scene, exports);
+            new SourceExporter(project, pack, inputs).Export(scene);
             NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation, target: shaderTarget);
             File.Move(Path.Combine(pack, PackInputs.Bindings), Path.Combine(stage, PackInputs.Bindings));
             var shaderSources = Path.Combine(pack, "shader-source");

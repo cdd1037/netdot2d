@@ -9,18 +9,24 @@
 在仓库根目录运行以下命令。需要 [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0)、能还原 NuGet 包的环境和可用的 Vulkan 驱动。macOS 需要 [MoltenVK](docs/publishing.md#选择图形后端)。
 
 ```sh
-dotnet run --project samples/Host/Game.csproj
+dotnet run --project samples/netdot2d
 ```
 
 点击窗口中的按钮，计数会更新。样例使用预编译原生桥和内置着色器。没有桌面窗口时，可改跑[离屏检查](docs/development.md#离屏冒烟)。
 
 ## 接入一个游戏
 
-按[游戏接入指南](docs/game.md)在 Godot 项目中添加 `netdot2d/Game.csproj`。提交这个宿主项目后，团队成员就可以在 `project.godot` 所在目录使用标准 .NET 命令。
+在引擎仓库根目录执行一次，生成[游戏宿主](docs/game.md)。将 `../MyGame` 换成含 `project.godot` 的目录。
 
 ```sh
-dotnet run --project netdot2d/Game.csproj
-dotnet publish netdot2d/Game.csproj -c Release -o dist/game
+dotnet run --project tools/NetDot2D.Cli -- init ../MyGame
+```
+
+然后在游戏目录里用标准 .NET 命令运行和发布。
+
+```sh
+dotnet run --project netdot2d
+dotnet publish netdot2d -c Release -o dist/game
 ```
 
 默认发布目录包含程序、运行库和 `pack.ndpack`。分发时保留整个目录。升级到 **SND v10** 后，手工维护的旧场景包需要从源工程重新导出。

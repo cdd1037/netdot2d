@@ -40,8 +40,14 @@ mkdir -p "$core"
 ln -s "$w/DynamicButtons/pack" "$core/pack"
 check_jit "$core" -p:NetDot2DProbeSources="$p/Probe" -p:NetDot2DText=false
 SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$core")" capture "$core/pack" "$core/frame.ppm" >"$core/run.log"
-grep -Fxq 'STARTUP UI hit red' "$w/Dynamic/run.log"
-if grep -Fxq 'STARTUP UI hit blue' "$w/Dynamic/run.log"; then
+if grep -q '^STARTUP UI hit ' "$w/Dynamic/run.log"; then
+    echo 'Plain capture injected mouse input.' >&2
+    exit 1
+fi
+NETDOT2D_TEST_CAPTURE=clicks SDL_VIDEODRIVER=offscreen dotnet "$(check_jit_dll "$w/Dynamic")" \
+    capture "$w/Dynamic/pack" "$w/clicks.ppm" >"$w/clicks.log"
+grep -Fxq 'STARTUP UI hit red' "$w/clicks.log"
+if grep -Fxq 'STARTUP UI hit blue' "$w/clicks.log"; then
     echo 'The lower CanvasLayer received a click.' >&2
     exit 1
 fi

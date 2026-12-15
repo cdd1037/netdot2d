@@ -71,7 +71,7 @@ public static class Player
         {
             string output=Path.GetFullPath(capture.Output);
             if(capture.Sizes.Length==0)
-                run.RunCapture(output,capture.Audio is null?null:Path.GetFullPath(capture.Audio),capture.Probe);
+                run.RunCapture(output,capture.Audio is null?null:Path.GetFullPath(capture.Audio),capture.ProbeScenes);
             else
                 for(int i=0;i<capture.Sizes.Length;i++)
                 {

@@ -8,9 +8,9 @@ namespace NetDot2D.Cli.Authoring;
 
 internal sealed partial class SourceExporter
 {
-    private sealed record ScriptType(string Qualified, Dictionary<string, ExportFieldKind?> Exports)
+    private sealed record ScriptType(string Qualified, Dictionary<string, ExportFieldKind?> Exports, string[] Resources)
     {
-        public string Shape => JsonSerializer.Serialize(new { Qualified, Exports = Exports.OrderBy(x => x.Key, StringComparer.Ordinal) });
+        public string Shape => JsonSerializer.Serialize(new { Qualified, Exports = Exports.OrderBy(x => x.Key, StringComparer.Ordinal), Resources });
     }
     private readonly Dictionary<string, ScriptType> _scriptTypes = new(StringComparer.Ordinal);
 
@@ -23,6 +23,7 @@ internal sealed partial class SourceExporter
         var stamp = inputs is null ? null : PackInputs.Digest(file);
         var script = ReadScript(file, path);
         inputs?.TrackScript(file, stamp, script.Shape);
+        foreach (var resource in script.Resources) IncludeResource(resource, path, optional: true);
         return _scriptTypes[path] = script;
     }
 
@@ -55,7 +56,7 @@ internal sealed partial class SourceExporter
                 foreach (var variable in field.Declaration.Variables)
                     exports.Add(variable.Identifier.ValueText, Kind(field.Declaration.Type));
         }
-        return new(qualified, exports);
+        return new(qualified, exports, LiteralResources(type).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
         static ExportFieldKind? Kind(TypeSyntax syntax) => syntax.ToString().TrimEnd('?').Split('.').Last() switch
         {
             "int" or "Int32" => ExportFieldKind.Number,
@@ -65,6 +66,27 @@ internal sealed partial class SourceExporter
             "PackedScene" => ExportFieldKind.Scene,
             _ => null
         };
+    }
+
+    // Only examine scripts reached from scenes. Unused tools, tests and sample
+    // levels elsewhere in the project must not grow the player's resource pack.
+    private static IEnumerable<string> LiteralResources(ClassDeclarationSyntax type)
+    {
+        foreach (var call in type.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (call.ArgumentList.Arguments is not [{ Expression: LiteralExpressionSyntax literal }] ||
+                literal.Token.Value is not string path || !PackResourcePath.Canonical(path)) continue;
+            bool scene = path.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase);
+            if (call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ChangeSceneToFile" }
+                or MemberBindingExpressionSyntax { Name.Identifier.ValueText: "ChangeSceneToFile" })
+            {
+                if (scene) yield return path;
+            }
+            else if (call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Load" } load &&
+                     load.Expression.GetLastToken().ValueText is "GD" or "ResourceLoader" &&
+                     (scene || PackResourcePath.IsTexture(path) || PackResourcePath.IsShader(path) || PackResourcePath.IsVideo(path)))
+                yield return path;
+        }
     }
 
     private string BindScript(string path, Dictionary<string, AuthoredValue> remaining, Dictionary<string, ExportField> fields)

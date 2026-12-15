@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PackAsTool>true</PackAsTool>
+    <!-- The game invokes this build tool on the SDK host, even for self-contained players. -->
+    <ShouldBeValidatedAsExecutableReference>false</ShouldBeValidatedAsExecutableReference>
     <ToolCommandName>netdot2d</ToolCommandName>
     <PackageId>NetDot2D.Cli</PackageId>
     <PackageVersion Condition="'$(PackageVersion)' == ''">$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../nuget/release-version.txt').Trim())</PackageVersion>
@@ -14,6 +16,7 @@
     <Description>Build and run Godot 2D C# games with NetDot2D.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="NetDot2DVersion" Value="$(PackageVersion)" />
     <InternalsVisibleTo Include="NetDot2D.Checks" />
     <ProjectReference Include="../../src/Compatibility/NetDot2D.Compatibility.csproj" />
     <ProjectReference Include="../../src/Contract/NetDot2D.Contract.csproj" />

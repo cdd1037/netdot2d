@@ -22,7 +22,6 @@ run/main_scene="res://Main.tscn"
 window/size/viewport_width=64
 window/size/viewport_height=64
 PROJECT
-echo '{"shaders":["res://effect.gdshader"]}' >"$w/game/netdot2d.json"
 check_scene "$w/game/Main.tscn" res://Probe.cs Root Control
 cat >"$w/game/effect.gdshader" <<'SHADER'
 shader_type canvas_item;

@@ -33,7 +33,7 @@ else
     bridge="$NETDOT2D_ENTRY_BRIDGE"
 fi
 env -u GODOT -u NETDOT2D_GODOT_SRC dotnet run --project "$root/tools/NetDot2D.Cli" -- export \
-    "$p" res://Entry.tscn -o "$w/pack" --bridge "$bridge" -- --texture res://tile.png res://Extra.tscn
+    "$p" res://Entry.tscn -o "$w/pack" --bridge "$bridge"
 test ! -e "$p/.godot"
 mkdir -p "$w/user-data"
 XDG_DATA_HOME="$w/user-data" check_compile_pack "$w/pack"

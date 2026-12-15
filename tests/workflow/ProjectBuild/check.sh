@@ -4,7 +4,8 @@ root="$(cd "$(dirname "$0")/../../.." && pwd)"
 w="$(mktemp -d)"
 trap 'rm -rf "$w"' EXIT
 project="$w/My Godot Game"
-mkdir -p "$project/scenes" "$project/code" "$project/.godot/mono" "$project/obj" "$project/bin"
+mkdir -p "$project/scenes" "$project/code" "$project/.godot/mono" "$project/obj" "$project/bin" "$project/excluded/addon"
+touch "$project/excluded/.gdignore"
 cat >"$project/project.godot" <<'GODOT'
 config_version=5
 [application]
@@ -36,7 +37,7 @@ public partial class Entry : Node2D
 }
 CS
 printf 'namespace ExternalGame; internal static class Helper { public const string Message = "PROJECT_BUILD_READY"; }\n' >"$project/code/Helper.cs"
-for directory in .godot/mono obj bin; do
+for directory in .godot/mono obj bin excluded/addon; do
     printf '#error generated sources must not be compiled\n' >"$project/$directory/Generated.cs"
 done
 cp "$project/scenes/Entry.tscn" "$project/.godot/Hidden.tscn"
@@ -59,7 +60,8 @@ sed -i 's@uid://missing@res://scenes/Entry.tscn@' "$project/project.godot"
 "${cli[@]}" export "$project" -o "$w/res-path"
 cmp "$w/export/scene.ndb" "$w/res-path/scene.ndb"
 sed -i 's@res://scenes/Entry.tscn@uid://bprojectbuild@' "$project/project.godot"
-"${cli[@]}" dev build --project "$project" -o "$w/game"
+"${cli[@]}" init "$project"
+dotnet build "$project/netdot2d" -o "$w/game"
 test ! -e "$w/game/pack"
 test ! -e "$w/game/NetDot2D.SourceGenerators.dll"
 test ! -e "$w/game/NetDot2D.Cli.dll"
@@ -67,7 +69,9 @@ test ! -e "$w/game/NetDot2D.Runtime.deps.json"
 test -s "$w/game/NetDot2D.Contract.dll"
 "${cli[@]}" dev pack inspect "$w/game/pack.ndpack" "$w/built-pack.json"
 grep -Fq '"EntryScene": "res://scenes/Entry.tscn"' "$w/built-pack.json"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/game/Game" capture "$w/game/pack.ndpack" "$w/frame.ppm" >"$w/run.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/game/Game" capture "$w/frame.ppm" >"$w/run.log"
 grep -Fxq PROJECT_BUILD_READY "$w/run.log"
 test -s "$w/frame.ppm"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy dotnet run --project "$project/netdot2d" -- capture "$w/run.ppm"
+cmp "$w/frame.ppm" "$w/run.ppm"
 echo 'PASS build from project.godot, source compilation, signals, UID and scene override'

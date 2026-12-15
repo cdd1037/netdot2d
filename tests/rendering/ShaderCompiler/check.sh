@@ -69,7 +69,7 @@ printf '[gd_scene format=3]\n[node name="Root" type="Node2D"]\n' >"$project/Main
 cp "$here/binding_gap.gdshader" "$project/first.gdshader"
 cp "$project/first.gdshader" "$project/second.gdshader"
 "$dotnet_bin" "$cli" export "$project" res://Main.tscn -o "$alias_pack" -- \
-    --shader res://first.gdshader --shader res://second.gdshader
+    res://first.gdshader res://second.gdshader
 PATH=/nonexistent "$dotnet_bin" "$cli" dev shaders "$alias_pack"
 "$dotnet_bin" "$cli" dev pack inspect "$alias_pack/scene.ndb" "$temp/alias-view.json"
 python3 - "$alias_pack" "$temp/alias-view.json" <<'PY_ALIAS'

@@ -9,7 +9,7 @@
 | 手边有什么 | 怎么执行 |
 | --- | --- |
 | 引擎源码 | 在仓库根目录用 `dotnet run --project tools/NetDot2D.Cli -- --help` 查看命令。下文可用 `dotnet run --project tools/NetDot2D.Cli --` 替换 `netdot2d`。 |
-| 已安装的 .NET 工具 | 运行 `netdot2d --help`，本地工具清单也可用 `dotnet tool run netdot2d -- --help`。 |
+| 已安装的 .NET 工具 | 运行 `netdot2d --help`，本地工具清单也可用 `dotnet netdot2d --help`。 |
 | 只还原了引擎 NuGet 包 | 从项目中获取 `NetDot2DCli` 属性，使用 `dotnet "导出器路径" --help`。 |
 
 使用 NuGet 自带工具时，可在游戏根目录用 PowerShell 查找实际路径。先确保[宿主配置](https://github.com/cdd1037/netdot2d/blob/main/docs/game.md)已生效。
@@ -20,15 +20,15 @@ $cli = dotnet msbuild netdot2d/Game.csproj -getProperty:NetDot2DCli
 dotnet "$cli" export --help
 ```
 
-`check`、`dev native`、`dev build` 和 `dev publish` 需要引擎源码。引擎开发者可查阅[开发与测试](https://github.com/cdd1037/netdot2d/blob/main/docs/development.md)。
+`check` 和 `dev native` 需要引擎源码。引擎开发者可查阅[开发与测试](https://github.com/cdd1037/netdot2d/blob/main/docs/development.md)。
 
 ## 创建宿主
 
 ```sh
-netdot2d init ../MyGame --version 0.2.0-preview.7
+netdot2d init ../MyGame
 ```
 
-`--version` 指定游戏引用的引擎版本。省略目录时从当前目录向上查找 `project.godot`。命令只创建 `netdot2d/Game.csproj`，遇到已有文件会停止。
+从源码运行时默认引用当前引擎源码，独立工具默认引用同版本的引擎包。可用 `--version VERSION` 指定包版本。省略目录时从当前目录向上查找 `project.godot`。命令只创建 `netdot2d/Game.csproj`，遇到已有文件会停止。
 
 ## 检查资源包
 
@@ -53,17 +53,17 @@ dotnet run --project tools/NetDot2D.Cli -- dev pack bundle dist/quickstart dist/
 
 | 步骤 | 结果 |
 | --- | --- |
-| `export PROJECT [SCENE] -o DIR` | 读取文本场景、源素材和 `netdot2d.json`，写入 `scene.ndb`、`Bindings.g.cs` 及资源。省略场景时用项目主场景。 |
+| `export [PROJECT] [SCENE] -o DIR` | 读取文本场景、源素材和 `project.godot`，写入 `scene.ndb`、`Bindings.g.cs` 及资源。省略场景时用项目主场景。 |
 | `dev pack inspect INPUT OUTPUT` | 将二进制描述转为诊断 JSON，便于核对字段。 |
 | `dev shaders DIR` | 为目录包准备着色器程序。只用内置着色器时可直接使用工具自带的归档。 |
 | `dev pack bundle DIR OUTPUT` | 生成带索引的 `.ndpack`。归档不会替你编译 C# 脚本或绑定。 |
 
 手工归档会收录目录里的普通文件（汇总声明除外）。若用于分发，先把 `Bindings.g.cs`、着色器源文件和诊断数据移出目录。游戏的标准构建已处理绑定和着色器源码，无需手动归档。
 
-独立导出带图片的工程时，用 `--bridge FILE` 或 `NETDOT2D_EXPORT_BRIDGE` 指定**构建机**的原生库文件。`--include-notices` 汇总资源声明。要临时追加资源，可在 `--` 后传场景路径、`--texture` 或 `--shader`。例如在 Windows 上使用本地原生桥时可运行以下命令。
+独立导出带图片的工程时，用 `--bridge FILE` 或 `NETDOT2D_EXPORT_BRIDGE` 指定**构建机**的原生库文件。`--include-notices` 汇总资源声明。要临时追加资源，可在 `--` 后直接列出场景、图片、着色器或视频的 `res://` 路径。例如在 Windows 上使用本地原生桥时可运行以下命令。
 
 ```sh
-netdot2d export MyGame -o dist/export --bridge out/bridge/netdot2d.dll -- res://scenes/Chapter2.tscn --texture res://assets/map.png
+netdot2d export MyGame -o dist/export --bridge out/bridge/netdot2d.dll -- res://scenes/Chapter2.tscn res://assets/map.png
 ```
 
 `dev pack encode INPUT.json OUTPUT.ndb` 供测试数据往返使用。修改 JSON 中的版本号无法迁移旧包。重建资源时请回到源工程。
@@ -95,19 +95,19 @@ $env:NETDOT2D_SHADERC_AUTO_DOWNLOAD = "0"
 在游戏输出目录执行以下命令。示例假定程序集名为 `Game.dll`，输出为二进制 PPM。使用自包含程序时，可将 `dotnet Game.dll` 换成 `./Game` 或 `.\Game.exe`。
 
 ```sh
-dotnet Game.dll capture pack.ndpack frame.ppm
-dotnet Game.dll capture pack.ndpack resized --size 640x360,1280x720
+dotnet Game.dll capture frame.ppm
+dotnet Game.dll capture resized --size 640x360,1280x720
 ```
 
-第二条命令生成 `resized.1.ppm` 和 `resized.2.ppm`。只有一个尺寸时直接使用给定输出文件名。命令会启动场景并执行脚本，默认截图流程还会注入预设的鼠标操作。
+第二条命令生成 `resized.1.ppm` 和 `resized.2.ppm`。只有一个尺寸时直接使用给定输出文件名。命令会启动场景并执行脚本。普通截图不会模拟鼠标点击。
 
 | 需求 | 写法与限制 |
 | --- | --- |
-| 截取嵌入包 | `dotnet Game.dll capture - frame.ppm`，仅适用于已嵌入资源的程序。 |
+| 截取嵌入包 | `dotnet Game.dll capture - frame.ppm`，可强制选择内嵌包。省略包参数时自动按上述顺序选择。 |
 | 指定大小 | `--size WxH[,WxH]`，宽高各为 1–4096，不能与 `--probe` 或 `--audio` 同用。 |
-| 运行验证脚本 | `--probe scenes` 最多推进 30 帧，脚本须主动退出。`--probe ui`、`--probe text` 只适用于相应样例。 |
+| 运行验证脚本 | `--probe scenes` 最多推进 30 帧，脚本须主动退出。 |
 | 同时采集音频 | `--audio FILE` 需要启用音频的构建和包含音频的资源包。 |
-| 截图时传递脚本参数 | 例如 `dotnet Game.dll capture pack.ndpack frame.ppm -- --level 2`。脚本从 `OS.GetCmdlineUserArgs()` 读取。 |
+| 截图时传递脚本参数 | 例如 `dotnet Game.dll capture frame.ppm -- --level 2`。脚本从 `OS.GetCmdlineUserArgs()` 读取。 |
 
 离屏运行可设置 `SDL_VIDEODRIVER=offscreen` 和 `SDL_AUDIODRIVER=dummy`，仍需可用的图形后端。截图只包含主窗口。
 

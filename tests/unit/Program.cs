@@ -50,6 +50,7 @@ internal static partial class UnitChecks
     {
         PortableExporter();
         ExportWorkflow();
+        ResourceDiscovery();
         WidgetExport();
     }
 

@@ -72,9 +72,11 @@ else
     project="$root/src/Runtime"
     version=$3
     printf '%s\n' "$4" > "$stage/native-version.txt"
-    dotnet build "$root/tools/NetDot2D.Cli" -c Release -m:1 -p:UseSharedCompilation=false \
-        "-p:PackageVersion=$version" -p:UseAppHost=false -o "$stage/exporter" --artifacts-path "$stage/tool-build"
-    properties=("-p:NetDot2DPackageExporter=$stage/exporter" "-p:NetDot2DPackageNativeVersionFile=$stage/native-version.txt" "-p:NetDot2DNativeVersion=$4" -p:NetDot2DPackageEngine=true -p:NetDot2DAudio=true -p:NetDot2DText=true)
+    # One build supplies the optional command-line tool and the game exporter.
+    dotnet pack "$root/tools/NetDot2D.Cli" -c Release -m:1 -p:UseSharedCompilation=false \
+        "-p:PackageVersion=$version" -p:UseAppHost=false -o "$feed" --artifacts-path "$stage/tool-build"
+    exporter="$stage/tool-build/bin/NetDot2D.Cli/release"
+    properties=("-p:NetDot2DPackageExporter=$exporter" "-p:NetDot2DPackageNativeVersionFile=$stage/native-version.txt" "-p:NetDot2DNativeVersion=$4" -p:NetDot2DPackageEngine=true -p:NetDot2DAudio=true -p:NetDot2DText=true)
 fi
 dotnet pack "$project" -c Release -m:1 -p:UseSharedCompilation=false "-p:PackageVersion=$version" \
     "-p:RestoreAdditionalProjectSources=$feed" -o "$feed" --artifacts-path "$stage/build" "${properties[@]}"

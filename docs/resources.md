@@ -19,7 +19,7 @@
 
 ### 动态加载与覆盖
 
-- `GD.Load<T>()` 和 `ResourceLoader.Load<T>()` 使用导出后的资源索引。脚本拼接出来的路径需在 [netdot2d.json](game.md#4-声明动态资源) 中声明为额外场景、贴图或着色器。文件名和大小写必须匹配。
+- `GD.Load<T>()` 和 `ResourceLoader.Load<T>()` 使用导出后的资源索引。脚本拼接出来的路径在 [project.godot](game.md#4-声明动态资源) 的 `netdot2d/include` 中声明。文件名和大小写必须匹配。
 - `ProjectSettings.LoadResourcePack` 可挂载已导出的 v10 **目录包**。传入现有 `base.pck` 文件时，会读取旁边的 `base.pck.netdot2d/` 目录。只接受 `offset=0`。
 - 挂载仅处理命名贴图和动画库，支持覆盖已有资源。内容校验失败时整包拒绝。不会执行包内脚本或场景，也不解析 Godot PCK。单文件 `.ndpack` 暂不能用于增量挂载。
 

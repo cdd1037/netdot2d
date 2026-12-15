@@ -30,7 +30,7 @@ project.godot、文本场景、源素材、脚本声明
 | [NativeBridge](../src/NativeBridge) 与 [native](../src/native) | C# 互操作声明与 C ABI | [构建原生桥](native.md)并用新桥跑相关样例 |
 | [构建目标](../src/NetDot2D.Game.targets) 与 [NuGet 工具](../tools/nuget) | 打包、嵌入资源、复制发布文件 | `IncrementalPack`、`EmbeddedPack`、`GameTool` |
 
-例如，修改场景导出后，运行 `check unit resources workflow` 检查托管代码，再用 `check probe SourceExport` 做集成测试。完整命令和平台要求见[开发与测试](development.md)。
+例如，修改场景导出后，运行 `dotnet run --project tests/unit -- resources workflow` 检查托管代码，再用 `check probe SourceExport` 做集成测试。完整命令和平台要求见[开发与测试](development.md)。
 
 ## 修改包格式
 

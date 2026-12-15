@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../src/NetDot2D.Game.props" />
+  <ItemGroup>
+    <Compile Remove="../scripts/verification/**/*.cs" />
+  </ItemGroup>
+</Project>

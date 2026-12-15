@@ -82,15 +82,16 @@ else
 fi
 dotnet build "$root/tools/NetDot2D.Cli" --artifacts-path "$w/tool" -m:1 -p:UseSharedCompilation=false
 cli="$w/tool/bin/NetDot2D.Cli/debug/NetDot2D.Cli.dll"
+dotnet "$cli" init "$p"
 native="-p:NetDot2DNativeDir=$bridge"
-dotnet "$cli" dev build --project "$p" -o "$w/file" -- "$native"
-dotnet "$cli" dev build --project "$p" -o "$w/embedded" -- "$native" -p:NetDot2DEmbedPack=true
+dotnet build "$p/netdot2d" -o "$w/file" "$native"
+dotnet build "$p/netdot2d" -o "$w/embedded" "$native" -p:NetDot2DEmbedPack=true
 test -s "$w/file/pack.ndpack"
 test ! -e "$w/embedded/pack.ndpack"
 export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 capture() {
-    local label="$1" game="$2" pack="$3"
-    local command=("$game" capture "$pack" "$w/$label.ppm" --audio "$w/$label.f32")
+    local label="$1" game="$2"
+    local command=("$game" capture "${@:3}" "$w/$label.ppm" --audio "$w/$label.f32")
     if "$verify_large"; then
         python3 - "$w/$label.rss" "${command[@]}" <<'PYRSS'
 from pathlib import Path
@@ -102,8 +103,8 @@ PYRSS
         "${command[@]}"
     fi
 }
-capture file "$w/file/Game" "$w/file/pack.ndpack"
-capture embedded "$w/embedded/Game" -
+capture file "$w/file/Game"
+capture embedded "$w/embedded/Game"
 capture override "$w/embedded/Game" "$w/file/pack.ndpack"
 for label in embedded override; do
     cmp "$w/file.ppm" "$w/$label.ppm"
@@ -137,10 +138,10 @@ if "$verify_large"; then
     echo "PASS bounded playback of a 96 MiB OGV resource: file RSS=${file_rss} KiB, embedded RSS=${embedded_rss} KiB"
 fi
 if "$verify_aot"; then
-    dotnet "$cli" dev publish --project "$p" -o "$w/aot" -- "$native" -p:NetDot2DEmbedPack=true -p:PublishAot=true
+    dotnet publish "$p/netdot2d" -o "$w/aot" "$native" -p:NetDot2DEmbedPack=true -p:PublishAot=true
     test ! -e "$w/aot/pack.ndpack"
     test ! -e "$w/aot/Game.dll"
-    capture aot "$w/aot/Game" -
+    capture aot "$w/aot/Game"
     cmp "$w/file.ppm" "$w/aot.ppm"
     cmp "$w/file.f32" "$w/aot.f32"
     echo 'PASS Native AOT embedded font and video'

@@ -7,7 +7,7 @@ namespace NetDot2D.Cli.Authoring;
 
 internal sealed partial class SourceExporter
 {
-    private readonly Dictionary<string,(string Asset,Vector2I Size)> _imageAssets = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string,(string Asset,Vector2I Size)> _imageAssets = new(StringComparer.Ordinal);
     private readonly Dictionary<string,string> _fonts = new(StringComparer.Ordinal);
 
     public static void ConfigureBridge(string? path)

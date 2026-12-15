@@ -16,6 +16,16 @@ internal sealed partial class Workspace(string? root, CancellationToken cancella
 
     private string Repo(string relative) => Path.Combine(root!, relative);
 
+    private static string FullPath(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    private static string GameDirectory(string? directory)
+    {
+        var project = directory is null ? FindGodotProject() : FullPath(directory);
+        if (project is null || !File.Exists(Path.Combine(project, "project.godot")))
+            throw new UsageException("Run from a Godot project or pass the directory containing project.godot.");
+        return project;
+    }
+
     private static string? FindGodotProject()
     {
         for (var dir = new DirectoryInfo(Environment.CurrentDirectory); dir is not null; dir = dir.Parent)

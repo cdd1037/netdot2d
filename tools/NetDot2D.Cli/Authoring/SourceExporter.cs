@@ -9,7 +9,6 @@ internal sealed partial class SourceExporter(string project, string output, Pack
     private readonly SortedSet<string> _references = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string,string> _shaders = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string,string> _videos = new(StringComparer.Ordinal);
-    private readonly SortedDictionary<string,string> _textures = new(StringComparer.Ordinal);
     private ProjectFontRecord? _font;
     private const string DefaultBusLayout="res://default_bus_layout.tres";
     private string _busLayoutPath=DefaultBusLayout;
@@ -43,7 +42,7 @@ internal sealed partial class SourceExporter(string project, string output, Pack
         return _videoBuses=result.ToArray();
     }
 
-    public void Export(string? entry, string[] extras)
+    public void Export(string? entry, params string[] extras)
     {
         var settings = GodotText.Read(Path.Combine(project, "project.godot"), "project.godot");
         Value? Setting(string section, string property) =>
@@ -85,25 +84,22 @@ internal sealed partial class SourceExporter(string project, string output, Pack
         if (string.IsNullOrWhiteSpace(user) || !PackResourcePath.IsRelative(user))
             throw new InvalidDataException("project.godot: unsupported user data path");
         var nodes = PackScene(entry);
-        for (int i = 0; i < extras.Length; i++)
+        if (Setting("netdot2d", "include") is { } include)
         {
-            var arg = extras[i];
-            if (arg is "--texture" or "--shader")
+            var paths = include.Data switch
             {
-                if (++i == extras.Length) throw new InvalidDataException($"{arg}: missing res:// path");
-                var path = extras[i];
-                if (arg == "--shader") Shader(path);
-                else
-                {
-                    if (!PackResourcePath.IsTexture(path)) throw new InvalidDataException($"--texture: expected a res:// PNG, SVG, JPEG or WebP path: {path}");
-                    if (!_textures.TryAdd(path, Texture(path))) throw new InvalidDataException($"duplicate texture {path}");
-                }
-            }
-            else if (arg.StartsWith("--", StringComparison.Ordinal)) throw new InvalidDataException($"Unsupported text-export option: {arg}");
-            else if (arg == entry || !_scenes.TryAdd(arg, PackScene(arg))) throw new InvalidDataException($"duplicate scene {arg}");
+                Call { Name: "PackedStringArray" } array => array.Args,
+                Value[] array => array,
+                _ => throw include.Error("netdot2d/include must be an array of res:// paths")
+            };
+            foreach (var path in paths) IncludeResource(path.Text(), path.At);
         }
-        while (_references.FirstOrDefault(path => path != entry && !_scenes.ContainsKey(path)) is { } extra)
-            _scenes.Add(extra, PackScene(extra));
+        foreach (var path in extras) IncludeResource(path, "export");
+        while (_references.Min is { } extra)
+        {
+            _references.Remove(extra);
+            if (extra != entry && !_scenes.ContainsKey(extra)) _scenes.Add(extra, PackScene(extra));
+        }
 
         var pack = new ScenePack(ScenePack.CurrentVersion, width, height, nodes, ReadActions(settings),
             PhysicsHz: Setting("physics", "common/physics_ticks_per_second")?.Int() ?? 60,
@@ -116,7 +112,7 @@ internal sealed partial class SourceExporter(string project, string output, Pack
                 _ => CanvasAspect.Ignore,
             }, integer, factor, disabled),
             UserData: user, EntryScene: entry, ProjectFont: _font, ProjectTheme: projectTheme,
-            Textures: _textures.Count == 0 ? null : _textures.ToDictionary(),
+            Textures: _imageAssets.Count == 0 ? null : _imageAssets.ToDictionary(pair => pair.Key, pair => pair.Value.Asset),
             Shaders: _shaders.Count == 0 ? null : _shaders.ToDictionary(),
             ApplicationVersion: Setting("application", "config/version")?.Text() ?? "",
             TooltipDelay: Setting("gui", "timers/tooltip_delay_sec")?.Number() ?? .5,
@@ -137,9 +133,31 @@ internal sealed partial class SourceExporter(string project, string output, Pack
         Console.WriteLine($"SOURCE PACK nodes={nodes.Length} extra_scenes={_scenes.Count} scripts={scriptCount}");
     }
 
+    private void IncludeResource(string path, string origin, bool optional = false)
+    {
+        if (!PackResourcePath.Canonical(path))
+            throw new InvalidDataException($"{origin}: expected a canonical res:// resource path: {path}");
+        // A script can probe for an optional resource. Remember its absence so adding
+        // the file later invalidates the pack even if the script hasn't changed.
+        if (optional)
+        {
+            try { FilePath(path); }
+            catch (IOException e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                inputs?.Track(Path.GetFullPath(path[6..], project));
+                return;
+            }
+        }
+        if (path.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)) _references.Add(path);
+        else if (PackResourcePath.IsTexture(path)) Texture(path);
+        else if (PackResourcePath.IsShader(path)) Shader(path);
+        else if (PackResourcePath.IsVideo(path)) Video(path);
+        else throw new InvalidDataException($"{origin}: unsupported resource for export: {path}");
+    }
+
     private string ResolveMainScene(Value? setting)
     {
-        const string hint = "Set the Godot project's Main Scene or specify --scene res://Main.tscn.";
+        const string hint = "Set the Godot project's Main Scene or pass -p:NetDot2DEntryScene=res://Main.tscn to dotnet build.";
         string? entry = setting?.Text();
         if (string.IsNullOrWhiteSpace(entry))
             throw new UsageException($"project.godot: no run/main_scene. {hint}");

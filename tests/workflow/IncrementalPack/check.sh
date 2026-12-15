@@ -92,7 +92,7 @@ rm "$game/Duplicate.tscn"
 build
 hit
 
-printf '{"textures":["res://art.png"]}\n' >"$game/netdot2d.json"
+printf '\n[netdot2d]\ninclude=PackedStringArray("res://art.png")\n' >>"$game/project.godot"
 printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==' | base64 -d >"$game/art.png"
 build
 miss
@@ -113,7 +113,7 @@ if dotnet build "$game/Game.csproj" --no-restore -m:1 "${props[@]}" >"$w/build.l
     echo 'Unexpectedly reused the pack after a required asset was removed' >&2
     exit 1
 fi
-rm "$game/netdot2d.json"
+sed -i '/^\[netdot2d\]/,$d' "$game/project.godot"
 build
 miss
 
@@ -122,7 +122,6 @@ build
 miss
 dotnet clean "$game/Game.csproj" -m:1 "${props[@]}" >/dev/null
 test ! -e "$pack"
-test ! -e "$game/obj/Debug/net10.0/netdot2d.compiled"
 build -p:NetDot2DEmbedPack=true
 miss
 test ! -e "$game/bin/Debug/net10.0/pack.ndpack"

@@ -10,7 +10,8 @@ project="$w/GodotDemo"
 # These scripts exercise native Godot-only APIs in separate comparison tests.
 rm -r "$project/scripts/verification"
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
-"${cli[@]}" dev build -o "$w/game" --project "$project" --scene res://scenes/Mainline.tscn
+"${cli[@]}" init "$project"
+dotnet build "$project/netdot2d" -p:NetDot2DEntryScene=res://scenes/Mainline.tscn -o "$w/game"
 if "${cli[@]}" export-source "$project" res://scenes/Mainline.tscn "$w/legacy" >"$w/legacy.log" 2>&1; then
     echo "The old export command is still accepted" >&2; exit 1
 else
@@ -19,9 +20,13 @@ fi
 test ! -e "$project/.godot"
 test ! -e "$project/export"
 test ! -e "$w/legacy"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/game/Game" capture "$w/game/pack.ndpack" "$w/frame.ppm" >"$w/run.log"
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/game/Game" capture "$w/frame.ppm" >"$w/run.log"
 grep -Fxq 'TRACE ready root=32,24 sprite=40,28 step=17 texture=24x18' "$w/run.log"
 test -s "$w/frame.ppm"
+if grep -q '^TRACE pressed ' "$w/run.log"; then
+    echo 'A normal game screenshot pressed the move button.' >&2
+    exit 1
+fi
 grep -Fxq 'AUDIO_TRACE start two sounds and music' "$w/run.log"
 
 cat >"$project/sub.tscn" <<'SCENE'

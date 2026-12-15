@@ -20,7 +20,7 @@
 </ItemGroup>
 ```
 
-宿主与 `project.godot` 同目录时可自动发现工程。位于子目录时，设置 `NetDot2DProjectDir` 并把游戏脚本加入 `Compile`。已有入口的项目需关闭 `NetDot2DAutoEntryPoint`，并调用 `NetDot2D.Runtime.Bindings.Run(args)`。
+宿主与 `project.godot` 同目录时使用 SDK 默认脚本范围，放在子目录时自动收集上级游戏目录的脚本。若自带 `Main` 或顶级语句，直接调用 `NetDot2D.Runtime.Bindings.Run(args)`。
 
 以下命令假设宿主位于 `netdot2d/`，从游戏根目录执行。
 
@@ -33,7 +33,7 @@ dotnet publish netdot2d/Game.csproj -c Release -o dist/game
 
 ## 直接使用运行库
 
-如果没有设置 `NetDot2DProjectDir`，项目目录也没有 `project.godot`，包不会自动运行场景导出。可将同版导出器生成的 `Bindings.g.cs` 和游戏脚本一起编入项目，使用以下入口。
+如果没有设置 `NetDot2DProjectDir`，项目目录和上级目录也没有 `project.godot`，包不会自动运行场景导出。可将同版导出器生成的 `Bindings.g.cs` 和游戏脚本一起编入项目，使用以下入口。
 
 ```csharp
 return NetDot2D.Runtime.Bindings.Run(args);

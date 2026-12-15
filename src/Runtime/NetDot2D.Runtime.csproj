@@ -12,9 +12,8 @@
     <DefineConstants Condition="'$(NetDot2DAudio)' == 'true'">$(DefineConstants);NETDOT2D_AUDIO</DefineConstants>
     <DefineConstants Condition="'$(NetDot2DText)' == 'true'">$(DefineConstants);NETDOT2D_TEXT</DefineConstants>
     <DefineConstants Condition="'$(NetDot2DNativeVersion)' != '' or '$(NetDot2DPrebuiltBridge)' == 'true'">$(DefineConstants);NETDOT2D_PREBUILT_NATIVE</DefineConstants>
-    <NetDot2DIncludeSamples Condition="'$(NetDot2DIncludeSamples)' == '' and ('$(NetDot2DPack)' != '' or '$(NetDot2DHostSample)' == 'true')">true</NetDot2DIncludeSamples>
+    <NetDot2DIncludeSamples Condition="'$(NetDot2DIncludeSamples)' == '' and '$(NetDot2DPack)' != ''">true</NetDot2DIncludeSamples>
     <DefineConstants Condition="'$(NetDot2DPack)' != ''">$(DefineConstants);NETDOT2D_BOUND_GAME</DefineConstants>
-    <DefineConstants Condition="'$(NetDot2DIncludeSamples)' == 'true'">$(DefineConstants);NETDOT2D_SAMPLE</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(NetDot2DText)' == 'true'">
@@ -26,8 +25,8 @@
     <None Include="../../docs/nuget.md" Pack="true" PackagePath="/" />
     <None Update="NetDot2D.targets" Pack="true" PackagePath="build/NetDot2D.Trim.targets" />
     <None Update="Packaging/NetDot2D.targets" Pack="true" PackagePath="build/NetDot2D.targets" />
+    <None Include="../NetDot2D.Scripts.props" Pack="true" PackagePath="build/NetDot2D.props" />
     <None Include="../NetDot2D.Game.targets" Pack="true" PackagePath="build/" />
-    <None Include="../GameHost/Entry.cs" Pack="true" PackagePath="build/NetDot2D.Entry.cs" />
     <None Include="$(NetDot2DPackageNativeVersionFile)" Pack="true" PackagePath="build/native-version.txt" />
     <None Include="$(NetDot2DPackageExporter)/*" Exclude="$(NetDot2DPackageExporter)/*.pdb"
           Condition="'$(NetDot2DPackageExporter)' != ''" Pack="true" PackagePath="tools/net10.0/" />
@@ -42,16 +41,17 @@
     <InternalsVisibleTo Include="NetDot2D.Checks" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../tests/lib/SampleCapture.cs" Condition="'$(NetDot2DIncludeSamples)' == 'true'" />
     <Compile Include="../../samples/**/*.cs"
              Condition="'$(NetDot2DIncludeSamples)' == 'true'"
-             Exclude="../../samples/scripts/verification/**;../../samples/Host/**;../../samples/.godot/**;../../samples/obj/**;../../samples/bin/**" />
+             Exclude="../../samples/scripts/verification/**;../../samples/netdot2d/**;../../samples/**/.*/**;../../samples/**/obj/**;../../samples/**/bin/**" />
     <Compile Include="$(NetDot2DPack)/Bindings.g.cs" Condition="'$(NetDot2DPack)' != ''" />
     <Compile Include="$(NetDot2DProbeSources)/*.cs" Condition="'$(NetDot2DProbeSources)' != ''" />
   </ItemGroup>
 
   <Target Name="CheckPack" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(NetDot2DPack)' != '' And !Exists('$(NetDot2DPack)/Bindings.g.cs')" Text="A bound game build needs Bindings.g.cs in NetDot2DPack." />
-    <Error Condition="'$(NetDot2DPack)' == '' and ('$(NetDot2DProbeSources)' != '' or ('$(NetDot2DIncludeSamples)' == 'true' and '$(NetDot2DHostSample)' != 'true'))" Text="Game projects, probe scripts and sample code require a NetDot2DPack." />
+    <Error Condition="'$(NetDot2DPack)' == '' and '$(NetDot2DProbeSources)' != ''" Text="Probe scripts require a NetDot2DPack." />
   </Target>
 
   <Import Project="../NativeBridge/NativeReference.props" />
@@ -81,7 +81,7 @@
   <Target Name="CheckEnginePackage" BeforeTargets="GenerateNuspec">
     <Error Condition="!Exists('$(NetDot2DPackageExporter)/NetDot2D.Cli.dll') or !Exists('$(NetDot2DPackageNativeVersionFile)')"
           Text="Pack the complete managed engine with tools/nuget/pack.sh managed." />
-    <Error Condition="'$(NetDot2DNativeVersion)' == '' or '$(NetDot2DAudio)' != 'true' or '$(NetDot2DText)' != 'true' or '$(NetDot2DPack)' != ''"
+    <Error Condition="'$(NetDot2DNativeVersion)' == '' or '$(NetDot2DAudio)' != 'true' or '$(NetDot2DText)' != 'true' or '$(NetDot2DPack)' != '' or '$(NetDot2DIncludeSamples)' == 'true'"
           Text="The NetDot2D package must be a full audio/text engine build without an embedded game." />
   </Target>
 </Project>

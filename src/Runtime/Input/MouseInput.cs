@@ -5,7 +5,6 @@ namespace NetDot2D.Runtime;
 internal sealed unsafe partial class PlayerHost
 {
 
-    private void Pointer(bool down,float x,float y)=>MouseButtonEvent(MouseButton.Left,down,new(x,y),0);
     private void MouseWheel(MouseButton button,Vector2 point,int mods,float factor)
     {
         MouseButtonEvent(button,true,point,mods,factor);

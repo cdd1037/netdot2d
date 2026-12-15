@@ -9,6 +9,7 @@ w="$(mktemp -d)"
 echo "CLI usage evidence: $w"
 cli=(dotnet run --project "$root/tools/NetDot2D.Cli" --)
 
+"${cli[@]}" init --help | grep -F 'init [PROJECT] [--version VERSION]'
 "${cli[@]}" dev native bridge --help | grep -F -- '--profile full|silent|core'
 "${cli[@]}" dev shaders --help | grep -F 'dev shaders PACK'
 "${cli[@]}" check list workflow/SourceEntry | grep -Fx 'SourceEntry'
@@ -24,12 +25,13 @@ usage_error() {
     fi
 }
 
-usage_error publish --without-game
-usage_error build --player
-usage_error run --rid win-x64
-usage_error build --rid invalid-rid
-usage_error build --moltenvk invalid
-usage_error build --include-notices --include-notices
+usage_error run
+usage_error build
+usage_error publish
+usage_error check unit
+usage_error init --version "1.0</Project>"
+usage_error dev build
+usage_error dev publish
 usage_error export fake res://fake.tscn --include-notices --include-notices
 usage_error dev shaders setup one two
 usage_error check list workflow/../ui

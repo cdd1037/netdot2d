@@ -16,7 +16,7 @@ dotnet run --project tools/NetDot2D.Cli -- dev native bridge dist/bridge --embed
 
 ```powershell
 $bridge = (Resolve-Path dist/bridge).Path
-dotnet run --project samples/Host/Game.csproj "-p:NetDot2DNativeDir=$bridge"
+dotnet run --project samples/netdot2d/Game.csproj "-p:NetDot2DNativeDir=$bridge"
 ```
 
 `NetDot2DNativeDir` 只适用于本机目标。交叉发布需要从 NuGet 取得构建机和目标机对应的原生库。独立导出时的 `--bridge` 则需要填写**库文件**的路径。

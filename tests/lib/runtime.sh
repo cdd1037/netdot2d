@@ -5,7 +5,7 @@ check_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 check_stage() {
     local workspace="$1" project="${2:-$1/GodotDemo}"
     mkdir -p "$project"
-    tar -C "$check_root/samples" --exclude=.godot --exclude=bin --exclude=obj \
+    tar -C "$check_root/samples" --exclude=.godot --exclude=.netdot2d-cache --exclude=netdot2d --exclude=bin --exclude=obj \
         --exclude='*.import' --exclude='*.uid' -cf - . | tar -C "$project" -xf -
 }
 

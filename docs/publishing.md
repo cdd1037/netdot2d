@@ -43,7 +43,7 @@ dotnet publish netdot2d/Game.csproj -c Release -r win-x64 --self-contained true 
 
 两种布局复用同一份中间资源包。字体和 OGV 可以在包内分段读取。使用自定义入口时可显式指定外部包，详见[加载顺序](cli.md#运行游戏并截图)。
 
-使用 **`--no-build`** 时，运行器程序集、脚本绑定、嵌入设置、裁剪选项和已编入的素材都要与上次成功编译匹配。外置包可单独更新不影响绑定的素材。遇到 `Remove --no-build` 提示就重新发布，并保留构建步骤。D3D12 和 Metal 发布都需要构建。
+游戏发布暂不支持 `dotnet publish --no-build`，以后有实际需求时再考虑补充。
 
 ## 单文件、裁剪和 AOT
 

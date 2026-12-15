@@ -5,7 +5,7 @@ internal sealed partial class Workspace
     private static void RequireLinux(string operation)
     {
         if (!OperatingSystem.IsLinux())
-            throw new UsageException($"{operation} currently requires Linux. Use check smoke, check unit or check list on other platforms.");
+            throw new UsageException($"{operation} currently requires Linux. Use check smoke or check list on other platforms.");
     }
 
     private static readonly string[] Modules = ["audio", "platform", "rendering", "resources", "scene", "ui", "workflow"];
@@ -32,17 +32,14 @@ internal sealed partial class Workspace
         RequireCheckout("check");
         switch (args)
         {
-            case []:
-            case ["unit", ..]:
-                return await Run(Dotnet, ["run", "--project", Repo("tests/unit/NetDot2D.Checks.csproj"),
-                    "-c", "Release", "--", .. args.Skip(1)]);
             case ["smoke"]:
                 var path = Directory.CreateTempSubdirectory("netdot2d-smoke-").FullName;
                 try
                 {
-                    await BuildCommand("build", ["--project", Repo("samples"), "-o", path]);
+                    await Run(Dotnet, ["build", Repo("samples/netdot2d/Game.csproj"), "-o", path,
+                        $"-p:NetDot2DCli={typeof(Program).Assembly.Location}"]);
                     await Run(Path.Combine(path, "Game" + GetNativeTarget().ExeSuffix),
-                        ["capture", Path.Combine(path, NetDot2D.Pack.PackArchive.DefaultFileName), Path.Combine(path, "dev.ppm")],
+                        ["capture", Path.Combine(path, "dev.ppm")],
                         work: path, timeoutSeconds: 30, env: new Dictionary<string, string>
                         { ["SDL_VIDEODRIVER"] = "offscreen", ["SDL_AUDIODRIVER"] = "dummy" });
                     Console.WriteLine("Quick start smoke passed");

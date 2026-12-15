@@ -3,15 +3,18 @@ using NetDot2D.Pack;
 
 namespace NetDot2D.Runtime;
 
-internal enum CaptureProbe { Default, Ui, Text, Scenes }
-
-internal sealed record CaptureOptions(string Output, CaptureProbe Probe, string? Audio, Vector2I[] Sizes);
+internal sealed record CaptureOptions(string Output, bool ProbeScenes, string? Audio, Vector2I[] Sizes);
 
 internal sealed record LaunchOptions(string Pack, string[] GameArgs, CaptureOptions? Capture)
 {
     internal const string EmbeddedPack = "-";
-    public const string Help = "Usage: netdot2d [PACK_DIR_OR_ARCHIVE] [-- GAME_ARGS]\nWithout a pack argument, looks for a manifest resource, then pack.ndpack or pack/ beside the application. For offline capture: netdot2d capture --help";
-    public const string CaptureHelp = "Usage: netdot2d capture PACK_DIR_OR_ARCHIVE_OR_- OUTPUT [--probe ui|text|scenes] [--audio FILE] [--size WxH[,WxH]] [-- GAME_ARGS]";
+    public const string Help = """
+        Usage: Game [GAME_ARGS]
+               Game capture OUTPUT [OPTIONS] [-- GAME_ARGS]
+        Loads the embedded resources, pack.ndpack or pack/ beside the application.
+        Use Game capture --help for capture options.
+        """;
+    public const string CaptureHelp = "Usage: Game capture [PACK] OUTPUT [--probe scenes] [--audio FILE] [--size WxH[,WxH]] [-- GAME_ARGS]";
 
     public static LaunchOptions Parse(string[] args, string? applicationDirectory, bool hasEmbeddedPack = false)
     {
@@ -20,17 +23,23 @@ internal sealed record LaunchOptions(string Pack, string[] GameArgs, CaptureOpti
         if (split >= 0) args = args[..split];
         if (args is [var pack] && !pack.StartsWith('-') && pack != "capture")
             return new(pack, gameArgs, null);
-        if (args.Length == 0 && hasEmbeddedPack) return new(EmbeddedPack, gameArgs, null);
-        if (args.Length == 0 && applicationDirectory is not null && FindBundledPack(applicationDirectory) is { } bundledPack)
-            return new(bundledPack, gameArgs, null);
-        if (args is not ["capture", var directory, var output, ..])
+        string DefaultPack() => hasEmbeddedPack ? EmbeddedPack :
+            (applicationDirectory is null ? null : FindBundledPack(applicationDirectory))
+            ?? throw new ArgumentException("No embedded resources, pack.ndpack or pack/ beside the application. Build the game or provide a pack.");
+        if (args.Length == 0) return new(DefaultPack(), gameArgs, null);
+        if (args is not ["capture", _, ..])
             throw new ArgumentException(args is ["capture", ..] ? CaptureHelp : Help);
-        if ((directory.StartsWith('-') && (directory != EmbeddedPack || !hasEmbeddedPack)) || output.StartsWith('-')) throw new ArgumentException(CaptureHelp);
+        int outputIndex = args.Length >= 3 && !args[2].StartsWith('-') ? 2 : 1;
+        string output = args[outputIndex];
+        if (string.IsNullOrWhiteSpace(output) || output.StartsWith('-')) throw new ArgumentException(CaptureHelp);
+        string directory = outputIndex == 2 ? args[1] : DefaultPack();
+        if (string.IsNullOrWhiteSpace(directory) || (directory.StartsWith('-') && (directory != EmbeddedPack || !hasEmbeddedPack)))
+            throw new ArgumentException(CaptureHelp);
 
         string? audio = null;
-        CaptureProbe probe = CaptureProbe.Default;
+        bool probeScenes = false;
         Vector2I[] sizes = [];
-        for (int i = 3; i < args.Length; i++)
+        for (int i = outputIndex + 1; i < args.Length; i++)
         {
             string option = args[i];
             if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith('-'))
@@ -39,20 +48,17 @@ internal sealed record LaunchOptions(string Pack, string[] GameArgs, CaptureOpti
             switch (option)
             {
                 case "--audio" when audio is null: audio = value; break;
-                case "--probe" when probe == CaptureProbe.Default:
-                    probe = value switch
-                    {
-                        "ui" => CaptureProbe.Ui, "text" => CaptureProbe.Text, "scenes" => CaptureProbe.Scenes,
-                        _ => throw new ArgumentException("Expected --probe ui, text or scenes.")
-                    };
+                case "--probe" when !probeScenes:
+                    if (value != "scenes") throw new ArgumentException("Expected --probe scenes.");
+                    probeScenes = true;
                     break;
                 case "--size" when sizes.Length == 0: sizes = Array.ConvertAll(value.Split(','), ParseSize); break;
                 default: throw new ArgumentException($"Unknown or duplicate capture option: {option}");
             }
         }
-        if (sizes.Length > 0 && (audio is not null || probe != CaptureProbe.Default))
+        if (sizes.Length > 0 && (audio is not null || probeScenes))
             throw new ArgumentException("--size cannot be combined with --probe or --audio.");
-        return new(directory, gameArgs, new(output, probe, audio, sizes));
+        return new(directory, gameArgs, new(output, probeScenes, audio, sizes));
     }
 
     private static string? FindBundledPack(string applicationDirectory)

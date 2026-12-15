@@ -1,0 +1,9 @@
+<Project>
+  <!-- Import before the project's own Compile Remove items. The SDK already
+       collects the host's local sources. Only link scripts from its parent. -->
+  <ItemGroup Condition="'$(_NetDot2DLinkScripts)' == 'true' and '$(EnableDefaultCompileItems)' != 'false'">
+    <_NetDot2DIgnore Include="../**/.gdignore" Exclude="../**/.*/**;../**/bin/**;../**/obj/**" />
+    <Compile Include="../**/*.cs"
+             Exclude="../**/.*/**;../**/.*.cs;../**/bin/**;../**/obj/**;../$([System.IO.Path]::GetFileName('$(MSBuildProjectDirectory)'))/**;@(_NetDot2DIgnore->'%(RelativeDir)**/*.cs');$(DefaultItemExcludes)" />
+  </ItemGroup>
+</Project>

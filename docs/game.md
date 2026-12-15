@@ -8,63 +8,25 @@
 
 在 Godot 中设置主场景并保存为 `.tscn`。构建时会读取 `project.godot` 的 `application/run/main_scene`。入口可以是 `res://` 路径或场景 UID。使用 UID 时，导出器会查找匹配的文本场景，找不到或匹配多个都会报错。
 
-下面以这样的目录为例。`MyGame.csproj` 由 Godot 使用，`netdot2d/Game.csproj` 是单独的 .NET 可执行项目，负责启动 NetDot2D。
+## 2. 生成宿主项目
 
-```text
-MyGame/
-├── project.godot
-├── MyGame.csproj
-├── scenes/
-│   └── Start.tscn
-├── Scripts/
-│   └── Start.cs
-├── netdot2d.json          可选，声明动态加载的资源
-└── netdot2d/
-    └── Game.csproj
-```
-
-先检查[文本导出支持的节点和脚本类型](runtime.md#独立导出的范围)。NetDot2D 重新编译脚本源码。只依赖 Godot 编辑器或验证工具的脚本应排除在宿主的编译范围之外。
-
-## 2. 添加宿主项目
-
-安装 .NET SDK 10。普通游戏只需引用 `NetDot2D`，它会还原匹配的 `NetDot2D.Native`、导出器和构建目标。选择下面一种方式创建宿主即可。
-
-### 手工创建
-
-在 `MyGame/netdot2d/Game.csproj` 中写入以下内容。示例假设游戏脚本全部位于 `Scripts/`，请按实际路径修改 `Compile`，注意文件名大小写。
-
-```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <OutputType>Exe</OutputType>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <NetDot2DProjectDir>$(MSBuildProjectDirectory)/..</NetDot2DProjectDir>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="NetDot2D" Version="0.2.0-preview.7" />
-    <Compile Include="../Scripts/**/*.cs" />
-  </ItemGroup>
-</Project>
-```
-
-### 从引擎源码生成
-
-如果引擎仓库与 `MyGame/` 同级，在**引擎仓库根目录**执行一次。
+安装 .NET SDK 10。在引擎仓库根目录执行一次，替换为自己的游戏路径。
 
 ```sh
-dotnet run --project tools/NetDot2D.Cli -- init ../MyGame --version 0.2.0-preview.7
+dotnet run --project tools/NetDot2D.Cli -- init ../MyGame
 ```
 
-`init` 创建 `netdot2d/Game.csproj`，保留 Godot 项目文件，遇到同名宿主会停止。生成的项目默认收集上级目录下的 C# 源文件，跳过点号目录、`bin` 和 `obj`。如果项目含编辑器插件、测试脚本或其他宿主，请缩小 `Compile` 范围。提交宿主项目后，其他开发者无需克隆引擎。
+命令生成 `MyGame/netdot2d/Game.csproj`，保留 Godot 的原项目，已有宿主时停止。源码方式会写入引擎的相对路径，团队成员需保持两个仓库的相对位置。使用[内部工具包](cli.md#创建宿主)时默认引用与工具同版的引擎 NuGet 包。已有宿主的团队成员可直接进入下一步。
 
-### 已有 .NET 宿主
+宿主自动收集上级游戏目录中的 C# 文件，跳过点号目录、`bin`、`obj` 和含 `.gdignore` 的目录。要排除编辑器脚本，在宿主项目末尾的 `</Project>` 前加入以下内容。
 
-- 若 `Exe` 或 `WinExe` 项目与 `project.godot` 同目录，引擎自动识别项目根目录。SDK 默认会收集目录内的脚本，避免重复添加 `Compile`。
-- 若项目在其他目录，设置 `NetDot2DProjectDir` 指向含 `project.godot` 的目录，并显式包含外部脚本。
-- 若已有 `Main` 或顶级语句，在属性组中设置 `<NetDot2DAutoEntryPoint>false</NetDot2DAutoEntryPoint>`，从自己的入口调用 `return NetDot2D.Runtime.Bindings.Run(args);`。
-- 保留两个项目时，若 Godot 项目也编译了宿主专用代码，可在 Godot 项目的 `ItemGroup` 中添加 `<Compile Remove="netdot2d/**/*.cs" />`。[样例工程](../samples/NetDot2D.Demo.csproj)对 `Host/` 做了相同处理。
+```xml
+<ItemGroup>
+  <Compile Remove="../Editor/**/*.cs" />
+</ItemGroup>
+```
+
+引擎不执行 Godot 的 C# 项目。外部依赖要在宿主中引用。已有 `Main` 或顶级语句时，直接从自己的入口调用 `return NetDot2D.Runtime.Bindings.Run(args);`。如果宿主位于游戏目录之外，设置 `NetDot2DProjectDir` 并显式添加 `Compile` 项。
 
 ## 3. 构建和运行
 
@@ -91,17 +53,16 @@ dotnet run --project netdot2d/Game.csproj -- --level 2
 
 ## 4. 声明动态资源
 
-导出器会跟随场景中的引用。脚本在运行时拼出的路径可能没有对应的场景引用，例如 `GD.Load<PackedScene>("res://scenes/Chapter2.tscn")`。需要按路径加载时，在 **`project.godot` 旁**创建 `netdot2d.json`。
+导出器跟随场景引用，还会从场景挂载的脚本类中提取 `GD.Load<T>("res://…")`、`ResourceLoader.Load<T>("res://…")` 和 `ChangeSceneToFile("res://…")` 的字符串字面量。缺失的可选资源不会导致构建失败。
 
-```json
-{
-  "scenes": ["res://scenes/Chapter2.tscn"],
-  "textures": ["res://assets/icons/map.png"],
-  "shaders": ["res://shaders/water.gdshader"]
-}
+运行时拼接的路径、常量和单独的辅助类中的加载调用需要显式声明。在 `project.godot` 中加入以下配置，按需列出场景、图片、着色器或 OGV 视频。显式列出的文件必须存在。
+
+```ini
+[netdot2d]
+include=PackedStringArray("res://scenes/Chapter2.tscn", "res://assets/icons/map.png")
 ```
 
-三个数组都可省略。只保留实际存在、需要额外导出的条目。字段名区分大小写，未知字段会报错。路径使用 `res://` 和正斜杠，避免重复列出主场景。单独运行 `export` 时也会读取这个文件。
+构建和独立导出共用这份配置。旧工程请把 `netdot2d.json` 中的路径合并到这个列表。
 
 ## 常见问题
 

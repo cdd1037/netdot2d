@@ -21,21 +21,34 @@ internal static partial class UnitChecks
                 "prefer the bundled archive and preserve game arguments");
             live=LaunchOptions.Parse(["custom pack"],app.FullName);
             Check(live.Pack=="custom pack"&&live.Capture is null,"explicit pack overrides bundled one");
+            var frame=LaunchOptions.Parse(["capture","frame.ppm","--size","800x600","--","test level"],app.FullName);
+            Check(frame.Pack==archive && frame.Capture is { Output:"frame.ppm", Sizes:[{X:800,Y:600}] } &&
+                frame.GameArgs is ["test level"],"capture uses the adjacent archive and forwards arguments");
+            frame=LaunchOptions.Parse(["capture","frame.ppm"],app.FullName,hasEmbeddedPack:true);
+            Check(frame.Pack==LaunchOptions.EmbeddedPack,"capture uses embedded resources before the adjacent archive");
+            frame=LaunchOptions.Parse(["capture","override","frame.ppm"],app.FullName,hasEmbeddedPack:true);
+            Check(frame.Pack=="override","explicit capture pack overrides embedded resources");
         }
         finally { app.Delete(recursive:true); }
 
-        var capture=LaunchOptions.Parse(["capture","pack","out.ppm","--audio","mix.f32","--probe","text","--","--audio"],null);
-        Check(capture.Capture is {Output:"out.ppm",Audio:"mix.f32",Probe:CaptureProbe.Text}&&capture.GameArgs is ["--audio"],
+        var capture=LaunchOptions.Parse(["capture","pack","out.ppm","--audio","mix.f32","--probe","scenes","--","--audio"],null);
+        Check(capture.Capture is {Output:"out.ppm",Audio:"mix.f32",ProbeScenes:true}&&capture.GameArgs is ["--audio"],
             "capture options stay separate from game arguments");
         capture=LaunchOptions.Parse(["capture","pack","out","--size","320x200,640x400"],null);
         Check(capture.Capture!.Sizes.SequenceEqual(new Vector2I[]{new(320,200),new(640,400)}),"capture sizes parse once");
 
         Reject();
+        Reject("capture");
+        Reject("capture","frame.ppm");
+        Reject("capture","--size","640x360");
         Reject("pack","old.ppm");
         Reject("capture","pack","out","--size","0x200");
         Reject("capture","pack","out","--size","320x200","--audio","mix.f32");
-        Reject("capture","pack","out","--probe","text","--probe","ui");
-        Reject("capture","pack","out","--audio","--probe","ui");
+        Reject("capture","pack","out","--probe","ui");
+        Reject("capture","pack","out","--probe","text");
+        Reject("capture","pack","out","--probe","scenes","--probe","scenes");
+        Reject("capture","pack","out","--probe","scenes","--size","320x200");
+        Reject("capture","pack","out","--audio","--probe","scenes");
         Console.WriteLine("PASS runtime launch and capture syntax, pack resolution, game args and malformed options");
 
         static void Reject(params string[] args)

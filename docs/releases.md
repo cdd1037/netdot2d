@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `NetDot2D.Native` | 原生互操作程序集、各 RID 的原生库、许可证与汇总声明 | [release_native.py](../tools/nuget/release_native.py) 检查 ABI、导出符号和 SDL 依赖 |
 | `NetDot2D` | Contract、Compatibility、Runtime、生成器、MSBuild 目标与导出器 | [verify_release.py](../tools/nuget/verify_release.py) 检查精确原生依赖、还原和发布布局 |
-| `NetDot2D.Cli` | 可选的独立 .NET 工具 | [GameTool 测试](../tests/workflow/GameTool/check.sh) 使用本地工具包。双包发布流程只上传前两项 |
+| `NetDot2D.Cli` | 与托管引擎一起打包的独立 .NET 工具 | [GameTool 测试](../tests/workflow/GameTool/check.sh) 使用本地工具包。双包发布流程只上传前两项 |
 
 [引擎包说明](nuget.md)随前两个包分发，[命令行说明](cli.md)随工具包分发。这两个文件需能在 NuGet 页面独立阅读，链接使用完整 URL。
 
@@ -26,7 +26,7 @@ bash tools/nuget/pack.sh native dist/bridge dist/feed 0.2.0-local.1
 bash tools/nuget/pack.sh managed dist/feed 0.2.0-local.1 0.2.0-local.1
 ```
 
-`managed` 的最后两个参数依次为托管版本和原生版本。只改 C# 时，可提高托管版本并继续引用已有的原生版本。每次试装都换用新的本地版本，避免 NuGet 命中旧缓存。游戏端可通过 `-p:RestoreAdditionalProjectSources=/absolute/path/to/dist/feed` 增加本地源。
+`managed` 同时产出 `NetDot2D` 和 `NetDot2D.Cli`。最后两个参数依次为托管版本和原生版本。只改 C# 时，可提高托管版本并继续引用已有的原生版本。每次试装都换用新的本地版本，避免 NuGet 命中旧缓存。游戏端可通过 `-p:RestoreAdditionalProjectSources=/absolute/path/to/dist/feed` 增加本地源。
 
 已有内嵌 SDL 的各平台产物时，按 `runtimes/<RID>/native/<库文件>` 和 `licenses/*.txt` 组织目录，再运行 `bash tools/nuget/pack.sh native-assets ASSET_ROOT LOCAL_FEED VERSION`。打包脚本不会替你编译原生库。
 

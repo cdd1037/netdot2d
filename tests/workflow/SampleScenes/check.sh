@@ -40,13 +40,24 @@ player=(dotnet "$(check_jit_dll "$w")" capture)
 
 compare_capture() {
     local probe="$1" side args=()
-    if [[ "$probe" != default ]]; then args=(--probe "$probe"); fi
+    local interaction=
+    case "$probe" in
+        scenes) args=(--probe scenes) ;;
+        default) ;;
+        *) interaction="$probe" ;;
+    esac
     for side in source reference; do
-        SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy timeout 45 "${player[@]}" \
+        NETDOT2D_TEST_CAPTURE="$interaction" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy timeout 45 "${player[@]}" \
             "$dir/$side" "$dir/$side-$probe.ppm" "${args[@]}" >"$dir/$side-$probe.log"
     done
     diff -u "$dir/source-$probe.log" "$dir/reference-$probe.log"
     cmp "$dir/source-$probe.ppm" "$dir/reference-$probe.ppm"
+    # Both exports use one runner, so equality alone cannot detect a skipped interaction.
+    case "$probe" in
+        clicks) test "$(grep -c '^TRACE pressed ' "$dir/source-$probe.log")" -eq 2 ;;
+        ui) grep -q '^UI press B' "$dir/source-$probe.log" ;;
+        text) grep -q '^TEXT changed ' "$dir/source-$probe.log" ;;
+    esac
     echo "PASS $name ($probe)"
 }
 
@@ -59,7 +70,7 @@ for file in "$root"/samples/scenes/*.tscn; do
     if [[ "$name" == SceneTitle ]]; then
         extra=(res://scenes/{ScenePickup,SceneUnused,SceneLevel}.tscn)
     fi
-    "${cli[@]}" export "$root/samples" "$scene" -o "$dir/source" --bridge "$bridge" -- "${extra[@]}"
+    "${cli[@]}" export "$root/samples" "$scene" -o "$dir/source" --bridge "$bridge"
     check_export "$project" 45 "$scene" "$dir/reference" "${extra[@]}"
     test -s "$dir/source/scene.ndb"
     test -s "$dir/reference/scene.ndb"
@@ -70,7 +81,7 @@ for file in "$root"/samples/scenes/*.tscn; do
     for side in source reference; do "${cli[@]}" dev shaders "$dir/$side"; done
     case "$name" in
         SceneTitle|SceneLevel|TimerMain) compare_capture scenes ;;
-        Mainline) compare_capture default; compare_capture ui; compare_capture text ;;
+        Mainline) compare_capture default; compare_capture clicks; compare_capture ui; compare_capture text ;;
         *) compare_capture default ;;
     esac
 done

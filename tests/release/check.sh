@@ -4,10 +4,12 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 : "${GODOT:?Official Godot 4.8 stable .NET}"
 w="$(mktemp -d)"; echo "Evidence: $w"
-cli=(dotnet run --project "$here/tools/NetDot2D.Cli" --)
-game=(--project "$here/samples" --scene res://scenes/Mainline.tscn)
-"${cli[@]}" dev build "${game[@]}" -o "$w/jit" | tee "$w/jit-build.log"
-"${cli[@]}" dev publish "${game[@]}" -o "$w/release" -- -p:PublishAot=true | tee "$w/build.log"
+game=("$here/samples/netdot2d/Game.csproj" -p:NetDot2DEntryScene=res://scenes/Mainline.tscn)
+# Only this probe needs the runtime to call Demo.TextProbe directly. Compile
+# the demo there, leaving the game assembly to provide the generated bindings.
+probe=(-p:NetDot2DIncludeSamples=true "-p:NetDot2DProjectDir=$here/samples")
+dotnet build "${game[@]}" -o "$w/jit" "${probe[@]}" | tee "$w/jit-build.log"
+dotnet publish "${game[@]}" -o "$w/release" "${probe[@]}" -p:PublishAot=true | tee "$w/build.log"
 source "$here/tests/lib/runtime.sh"
 check_stage "$w"
 project="$w/GodotDemo"
@@ -17,8 +19,8 @@ timeout 25 "$GODOT" --path "$project" --display-driver x11 --audio-driver Dummy 
  res://scenes/TextVerify.tscn -- "$w/official.png" >"$w/official-text.log" 2>&1
 timeout 25 "$GODOT" --headless --path "$project" --audio-driver Dummy res://scenes/AudioVerify.tscn >"$w/official.log" 2>&1
 timeout 25 "$GODOT" --headless --path "$project" --audio-driver Dummy res://scenes/UiVerify.tscn >"$w/ui-official.log" 2>&1
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/jit/Game" capture "$w/jit/pack.ndpack" "$w/jit.ppm" --probe text --audio "$w/jit.f32" | tee "$w/jit.log"
-SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/release/Game" capture "$w/release/pack.ndpack" "$w/native.ppm" --probe text --audio "$w/native.f32" | tee "$w/native.log"
+NETDOT2D_TEST_CAPTURE=text SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/jit/Game" capture "$w/jit.ppm" --audio "$w/jit.f32" | tee "$w/jit.log"
+NETDOT2D_TEST_CAPTURE=text SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy "$w/release/Game" capture "$w/native.ppm" --audio "$w/native.f32" | tee "$w/native.log"
 for mode in jit native; do
     diff <(grep '^TEXT ' "$w/official-text.log") <(grep '^TEXT ' "$w/$mode.log")
 done

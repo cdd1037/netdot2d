@@ -22,11 +22,6 @@ config_version=5
 config/name="Tool consumer"
 run/main_scene="res://scenes/Entry.tscn"
 GODOT
-cat >"$game/netdot2d.json" <<'JSON'
-{
-  "scenes": ["res://scenes/SideRoom.tscn"]
-}
-JSON
 cat >"$game/scenes/Entry.tscn" <<'SCENE'
 [gd_scene load_steps=2 format=3]
 
@@ -121,15 +116,15 @@ cat >"$w/Adapter/Properties/PublishProfiles/Untrimmed.pubxml" <<'MSBUILD'
 </Project>
 MSBUILD
 
-dotnet pack "$root/tools/NetDot2D.Cli" -m:1 -p:UseSharedCompilation=false -p:PackageVersion="$version" \
-    --artifacts-path "$w/artifacts" -o "$w/game-feed"
 cd "$game"
 dotnet new tool-manifest
 dotnet tool install NetDot2D.Cli --source "$w/game-feed" --version "$version"
-(cd code && dotnet tool run netdot2d init --version "$version")
+(cd code && dotnet netdot2d init)
 test -f "$game/netdot2d/Game.csproj"
-grep -Fq "Version=\"$version\"" "$game/netdot2d/Game.csproj"
-if dotnet tool run netdot2d init --version "$version"; then exit 1; fi
+grep -Fq "Version=\"[$version]\"" "$game/netdot2d/Game.csproj"
+sed -i '/<\/Project>/i\  <ItemGroup><ProjectReference Include="../../Shared/Shared.csproj" /></ItemGroup>' netdot2d/Game.csproj
+if dotnet netdot2d init; then exit 1; fi
+timeout 180 dotnet run --project netdot2d -- "with reference" | grep -Fx 'EXTERNAL_GAME_READY with reference'
 
 host="$w/Adapter/Game.csproj"
 timeout 180 dotnet run --project "$host" -p:UseSharedCompilation=false -- "daily run" | tee "$w/run.log"

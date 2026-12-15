@@ -12,10 +12,11 @@ printf 'config_version=5\n[application]\nrun/main_scene="res://Main.tscn"\n' >"$
 printf '[gd_scene format=3]\n[node name="Main" type="Node2D"]\n' >"$w/game/Main.tscn"
 dotnet build "$root/tools/NetDot2D.Cli" --artifacts-path "$w/tool" -m:1 -p:UseSharedCompilation=false
 cli="$w/tool/bin/NetDot2D.Cli/debug/NetDot2D.Cli.dll"
+dotnet "$cli" init "$w/game"
 
 publish() {
     local output="$1"; shift
-    dotnet "$cli" dev publish --project "$w/game" -o "$output" -- -p:PublishSingleFile=true "$@"
+    dotnet publish "$w/game/netdot2d" -o "$output" -p:PublishSingleFile=true "$@"
     test -s "$output/Game"
     test ! -e "$output/Game.dll"
     test -s "$output/pack.ndpack"
@@ -31,7 +32,7 @@ for standalone in false true; do
     publish "$out" "-p:PublishSelfContained=$standalone" -p:IncludeNativeLibrariesForSelfExtract=true
     test ! -e "$out/libnetdot2d.so"
     DOTNET_BUNDLE_EXTRACT_BASE_DIR="$extract" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \
-        "$out/Game" capture "$out/pack.ndpack" "$w/frame-$standalone.ppm" | grep -F 'GPU vulkan'
+        "$out/Game" capture "$w/frame-$standalone.ppm" | grep -F 'GPU vulkan'
     test -s "$w/frame-$standalone.ppm"
     test -n "$(find "$extract" -name libnetdot2d.so -type f -size +0c -print -quit)"
     test -z "$(find "$extract" -name pack.ndpack -print -quit)"
