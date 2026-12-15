@@ -4,24 +4,9 @@ namespace NetDot2D.Runtime;
 
 internal sealed unsafe partial class PlayerHost
 {
-    private Dictionary<Node2D,Parallax2D>? _parallaxLayers;
     private readonly Dictionary<Parallax2D,ParallaxFrame> _parallaxFrames=[];
     private readonly record struct ParallaxFrame(Transform2D ViewBasis,Vector2 WorldOrigin,Vector2 VisualOrigin,
         Vector2 PeriodX,Vector2 PeriodY,int RepeatsX,int RepeatsY);
-
-    private void RebuildParallaxLayers()
-    {
-        _parallaxLayers?.Clear();
-        if(!Array.Exists(_nodes,static node=>node is Parallax2D))return;
-        _parallaxLayers??=[];
-        foreach(var node in _nodes)
-        {
-            if(node is not Node2D canvas||canvas is BackBufferCopy)continue;
-            // A non-2D parent ends this visual background branch.
-            for(Node2D? item=canvas;item is not null;item=item.Parent as Node2D)
-                if(item is Parallax2D layer){_parallaxLayers.Add(canvas,layer);break;}
-        }
-    }
 
     private ParallaxFrame GetParallaxFrame(Parallax2D layer)
     {

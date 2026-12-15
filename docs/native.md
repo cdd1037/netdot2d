@@ -8,6 +8,10 @@ dotnet run --project tools/NetDot2D.Cli -- dev native bridge ./out/bridge --prof
 
 然后将游戏项目的 `NetDot2DNativeDir`（或 `-p:NetDot2DNativeDir=...`）设为 `out/bridge` 的绝对路径。跨平台发布仍需与当前代码匹配的原生 NuGet 包。
 
+## 原生桥的职责
+
+[host.c](../src/native/host.c) 创建和关闭设备、窗口及共享渲染目标。[gpu_assets.c](../src/native/gpu_assets.c) 负责纹理、管线和几何缓冲区的创建与释放。[gpu.c](../src/native/gpu.c) 维护绘制过程、屏幕复制和回读。更改能力位时需要同步 [host.h](../src/native/host.h)、[BridgeContract.cs](../src/NativeBridge/BridgeContract.cs) 和发布检查。Windows 上的桥与捆绑编解码库使用 UTF-8 编译。
+
 ## 平台工具链
 
 除 .NET SDK 10 外，CMake 最低 3.24。CLI 构建本机平台，架构跟随当前 .NET SDK（x64 或 arm64）。Native AOT 需要 .NET 对应的 AOT 工具包和本机链接器。

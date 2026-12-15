@@ -27,8 +27,7 @@ internal static partial class UnitChecks
         root.AddChild(layer);
         layer.AddChild(background);
 
-        int Layer(Node node)=>node is CanvasLayer canvas?canvas.Layer:node.Parent is {} parent?Layer(parent):0;
-        var plan=CanvasOrder.Build(tree.Root,Layer)[tree.Root];
+        var plan=CanvasOrder.Build(tree.Root)[tree.Root];
         Check(plan.Resolve().SequenceEqual([background,nested,root,attached,subtree,nestedLeaf,tie,outer,higher]),
             "Y sort uses group-local transforms, tree ties, anchored subtrees, and independent Z and canvas layer");
         var revision=tree.Revision;

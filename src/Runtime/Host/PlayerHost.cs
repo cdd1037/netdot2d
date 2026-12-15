@@ -10,24 +10,24 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private nint _gpu;
     private readonly Assets _assets;
     private readonly nint _white;
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TileMapLayer,TileLayerState> _tiles=new();
-    private Node[] _nodes=[];
-    private Dictionary<Viewport,CanvasOrder> _paintOrder=[];
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TileMapLayer, TileLayerState> _tiles = new();
+    private SceneIndex _sceneIndex = SceneIndex.Empty;
     private bool _refreshingTree;
-    private readonly UiFocus _mainFocus=new([]);
+    private readonly UiFocus _mainFocus = new([]);
     private readonly ActionState _input;
+    private readonly ActionState _previousInput;
+    private bool _disposed;
     private readonly FrameLoop _loop;
-    private int _width,_height;
-    private readonly int _baseWidth,_baseHeight;
+    private int _width, _height;
+    private readonly int _baseWidth, _baseHeight;
     private readonly CanvasRecord? _canvas;
     private readonly bool _coloredClear;
-    private CanvasSurface _surface,_rootSurface;
-    private WindowPixels _windowPixels=new(Vector2.One),_rootPixels=new(Vector2.One);
+    private CanvasSurface _surface, _rootSurface;
+    private WindowPixels _windowPixels = new(Vector2.One), _rootPixels = new(Vector2.One);
     private uint _rootWindowId;
-    private Vector2 WindowToCanvas(Vector2 point)=>_surface.ToLogical(_windowPixels.ToPixels(point));
+    private Vector2 WindowToCanvas(Vector2 point) => _surface.ToLogical(_windowPixels.ToPixels(point));
     private SceneTree? _tree;
-    private long _sceneRevision=-1;
-    public int ExitCode=>_tree?.ExitCode??0;
+    public int ExitCode => _tree?.ExitCode ?? 0;
 #if NETDOT2D_TEXT
     private TextHost? _text;
 #endif
@@ -35,66 +35,68 @@ internal sealed unsafe partial class PlayerHost : IDisposable
     private AudioHost? _audio;
 #endif
     private readonly FrameContext _frames;
-    public PlayerHost(ScenePack pack,PackFiles files,bool live,FrameContext frames,PackedNodeProfile nodes,Func<ScriptBinding,Node>? bindScript)
+    public PlayerHost(ScenePack pack, PackFiles files, bool live, FrameContext frames, PackedNodeProfile nodes, Func<ScriptBinding, Node>? bindScript)
     {
-        _frames=frames;
-        var title=pack.ApplicationName??"";
-        ProjectSettings.ConfigureApplication(title,pack.ApplicationVersion);
-        var marker=Path.Combine(AppContext.BaseDirectory,"netdot2d.devroot");
-        string? source=null;
-        if(File.Exists(marker))
+        _frames = frames;
+        var title = pack.ApplicationName ?? "";
+        ProjectSettings.ConfigureApplication(title, pack.ApplicationVersion);
+        var marker = Path.Combine(AppContext.BaseDirectory, "netdot2d.devroot");
+        string? source = null;
+        if (File.Exists(marker))
         {
-            var candidate=File.ReadAllText(marker).TrimEnd('\r','\n');
-            if(Path.IsPathFullyQualified(candidate)&&File.Exists(Path.Combine(candidate,"project.godot")))
-                source=candidate;
+            var candidate = File.ReadAllText(marker).TrimEnd('\r', '\n');
+            if (Path.IsPathFullyQualified(candidate) && File.Exists(Path.Combine(candidate, "project.godot")))
+                source = candidate;
         }
-        ProjectSettings.ConfigurePaths(files.Directory,pack.UserData,source);
-        if(files.IsArchive)ProjectSettings.ConfigurePackedResources(files.Open,files.Exists,files.FindSlice);
-        if(pack.Shaders?.Any(entry=>!PackResourcePath.IsShader(entry.Key)||entry.Value is not {Length:64}||!entry.Value.All(char.IsAsciiHexDigitLower))==true)
+        ProjectSettings.ConfigurePaths(files.Directory, pack.UserData, source);
+        if (files.IsArchive) ProjectSettings.ConfigurePackedResources(files.Open, files.Exists, files.FindSlice);
+        if (pack.Shaders?.Any(entry => !PackResourcePath.IsShader(entry.Key) || entry.Value is not { Length: 64 } || !entry.Value.All(char.IsAsciiHexDigitLower)) == true)
             throw new InvalidDataException("invalid named shader index");
-        if(pack.Textures?.Any(entry=>!PackResourcePath.IsTexture(entry.Key))==true)
+        if (pack.Textures?.Any(entry => !PackResourcePath.IsTexture(entry.Key)) == true)
             throw new InvalidDataException("invalid res:// texture index");
-        if(pack.ClearColor is {} color&&(color.Length!=4||Array.Exists(color,c=>!float.IsFinite(c))))
+        if (pack.ClearColor is { } color && (color.Length != 4 || Array.Exists(color, c => !float.IsFinite(c))))
             throw new InvalidDataException("invalid project clear color");
-        _baseWidth=_width=pack.Width;_baseHeight=_height=pack.Height;_canvas=pack.Canvas;
-        _rootSurface=_surface=CanvasSurface.FromProject(_canvas,_baseWidth,_baseHeight,_width,_height);
-        _input=new((pack.Actions??[]).Select(a=>new InputAction(a.Name,a.Deadzone,
-            a.Bindings.Select(b=>new ActionBinding(b.Kind,b.Code,b.Modifiers)).ToArray())));
-        _loop=new(pack.PhysicsHz);Input.UseState(_input);
-        if(pack.BootColor is {} boot&&(boot.Length!=4||Array.Exists(boot,c=>!float.IsFinite(c))))
+        _baseWidth = _width = pack.Width; _baseHeight = _height = pack.Height; _canvas = pack.Canvas;
+        _rootSurface = _surface = CanvasSurface.FromProject(_canvas, _baseWidth, _baseHeight, _width, _height);
+        _input = new((pack.Actions ?? []).Select(a => new InputAction(a.Name, a.Deadzone,
+            a.Bindings.Select(b => new ActionBinding(b.Kind, b.Code, b.Modifiers)).ToArray())));
+        _loop = new(pack.PhysicsHz);
+        if (pack.BootColor is { } boot && (boot.Length != 4 || Array.Exists(boot, c => !float.IsFinite(c))))
             throw new InvalidDataException("invalid boot splash color");
-        var packBackend=_packBackend=PackGpu.Detect(files.Exists);
-        _gpu=_rootGpu=OpenRoot(pack,live,packBackend,title);
-        if(_gpu==0)throw Gpu.Fail("open");
-        _assets=new(_gpu,files,packBackend);
-        _assets.BeforeTextureChange=texture=>
-        {
-            if(_quadCount>0&&_quadState.Texture==texture)FlushCanvasQuads();
-        };
+        var packBackend = _packBackend = PackGpu.Detect(files.Exists);
+        _gpu = _rootGpu = OpenRoot(pack, live, packBackend, title);
+        if (_gpu == 0) throw Gpu.Fail("open");
+        _previousInput = Input.State;
+        Input.UseState(_input);
         try
         {
-            if(pack.ClearColor is [var r,var g,var b,_])Gpu.s2_clear_rgb(_gpu,r,g,b);
-            _coloredClear=pack.ClearColor is [var cr,var cg,var cb,_]&&(cr!=0||cg!=0||cb!=0);
-            Gpu.s2_window_extent(_gpu,out int pixelsX,out int pixelsY,out int pointsX,out int pointsY);
-            ResizeOutput(pixelsX,pixelsY,pointsX,pointsY);
+            _assets = new(_gpu, files, packBackend);
+            _assets.BeforeTextureChange = texture =>
+            {
+                if (_quadCount > 0 && _quadState.Texture == texture) FlushCanvasQuads();
+            };
+            if (pack.ClearColor is [var r, var g, var b, _]) Gpu.s2_clear_rgb(_gpu, r, g, b);
+            _coloredClear = pack.ClearColor is [var cr, var cg, var cb, _] && (cr != 0 || cg != 0 || cb != 0);
+            Gpu.s2_window_extent(_gpu, out int pixelsX, out int pixelsY, out int pointsX, out int pointsY);
+            ResizeOutput(pixelsX, pixelsY, pointsX, pointsY);
             Console.WriteLine($"GPU {Gpu.String(Gpu.s2_driver(_gpu))}");
-            var records=pack.Nodes.Concat((pack.Scenes??new()).Values.SelectMany(n=>n)).ToArray();
-            _white=_assets.CreateTexture(1,1,[255,255,255,255]);
+            var records = pack.EnumerateNodes();
+            _white = _assets.CreateTexture(1, 1, [255, 255, 255, 255]);
 #if NETDOT2D_AUDIO
             AudioServer.Configure((pack.AudioBuses??[]).Select(b=>(b.Name,b.VolumeDb,b.Muted)));
             if(records.Any(n=>n.Audio is not null))_audio=new AudioHost(files);
 #else
-            if(records.Any(n=>n.Audio is not null))throw new InvalidDataException("Audio pack requires the audio build");
+            if (records.Any(n => n.Audio is not null)) throw new InvalidDataException("Audio pack requires the audio build");
 #endif
 #if NETDOT2D_TEXT
             // Scripts can construct text controls even when no packed node uses text.
             _text=new TextHost(_assets,files){RasterScale=_surface.TextScale};
             _text.EnableSystemFontResolution();
 #else
-            if(UsesText(pack,records))
+            if (UsesText(pack, records))
                 throw new InvalidDataException("Label pack requires the text build");
 #endif
-            var scenes=new SceneBinder(pack,_assets,(map,atlas)=>_tiles.Add(map,new(atlas,_assets)),nodes,bindScript
+            var scenes = new SceneBinder(pack, _assets, (map, atlas) => _tiles.Add(map, new(atlas, _assets)), nodes, bindScript
 #if NETDOT2D_AUDIO
                 ,_audio
 #endif
@@ -102,23 +104,23 @@ internal sealed unsafe partial class PlayerHost : IDisposable
                 ,_text
 #endif
                 );
-            _tree=scenes.CreateTree(_surface.LogicalSize);
-            _tree.Root.Title=title;
-            _tree.Root.Unresizable=!pack.WindowResizable;
-            _tree.Root.GuiEmbedSubwindows=pack.EmbedSubwindows;
-            _tree.Root.FullscreenShortcutEnabled=pack.FullscreenShortcutEnabled;
-            _tree.NativeWindowEntered=window=>RegisterChild(window,live);
-            _tree.NativeWindowExited=UnregisterChild;
-            _tree.Root.ContentScaleSize=new(_baseWidth,_baseHeight);
-            if(_canvas is {} startCanvas)
+            _tree = scenes.CreateTree(_surface.LogicalSize);
+            _tree.Root.Title = title;
+            _tree.Root.Unresizable = !pack.WindowResizable;
+            _tree.Root.GuiEmbedSubwindows = pack.EmbedSubwindows;
+            _tree.Root.FullscreenShortcutEnabled = pack.FullscreenShortcutEnabled;
+            _tree.NativeWindowEntered = window => RegisterChild(window, live);
+            _tree.NativeWindowExited = UnregisterChild;
+            _tree.Root.ContentScaleSize = new(_baseWidth, _baseHeight);
+            if (_canvas is { } startCanvas)
             {
-                _tree.Root.ContentScaleMode=startCanvas.Disabled?Window.ContentScaleModeEnum.Disabled:Window.ContentScaleModeEnum.CanvasItems;
-                _tree.Root.ContentScaleStretch=startCanvas.Integer?Window.ContentScaleStretchEnum.Integer:Window.ContentScaleStretchEnum.Fractional;
-                _tree.Root.ContentScaleFactor=startCanvas.Factor;
-                _tree.Root.ContentScaleAspect=(Window.ContentScaleAspectEnum)startCanvas.Aspect;
+                _tree.Root.ContentScaleMode = startCanvas.Disabled ? Window.ContentScaleModeEnum.Disabled : Window.ContentScaleModeEnum.CanvasItems;
+                _tree.Root.ContentScaleStretch = startCanvas.Integer ? Window.ContentScaleStretchEnum.Integer : Window.ContentScaleStretchEnum.Fractional;
+                _tree.Root.ContentScaleFactor = startCanvas.Factor;
+                _tree.Root.ContentScaleAspect = (Window.ContentScaleAspectEnum)startCanvas.Aspect;
             }
-            _tree.Root.StretchTransform=_rootSurface.WindowTransform(_rootPixels);
-            _tree.Root.ContentScaleChanged+=RecalculateCanvas;
+            _tree.Root.StretchTransform = _rootSurface.WindowTransform(_rootPixels);
+            _tree.Root.ContentScaleChanged += RecalculateCanvas;
 #if NETDOT2D_TEXT
             _tree.GetEngineDefaultFont=_text!.GetEngineDefaultFont;
             if(pack.ProjectFont is {} font)
@@ -137,34 +139,34 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             };
             _tree.AudioDriverName=()=>live?((AudioHost)_tree.AudioHostFactory()).DriverName:"Dummy";
 #endif
-            if(live)
+            if (live)
             {
-                var backend=new SdlWindow(_gpu,_assets,NativeWindowFrame);
-                _tree.Root.Backend=backend;
-                _x11Focus=backend.Driver=="x11";
-                _rootWindowId=(uint)_tree.Root.GetWindowId();
-                _tree.ShowNativeFileDialog=new NativeFileDialog(_gpu,_frames).Show;
+                var backend = new SdlWindow(_gpu, _assets, NativeWindowFrame);
+                _tree.Root.Backend = backend;
+                _x11Focus = backend.Driver == "x11";
+                _rootWindowId = (uint)_tree.Root.GetWindowId();
+                _tree.ShowNativeFileDialog = new NativeFileDialog(_gpu, _frames).Show;
             }
-            if(pack.ProjectTheme is {} presentTheme)_tree.ProjectTheme=scenes.BindTheme(presentTheme);
-            _tooltipDelay=double.IsFinite(pack.TooltipDelay)?Math.Clamp(pack.TooltipDelay,0,10):.5;
-            _tree.NodeRemoved+=ReleaseSolidBatch;
-            _tree.NodeRemoved+=ReleaseTileOverrides;
-            _tree.NodeRemoved+=RetireDetachedViewport;
-            _tree.ViewportInputPushed=PushViewportInput;
-            _tree.GuiBranchUnavailable=CancelGuiBranch;
-            _tree.GlobalInputPushed=PushGlobalInput;
-            _tree.ViewportReadback=ReadViewportImage;
-            _tree.Root.ForceDragRequested=BeginForcedDrag;
-            _tree.Root.HoveredControl=()=>HoveredIn(_tree.Root);
-            _tree.Root.FocusOwner=()=>_mainFocus.Focused is { } c&&c.IsInsideTree()&&c.IsVisibleInTree()?c:null;
-            _mainFocus.PrepareNavigation=SyncInputLayout;
-            _tree.PrepareControl=BindControl;
+            if (pack.ProjectTheme is { } presentTheme) _tree.ProjectTheme = scenes.BindTheme(presentTheme);
+            _tooltipDelay = double.IsFinite(pack.TooltipDelay) ? Math.Clamp(pack.TooltipDelay, 0, 10) : .5;
+            _tree.NodeRemoved += ReleaseSolidBatch;
+            _tree.NodeRemoved += ReleaseTileOverrides;
+            _tree.NodeRemoved += RetireDetachedViewport;
+            _tree.ViewportInputPushed = PushViewportInput;
+            _tree.GuiBranchUnavailable = CancelGuiBranch;
+            _tree.GlobalInputPushed = PushGlobalInput;
+            _tree.ViewportReadback = ReadViewportImage;
+            _tree.Root.ForceDragRequested = BeginForcedDrag;
+            _tree.Root.HoveredControl = () => HoveredIn(_tree.Root);
+            _tree.Root.FocusOwner = () => _mainFocus.Focused is { } c && c.IsInsideTree() && c.IsVisibleInTree() ? c : null;
+            _mainFocus.PrepareNavigation = SyncInputLayout;
+            _tree.PrepareControl = BindControl;
             _tree.Start(scenes.CreateEntry());
-            if(live)
+            if (live)
             {
                 // Use the actual client size for the first paint, even before a resize event is delivered.
-                Gpu.s2_window_extent(_rootGpu,out int initialPixelsX,out int initialPixelsY,out int initialPointsX,out int initialPointsY);
-                ResizeOutput(initialPixelsX,initialPixelsY,initialPointsX,initialPointsY);
+                Gpu.s2_window_extent(_rootGpu, out int initialPixelsX, out int initialPixelsY, out int initialPointsX, out int initialPointsY);
+                ResizeOutput(initialPixelsX, initialPixelsY, initialPointsX, initialPointsY);
             }
             // _Ready can restyle or resize existing controls without changing the tree.
             SyncInputLayout();
@@ -172,27 +174,27 @@ internal sealed unsafe partial class PlayerHost : IDisposable
             if(live)_audio?.Start();
 #endif
         }
-        catch(Exception error) { ResourceCleanup.Dispose(this,error);throw; }
+        catch (Exception error) { ResourceCleanup.Dispose(this, error); throw; }
     }
-    private static bool UsesText(ScenePack pack,NodeRecord[] records)=>
-        pack.ProjectFont is not null||pack.ProjectTheme is not null||records.Any(r=>
-            r.Label is not null||r.Window?.TitleFont is not null||r.Window?.Theme is not null||r.Ui?.Common is { } common&&
+    private static bool UsesText(ScenePack pack, IEnumerable<NodeRecord> records) =>
+        pack.ProjectFont is not null || pack.ProjectTheme is not null || records.Any(r =>
+            r.Label is not null || r.Window?.TitleFont is not null || r.Window?.Theme is not null || r.Ui?.Common is { } common &&
             // Empty button captions are a fallback for text-enabled builds,
             // not a requirement for a pack with icon-only buttons in Core.
-            (common.Caption is {} caption&&(caption.Text.Length!=0||r.Kind is not ("Button" or "CheckBox"))||
-                common.Theme is not null||common.Overrides?.Any(o=>o.Kind=="font")==true));
+            (common.Caption is { } caption && (caption.Text.Length != 0 || r.Kind is not ("Button" or "CheckBox" or "CheckButton")) ||
+                common.Theme is not null || common.Overrides?.Any(o => o.Kind == "font") == true));
 
     private void BindControl(Control control)
     {
-        var view=control.GetViewport();
-        var focus=view switch
+        var view = control.GetViewport();
+        var focus = view switch
         {
-            SubViewport offscreen=>offscreen.InputFocus,
-            Window window when _childWindows.TryGetValue(window,out var child)=>child.Focus,
-            _=>_mainFocus,
+            SubViewport offscreen => offscreen.InputFocus,
+            Window window when _childWindows.TryGetValue(window, out var child) => child.Focus,
+            _ => _mainFocus,
         };
-        focus.PrepareNavigation??=_mainFocus.PrepareNavigation;
-        control.UiFocus=focus;
+        focus.PrepareNavigation ??= _mainFocus.PrepareNavigation;
+        control.UiFocus = focus;
 #if NETDOT2D_TEXT
         if(control is Label label)_text?.BindDynamic(label);
 #endif
@@ -200,118 +202,110 @@ internal sealed unsafe partial class PlayerHost : IDisposable
 
     private void RefreshTree()
     {
-        if(_refreshingTree||_sceneRevision==_tree!.Revision)return;
-        _refreshingTree=true;
+        if (_refreshingTree || _sceneIndex.Revision == _tree!.Revision) return;
+        _refreshingTree = true;
         try { RebuildTreeCaches(); }
-        finally { _refreshingTree=false; }
+        finally { _refreshingTree = false; }
     }
 
     private void RebuildTreeCaches()
     {
-        _sceneRevision=_tree!.Revision;
-        var nodes=new List<Node>();
-        static void Flatten(Node n,List<Node> into){into.Add(n);foreach(var c in n.Children)Flatten(c,into);}
-        foreach(var child in _tree.Root.Children)Flatten(child,nodes);
-        _nodes=nodes.ToArray();
-        RebuildParallaxLayers();
-        _viewportNodes=_nodes.OfType<SubViewport>().ToArray();
-        _viewportTextureConsumers=_nodes.OfType<CanvasItem>()
-            .Where(item=>item is SubViewportContainer or TextureRect or Sprite2D or AnimatedSprite2D).ToArray();
-        _paintOrder=CanvasOrder.Build(_tree.Root,Layer);
-        var focusGroups=_nodes.OfType<Control>().ToLookup(c=>c.ProspectiveViewport());
-        _mainFocus.Rebind(focusGroups[_tree.Root].ToArray());
-        foreach(var child in _childWindows.Values.ToArray())child.Focus.Rebind(focusGroups[child.Node].ToArray());
-        if(_viewportNodes.Length>0)
+        var tree = _tree!;
+        var index = _sceneIndex = new SceneIndex(tree);
+        _mainFocus.Rebind(index.Controls(tree.Root));
+        foreach (var child in _childWindows.Values.ToArray())
+            child.Focus.Rebind(index.Controls(child.Node));
+        foreach (var viewport in index.Viewports)
         {
-            foreach(var viewport in _viewportNodes)
-            {
-                viewport.InputFocus.Rebind(focusGroups[viewport].ToArray());
-                viewport.HoveredControl=()=>HoveredIn(viewport);
-            }
+            viewport.InputFocus.Rebind(index.Controls(viewport));
+            viewport.HoveredControl = () => HoveredIn(viewport);
         }
-        _layoutRevision=Control.LayoutRevision;
+        _layoutRevision = Control.LayoutRevision;
         ArrangeAllSurfaces();
     }
     private double _tileTime;
     private void TickScene(double elapsed)
     {
-        _tileTime+=elapsed*Engine.TimeScale;
-        _loop.Tick(_tree!.Root,_input,elapsed);
+        _tileTime += elapsed * Engine.TimeScale;
+        _loop.Tick(_tree!.Root, _input, elapsed);
         _frames.Drain();
         _tree.Flush();
         RefreshTree();
     }
-    private static nint OpenRoot(ScenePack pack,bool live,PackGpuBackend backend,string title)
+    private static nint OpenRoot(ScenePack pack, bool live, PackGpuBackend backend, string title)
     {
         // Window overrides change the client area, not the project's base canvas size.
-        int width=live&&pack.WindowWidth>0?pack.WindowWidth:pack.Width;
-        int height=live&&pack.WindowHeight>0?pack.WindowHeight:pack.Height;
-        static uint Byte(float v)=>(uint)MathF.Round(Math.Clamp(v,0,1)*255);
-        uint rgb=pack.BootColor is [var r,var g,var b,_]?(Byte(r)<<16)|(Byte(g)<<8)|Byte(b):0x242424;
-        try { return Gpu.s2_open_root(width,height,live?1:0,rgb,(int)backend,title,pack.WindowResizable?1:0); }
-        catch(EntryPointNotFoundException e)
+        int width = live && pack.WindowWidth > 0 ? pack.WindowWidth : pack.Width;
+        int height = live && pack.WindowHeight > 0 ? pack.WindowHeight : pack.Height;
+        static uint Byte(float v) => (uint)MathF.Round(Math.Clamp(v, 0, 1) * 255);
+        uint rgb = pack.BootColor is [var r, var g, var b, _] ? (Byte(r) << 16) | (Byte(g) << 8) | Byte(b) : 0x242424;
+        try { return Gpu.s2_open_root(width, height, live ? 1 : 0, rgb, (int)backend, title, pack.WindowResizable ? 1 : 0); }
+        catch (EntryPointNotFoundException e)
         {
-            throw new InvalidDataException("This game requires a matching NetDot2D native bridge.",e);
+            throw new InvalidDataException("This game requires a matching NetDot2D native bridge.", e);
         }
     }
 
-    public void Resize(int width,int height)=>ResizeOutput(width,height,width,height);
-    private void ResizeOutput(int width,int height,int pointsX,int pointsY)
+    public void Resize(int width, int height) => ResizeOutput(width, height, width, height);
+    private void ResizeOutput(int width, int height, int pointsX, int pointsY)
     {
-        if(width<1||height<1||pointsX<1||pointsY<1)return;
-        var scale=WindowPixels.Measure(width,height,pointsX,pointsY);
-        bool resized=_width!=width||_height!=height;
-        if(!resized&&_rootPixels==scale)return;
-        if(resized&&Gpu.s2_resize(_rootGpu,width,height)==0)throw Gpu.Fail($"resize root to {width}×{height}");
-        if(resized)_rootReadbackReady=false;
-        _width=width;_height=height;
-        _rootPixels=scale;
-        _lastTextArea=null;
+        if (width < 1 || height < 1 || pointsX < 1 || pointsY < 1) return;
+        var scale = WindowPixels.Measure(width, height, pointsX, pointsY);
+        bool resized = _width != width || _height != height;
+        if (!resized && _rootPixels == scale) return;
+        if (resized && Gpu.s2_resize(_rootGpu, width, height) == 0) throw Gpu.Fail($"resize root to {width}×{height}");
+        if (resized) _rootReadbackReady = false;
+        _width = width; _height = height;
+        _rootPixels = scale;
+        _lastTextArea = null;
         RecalculateCanvas();
     }
     private void RecalculateCanvas()
     {
-        var tree=_tree;
-        var previous=_rootSurface;
-        var previousStretch=tree?.Root.StretchTransform;
-        _rootSurface=tree is null
-            ?CanvasSurface.FromProject(_canvas,_baseWidth,_baseHeight,_width,_height)
-            :CanvasSurface.ForWindow(tree.Root,_width,_height,_width,_height);
-        if(_gpu==_rootGpu&&!_drawingSurface)UseSurface(_rootGpu,_rootSurface,_rootPixels,null,null);
-        if(tree is not null)
+        var tree = _tree;
+        var previous = _rootSurface;
+        var previousStretch = tree?.Root.StretchTransform;
+        _rootSurface = tree is null
+            ? CanvasSurface.FromProject(_canvas, _baseWidth, _baseHeight, _width, _height)
+            : CanvasSurface.ForWindow(tree.Root, _width, _height, _width, _height);
+        if (_gpu == _rootGpu && !_drawingSurface) UseSurface(_rootGpu, _rootSurface, _rootPixels, null, null);
+        if (tree is not null)
         {
-            var stretch=_rootSurface.WindowTransform(_rootPixels);
-            tree.Root.StretchTransform=stretch;
-            if(tree.ViewportSize!=_rootSurface.LogicalSize)
+            var stretch = _rootSurface.WindowTransform(_rootPixels);
+            tree.Root.StretchTransform = stretch;
+            if (tree.ViewportSize != _rootSurface.LogicalSize)
             {
                 Control.InvalidateLayout(tree.Root);
-                tree.ViewportSize=_rootSurface.LogicalSize;
+                tree.ViewportSize = _rootSurface.LogicalSize;
                 ArrangeRootSurface();
             }
-            else if(previous.Width!=_rootSurface.Width||previous.Height!=_rootSurface.Height||previousStretch!=stretch)
+            else if (previous.Width != _rootSurface.Width || previous.Height != _rootSurface.Height || previousStretch != stretch)
             {
                 // Handlers must see the updated stretch even when the logical canvas did not resize.
                 Control.InvalidateLayout(tree.Root);
                 tree.Root.EmitSizeChanged();
             }
         }
-        if(_gpu==_rootGpu&&!_drawingSurface)RefreshHover(force:true);
+        if (_gpu == _rootGpu && !_drawingSurface) RefreshHover(force: true);
     }
-    private static int Layer(Node n)=>n is AcceptDialog dialog?dialog.OverlayLayer:n is PopupPanel?9_000:n is Window {ManagedEmbedded:true} w?w.EmbeddedLayer:n is CanvasLayer l?l.Layer:n.Parent is {} p?Layer(p):0;
     public void Dispose()
     {
-        _tree?.Dispose();
+        if (_disposed) return;
+        _disposed = true;
+        ResourceCleanup.RunAll(
+            () => _tree?.Dispose(),
 #if NETDOT2D_AUDIO
-        _audio?.Dispose();
+            () => _audio?.Dispose(),
 #endif
 #if NETDOT2D_TEXT
-        _text?.Dispose();
+            () => _text?.Dispose(),
 #endif
-        ClearSolidBatches();
-        _assets.Dispose();
-        if(_white!=0)Gpu.s2_free_texture(_gpu,_white);
-        DisposeOffscreenViewports();
-        DisposeChildren();
-        Gpu.s2_close(_rootGpu);
+            ClearSolidBatches,
+            () => _assets?.Dispose(),
+            () => { if (_white != 0) Gpu.s2_free_texture(_rootGpu, _white); },
+            DisposeOffscreenViewports,
+            DisposeChildren,
+            () => Gpu.s2_close(_rootGpu),
+            () => Input.UseState(_previousInput));
     }
 }

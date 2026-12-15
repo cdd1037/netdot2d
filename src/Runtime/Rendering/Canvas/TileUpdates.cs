@@ -63,13 +63,8 @@ internal readonly record struct TileWindow(int Left,int Top,int Right,int Bottom
 
     internal static bool Overlaps(Vector2 min,Vector2 max,Transform2D transform,UiRect bounds)
     {
-        // The four corners preserve conservative culling with rotations/shifts.
-        var a=transform*min;var b=transform*new Vector2(max.X,min.Y);
-        var c=transform*new Vector2(min.X,max.Y);var d=transform*max;
-        return !(MathF.Max(MathF.Max(a.X,b.X),MathF.Max(c.X,d.X))<=bounds.X||
-            MathF.Min(MathF.Min(a.X,b.X),MathF.Min(c.X,d.X))>=bounds.Right||
-            MathF.Max(MathF.Max(a.Y,b.Y),MathF.Max(c.Y,d.Y))<=bounds.Y||
-            MathF.Min(MathF.Min(a.Y,b.Y),MathF.Min(c.Y,d.Y))>=bounds.Bottom);
+        var (start, end) = transform.Bounds(min, max);
+        return !(end.X <= bounds.X || start.X >= bounds.Right || end.Y <= bounds.Y || start.Y >= bounds.Bottom);
     }
 
     public Enumerator GetEnumerator()=>new(this);

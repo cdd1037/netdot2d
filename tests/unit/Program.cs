@@ -55,6 +55,7 @@ internal static partial class UnitChecks
     private static void RunHost()
     {
         CleanupCheck.Run();
+        FrameCapturePixels();
         LaunchArguments();
     }
 
@@ -111,6 +112,7 @@ internal static partial class UnitChecks
     private static void RunRendering()
     {
         YSortPaintOrder();
+        SceneIndexSnapshot();
         TileUpdateVisibility();
         CameraTransforms(TestActions());
         ImagesAndRetainedDraw();

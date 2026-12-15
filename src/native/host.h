@@ -36,6 +36,20 @@ typedef struct {
     int cursor_shape;
 } Host;
 
+// The bit values are part of the public bridge ABI (BridgeContract.cs).
+enum NetDot2DCapability {
+    ND2_AUDIO = 1u,
+    ND2_TEXT = 2u,
+    ND2_OGV = 4u,
+    ND2_VULKAN_WINDOW_ALPHA = 8u,
+    ND2_LIVE_WINDOW_PUMP = 16u,
+    ND2_D3D12_WINDOW_ALPHA = 32u,
+    ND2_METAL_WINDOW_ALPHA = 64u,
+};
+
+SDL_GPUTexture *create_canvas_target(SDL_GPUDevice *gpu,int width,int height);
+NETDOT2D_API int s2_resize(Host *host,int width,int height);
+NETDOT2D_API void s2_abort_frame(Host *host);
 bool present_boot_color(Host *h);
 void install_boot_background(Host *h,uint32_t rgb);
 void remove_boot_background(Host *h);

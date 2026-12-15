@@ -280,14 +280,9 @@ public partial class Control:CanvasItem
     public bool MouseForcePassScrollEvents {get;set;}=true;
     public Rect2 GetGlobalRect()=>new(GlobalPosition,Size);
     public UiRect Bounds=>new(GlobalPosition.X,GlobalPosition.Y,Size.X,Size.Y);
-    public UiRect CanvasBounds(Vector2 size)
-    {
-        var t=GetGlobalTransformWithCanvas();
-        var a=t.Origin;var b=t*new Vector2(size.X,0);
-        var c=t*new Vector2(0,size.Y);var d=t*size;
-        float x=MathF.Min(MathF.Min(a.X,b.X),MathF.Min(c.X,d.X)),y=MathF.Min(MathF.Min(a.Y,b.Y),MathF.Min(c.Y,d.Y));
-        return new(x,y,MathF.Max(MathF.Max(a.X,b.X),MathF.Max(c.X,d.X))-x,MathF.Max(MathF.Max(a.Y,b.Y),MathF.Max(c.Y,d.Y))-y);
-    }
+    public UiRect CanvasBounds(Vector2 size) =>
+        GetGlobalTransformWithCanvas().UiBounds(new Rect2(Vector2.Zero, size));
+
     public bool HasVisiblePoint(float x,float y)=>HasPoint(x,y)&&(AncestorClip()?.Contains(x,y)??true);
     public Rect2 GetRect()=>new(Position,Size);
     public virtual bool _HasPoint(Vector2 point)=>new Rect2(Vector2.Zero,Size).HasPoint(point);

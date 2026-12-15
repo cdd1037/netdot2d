@@ -22,4 +22,8 @@ dotnet publish netdot2d/Game.csproj -o dist/game
 
 在 NetDot2D 源码目录运行 `dotnet run --project samples/Host/Game.csproj`。点击按钮可看到计数，样例不需要 shaderc。离屏验证可运行 `dotnet run --project tools/NetDot2D.Cli -- check smoke`。
 
-[引擎开发与测试](docs/development.md) · [原生开发](docs/native.md) · [NuGet 库](docs/nuget.md)
+## 参与引擎开发
+
+在仓库根目录运行 `dotnet build NetDot2D.slnx`，再用 `dotnet run --project tests/unit --no-build` 执行托管检查。升级到场景格式 v10 后，请重新导出手工维护的旧场景包。
+
+[项目结构与改动指南](docs/architecture.md) · [引擎开发与测试](docs/development.md) · [原生开发](docs/native.md) · [NuGet 库](docs/nuget.md)

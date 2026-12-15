@@ -85,7 +85,7 @@ internal sealed partial class PlayerHost
         if(_inputSubview is not null)return false;
         if(input is InputEventMouseButton physical&&TakeCanceledForwardedRelease(physical.ButtonIndex)&&!physical.Pressed)
             return true;
-        if(_viewportNodes.Length==0&&_subPointer is null)return false;
+        if(_sceneIndex.Viewports.Length==0&&_subPointer is null)return false;
         if(_subPointer is {} active&&active.Container.GetViewport()!=InputViewport)return false;
         var popupView=_tree?.ActivePopup?.GetViewport() as SubViewport;
         var captured=_subPointer?.Viewport??

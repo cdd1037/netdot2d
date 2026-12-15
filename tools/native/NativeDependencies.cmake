@@ -101,7 +101,11 @@ function(netdot2d_vendor name directory manifest)
     set_target_properties(nd2_${name} PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE "${lto}"
       C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
     if(MSVC)
-      target_compile_options(nd2_${name} PRIVATE /UNDEBUG)
+      # The pinned FreeType, HarfBuzz and ThorVG sources contain UTF-8
+      # characters even on hosts with a non-UTF-8 system code page.
+      # Undefine NDEBUG in a forced header to keep assertions without
+      # passing conflicting /D and /U flags to MSVC (D9025).
+      target_compile_options(nd2_${name} PRIVATE /utf-8 "/FI${CMAKE_CURRENT_FUNCTION_LIST_DIR}/VendorAssertions.h")
     else()
       target_compile_options(nd2_${name} PRIVATE -UNDEBUG)
     endif()

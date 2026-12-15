@@ -58,23 +58,47 @@
 
 ## 测试
 
+从仓库根目录构建并检查所有托管模块。下面的完整配置与托管 CI 一致。
+
+```sh
+dotnet build NetDot2D.slnx -c Release -p:NetDot2DAudio=true -p:NetDot2DText=true
+dotnet run --project tests/unit -c Release --no-build
+dotnet run --project tests/unit -c Release --no-build -- --list
+dotnet run --project tests/unit -c Release --no-build -- scene rendering
+```
+
+省略音频和文本开关即可检查精简构建。选择模块时使用 `host`、`resources`、`scene`、`platform`、`rendering`、`ui` 或 `workflow`。未知模块会返回退出码 2。各模块的职责见[项目结构与改动指南](architecture.md)。
+
 | 目的 | 命令 |
 | --- | --- |
-| 托管语义，不编原生库 | `check unit` |
+| 全部托管检查，无需编译原生桥 | `check unit` |
+| 按模块运行托管检查 | `check unit --list` 或 `check unit scene resources` |
 | 日常冒烟 | `check smoke`（按钮样例，离屏，不需要 shaderc） |
 | 只测改动模块 | `check list` 或 `check list ui/input`；用 `check probe SourceEntry` 或 `check probe workflow/SourceEntry` 运行 |
 | 游戏接入 | `check probe ProjectBuild`（源码入口）或 `check probe GameTool`（NuGet 接入、试跑、裁剪和本机发布；用 `--verify-aot` 加测 Native AOT） |
 | 文本导出 | `check probe SourceExport`、`SourceEntry` 或 `SourceTheme` |
 | 本机玩家包（Linux x64） | `check probe PlayerRelease`，只打包并启动 Linux 产物 |
+| 样例导出对照 | `check probe SampleScenes` 逐个导出样例，用同一个运行器比较脚本日志和离屏截图 |
 | 样例与发布对照 | `check probe expedition` 或 `check release`，在发布复核或相关改动时使用 |
 
 `check probe` 和 `check release` 目前只支持 Linux，需要 Bash；`check unit`、`check list` 和 `check smoke` 不受这个限制。定向用例在 [tests/](../tests/) 下，可用短名称，也可用模块路径避免重名。准备依赖时看具体脚本：
 
 - 通过公共助手从源码构建的探针使用静态依赖和锁定版 SDL，不用预设 SDL 路径。可用 `NETDOT2D_TEST_BRIDGE_DIR` 复用带所需功能的 Linux 桥和配套 SDL；`Mp3` 和 `Svg` 要比较编解码器开关，会重新构建两份桥。`Mp3` 另需带 libmp3lame 的 ffmpeg。
-- `SourceExport`、`SourceEntry` 不需要 Godot；`SourceTheme` 设置 `GODOT` 后才追加官方对照。官方对照需要时，将 `GODOT` 指向 Godot 4.8 正式版 .NET；`check probe Godot48` 验证官方重新保存后的场景通过独立导出和运行。
+- `SourceExport`、`SourceEntry` 不需要 Godot；`SourceTheme` 设置 `GODOT` 后才追加官方对照。官方对照需要时，将 `GODOT` 指向 Godot 4.8 正式版 .NET；`check probe Godot48` 验证官方重新保存后的场景通过独立导出和运行。对照测试用 `--language en` 固定无界面导入进程的语言。在 Windows 中文环境中，Godot 4.8 .NET 的无界面编辑器可能在加载 C# 项目时崩溃，手动验证时可用 `godot --headless --language en --path samples --editor --import`。
 - `expedition` 等桌面对照还需要可用的测试用 X11 `DISPLAY`；`check release` 另需 Native AOT 工具链和 Python/Pillow。直接编 C 探针的 `ime` 和 `ExclusiveFullscreen` 仍需 `SDL_SRC` 与 `SDL_BUILD_AUDIO`。
 
-离屏或软件 Vulkan 验证不覆盖实体显卡、声卡或 Windows 高 DPI。
+### 样例导出对照
+
+[SampleScenes](../tests/workflow/SampleScenes/check.sh) 分别用独立导出器和 Godot .NET 中的对照导出器生成资源，再用同一个 NetDot2D 运行器逐字节比较截图，并检查脚本日志。引用 `scripts/verification/` 的场景只验证导出。此项检查能发现两种导出路径的差异，不能证明结果与 Godot 自身渲染的每个像素都一致。
+
+Linux 可在设置 `GODOT` 后运行 `dotnet run --project tools/NetDot2D.Cli -- check probe SampleScenes`。使用 Windows Git Bash 和本地构建的完整原生桥时，从仓库根目录执行以下命令。将可执行文件路径替换为本机的 Godot 4.8 .NET 控制台版本。
+
+```bash
+export GODOT='C:/Tools/Godot/Godot_v4.8-stable_mono_win64_console.exe'
+MSYS2_ARG_CONV_EXCL='res://' bash tests/workflow/SampleScenes/check.sh --bridge out/bridge/netdot2d.dll
+```
+
+脚本会打印保留对照包、图片和日志的临时目录。离屏验证不覆盖真实桌面窗口、声卡或 Windows 高 DPI。
 
 离屏截图用 `netdot2d capture PACK_DIR OUTPUT`，输出格式为 PPM。可用 `--size WxH[,WxH]` 指定尺寸；`--probe ui|text` 是样例专用入口，`--audio FILE` 需要音频构建和含音频的包。`--size` 不能与 `--probe` 或 `--audio` 同用。
 

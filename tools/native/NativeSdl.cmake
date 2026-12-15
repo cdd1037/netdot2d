@@ -96,6 +96,12 @@ function(netdot2d_add_sdl source)
   endif()
   add_subdirectory("${source}" "${CMAKE_CURRENT_BINARY_DIR}/sdl-build" EXCLUDE_FROM_ALL)
   if(NETDOT2D_EMBED_SDL AND WIN32)
+    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+      # SDL_mslibc.c defines CRT replacements only for shared, no-libc
+      # builds. Its forced /GL- conflicts with the static target's LTO/PCH.
+      set_source_files_properties("${source}/src/stdlib/SDL_mslibc.c"
+        TARGET_DIRECTORY SDL3-static PROPERTIES HEADER_FILE_ONLY TRUE)
+    endif()
     target_sources(SDL3-static PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/SdlD3D12Composition.cpp")
   endif()
 endfunction()

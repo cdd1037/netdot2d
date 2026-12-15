@@ -37,7 +37,7 @@ internal sealed partial class PlayerHost
         else return null;
         if(texture==0||width<1||height<1)return null;
         int length=checked(4*width*height);
-        var rgba=new byte[length];
+        var rgba = GC.AllocateUninitializedArray<byte>(length);
         fixed(byte* pixels=rgba)
             if(Gpu.s2_read_texture_rgba(handle,texture,width,height,pixels)==0)throw Gpu.Fail("read viewport texture");
         if(premultiplied)
@@ -47,13 +47,11 @@ internal sealed partial class PlayerHost
                 if(a is 0 or 255)continue;
                 for(int c=0;c<3;c++)rgba[i+c]=(byte)Math.Min(255,(rgba[i+c]*255+a/2)/a);
             }
-        return Image.CreateFromData(width,height,false,Image.Format.Rgba8,rgba);
+        return Image.TakeRgba(width, height, rgba);
     }
 
     private readonly Dictionary<SubViewport,OffscreenViewport> _offscreenViewports=[];
     private OffscreenViewport? _activeViewport;
-    private SubViewport[] _viewportNodes=[];
-    private CanvasItem[] _viewportTextureConsumers=[];
     private readonly List<SubViewport> _detachedViewports=[];
     private readonly HashSet<SubViewport> _visibleViewportTextures=[];
 
@@ -77,7 +75,7 @@ internal sealed partial class PlayerHost
     {
         var visibleTextures=_visibleViewportTextures;
         visibleTextures.Clear();
-        foreach(var node in _viewportTextureConsumers)
+        foreach(var node in _sceneIndex.TextureConsumers)
         {
             if(!node.Visible||!node.IsVisibleInTree()||node.GetViewport() is SubViewport)continue;
             if(node.NativeWindowOwner() is {Visible:false})continue;
@@ -112,9 +110,9 @@ internal sealed partial class PlayerHost
     private void PaintOffscreenViewports()
     {
         RetireDetachedViewports();
-        if(_viewportNodes.Length==0)return;
+        if(_sceneIndex.Viewports.Length==0)return;
         FindVisibleViewportTextures();
-        foreach(var viewport in _viewportNodes)
+        foreach(var viewport in _sceneIndex.Viewports)
         {
             if(viewport.GetTree()!=_tree)continue;
             if(viewport.Parent?.GetViewport() is SubViewport)

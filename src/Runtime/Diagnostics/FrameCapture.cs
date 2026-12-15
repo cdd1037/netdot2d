@@ -28,7 +28,7 @@ internal sealed unsafe partial class PlayerHost
         else if(mode==CaptureProbe.Text)
         {
 #if NETDOT2D_TEXT && NETDOT2D_SAMPLE
-            var demo=_nodes[0].GetNode<Demo.TextProbe>("TextLayer/Example");
+            var demo=_tree!.CurrentScene!.GetNode<Demo.TextProbe>("TextLayer/Example");
             demo.Report("small");
             Pointer(true,270,55);Pointer(false,270,55);
             demo.Report("changed");
@@ -40,7 +40,7 @@ internal sealed unsafe partial class PlayerHost
         else if(mode==CaptureProbe.Ui)
         {
 #if NETDOT2D_SAMPLE
-            var probe=_nodes[0].GetNode<Demo.UiProbe>("Hud/Panel");
+            var probe=_tree!.CurrentScene!.GetNode<Demo.UiProbe>("Hud/Panel");
             probe.Report("small");Resize(448,264);probe.Report("large");
             probe.BeginFocus();
             MoveGuiFocus();MoveGuiFocus();PressFocusedButton();ReleaseFocusedButton();
@@ -60,15 +60,29 @@ internal sealed unsafe partial class PlayerHost
     public void Capture(string capture)
     {
         SyncInputLayout();
-        var data=new byte[4*_width*_height];
+        int width = _width, height = _height;
+        var data = new byte[checked(4 * width * height)];
         PaintOffscreenViewports();
         fixed(byte* b=data)Paint(b);
         FinishRenderFrame();
-        using var file=File.Create(capture);
-        file.Write(Encoding.ASCII.GetBytes($"P6\n{_width} {_height}\n255\n"));
-        byte[] rgb=new byte[3*_width*_height];
-        for(int i=0,j=0;i<data.Length;i+=4,j+=3)
-        {rgb[j]=data[i];rgb[j+1]=data[i+1];rgb[j+2]=data[i+2];}
-        file.Write(rgb);
+        using var file = File.Create(capture);
+        WritePpm(file, width, height, data);
+    }
+
+    // The capture owns this buffer. Drop alpha in place so a 4096-square
+    // frame doesn't need a second 48 MiB allocation to write its RGB payload.
+    internal static void WritePpm(Stream output, int width, int height, Span<byte> rgba)
+    {
+        if (width < 1 || height < 1 || rgba.Length != checked(4 * width * height))
+            throw new ArgumentException("Invalid capture dimensions or RGBA buffer.", nameof(rgba));
+        output.Write(Encoding.ASCII.GetBytes($"P6\n{width} {height}\n255\n"));
+        int destination = 0;
+        for (int source = 0; source < rgba.Length; source += 4)
+        {
+            rgba[destination++] = rgba[source];
+            rgba[destination++] = rgba[source + 1];
+            rgba[destination++] = rgba[source + 2];
+        }
+        output.Write(rgba[..destination]);
     }
 }

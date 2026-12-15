@@ -227,9 +227,16 @@ internal sealed unsafe partial class PlayerHost
         {
             var c=controls[i];
             if(InCurrentSurface(c)&&!_tree!.IsNativeModalBlocked(c)&&c.GetMouseFilterWithOverride()!=Control.MouseFilterEnum.Ignore&&c.IsVisibleInTree()&&c.IsWindowGuiInputEnabled()&&
-                c.HasVisiblePoint(point.X,point.Y)&&Layer(c)>layer&&!IsTooltipBranch(c)&&
+                c.HasVisiblePoint(point.X,point.Y)&&!IsTooltipBranch(c)&&
                 (_tree!.AllowsModalInput(c)||openMenu is not null&&c is MenuButton candidate&&candidate.CanSwitchFrom(openMenu)))
-            {best=c;layer=Layer(c);}
+            {
+                int candidateLayer = CanvasOrder.LayerOf(c);
+                if (best is null || candidateLayer > layer)
+                {
+                    best = c;
+                    layer = candidateLayer;
+                }
+            }
         }
         return best;
     }

@@ -9,12 +9,29 @@ public readonly record struct Transform2D(Vector2 X, Vector2 Y, Vector2 Origin)
     private static Vector2 Direction(float angle)=>new(MathF.Cos(angle),MathF.Sin(angle));
     private static Vector2 Perpendicular(float angle)=>new(-MathF.Sin(angle),MathF.Cos(angle));
     public Vector2 Scale=>new(X.Length(),Y.Length()*(Determinant()<0?-1:1));
-    public static Rect2 operator *(Transform2D t,Rect2 r)
+    public static Rect2 operator *(Transform2D transform, Rect2 rectangle)
     {
-        var start=t*r.Position;
-        return new Rect2(start,Vector2.Zero).Expand(t*new Vector2(r.End.X,r.Position.Y))
-            .Expand(t*new Vector2(r.Position.X,r.End.Y)).Expand(t*r.End);
+        var (min, max) = transform.Bounds(rectangle.Position, rectangle.End);
+        return new(min, max - min);
     }
+
+    // Keep both extrema until the caller chooses how to round them.
+    // Reconstructing max from min + size can lose a pixel near a scissor edge.
+    internal (Vector2 Min, Vector2 Max) Bounds(Vector2 start, Vector2 end)
+    {
+        var a = this * start;
+        var b = this * new Vector2(end.X, start.Y);
+        var c = this * new Vector2(start.X, end.Y);
+        var d = this * end;
+        return (a.Min(b).Min(c.Min(d)), a.Max(b).Max(c.Max(d)));
+    }
+
+    internal UiRect UiBounds(Rect2 rectangle)
+    {
+        var (min, max) = Bounds(rectangle.Position, rectangle.End);
+        return new(min.X, min.Y, max.X - min.X, max.Y - min.Y);
+    }
+
     public float Determinant()=>X.X*Y.Y-X.Y*Y.X;
     public Vector2 BasisXform(Vector2 v)=>X*v.X+Y*v.Y;
     public static Vector2 operator *(Transform2D a,Vector2 point)=>a.BasisXform(point)+a.Origin;
