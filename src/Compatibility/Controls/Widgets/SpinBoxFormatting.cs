@@ -9,6 +9,16 @@ internal static partial class SpinBoxFormatting
     [GeneratedRegex(@"%([-+0]*)(\d{0,4})(?:\.(\d{1,3}))?([%sdoxXf])",RegexOptions.CultureInvariant)]
     private static partial Regex Specifier();
 
+    internal static string Fixed(double number, int precision)
+    {
+        // .NET rounds exact halfway cases to even. In a binary double, multiplying
+        // by 2^precision is exact. The remaining 5^precision is odd, so this
+        // detects decimal ties without creating false ties such as 2.675 at F2.
+        if (precision <= 15 && Math.Abs(Math.ScaleB(number, precision) % 1) == .5)
+            number = Math.Round(number, precision, MidpointRounding.AwayFromZero);
+        return number.ToString("F" + precision, CultureInfo.InvariantCulture);
+    }
+
     internal static string Apply(string format,string plural,string value,double number)
     {
         bool useText=format.Contains("%s",StringComparison.Ordinal);
@@ -38,7 +48,7 @@ internal static partial class SpinBoxFormatting
             {
                 sign=number<0?"-":flags.Contains('+')?"+":"";
                 double magnitude=Math.Abs(number);
-                if(kind=='f')payload=magnitude.ToString("F"+precision,CultureInfo.InvariantCulture);
+                if(kind=='f')payload=Fixed(magnitude, precision);
                 else
                 {
                     if(magnitude>=9223372036854775808d)return "<Invalid>";

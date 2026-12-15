@@ -303,12 +303,12 @@ internal sealed unsafe partial class PlayerHost
                 bool vertical=s.Vertical;
                 float along=vertical?size.Y:size.X,across=vertical?size.X:size.Y;
                 float grabAxis=vertical?grabSize.Y:grabSize.X,grabCross=vertical?grabSize.X:grabSize.Y;
-                var trackMin=track?.GetMinimumSize()??new Vector2(5,5);
+                var trackMin = Slider.TrackMinimum(track);
                 float thickness=vertical?trackMin.X:trackMin.Y;
                 float start=MathF.Floor((across-thickness)/2);
-                float travel=Math.Max(0,along-(s.CenterGrabber?0:grabAxis));
+                var (inset, travel) = s.GrabberTravel(along, grabAxis);
                 float knob=(float)(vertical?1-s.Ratio:s.Ratio);
-                float center=knob*travel+(s.CenterGrabber?0:grabAxis/2);
+                float center=knob*travel + inset;
                 Rect2 Along(float at,float crossAt,float length,float wide)=>vertical?
                     new(crossAt,at,wide,length):new(at,crossAt,length,wide);
                 void Fill(Rect2 box,StyleBox? style,Color fallback)
@@ -328,7 +328,7 @@ internal sealed unsafe partial class PlayerHost
                     float offset=s.GetThemeConstant("tick_offset");
                     for(int i=s.TicksOnBorders?0:1;i<s.TickCount-(s.TicksOnBorders?0:1);i++)
                     {
-                        float at=MathF.Floor(i*travel/(s.TickCount-1)+(s.CenterGrabber?0:grabAxis/2)-axis/2);
+                        float at=MathF.Floor(i*travel/(s.TickCount-1) + inset-axis/2);
                         if(s.TicksPosition is Slider.TickPosition.BottomRight or Slider.TickPosition.Both)Tick(start+thickness+offset);
                         if(s.TicksPosition is Slider.TickPosition.TopLeft or Slider.TickPosition.Both)Tick(start-offset-crossSize);
                         if(s.TicksPosition==Slider.TickPosition.Center)Tick(MathF.Floor((across-crossSize)/2));

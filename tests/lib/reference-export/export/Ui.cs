@@ -44,7 +44,7 @@ public partial class Export
         (c is BaseButton&&key is "disabled" or "toggle_mode" or "button_pressed" or "action_mode") ||
         (c is Button&&key is "text" or "alignment" or "flat" or "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or "theme_override_colors/font_color") ||
         (c is Godot.Range&&key is "min_value" or "max_value" or "step" or "page" or "value" or "rounded" or "allow_greater" or "allow_lesser") ||
-        (c is Slider&&key is "editable" or "scrollable" or "ticks" or "ticks_on_borders" or "ticks_position" or "theme_override_constants/center_grabber") ||
+        (c is Slider&&key is "editable" or "scrollable" or "tick_count" or "ticks_on_borders" or "ticks_position" or "theme_override_constants/center_grabber") ||
         (c is ProgressBar&&key is "fill_mode" or "show_percentage" or "indeterminate" or "theme_override_fonts/font" or "theme_override_font_sizes/font_size" or "theme_override_colors/font_color") ||
         (c is ScrollContainer&&key is "scroll_horizontal" or "scroll_vertical" or "follow_focus" or
             "horizontal_scroll_mode" or "vertical_scroll_mode" or "scroll_horizontal_by_default" or

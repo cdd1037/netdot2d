@@ -133,6 +133,7 @@ internal static partial class UnitChecks
         SharedCaptionOutline();
         RangeTheme();
         SpinBoxThemeStates();
+        SpinBoxNumbers();
         ButtonStateMargins();
         LineEditActionRouting();
         ScrollClips();
@@ -140,6 +141,8 @@ internal static partial class UnitChecks
         SystemFontSubpixelMode();
         ScriptGeometry();
         WidgetsAndLayout();
+        TreeRowLookup();
+        TabPageSnapshots();
         RichTextAndAdvancedWidgets(TestActions());
         AutosizedRichText();
         TextEditingBoundaries();

@@ -88,7 +88,7 @@ offset_top = 20.0
 offset_right = 198.0
 offset_bottom = 62.0
 value = 42.0
-ticks = 4
+tick_count = 4
 ticks_on_borders = true
 ticks_position = 3
 
@@ -98,7 +98,7 @@ offset_top = 88.0
 offset_right = 198.0
 offset_bottom = 130.0
 value = 76.0
-ticks = 3
+tick_count = 3
 ticks_on_borders = true
 
 [node name="SliderDisabled" type="VSlider" parent="."]
@@ -108,7 +108,7 @@ offset_right = 258.0
 offset_bottom = 148.0
 value = 64.0
 editable = false
-ticks = 4
+tick_count = 4
 ticks_position = 3
 
 [node name="SwitchOn" type="CheckButton" parent="."]

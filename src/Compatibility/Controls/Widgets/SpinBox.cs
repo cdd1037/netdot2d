@@ -51,6 +51,7 @@ public class SpinBox:Range
     public SpinBox()
     {
         AddChild(_entry);
+        Changed += () => { if (!_typing) WriteValue(); };
         _entry.FocusEntered+=()=>{if(Editable){_typing=true;WriteValue();if(SelectAllOnFocus)_entry.SelectAll();}};
         _entry.FocusExited+=()=>{_typing=false;Apply();};
         _entry.TextChanged+=OnTextChanged;
@@ -122,8 +123,11 @@ public class SpinBox:Range
         int decimals=Step<1e-13?16:0;
         for(int i=0;Step>=1e-13&&i<10;i++)
             if(fraction>=.9999*Math.Pow(.1,i)){decimals=i;break;}
-        string result=Value.ToString("F"+decimals,CultureInfo.InvariantCulture);
-        return decimals==0?result:result.TrimEnd('0').TrimEnd('.');
+        string result = SpinBoxFormatting.Fixed(Value, decimals);
+        if (decimals == 0) return result;
+        int end = result.Length;
+        while (result[end - 1] == '0' && result[end - 2] != '.') end--;
+        return result[..end];
     }
     private void WriteValue()
     {

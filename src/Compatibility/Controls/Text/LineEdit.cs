@@ -49,6 +49,7 @@ public class LineEdit:Control,ITextInputControl
     public LineEdit()
     {
         FocusMode=FocusModeEnum.All;
+        MouseDefaultCursorShape = CursorShape.Ibeam;
         FocusEntered+=()=>{_preserveFocusSelection=SelectAllOnFocus;if(SelectAllOnFocus)SelectAll();QueueRedraw();};
         FocusExited+=()=>{_preserveFocusSelection=false;_preedit=default;Deselect();QueueRedraw();};
     }
@@ -56,7 +57,7 @@ public class LineEdit:Control,ITextInputControl
     public void Clear()=>Text="";
     public string PlaceholderText {get=>_placeholder;set{_placeholder=SingleLine(value);QueueRedraw();}}
     public bool Editable {get=>_editable;set{if(_editable!=value){_editable=value;InvalidateLayout();QueueRedraw();}}}
-    public bool KeepEditingOnTextSubmit {get;set;}=true;
+    public bool KeepEditingOnTextSubmit { get; set; }
     public bool SelectAllOnFocus {get;set;}
     public int MaxLength {get;set;}
     public bool ContextMenuEnabled {get;set;}=true;
