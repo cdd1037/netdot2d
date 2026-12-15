@@ -16,7 +16,7 @@
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="NetDot2D" Version="0.2.0-preview.7" />
+  <PackageReference Include="NetDot2D" Version="0.2.0-preview.8" />
 </ItemGroup>
 ```
 
