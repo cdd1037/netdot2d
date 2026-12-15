@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace NetDot2D.Pack;
 
 // Packed textures are two little-endian dimensions followed by tightly packed RGBA8.
-internal static class PackTexture
+public static class PackTexture
 {
     public const string Suffix = ".rgba";
     internal const int HeaderSize = 8;

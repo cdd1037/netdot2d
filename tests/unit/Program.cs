@@ -1,24 +1,116 @@
 using Godot;
 
-UnitChecks.Run();
+return UnitChecks.Run(args);
 
 internal static partial class UnitChecks
 {
-    public static void Run()
+    private static readonly (string Module, Action Run)[] Suites =
+    [
+        ("host", RunHost),
+        ("resources", RunResources),
+        ("scene", RunScene),
+        ("platform", RunPlatform),
+        ("rendering", RunRendering),
+        ("ui", RunUi),
+    ];
+
+    public static int Run(string[] args)
+    {
+        if (args is ["--list"])
+        {
+            foreach (var suite in Suites) Console.WriteLine(suite.Module);
+            return 0;
+        }
+        foreach (string name in args)
+        {
+            if (Suites.Any(suite => suite.Module == name)) continue;
+            Console.Error.WriteLine($"Unknown unit module '{name}'. Use --list for available modules.");
+            return 2;
+        }
+
+        int passed = 0;
+        foreach (var suite in Suites)
+        {
+            if (args.Length != 0 && !args.Contains(suite.Module)) continue;
+            Console.WriteLine($"Running {suite.Module} checks");
+            suite.Run();
+            passed++;
+        }
+        Console.WriteLine($"Passed {passed} unit modules.");
+        return 0;
+    }
+
+    private static ActionState TestActions() => new([
+        new("go", .2f, [new(1, 68), new(0, 4194321)]),
+        new("fire", .2f, [new(2, 1)])
+    ]);
+
+    private static void RunHost()
     {
         CleanupCheck.Run();
+        LaunchArguments();
+    }
+
+    private static void RunResources()
+    {
         PackBinaryCodec();
-        YSortPaintOrder();
-        TileUpdateVisibility();
         PackArchiveCodec();
         PackTextureCodec();
-        var state=new ActionState([new("go",.2f,[new(1,68),new(0,4194321)]),new("fire",.2f,[new(2,1)])]);
+        AtlasImageReadback();
+        LocalAndNativeDialogPaths();
+        ConfigurationAndPixels();
+        GeneratedAudio();
+        AudioNodeLifetime();
+        AudioTiming();
+    }
+
+    private static void RunScene()
+    {
+        ScenePathUsesResourceCache();
+        NodePathLookup();
+        WideChildNameIndex();
+        SceneQueryAndGroupApis();
+        SceneInputSubscriptions();
+        ListAndOptionQueries();
+        SubViewportContainerUpdates();
+        SceneExitLifecycle();
+        SceneLifecycleCallbackOrder();
+        ProcessOrder(TestActions());
+        FrameUpdateLists(TestActions());
+        AncestorScopes(TestActions());
+        TweensAndTime(TestActions());
+        AnimationPlaybackAudit();
+        FrameWaiters();
+    }
+
+    private static void RunPlatform()
+    {
         WindowCoordinates();
         CameraStretchAndDrag();
         WindowPushedInputAndResize();
-        FullscreenShortcut();
         EmbeddedWindowFocusSignals();
         EmbeddedMenuWindowFocusSignals();
+        InputEdges(TestActions());
+        WindowNotifications();
+        NativeChildCanvasLayout();
+    }
+
+    private static void RunRendering()
+    {
+        YSortPaintOrder();
+        TileUpdateVisibility();
+        CameraTransforms(TestActions());
+        ImagesAndRetainedDraw();
+        ThinCanvasStrokes();
+        RoundedStyleMeshes();
+        RetainedShapeNodes();
+        AtlasRegions();
+        ShaderParameters();
+    }
+
+    private static void RunUi()
+    {
+        FullscreenShortcut();
         ThemeScopesAndSlider();
         BuiltInThemeAndLabel();
         ThemedSurfaces();
@@ -38,52 +130,24 @@ internal static partial class UnitChecks
         RangeTheme();
         SpinBoxThemeStates();
         ButtonStateMargins();
-        InputEdges(state);
-        ScenePathUsesResourceCache();
-        NodePathLookup();
-        WideChildNameIndex();
-        SceneQueryAndGroupApis();
-        SceneInputSubscriptions();
-        ListAndOptionQueries();
-        SubViewportContainerUpdates();
-        SceneExitLifecycle();
-        SceneLifecycleCallbackOrder();
-        ProcessOrder(state);
-        FrameUpdateLists(state);
-        AncestorScopes(state);
-        CameraTransforms(state);
-        TweensAndTime(state);
         LineEditActionRouting();
-        AnimationPlaybackAudit();
         ScrollClips();
         ThemedScrollbars();
         SystemFontSubpixelMode();
-        ImagesAndRetainedDraw();
-        ThinCanvasStrokes();
-        RoundedStyleMeshes();
         ScriptGeometry();
-        RetainedShapeNodes();
-        AtlasRegions();
-        AtlasImageReadback();
-        WindowNotifications();
-        NativeChildCanvasLayout();
         WidgetsAndLayout();
-        ShaderParameters();
-        RichTextAndAdvancedWidgets(state);
+        RichTextAndAdvancedWidgets(TestActions());
         AutosizedRichText();
         TextEditingBoundaries();
         LineEditDeleteSignals();
-        FrameWaiters();
         DialogModality();
-        LocalAndNativeDialogPaths();
-        ConfigurationAndPixels();
-        GeneratedAudio();
-        AudioNodeLifetime();
-        AudioTiming();
-        LaunchArguments();
     }
 
-    static void Near(Vector2 actual,Vector2 expected,string what)=>
-        Check(MathF.Abs(actual.X-expected.X)<.0001f&&MathF.Abs(actual.Y-expected.Y)<.0001f,what);
-    static void Check(bool ok,string what){if(!ok)throw new InvalidOperationException(what);}
+    private static void Near(Vector2 actual, Vector2 expected, string what) =>
+        Check(MathF.Abs(actual.X - expected.X) < .0001f && MathF.Abs(actual.Y - expected.Y) < .0001f, what);
+
+    private static void Check(bool ok, string what)
+    {
+        if (!ok) throw new InvalidOperationException(what);
+    }
 }

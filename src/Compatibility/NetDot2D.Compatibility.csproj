@@ -1,5 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
- <PropertyGroup><TargetFramework>net10.0</TargetFramework><IsPackable>false</IsPackable><AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
- <ItemGroup><InternalsVisibleTo Include="NetDot2D.Runtime" /><InternalsVisibleTo Include="NetDot2D.Checks" /></ItemGroup>
- <Import Project="../NativeBridge/NativeReference.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="NetDot2D.Runtime" />
+    <InternalsVisibleTo Include="NetDot2D.Checks" />
+    <ProjectReference Include="../Contract/NetDot2D.Contract.csproj" />
+  </ItemGroup>
+  <Import Project="../NativeBridge/NativeReference.props" />
 </Project>

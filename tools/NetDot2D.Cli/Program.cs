@@ -21,8 +21,8 @@ internal static class Program
         """;
 
     internal const string CheckHelp = """
-        check [unit | smoke | list [MODULE_OR_PATH] | probe NAME_OR_PATH [ARG ...] | release]
-        Examples: check list ui/input; check probe workflow/SourceEntry
+        check [unit [--list | MODULE ...] | smoke | list [MODULE_OR_PATH] | probe NAME_OR_PATH [ARG ...] | release]
+        Examples: check unit scene resources; check list ui/input; check probe workflow/SourceEntry
         PlayerRelease checks the local Linux package by default; see check probe PlayerRelease --help.
         check release runs the Linux runtime comparison, not cross-platform packaging.
         """;

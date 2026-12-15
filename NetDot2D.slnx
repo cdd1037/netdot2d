@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Compatibility/NetDot2D.Compatibility.csproj" />
+    <Project Path="src/Contract/NetDot2D.Contract.csproj" />
+    <Project Path="src/NativeBridge/NetDot2D.Native.csproj" />
+    <Project Path="src/Runtime/NetDot2D.Runtime.csproj" />
+    <Project Path="src/SourceGenerators/NetDot2D.SourceGenerators.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/benchmarks/NetDot2D.Benchmarks.csproj" />
+    <Project Path="tests/unit/NetDot2D.Checks.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/NetDot2D.Cli/NetDot2D.Cli.csproj" />
+  </Folder>
+</Solution>

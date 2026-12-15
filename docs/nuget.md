@@ -3,7 +3,7 @@
 游戏日常运行和发布请用 [游戏自己的 .NET 项目](../README.md#接入一个游戏)。本页面向直接嵌入托管库或维护引擎和原生包的人。
 
 - **NetDot2D.Native**：C# 互操作绑定和预编译原生桥。SDL3 静态编入桥，不另带 SDL3 动态库。首批预发行包覆盖 `linux-x64`、`win-x64`、`osx-arm64`，包含文件对话框、音频、文字，以及 MP3、JPEG、WebP、SVG、Xiph Vorbis 和 OGV。
-- **NetDot2D**：`NetDot2D.Compatibility.dll` 与 `NetDot2D.Runtime.dll`。包含 Godot 兼容 API、场景、资源包、渲染调度和混音逻辑；游戏构建使用包内同版导出器与 MSBuild 集成。它依赖一个确切版本的 `NetDot2D.Native`，不包含第二份原生文件。
+- **NetDot2D**：`NetDot2D.Contract.dll`、`NetDot2D.Compatibility.dll` 与 `NetDot2D.Runtime.dll`。包含 Godot 兼容 API、场景、资源包、渲染调度和混音逻辑；游戏构建使用包内同版导出器与 MSBuild 集成。它依赖一个确切版本的 `NetDot2D.Native`，不包含第二份原生文件。
 
 旧的 `0.2.0-preview.1` 不包含本文所述的自动游戏接入。普通构建和玩家发布取托管包声明的确切原生版本；源码宿主在 `tools/nuget/release-version.txt` 固定原生包版本。系统 Vulkan 驱动不包含在 NuGet 包内。
 

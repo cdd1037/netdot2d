@@ -61,7 +61,7 @@ def check_consumer(feed, version, rid, bridge):
         found = {path.name for path in output.iterdir() if path.name in NAMES.values()}
         if found != {bridge} or any("sdl3" in path.name.lower() for path in output.iterdir()):
             raise RuntimeError(f"Unexpected publish layout for {rid}: {sorted(found)}")
-        for assembly in ("NetDot2D.Native.dll", "NetDot2D.Runtime.dll", "NetDot2D.Compatibility.dll"):
+        for assembly in ("NetDot2D.Native.dll", "NetDot2D.Runtime.dll", "NetDot2D.Contract.dll", "NetDot2D.Compatibility.dll"):
             if not (output / assembly).is_file():
                 raise RuntimeError(f"{assembly} did not publish for {rid}")
         if rid == "linux-x64":

@@ -14,17 +14,16 @@
     <Description>Build and run Godot 2D C# games with NetDot2D.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="NetDot2D.Checks" />
     <ProjectReference Include="../../src/Compatibility/NetDot2D.Compatibility.csproj" />
-    <Compile Include="../../src/Contract/Pack*.cs" Link="Authoring/%(Filename)%(Extension)" />
+    <ProjectReference Include="../../src/Contract/NetDot2D.Contract.csproj" />
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />
     <EmbeddedResource Include="Shaders/Templates/*.glsl" LogicalName="NetDot2D.Shaders.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Shaders/Builtins.zip" LogicalName="NetDot2D.Shaders.Builtins.zip" Condition="Exists('Shaders/Builtins.zip')" />
     <EmbeddedResource Include="../../licenses/fonts/*.txt" LogicalName="NetDot2D.Authoring.Notices.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Authoring/Fonts/*" LogicalName="NetDot2D.Authoring.Fonts.%(Filename)%(Extension)" />
-  </ItemGroup>
-  <ItemGroup><Compile Include="../../src/SourceGenerators/PackNodeProfileSource.cs" Link="PackNodeProfileSource.cs" /></ItemGroup>
-  <ItemGroup>
+    <Compile Include="../../src/SourceGenerators/PackNodeProfileSource.cs" Link="PackNodeProfileSource.cs" />
     <None Include="../../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

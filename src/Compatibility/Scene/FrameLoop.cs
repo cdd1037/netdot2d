@@ -12,7 +12,15 @@ public sealed class FrameLoop
     public void Tick(Node root,ActionState input,double elapsed)
     {
         if(!double.IsFinite(elapsed)||elapsed<0)throw new ArgumentOutOfRangeException(nameof(elapsed));
-        elapsed=Math.Min(elapsed,.25);
+        // Input and Engine queries in callbacks must observe the clock being ticked.
+        var previous = Input.State;
+        Input.UseState(input);
+        try { TickCore(root, input, Math.Min(elapsed, .25)); }
+        finally { Input.UseState(previous); }
+    }
+
+    private void TickCore(Node root, ActionState input, double elapsed)
+    {
         _accumulator+=elapsed;
         int count=0;
         while(_accumulator+1e-12>=_step&&count<8)

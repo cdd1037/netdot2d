@@ -33,8 +33,9 @@ internal sealed partial class Workspace
         switch (args)
         {
             case []:
-            case ["unit"]:
-                return await Run(Dotnet, ["run", "--project", Repo("tests/unit/NetDot2D.Checks.csproj"), "-c", "Release"]);
+            case ["unit", ..]:
+                return await Run(Dotnet, ["run", "--project", Repo("tests/unit/NetDot2D.Checks.csproj"),
+                    "-c", "Release", "--", .. args.Skip(1)]);
             case ["smoke"]:
                 var path = Directory.CreateTempSubdirectory("netdot2d-smoke-").FullName;
                 try

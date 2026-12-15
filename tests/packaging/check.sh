@@ -23,7 +23,7 @@ import sys
 feed, engine, native, bridge = sys.argv[1:]
 with ZipFile(Path(feed) / f'NetDot2D.{engine}.nupkg') as z:
     assert {n for n in z.namelist() if n.startswith('lib/')} == {
-        'lib/net10.0/NetDot2D.Compatibility.dll', 'lib/net10.0/NetDot2D.Runtime.dll'
+        'lib/net10.0/NetDot2D.Contract.dll', 'lib/net10.0/NetDot2D.Compatibility.dll', 'lib/net10.0/NetDot2D.Runtime.dll'
     }
     assert not any(n.startswith('runtimes/') for n in z.namelist())
     assert 'build/NetDot2D.targets' in z.namelist()

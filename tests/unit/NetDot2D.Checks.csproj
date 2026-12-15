@@ -4,17 +4,9 @@
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="*.cs;scene/*.cs;ui/*.cs;platform/*.cs;rendering/*.cs;resources/*.cs;host/*.cs"/>
-    <Compile Include="../../src/Runtime/Diagnostics/ResourceCleanup.cs" Link="ResourceCleanup.cs"/>
-    <Compile Include="../../src/Runtime/Rendering/Surfaces/CanvasSurface.cs" Link="CanvasSurface.cs"/>
-    <Compile Include="../../src/Runtime/Rendering/Canvas/CanvasOrder.cs" Link="CanvasOrder.cs"/>
-    <Compile Include="../../src/Runtime/Rendering/Canvas/TileUpdates.cs" Link="TileUpdates.cs"/>
-    <Compile Include="../../src/Runtime/Audio/AudioMixClock.cs" Link="AudioMixClock.cs"/>
-    <Compile Include="../../src/Runtime/Host/LaunchOptions.cs" Link="LaunchOptions.cs"/>
-    <Compile Include="../../src/Contract/*.cs" Link="%(Filename)%(Extension)"/>
-    <ProjectReference Include="../../src/Compatibility/NetDot2D.Compatibility.csproj"/>
+    <ProjectReference Include="../../tools/NetDot2D.Cli/NetDot2D.Cli.csproj" />
+    <ProjectReference Include="../../src/Runtime/NetDot2D.Runtime.csproj" />
   </ItemGroup>
 </Project>

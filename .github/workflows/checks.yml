@@ -4,15 +4,19 @@ on:
   pull_request:
     paths:
       - '.github/workflows/checks.yml'
+      - 'NetDot2D.slnx'
       - 'src/**'
       - 'tests/unit/**'
+      - 'tests/benchmarks/**'
       - 'tools/NetDot2D.Cli/**'
   push:
     branches: [main]
     paths:
       - '.github/workflows/checks.yml'
+      - 'NetDot2D.slnx'
       - 'src/**'
       - 'tests/unit/**'
+      - 'tests/benchmarks/**'
       - 'tools/NetDot2D.Cli/**'
 
 permissions:
@@ -30,8 +34,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Build managed runtime and exporter
-        run: |
-          dotnet build src/Runtime -p:NetDot2DAudio=true -p:NetDot2DText=true
-          dotnet build tools/NetDot2D.Cli
+        run: dotnet build NetDot2D.slnx -c Release -p:NetDot2DAudio=true -p:NetDot2DText=true
       - name: Run unit checks
-        run: dotnet run --project tests/unit/NetDot2D.Checks.csproj
+        run: dotnet run --no-build -c Release --project tests/unit/NetDot2D.Checks.csproj

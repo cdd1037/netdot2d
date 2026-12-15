@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)Runtime/NetDot2D.Runtime.csproj"
+                      GlobalPropertiesToRemove="OutputPath;OutDir;PublishDir;AssemblyName"
                       AdditionalProperties="NetDot2DRuntimeLibrary=true;NetDot2DHostSample=$(NetDot2DHostSample);NetDot2DAudio=true;NetDot2DText=true;NetDot2DPrebuiltBridge=true" />
     <!-- Only source checkouts build the host tool. It is not a game assembly or publish input. -->
     <ProjectReference Include="$(_NetDot2DEngineRoot)/tools/NetDot2D.Cli/NetDot2D.Cli.csproj"
@@ -23,7 +24,7 @@
     <Compile Include="$(NetDot2DSourceDir)/**/*.cs" Condition="'$(NetDot2DSourceDir)' != ''"
              Exclude="$(NetDot2DSourceDir)/**/.*/**;$(NetDot2DSourceDir)/**/bin/**;$(NetDot2DSourceDir)/**/obj/**" />
   </ItemGroup>
-  <Import Project="$(MSBuildThisFileDirectory)SourceGenerators/NetDot2D.Signals.props" />
+  <Import Project="$(MSBuildThisFileDirectory)SourceGenerators/NetDot2D.Generators.props" />
   <Import Project="$(MSBuildThisFileDirectory)Runtime/NetDot2D.targets" />
   <Import Project="$(MSBuildThisFileDirectory)NetDot2D.Game.targets" />
 </Project>
