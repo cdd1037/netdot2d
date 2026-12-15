@@ -1,7 +1,23 @@
-# 第三方许可证
+# 第三方声明
 
-- `native/`：随仓库直接维护的原生源码声明。CMake 安装时，也从锁定版本的第三方源码收集对应的许可证。这些声明随原生 NuGet 和直接分发的原生桥保留。
-- `fonts/`：内置 Open Sans 和仓库示例字体的声明。
-- `shaderc/`：仅随着色器编译工具分发。shaderc 不随游戏发布。
+[游戏发布](../docs/publishing.md) · [原生构建](../docs/native.md) · [引擎发包](../docs/releases.md)
 
-游戏作者可用 `build --include-notices` 生成一份已知运行时组件和随包内置素材的 `THIRD-PARTY-NOTICES.txt`。游戏源码、外加插件及项目自带素材的声明仍由作者维护。
+## 生成游戏的声明文件
+
+在游戏根目录执行以下命令。示例假设宿主位于 `netdot2d/`。
+
+```sh
+dotnet publish netdot2d/Game.csproj -c Release -p:NetDot2DIncludeNotices=true -o dist/game
+```
+
+检查 `dist/game/THIRD-PARTY-NOTICES.txt`。游戏构建会汇总原生桥、运行库自带的 Open Sans 和能够识别的随包字体声明。也可以在宿主的 `PropertyGroup` 中设置 `<NetDot2DIncludeNotices>true</NetDot2DIncludeNotices>`。默认不会向游戏输出目录复制汇总文件。
+
+单独执行 `export … --include-notices` 时只汇总导出资源的声明。分发前还需根据实际内容核对游戏资产、第三方插件、外加字体、.NET 运行时和 MoltenVK 等组件。
+
+## 仓库中的文件
+
+| 位置 | 用途 |
+| --- | --- |
+| [native/](native/) | 仓库直接维护的原生组件声明。CMake 安装时也从锁定的第三方源码中收集许可证，随原生桥和原生 NuGet 保留 |
+| [fonts/](fonts/) | 内置 Open Sans 及仓库测试字体的声明 |
+| [shaderc/](shaderc/) | 随着色器编译工具分发的声明。游戏发布目录不包含 shaderc |

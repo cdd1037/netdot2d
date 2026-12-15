@@ -1,48 +1,75 @@
-# 项目结构与改动指南
+# 代码结构与改动指南
 
-在仓库根目录运行 `dotnet build NetDot2D.slnx` 可以同时编译托管引擎、导出器、检查和微基准。游戏宿主、Godot 对照工程和原生桥各有自己的工具链，按需单独构建。完整命令见[开发与测试](development.md)。
+[首页](../README.md) · [开发与测试](development.md) · [运行时行为](runtime.md)
 
 ## 从编辑到运行
 
-| 位置 | 负责的内容 | 修改后优先验证 |
-| --- | --- | --- |
-| [Contract](../src/Contract) | 场景和着色器记录、二进制读写、归档、资源路径 | `check unit resources workflow` |
-| [SourceGenerators](../src/SourceGenerators) | 记录编解码、节点工厂、游戏脚本信号 | 构建解决方案并执行 `check unit workflow` |
-| [CLI Authoring](../tools/NetDot2D.Cli/Authoring) | Godot 文本解析、脚本绑定、增量打包 | `check unit workflow` 和 `check smoke` |
-| [Compatibility](../src/Compatibility) | 游戏可见的 Godot 风格 API、场景生命周期、输入、控件和资源 | `check unit scene ui platform` |
-| [Runtime](../src/Runtime) | 场景实例化、设备访问、渲染、音频和玩家宿主 | `check unit host rendering` 和 `check smoke` |
-| [NativeBridge](../src/NativeBridge) 与 [native](../src/native) | C# 互操作声明和 SDL、字体、图像、音视频的 C ABI | [原生构建](native.md)后，用新桥运行样例 |
-| [游戏构建目标](../src/NetDot2D.Game.targets) 与 [NuGet 工具](../tools/nuget) | 编译绑定、嵌入或复制素材包、生成发布产物 | Linux 上的 `IncrementalPack`、`EmbeddedPack`、`GameTool` 探针 |
+游戏宿主把资源导出集成到 .NET 构建中。理解构建产物的去向，能帮助判断错误发生在哪一层。
 
-导出器和运行器都引用 `NetDot2D.Contract.dll`。兼容层直接使用它校验虚拟路径。单元检查引用实际运行时和导出器程序集，可以在没有 GPU 的环境里验证构造和打包。游戏只加载运行所需的程序集，导出器与 Roslyn 留在构建工具目录。
+```text
+project.godot、文本场景、源素材、脚本声明
+        │
+        ▼  导出器解析资源，生成基于场景记录的绑定
+        ├── Bindings.g.cs + 游戏 C# 源码 ──► 宿主程序集
+        └── scene.ndb + 素材 + 着色器 ─────► pack.ndpack（外置或嵌入）
+                                              │
+        宿主入口 ──► Player ──► SceneBinder ◄──┘
+                         │
+                         └──► 场景更新、渲染、音频 ──► 原生桥
+```
+
+[NuGet 宿主](../src/Runtime/Packaging/NetDot2D.targets)和[源码宿主](../src/NetDot2D.Game.props)都执行 [NetDot2D.Game.targets](../src/NetDot2D.Game.targets)。游戏使用已编译的绑定，Roslyn 和导出器只参与构建。单元检查直接引用运行时和导出器程序集。
+
+| 模块 | 负责的内容 | 优先运行的单元模块或专项 |
+| --- | --- | --- |
+| [Contract](../src/Contract) | 场景与着色器记录、二进制读写、归档索引、路径校验 | `resources workflow` |
+| [SourceGenerators](../src/SourceGenerators) | 记录编解码、节点工厂、脚本信号 | `resources workflow`、`SceneSignals` |
+| [CLI Authoring](../tools/NetDot2D.Cli/Authoring) | 文本解析、脚本绑定、增量导出 | `workflow`、`SourceExport`、`SampleScenes` |
+| [Compatibility](../src/Compatibility) | 游戏可见的 Godot 风格 API、生命周期、输入和控件 | `scene ui platform` |
+| [Runtime](../src/Runtime) | 实例化场景、设备访问、渲染、音频和宿主 | `host rendering`、`check smoke` |
+| [NativeBridge](../src/NativeBridge) 与 [native](../src/native) | C# 互操作声明与 C ABI | [构建原生桥](native.md)并用新桥跑相关样例 |
+| [构建目标](../src/NetDot2D.Game.targets) 与 [NuGet 工具](../tools/nuget) | 打包、嵌入资源、复制发布文件 | `IncrementalPack`、`EmbeddedPack`、`GameTool` |
+
+例如，修改场景导出后，运行 `check unit resources workflow` 检查托管代码，再用 `check probe SourceExport` 做集成测试。完整命令和平台要求见[开发与测试](development.md)。
 
 ## 修改包格式
 
-[Model](../src/Contract/Model) 中的位置记录是二进制布局的来源。[PackBinaryGenerator](../src/SourceGenerators/PackBinaryGenerator.cs) 生成静态读写方法。运行时无需用反射遍历记录。类型不受支持或某项记录超过 64 个可选字段时，构建会报 `S2PACK001`。
+[Model](../src/Contract/Model) 中记录的主构造函数定义二进制布局。[PackBinaryGenerator](../src/SourceGenerators/PackBinaryGenerator.cs) 生成静态读写代码，运行时无需反射遍历字段。
 
-- 参数顺序、类型、默认值共同决定布局。有默认值的字段占一个掩码位，可选布尔值只用这个位。浮点默认值按位比较，保留负零。
-- 记录需要额外约束时，可定义无参数的 `internal void Validate()`。读写两端都会执行。资源依赖和节点类型的验证由相应的加载器处理。
-- 修改不兼容的场景布局时更新 `ScenePack.CurrentVersion` 和依赖明确版本的测试数据。场景文件头由此常量生成。着色器描述符使用独立版本，修改其布局时同步更新 `ShaderMagic` 并按[内置着色器流程](development.md)重新构建归档。
-- 用 `dotnet build src/Contract -p:EmitCompilerGeneratedFiles=true` 可以在 `obj` 下检查生成代码。所有字段的往返检查见 [PackSchemaChecks.cs](../tests/unit/resources/PackSchemaChecks.cs)。
+| 内容 | 当前标识 | 修改时检查 |
+| --- | --- | --- |
+| `scene.ndb` | SND v10 | `ScenePack.CurrentVersion` 决定文件头。变动后同步更新带显式版本的测试数据和工作流 |
+| `programs/*.ndb` | HND v8 | `ShaderMagic` 独立控制描述格式。修改后[重建内置着色器](development.md#重建内置着色器) |
+| `pack.ndpack` | NDPK v1 | 归档保存条目和索引，不二次压缩。修改索引需同时检查独立文件与嵌入资源的读取 |
 
-当前场景头为 SND v10，着色器头为 HND v8。旧版 SND v9 即便在诊断 JSON 中显示 Version 10，也需要从源工程重新导出。正常的游戏构建会通过导出器和契约程序集标识使旧缓存失效。手工导出的目录请重新生成。
+- 参数顺序、类型、默认值共同决定布局。有默认值的参数各占一个掩码位，可选布尔值只占这一位。浮点数默认值按位比较，保留负零。类型不支持或单条记录超过 64 个可选字段会报 `S2PACK001`。
+- 可在记录中声明无参 `internal void Validate()` 增加读写两端的约束。跨资源引用和节点类型由加载器校验。
+- 修改不兼容的布局时，更新对应版本并从源工程重新导出。普通游戏构建会因工具和契约程序集标识变化而刷新缓存。
 
-## 脚本绑定
+使用 `dotnet build src/Contract -p:EmitCompilerGeneratedFiles=true` 查看生成代码。全字段往返和损坏输入的检查见 [PackSchemaChecks](../tests/unit/resources/PackSchemaChecks.cs) 与 [PackBinaryChecks](../tests/unit/resources/PackBinaryChecks.cs)。
 
-两套导出器都会生成 `NodeRecord`。[GameBindings](../tools/NetDot2D.Cli/Authoring/GameBindings.cs) 只遍历合并继承和覆盖后的场景，按脚本归并字段与信号，再写出静态工厂。目标索引只在所属场景内部解析。导出时同一脚本的同名字段类型必须一致。
+## 新增节点或脚本绑定
 
-[ScriptBinding](../src/Runtime/Scenes/ScriptBinding.cs) 按 `ExportFieldKind` 检查读取请求。属性缺失会保留脚本初始化值，显式空纹理和空场景会清除默认引用，类型不匹配会报出节点和字段名。
+1. 在 [Compatibility](../src/Compatibility) 实现游戏使用的类型。需要直接写入文本场景时，在 [PackNodeProfileSource](../src/SourceGenerators/PackNodeProfileSource.cs) 中选择对应分类，补充导出属性和运行时绑定。
+2. [独立导出器](../tools/NetDot2D.Cli/Authoring)和[Godot 对照导出器](../tests/lib/reference-export/export)都生成 `NodeRecord`。[GameBindings](../tools/NetDot2D.Cli/Authoring/GameBindings.cs) 遍历已合并继承与实例覆盖的记录，按脚本归并字段和信号。连接目标只在所属场景内解析。
+3. 同一脚本的同名字段类型必须一致。[ScriptBinding](../src/Runtime/Scenes/ScriptBinding.cs) 按 `ExportFieldKind` 检查读取请求，区分缺失值和显式空引用。
+4. [SceneBinder](../src/Runtime/Scenes/PackedScenes.cs) 在调用脚本构造函数前检查父节点和所有者索引。它先在树外构造节点并应用属性，再处理跨节点引用、标签页和信号。失败时要释放已创建的节点，不同实例不能共享可变属性数组。
+5. 补充[导出检查](../tests/unit/workflow)和[实例化检查](../tests/unit/scene/SceneConstructionChecks.cs)。同步[支持清单](runtime.md#独立导出的范围)。涉及节点工厂时，同时检查通用工厂和[裁剪后的工厂](../tests/packaging/trim-profile/README.md)。
 
 ## 场景、输入和渲染
 
-[SceneBinder](../src/Runtime/Scenes/PackedScenes.cs) 在调用脚本构造函数前检查父节点和所有者索引。它在树外构造节点、应用属性，最后绑定跨节点引用、标签页和信号。失败时释放已创建的节点。写入可变属性时必须保证不同实例彼此独立。
+[SceneLifecycle](../src/Compatibility/Scene/SceneLifecycle.cs) 负责进树、就绪和退出。退出回调抛错时，先完成分支移除、解除注册和资源回收，再抛出原始异常。后续异常保存在 `Exception.Data["NetDot2D.CleanupFailures"]`。
 
-[SceneLifecycle](../src/Compatibility/Scene/SceneLifecycle.cs) 负责进树、就绪和退出。退出回调抛错时，先完成分支移除、解除注册和必要的资源回收，再抛出原始异常。后续异常保存在 `Exception.Data["NetDot2D.CleanupFailures"]`。[SceneScheduling](../src/Compatibility/Scene/SceneScheduling.cs) 管理计时器、补间和帧等待。每一阶段记录开始时的任务数，回调中新建的同类任务在下一次该阶段执行。输入的普通帧和物理帧各自消费按下、释放事件。
+[FrameLoop](../src/Compatibility/Scene/FrameLoop.cs) 在每次更新时设置对应输入状态，结束时恢复之前的状态。[SceneScheduling](../src/Compatibility/Scene/SceneScheduling.cs) 分阶段推进计时器和 Tween，并在阶段结束后集中移除已完成项。回调中创建的同类任务不会重复消耗当前阶段的时间。
 
-[SceneIndex](../src/Runtime/Scenes/SceneIndex.cs) 根据场景树版本创建视口、焦点、纹理使用者和视差层的快照。索引在焦点回调执行前切换。画布顺序由 [CanvasOrder](../src/Runtime/Rendering/Canvas/CanvasOrder.cs) 维护，Y 排序按帧刷新。控件拾取仍依据场景树顺序和画布层级。
+[SceneIndex](../src/Runtime/Scenes/SceneIndex.cs) 按场景树版本收集视口、控件、纹理使用者和视差层。先切换索引，再触发焦点回调，允许回调查询新树。[CanvasOrder](../src/Runtime/Rendering/Canvas/CanvasOrder.cs) 按帧刷新 Y 排序。控件拾取依据树序和画布层级。
+
+原生侧由 [host.c](../src/native/host.c) 管理设备和窗口生命周期，[gpu_assets.c](../src/native/gpu_assets.c) 管理纹理、管线与几何缓冲，[gpu.c](../src/native/gpu.c) 负责绘制、屏幕复制和回读。
 
 ## 增量导出
 
-[PackInputs](../tools/NetDot2D.Cli/Authoring/PackInputs.cs) 记录资源哈希、脚本绑定形状、工具标识与场景搜索候选。主场景使用 `uid://` 时，扫描会跳过点号开头的文件和目录、系统隐藏项、符号链接和含 `.gdignore` 的子目录。添加或删除忽略标记导致候选集合变化时，缓存会失效。只改变文件时间或脚本方法体可以复用缓存。输出文件也按内容检查。
+[PackInputs](../tools/NetDot2D.Cli/Authoring/PackInputs.cs) 记录依赖的内容哈希、脚本类型与导出成员、工具标识、场景候选和输出哈希。只更新时间戳或修改脚本方法体可复用资源包。源文件内容即使保留原时间戳也会被重新检查。
 
-[PreparedPack](../tools/NetDot2D.Cli/Authoring/PreparedPack.cs) 先在同一文件系统的临时目录生成完整包。更新已有目录时只替换绑定、素材包和缓存记录，最后写入缓存记录。文件替换发生异常时按相反顺序回滚已完成的替换。进程被强制终止时可能留下备份，下次构建会按哈希重新核对输出。
+使用 UID 入口时，扫描跳过点号开头的文件和目录、系统隐藏项、符号链接和含 `.gdignore` 的子目录。新增或移除忽略标记导致候选集合变化时，缓存失效。
+
+[PreparedPack](../tools/NetDot2D.Cli/Authoring/PreparedPack.cs) 先在同一文件系统的临时目录生成完整包。更新已有目录时只替换生成的绑定、归档和缓存记录，最后写入缓存记录。替换失败时逆序回滚。进程被强制终止时可能留下备份，下次构建仍会按哈希核对输出。
