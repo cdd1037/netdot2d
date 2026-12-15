@@ -65,11 +65,11 @@ def main(tool, rid, output):
         path.write_bytes(data)
         path.chmod(0o755)
     with zipfile.ZipFile("tools/NetDot2D.Cli/Shaders/Builtins.zip") as archive:
-        (work / "in.spv").write_bytes(archive.read("vulkan/default.vert.spv" if "vulkan/default.vert.spv" in archive.namelist() else "default.vert.spv"))
+        (work / "in.spv").write_bytes(archive.read("default.vert.spv"))
     if tool == "spirv-cross":
         exe = work / ("spirv-cross.exe" if rid == "win-x64" else "spirv-cross")
-        for lang in ("msl", "hlsl"):
-            run(exe, work / "in.spv", "--" + lang, "--output", work / ("out." + lang))
+        run(exe, work / "in.spv", "--msl", "--msl-decoration-binding", "--output", work / "out.msl")
+        run(exe, work / "in.spv", "--hlsl", "--shader-model", "60", "--output", work / "out.hlsl")
     else:
         exe = work / ("dxc.exe" if rid == "win-x64" else "bin/dxc")
         (work / "test.hlsl").write_text("float4 main(float4 p : POSITION) : SV_Position { return p; }")
