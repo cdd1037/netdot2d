@@ -55,7 +55,8 @@
       <Compile Include="$(_NetDot2DPrepared)/Bindings.g.cs" Visible="false" />
       <Compile Include="$(IntermediateOutputPath)netdot2d.layout.g.cs" Visible="false" Condition="'$(NoBuild)' != 'true'" />
       <FileWrites Include="$(IntermediateOutputPath)netdot2d.layout.g.cs" Condition="'$(NoBuild)' != 'true'" />
-      <FileWrites Include="$(_NetDot2DPrepared)/**/*" />
+      <FileWrites Include="$(_NetDot2DPrepared)/Bindings.g.cs;$(_NetDot2DPrepared)/netdot2d.devroot" />
+      <FileWrites Include="$(_NetDot2DPrepared)/payload/pack.ndpack;$(_NetDot2DPrepared)/pack-inputs.json" />
       <!-- Source builds provide native assets; packaged games get them from the SDK. -->
       <_NetDot2DNativePayload Include="$(_NetDot2DTargetNativeDir)/netdot2d.dll" Condition="'$(_NetDot2DPackagedGame)' != 'true' and $(_NetDot2DEffectiveRid.StartsWith('win-'))" />
       <_NetDot2DNativePayload Include="$(_NetDot2DTargetNativeDir)/libnetdot2d.so" Condition="'$(_NetDot2DPackagedGame)' != 'true' and $(_NetDot2DEffectiveRid.StartsWith('linux-'))" />

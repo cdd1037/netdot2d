@@ -13,8 +13,7 @@ internal static class ShaderPack
     {
         using var stream = File.OpenRead(Path.Combine(root, PackBinary.SceneFileName));
         var scene = PackBinary.ReadScene(stream);
-        static bool HasTiles(NodeRecord[] nodes) => nodes.Any(node=>node.Tiles is { Definitions.Length:>0 });
-        bool tiles=HasTiles(scene.Nodes)||(scene.Scenes?.Values.Any(HasTiles)??false);
+        bool tiles = scene.EnumerateNodes().Any(node => node.Tiles is { Definitions.Length: > 0 });
 
         var source = Path.Combine(root, "shader-source");
         var shaders = new List<Shader>();

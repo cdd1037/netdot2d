@@ -48,6 +48,26 @@ internal static partial class UnitChecks
             using(var zero=archive.Open("zero"))
                 Check(zero.Length==0&&zero.ReadByte()==-1,"empty archive entry");
             Check(!archive.TryGet("../missing",out _),"archive lookup does not traverse paths");
+            var loose = new PackFiles(source);
+            foreach (string key in new[] { "../scene.ndb", "/scene.ndb", @"video\..\zero", "video//zero", "video/./zero", "bad\0name" })
+            {
+                Reject(() => loose.Open(key), "invalid loose pack path");
+                Check(!archive.TryGet(key, out _), "invalid archive path");
+            }
+            using (var slice = resource.Open("video/一.ogv"))
+            {
+                ReadBytes(slice);
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 1024; ++i) ReadBytes(slice);
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+                Check(allocated == 0, $"ReadByte allocated {allocated} B on an embedded entry");
+            }
+            static void ReadBytes(Stream slice)
+            {
+                slice.Position = 0;
+                for (int n = 1; n <= 4; n++) Check(slice.ReadByte() == n, "embedded byte reads");
+                Check(slice.ReadByte() == -1 && slice.Position == 4, "bounded byte reads stop at EOF");
+            }
             string malformed=Path.Combine(tmp.FullName,"bad.ndpack");
             int index=checked((int)BinaryPrimitives.ReadInt64LittleEndian(bytes.AsSpan(12)));
             byte[] changed=(byte[])bytes.Clone();
@@ -59,8 +79,12 @@ internal static partial class UnitChecks
             File.WriteAllBytes(malformed,changed);
             Reject(()=>PackArchive.Read(malformed),"archive entry crosses index");
             File.WriteAllBytes(malformed,bytes[..^1]);
-            try { PackArchive.Read(malformed); throw new InvalidOperationException("truncated archive accepted"); }
-            catch(Exception e) when(e is EndOfStreamException or InvalidDataException) { }
+            Reject(() => PackArchive.Read(malformed), "truncated archive");
+            changed = (byte[])bytes.Clone();
+            changed[index + 20] = 0xff;
+            Reject(() => PackArchive.ReadEmbedded(() => new MemoryStream(changed)), "invalid UTF-8 in index");
+            for (int length = 0; length < 20; length++)
+                Reject(() => PackArchive.ReadEmbedded(() => new MemoryStream(bytes, 0, length)), "truncated header");
             Console.WriteLine("PASS single-file resource archive index, independent bounded readers and malformed entries");
         }
         finally { tmp.Delete(true); }

@@ -128,7 +128,6 @@ public partial class Export
                 throw new InvalidDataException($"{here}: unsupported C# script class {script}");
             if(type.GetFields(BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance).Any(f=>f.IsDefined(typeof(ExportAttribute),true)))
                 throw new InvalidDataException($"{here}: [Export] fields not supported; use a public property");
-            var map=new SortedDictionary<string,string>(StringComparer.Ordinal);
             foreach(var prop in type.GetProperties(BindingFlags.Public|BindingFlags.Instance)
                          .Where(p=>p.IsDefined(typeof(ExportAttribute),true)).OrderBy(p=>p.Name,StringComparer.Ordinal))
             {
@@ -137,19 +136,19 @@ public partial class Export
                 object? v=prop.GetValue(n);
                 if(prop.PropertyType==typeof(int))
                 {
-                    fields.Add(prop.Name,new("int",(int)v!,null));map.Add(prop.Name,"Number");
+                    fields.Add(prop.Name,new(ExportFieldKind.Number, (int)v!));
                 }
                 else if(prop.PropertyType==typeof(string))
                 {
-                    fields.Add(prop.Name,new("string",0,null,(string?)v));map.Add(prop.Name,"String");
+                    fields.Add(prop.Name,new(ExportFieldKind.String, Text: (string?)v));
                 }
                 else if(prop.PropertyType==typeof(Texture2D))
                 {
-                    fields.Add(prop.Name,new("texture",0,Asset((Texture2D?)v,here)));map.Add(prop.Name,"Texture");
+                    fields.Add(prop.Name,new(ExportFieldKind.Texture, Asset: Asset((Texture2D?)v,here)));
                 }
                 else if(prop.PropertyType==typeof(NodePath))
                 {
-                    fields.Add(prop.Name,new("node_path",0,null,v?.ToString()));map.Add(prop.Name,"NodePath");
+                    fields.Add(prop.Name,new(ExportFieldKind.NodePath, Text: v?.ToString()));
                 }
                 else if(prop.PropertyType==typeof(PackedScene))
                 {
@@ -160,11 +159,10 @@ public partial class Export
                             throw new InvalidDataException($"{here}:{prop.Name}: expected an external PackedScene");
                         _referencedScenes.Add(reference);
                     }
-                    fields.Add(prop.Name,new("scene",0,null,reference));map.Add(prop.Name,"Scene");
+                    fields.Add(prop.Name,new(ExportFieldKind.Scene, Text: reference));
                 }
                 else throw new InvalidDataException($"{here}:{prop.Name}: unsupported C# export type {prop.PropertyType.Name}");
             }
-            _scripts.TryAdd(script,map);
         }
         Vector2 pos = n is Node2D n2 ? n2.Position : n is Button b ? b.Position : Vector2.Zero;
         Vector2 size = n is Button btn ? btn.Size : Vector2.Zero;
@@ -220,23 +218,27 @@ public partial class Export
             window.Visible,window.Borderless,window.Theme is {} theme?ReadTheme(theme,here):null,
             window.ThemeTypeVariation.ToString() is {Length:>0} variation?variation:null,asset,path);
     }
+    private static bool IsId(string s) =>
+        s.Length > 0 && (char.IsAsciiLetter(s[0]) || s[0] == '_') &&
+        s.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
     private void BindConnections(string scene)
     {
         foreach(var (node,index) in _indices)
         {
             if(node is not BaseButton)continue;
-            var connections=new List<PressedConnection>();
+            var connections=new List<SceneConnection>();
             foreach(var item in node.GetSignalConnectionList("pressed"))
             {
                 var cb=item["callable"].AsCallable();
-                if(cb.Target is not Node target||!_indices.TryGetValue(target,out int dest)||_nodes[dest].Script is not {} script||
+                if(cb.Target is not Node target||!_indices.TryGetValue(target,out int dest)||_nodes[dest].Script is null||
                     !IsId(cb.Method.ToString())||target.GetType().GetMethod(cb.Method.ToString(),BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance,
                         null,Type.EmptyTypes,null) is not {ReturnType:{} ret}||ret!=typeof(void))
                     throw new InvalidDataException($"{scene}:{node.Name}: pressed handler needs a scripted target and parameterless void method");
                 string method=cb.Method.ToString();
-                connections.Add(new(dest,method));_pressedBindings.Add((script,method));
+                connections.Add(new(dest,SceneSignal.Pressed,method));
             }
-            if(connections.Count>0)_nodes[index]=_nodes[index] with {Pressed=connections.ToArray()};
+            if(connections.Count>0)_nodes[index]=_nodes[index] with {Connections=connections.ToArray()};
         }
     }
 }

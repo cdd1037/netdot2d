@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using NetDot2D.Pack;
 
 namespace NetDot2D.Cli.Authoring;
@@ -9,7 +10,6 @@ internal sealed partial class SourceExporter(string project, string output, Pack
     private readonly SortedDictionary<string,string> _shaders = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string,string> _videos = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string,string> _textures = new(StringComparer.Ordinal);
-    private readonly SortedDictionary<string,SortedDictionary<string,string>> _scripts = new(StringComparer.Ordinal);
     private ProjectFontRecord? _font;
     private const string DefaultBusLayout="res://default_bus_layout.tres";
     private string _busLayoutPath=DefaultBusLayout;
@@ -82,7 +82,7 @@ internal sealed partial class SourceExporter(string project, string output, Pack
         string safeName = string.Concat(config.Select(c => c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' || char.IsControl(c) ? '_' : c));
         var special = Setting("application", "config/use_custom_user_dir")?.Bool() ?? false;
         string user = special ? Setting("application", "config/custom_user_dir_name")?.Text() ?? safeName : $"godot/app_userdata/{safeName}";
-        if (user.Length == 0 || user.Contains('\\') || user.Contains(':') || user.Split('/').Any(p => p is "" or "." or ".."))
+        if (string.IsNullOrWhiteSpace(user) || !PackResourcePath.IsRelative(user))
             throw new InvalidDataException("project.godot: unsupported user data path");
         var nodes = PackScene(entry);
         for (int i = 0; i < extras.Length; i++)
@@ -131,10 +131,10 @@ internal sealed partial class SourceExporter(string project, string output, Pack
             WindowWidth: Setting("display", "window/size/window_width_override")?.Int() ?? 0,
             WindowHeight: Setting("display", "window/size/window_height_override")?.Int() ?? 0,
             WindowResizable: Setting("display", "window/size/resizable")?.Bool() ?? true);
-        WriteBindings(pack);
+        int scriptCount = GameBindings.Write(output, pack);
         using (var stream = File.Create(Path.Combine(output, PackBinary.SceneFileName)))
             PackBinary.WriteScene(stream, pack);
-        Console.WriteLine($"SOURCE PACK nodes={nodes.Length} extra_scenes={_scenes.Count} scripts={_scripts.Count}");
+        Console.WriteLine($"SOURCE PACK nodes={nodes.Length} extra_scenes={_scenes.Count} scripts={scriptCount}");
     }
 
     private string ResolveMainScene(Value? setting)
@@ -162,13 +162,25 @@ internal sealed partial class SourceExporter(string project, string output, Pack
         return match ?? throw new UsageException($"project.godot: no .tscn found for {entry}. {hint}");
     }
 
-    internal static string[] MainSceneCandidates(string project) =>
-        Directory.EnumerateFiles(project, "*.tscn", new EnumerationOptions
+    internal static string[] MainSceneCandidates(string project)
+    {
+        // Windows does not mark a leading dot as hidden. Prune before descending
+        // so editor/import caches cannot shadow a UID or become build inputs.
+        var options = new EnumerationOptions
         {
             RecurseSubdirectories = true,
             AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
             IgnoreInaccessible = false
-        }).Order(StringComparer.Ordinal).ToArray();
+        };
+        var scenes = new FileSystemEnumerable<string>(project, static (ref FileSystemEntry entry) => entry.ToFullPath(), options)
+        {
+            ShouldRecursePredicate = static (ref FileSystemEntry entry) =>
+                entry.FileName[0] != '.' && !File.Exists(Path.Join(entry.Directory, entry.FileName, ".gdignore")),
+            ShouldIncludePredicate = static (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && entry.FileName[0] != '.' && entry.FileName.EndsWith(".tscn", StringComparison.Ordinal)
+        };
+        return scenes.Order(StringComparer.Ordinal).ToArray();
+    }
 
     private bool HasImport(string file)
     {
@@ -178,10 +190,8 @@ internal sealed partial class SourceExporter(string project, string output, Pack
 
     private string FilePath(string path, bool binding = false)
     {
-        if (!path.StartsWith("res://", StringComparison.Ordinal) || path.Contains('\\') ||
-            path.AsSpan(6).Contains(':') || path[6..].Split('/').Any(p => p is "" or "." or ".."))
+        if (!PackResourcePath.Canonical(path))
             throw new InvalidDataException($"Expected a canonical res:// resource path: {path}");
-        if (!binding) inputs?.Track(Path.Combine(project, path[6..]));
         // Do not resolve resources through project symlinks outside the source tree.
         var current = project;
         foreach (var part in path[6..].Split('/'))
@@ -190,6 +200,7 @@ internal sealed partial class SourceExporter(string project, string output, Pack
             if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException($"Resource symlinks are not supported: {path}");
         }
+        if (!binding) inputs?.Track(current);
         return current;
     }
 

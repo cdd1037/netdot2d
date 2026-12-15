@@ -245,7 +245,7 @@ Console.WriteLine("PNG_LA8 grayscale alpha expanded intact for textures");
 CS
 dotnet build "$work/official/Check.csproj" -p:UseSharedCompilation=false >"$work/official-build.log"
 dotnet run --project "$work/slim/Check.csproj" --artifacts-path "$work/slim-out" -p:UseSharedCompilation=false -- "$work/png" >"$work/slim.log"
-timeout 30 "$GODOT" --headless --path "$work/official" --editor --import >"$work/import.log" 2>&1
+check_import "$work/official" "$work/import.log" 30
 timeout 30 "$GODOT" --headless --path "$work/official" res://Check.tscn -- "$work/png" >"$work/official.log" 2>&1
 grep '^PNG_ENCODE ' "$work/official.log" >"$work/official.encode"
 grep '^PNG_ENCODE ' "$work/slim.log" >"$work/slim.encode"

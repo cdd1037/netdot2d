@@ -38,7 +38,14 @@ internal sealed class PackArchive
 
     private static PackArchive ReadIndex(string? path, Func<Stream> open, Stream file)
     {
-        using var reader=new BinaryReader(file,Utf8,leaveOpen:true);
+        try { return DecodeIndex(path, open, file); }
+        catch (EndOfStreamException e) { throw new InvalidDataException("truncated resource archive index", e); }
+        catch (DecoderFallbackException e) { throw new InvalidDataException("invalid UTF-8 in resource archive name", e); }
+    }
+
+    private static PackArchive DecodeIndex(string? path, Func<Stream> open, Stream file)
+    {
+        using var reader = new BinaryReader(file, Utf8, leaveOpen: true);
         if (reader.ReadUInt32() != Magic || reader.ReadInt32() != Version)
             throw new InvalidDataException("unsupported NetDot2D resource archive");
         int count = reader.ReadInt32();
@@ -48,6 +55,7 @@ internal sealed class PackArchive
             throw new InvalidDataException("invalid resource archive index");
         file.Position = index;
         var entries = new Dictionary<string, (long, long)>(count, StringComparer.Ordinal);
+        Span<byte> nameBuffer = stackalloc byte[MaxNameBytes];
         long next = HeaderBytes;
         for (int i = 0; i < count; i++)
         {
@@ -55,10 +63,10 @@ internal sealed class PackArchive
             long offset = reader.ReadInt64(), bytes = reader.ReadInt64();
             if (size is < 1 or > MaxNameBytes || offset != next || bytes < 0 || bytes > index - offset)
                 throw new InvalidDataException("invalid resource archive entry");
-            var nameBytes = reader.ReadBytes(size);
-            if (nameBytes.Length != size) throw new EndOfStreamException("truncated resource archive name");
+            var nameBytes = nameBuffer[..size];
+            file.ReadExactly(nameBytes);
             string name = Utf8.GetString(nameBytes);
-            if (!IsName(name) || !entries.TryAdd(name, (offset, bytes)))
+            if (!PackResourcePath.IsRelative(name) || !entries.TryAdd(name, (offset, bytes)))
                 throw new InvalidDataException("invalid or duplicate resource archive path");
             next += bytes;
         }
@@ -101,7 +109,7 @@ internal sealed class PackArchive
         {
             int size = Utf8.GetByteCount(item.Name);
             indexBytes += 20 + size;
-            if (!IsName(item.Name) || size > MaxNameBytes || indexBytes > MaxIndexBytes)
+            if (!PackResourcePath.IsRelative(item.Name) || size > MaxNameBytes || indexBytes > MaxIndexBytes)
                 throw new InvalidDataException("resource archive path or index exceeds limits");
         }
         if (items.Length > MaxEntries || !items.Any(x => x.Name == PackBinary.SceneFileName))
@@ -127,9 +135,10 @@ internal sealed class PackArchive
                     entries[i] = (start, stream.Position - start);
                 }
                 long index = stream.Position;
+                Span<byte> nameBuffer = stackalloc byte[MaxNameBytes];
                 for (int i = 0; i < items.Length; i++)
                 {
-                    byte[] name = Utf8.GetBytes(items[i].Name);
+                    var name = nameBuffer[..Utf8.GetBytes(items[i].Name, nameBuffer)];
                     writer.Write(name.Length);
                     writer.Write(entries[i].Offset);
                     writer.Write(entries[i].Length);
@@ -142,10 +151,6 @@ internal sealed class PackArchive
         }
         finally { if (ownTemp) File.Delete(temp); }
     }
-
-    private static bool IsName(string name) =>
-        !name.Any(c => c is '\\' or ':' || char.IsControl(c)) &&
-        name.Split('/').All(part => part is not ("" or "." or ".."));
 
     private sealed class SliceStream : Stream
     {
@@ -168,6 +173,16 @@ internal sealed class PackArchive
         public override bool CanWrite => false;
         public override long Length => _length;
         public override long Position { get => _position; set => Seek(value, SeekOrigin.Begin); }
+        // Varints and Boolean flags are read one byte at a time. Stream's default
+        // implementation allocates an array for each call, even for embedded packs.
+        public override int ReadByte()
+        {
+            if (_position == _length) return -1;
+            int value = _source.ReadByte();
+            if (value >= 0) _position++;
+            return value;
+        }
+
         public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
         public override int Read(Span<byte> buffer)
         {

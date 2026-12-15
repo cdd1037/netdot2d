@@ -86,7 +86,7 @@ internal sealed unsafe partial class Assets
 
     private static byte[] ReadTextureData(Stream file,out int width,out int height)
     {
-        byte[] data=new byte[PackTexture.ReadHeader(file,out width,out height)];
+        byte[] data = GC.AllocateUninitializedArray<byte>(PackTexture.ReadHeader(file, out width, out height));
         file.ReadExactly(data);
         return data;
     }
@@ -111,7 +111,7 @@ internal sealed unsafe partial class Assets
         public override Image? GetImage()
         {
             if(Disposed||Resident.Overlay&&owner._disposed)return null;
-            return Image.CreateFromData(GetWidth(),GetHeight(),false,Image.Format.Rgba8,ReadPixels());
+            return Image.TakeRgba(GetWidth(), GetHeight(), ReadPixels());
         }
         public override void Dispose()
         {

@@ -3,9 +3,7 @@ using NetDot2D.Pack;
 
 public partial class Export : Node
 {
-    private readonly SortedDictionary<string,SortedDictionary<string,string>> _scripts = new(StringComparer.Ordinal);
     private readonly List<NodeRecord> _nodes=[];
-    private readonly SortedSet<(string Script,string Method)> _pressedBindings=[];
     private readonly SortedSet<string> _referencedScenes=new(StringComparer.Ordinal);
     private readonly Dictionary<Node,int> _indices=new();
     private readonly SortedDictionary<string,AnimationLibraryRecord> _animationLibraries=new(StringComparer.Ordinal);
@@ -83,8 +81,8 @@ public partial class Export : Node
                 WindowHeight:ProjectSettings.GetSetting("display/window/size/window_height_override").AsInt32(),
                 WindowResizable:ProjectSettings.GetSetting("display/window/size/resizable",true).AsBool());
             using(var file=File.Create(Path.Combine(_out,"scene.ndb"))) PackBinary.WriteScene(file,pack);
-            WriteBindings();
-            GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={_scripts.Count} named_textures={textures.Count} named_shaders={_shaders.Count}");
+            int scriptCount = NetDot2D.Cli.Authoring.GameBindings.Write(_out, pack);
+            GD.Print($"PACK nodes={nodes.Length} extra_scenes={scenes.Count} scripts={scriptCount} named_textures={textures.Count} named_shaders={_shaders.Count}");
             GetTree().Quit();
         }
         catch(Exception e){ GD.PushError(e.Message); GetTree().Quit(1); }

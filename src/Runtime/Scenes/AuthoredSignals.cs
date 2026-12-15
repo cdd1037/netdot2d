@@ -11,13 +11,13 @@ public interface IAuthoredSignalTarget
 
 internal sealed partial class SceneBinder
 {
-    private static void BindAuthoredSignals(NodeRecord[] records, List<Node> nodes)
+    private static void BindAuthoredSignals(NodeRecord[] records, Node[] nodes)
     {
         for (int i=0;i<records.Length;i++)
             if (records[i].Connections is {} connections)
                 foreach (var connection in connections)
                 {
-                    if ((uint)connection.Target >= (uint)nodes.Count)
+                    if ((uint)connection.Target >= (uint)nodes.Length)
                         throw new InvalidDataException($"{records[i].Name}: invalid authored signal target index {connection.Target}");
                     BindAuthoredSignal(nodes[i],nodes[connection.Target],connection);
                 }

@@ -74,14 +74,3 @@ internal sealed partial class SceneBinder
         return result;
     }
 }
-
-internal static partial class SceneConnections
-{
-    public static void Connect(BaseButton source,Node target,string method)
-    {
-        bool connected=false;
-        ConnectPacked(source,target,method,ref connected);
-        if(!connected)throw new InvalidDataException("unknown authored pressed handler "+method);
-    }
-    static partial void ConnectPacked(BaseButton source,Node dest,string method,ref bool connected);
-}

@@ -4,7 +4,7 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 
 ## Godot 4.8 基线
 
-以 Godot **4.8 正式版 .NET** 作为编辑器和行为对照，仍使用 .NET 10 与当前预编译原生桥。场景包已升级到 v9，升级运行器后重新导出资源包。
+以 Godot **4.8 正式版 .NET** 作为编辑器和行为对照，仍使用 .NET 10 与当前预编译原生桥。场景包已升级到 v10，升级运行器后重新导出资源包。
 
 - 主窗口默认使用 `ui_toggle_fullscreen`（Alt+Enter，macOS 另支持 Ctrl+Cmd+F）；再次触发恢复先前的窗口模式。可在项目设置中停用，或在 Input Map 改键。
 - 方向键采用 4.8 新项目的 Balloon 焦点选择；支持节点显式方向邻居。复杂滚动区域的焦点边界尚未完整对齐。
@@ -27,11 +27,12 @@ NetDot2D 运行自己导出的资源包，以及重新编译后使用 NetDot2D �
 
 ## 独立导出的范围
 
-- 读取 Godot 4 文本场景的继承、实例和属性覆盖。支持基础 Node／Node2D、Sprite2D、Camera2D、部分 Control 和布局容器（含 Label、RichTextLabel、SpinBox、HBox/VBox 反向排列），以及 Timer、AudioStreamPlayer、VideoStreamPlayer（OGV）和 FileDialog 等。支持识别同名 C# 类和若干公开 `[Export]` 字段，不运行 C# 取默认值。
+- 读取 Godot 4 文本场景的继承、实例和属性覆盖。支持 Node、Node2D、Sprite2D、Camera2D、Timer、AudioStreamPlayer、VideoStreamPlayer（OGV）和 FileDialog 等。导出器识别同名 C# 类和受支持的公开 `[Export]` 成员，不执行脚本来获取默认值。
+- 支持 Control、常用布局容器、HBox/VBox 反向排列、HFlowContainer、HSeparator 和 TabContainer。文本和交互控件包括 Label、RichTextLabel、LineEdit、SpinBox、Tree、OptionButton、Button、CheckBox、CheckButton、TextureButton、HSlider、VSlider 和 ProgressBar。Tree 可导出列数、表头可见性、隐藏根和选择模式，具体行由脚本创建。滑块刻度数使用 Godot 4.8 的 `tick_count`，滑块的点击、拖动和绘制按同一组主题尺寸计算。
 - 读取普通源贴图、显式 TTF／OTF、PCM8／PCM16 WAV、Ogg Vorbis、MP3、外置 `.gdshader` 的 ShaderMaterial。保留普通纹理的 SVG 缩放与透明边修正；不支持特殊压缩、通道转换、DPITexture 或把 AtlasTexture 子资源直接作为场景贴图。
 - 项目和控件 Theme 可导出颜色、常量、字体、字号、源图标与本地覆盖；支持 StyleBoxFlat（含圆角细分、抗锯齿）、StyleBoxTexture、StyleBoxEmpty，以及只包装基础字体的 FontVariation。无字体设置时可带固定版 Godot 默认 Open Sans（附 OFL）；项目和控件字体优先。
-- 不读二进制场景／资源，不运行编辑器导入插件；不支持任意 C# 导出类型、自定义样式、StyleBoxLine、样式盒斜切和边框混色。动画树、Tree、Window 等运行时能力仍不等同于独立文本导出支持。超出范围时报告文件和节点位置。
-- 常用场景信号支持静态绑定到 C# 方法：Button／CheckBox 的 pressed／toggled（toggled 需切换按钮）、SpinBox 的 value_changed、Timer 的 timeout。任意信号、连接 flags、附带参数及运行时字符串方法调用不在范围内。
+- 不读二进制场景／资源，不运行编辑器导入插件；不支持任意 C# 导出类型、自定义样式、StyleBoxLine、样式盒斜切和边框混色。AnimationTree 和 Window 仍不支持独立文本导出。超出范围时报告文件和节点位置。
+- 常用场景信号支持静态绑定到 C# 方法：Button、CheckBox、CheckButton、TextureButton 和 OptionButton 的 pressed／toggled（toggled 需切换按钮），SpinBox、HSlider、VSlider 和 ProgressBar 的 value_changed，以及 Timer 的 timeout。任意信号、连接 flags、附带参数及运行时字符串方法调用不在范围内。
 
 [导出与打包命令](development.md#独立文本导出)。
 
@@ -108,11 +109,11 @@ Line2D 支持实色线、闭合及抗锯齿，Polygon2D 支持单个简单实色
 
 支持顶点／片元、UV／COLOR／TIME、标量和向量 uniform、额外片元采样器。视口内的读屏材质默认共享首个快照；BackBufferCopy 按绘制顺序刷新整幅或矩形，后续材质读取新的内容。可按需生成读屏 mip，但模糊不复刻 Godot 权重。暂不支持运行时编译原始 `.gdshader`、C# 内联 `Shader.Code` 或灯光。[选型与历史测量](design-notes.md#着色器选型)
 
-v9 包将场景和着色器参数写入 `scene.ndb` 和 `programs/*.ndb`，SPIR-V 独立保存。旧版本须重新导出；`dev pack inspect INPUT OUTPUT` 可把元数据读成 JSON。命名贴图保存烘焙像素，不需要运行时再解码，也不携带 Godot 导入缓存。
+v10 包将场景和着色器参数写入 `scene.ndb` 和 `programs/*.ndb`，SPIR-V 独立保存。旧版本须重新导出；`dev pack inspect INPUT OUTPUT` 可把元数据读成 JSON。命名贴图保存烘焙像素，不需要运行时再解码，也不携带 Godot 导入缓存。
 
 打包贴图按内容键共享一次 GPU 上传。节点、主题、动画或脚本持有资源时会保留纹理；不再有引用且 .NET GC 确认后，运行器在提交完一帧时释放它。切换场景不主动清空缓存，也不强制 GC。随后重新加载可能再次读包并上传。不同命名路径可以共享同一份 GPU 纹理；动态 `ImageTexture` 不走此缓存。
 
-`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v9 目录；传入现有 `base.pck` 时读取旁边的 `base.pck.netdot2d/`，不解析官方 PCK。支持命名贴图和动画库覆盖，不执行包中脚本或场景；损坏的包整包拒绝。
+`ProjectSettings.LoadResourcePack` 可挂载已烘焙的 v10 目录；传入现有 `base.pck` 时读取旁边的 `base.pck.netdot2d/`，不解析官方 PCK。支持命名贴图和动画库覆盖，不执行包中脚本或场景；损坏的包整包拒绝。
 
 主窗口创建时读取 `project.godot` 的 `application/config/name`（不使用存档目录名或可执行文件名）。`ProjectSettings.GetSetting` 可查询该名称和版本；脚本仍可用 `Window.Title` 改显示标题。初始窗口尺寸由正值的 `window_width_override` / `window_height_override` 分别覆盖，用于拉伸的基准画布仍用 `viewport_width` / `viewport_height`；`window/size/resizable` 控制是否允许用户拖动调整大小。上述启动配置需要 ABI 2 的原生桥（源码开发可用 `NetDot2DNativeDir` 指向本地构建的完整桥）。项目图标、启动图片及初始无边框或全屏模式尚未从这些 Godot 配置导入。
 

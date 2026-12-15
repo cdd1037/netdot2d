@@ -25,7 +25,9 @@ internal sealed class PackFiles
     }
 
     public bool IsArchive => _archive is not null;
-    public string PhysicalPath(string key) => Path.Combine(Directory, key);
+    public string PhysicalPath(string key) => PackResourcePath.IsRelative(key)
+        ? Path.Combine(Directory, key)
+        : throw new InvalidDataException($"Invalid pack entry path: {key}");
     public bool Exists(string key) => _archive is null ? File.Exists(PhysicalPath(key)) : _archive.TryGet(key, out _);
     public Stream Open(string key) => _archive is null ? File.OpenRead(PhysicalPath(key)) : _archive.Open(key);
     public (string Path, long Offset, long Length)? FindSlice(string key) =>

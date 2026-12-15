@@ -1,6 +1,6 @@
 <Project>
   <ItemGroup>
-    <Compile Include="../src/Contract/Pack*.cs" Link="%(Filename)%(Extension)" />
+    <Reference Include="NetDot2D.Contract" HintPath="../contract/NetDot2D.Contract.dll" />
     <EmbeddedResource Include="assets/OpenSans-OFL.txt" LogicalName="NetDot2D.OpenSansOFL" />
   </ItemGroup>
 </Project>

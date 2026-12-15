@@ -8,18 +8,6 @@ namespace NetDot2D.SourceGenerators;
 [Generator]
 public sealed class PackedNodeGenerator : IIncrementalGenerator
 {
-    // Types available to the general-purpose runtime. The game-specific factory
-    // is emitted by the exporter; the prebuilt runtime does not read game inputs.
-    private static readonly string[] Kinds =
-    [
-        "Node", "Timer", "Node2D", "Path2D", "PathFollow2D", "Camera2D", "TileMapLayer", "CanvasLayer", "Sprite2D", "AnimatedSprite2D",
-        "AnimationPlayer", "AnimationTree", "Button", "Control", "HBoxContainer", "VBoxContainer", "TextureRect",
-        "ColorRect", "Panel", "PanelContainer", "MarginContainer", "CenterContainer", "GridContainer", "ScrollContainer",
-        "FileDialog", "OptionButton", "TabContainer", "Tree", "HFlowContainer", "LineEdit", "SpinBox", "TextureButton",
-        "CheckButton", "CheckBox", "HSlider", "VSlider", "ProgressBar", "HSeparator", "Label", "RichTextLabel",
-        "AudioStreamPlayer", "VideoStreamPlayer", "Window", "SubViewport", "SubViewportContainer", "BackBufferCopy", "Line2D", "Polygon2D", "Parallax2D"
-    ];
-
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var runtime=context.CompilationProvider.Select(static (compilation,_)=>compilation.AssemblyName=="NetDot2D.Runtime");
@@ -39,7 +27,7 @@ public sealed class PackedNodeGenerator : IIncrementalGenerator
             {
 
             """);
-        PackNodeProfileSource.Write(new StringWriter(code),"FullNodeProfile",Kinds,guardFeatures:true);
+        PackNodeProfileSource.Write(new StringWriter(code),"FullNodeProfile",PackNodeProfileSource.AllKinds,guardFeatures:true);
         return code.AppendLine("}").ToString();
     }
 }

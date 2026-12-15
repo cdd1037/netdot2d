@@ -23,16 +23,18 @@ check_prepare_author() {
     local project="$1" log="$2"
     # The reference exporter is injected only into disposable Godot comparison projects.
     local fixture="$check_root/tests/lib/reference-export"
-    mkdir -p "$project/../src/Contract"
-    cp "$check_root/src/Contract"/Pack*.cs "$project/../src/Contract/"
+    dotnet build "$check_root/src/Contract" -o "$project/../contract" -m:1 -p:UseSharedCompilation=false
     cp -r "$fixture/export" "$fixture/Directory.Build.targets" "$project/"
+    cp "$check_root/tools/NetDot2D.Cli/Authoring/GameBindings.cs" "$check_root/src/SourceGenerators/PackNodeProfileSource.cs" "$project/export/"
     cp "$check_root/licenses/fonts/OpenSans-OFL.txt" "$project/assets/"
     dotnet build "$project/NetDot2D.Demo.csproj" -m:1 -p:UseSharedCompilation=false
     check_import "$project" "$log"
 }
 
 check_import() {
-    timeout 90 "$GODOT" --headless --path "$1" --editor --import >"$2" 2>&1
+    # Pin editor localization only for the import process. Godot 4.8 .NET
+    # can crash before scanning a C# project with a localized editor.
+    timeout "${3:-90}" "$GODOT" --headless --language en --path "$1" --editor --import >"$2" 2>&1
 }
 
 check_export() {

@@ -8,7 +8,7 @@ public static partial class PackBinary
 {
     public const string SceneFileName = "scene.ndb";
     public const string ShaderSuffix = ".ndb";
-    private const uint SceneMagic = 0x09444e53; // SND, version
+    private const uint SceneMagic = 0x00444e53 | ((uint)ScenePack.CurrentVersion << 24); // SND, version
     private const uint ShaderMagic = 0x08444e48; // HND, version
     private const int MaxBytes = 128 * 1024 * 1024;
     private const int MaxStringBytes = 16 * 1024 * 1024;
@@ -68,6 +68,9 @@ public static partial class PackBinary
         encode(writer, value);
     }
 
+    private static T CheckedEnum<T>(T value) where T : struct, Enum =>
+        Enum.IsDefined(value) ? value : throw new InvalidDataException($"Unknown {typeof(T).Name} in pack.");
+
     // Signed integers use ZigZag varints. Floats and doubles keep exact IEEE bits.
     // A string marker is 0 for null, odd for a backreference, and otherwise (UTF-8 length + 1)*2.
     // Strings are interned across the whole document, including map keys.
@@ -103,15 +106,8 @@ public static partial class PackBinary
             return BinaryPrimitives.ReadUInt32LittleEndian(bytes);
         }
 
-        public uint Mask(int bits)
-        {
-            uint value = UInt();
-            if (bits < 32 && value >> bits != 0)
-                throw new InvalidDataException("Invalid optional-field mask in binary pack.");
-            return value;
-        }
+        public ulong Mask(int bits) => ReadUInt(bits);
 
-        public ulong WideMask(int bits)=>ReadUInt(bits);
         public uint UInt()=>(uint)ReadUInt(32);
 
         private ulong ReadUInt(int bits)

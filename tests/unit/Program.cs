@@ -12,6 +12,7 @@ internal static partial class UnitChecks
         ("platform", RunPlatform),
         ("rendering", RunRendering),
         ("ui", RunUi),
+        ("workflow", RunWorkflow),
     ];
 
     public static int Run(string[] args)
@@ -45,6 +46,12 @@ internal static partial class UnitChecks
         new("fire", .2f, [new(2, 1)])
     ]);
 
+    private static void RunWorkflow()
+    {
+        ExportWorkflow();
+        WidgetExport();
+    }
+
     private static void RunHost()
     {
         CleanupCheck.Run();
@@ -54,6 +61,7 @@ internal static partial class UnitChecks
     private static void RunResources()
     {
         PackBinaryCodec();
+        PackSchema();
         PackArchiveCodec();
         PackTextureCodec();
         AtlasImageReadback();
@@ -66,6 +74,7 @@ internal static partial class UnitChecks
 
     private static void RunScene()
     {
+        SceneConstruction();
         SceneMutations();
         SceneCleanup();
         ScenePathUsesResourceCache();

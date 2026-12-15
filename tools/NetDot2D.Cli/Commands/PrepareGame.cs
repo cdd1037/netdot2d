@@ -76,6 +76,7 @@ internal sealed partial class Workspace
         var shaderTarget = NetDot2D.Cli.Shaders.BackendShaders.For(backend);
         string[] tools = shaderTarget?.Executables ?? [];
         string[] options = [typeof(Workspace).Module.ModuleVersionId.ToString(),
+            typeof(ScenePack).Module.ModuleVersionId.ToString(),
             typeof(Godot.Image).Module.ModuleVersionId.ToString(),
             typeof(NetDot2D.Native.BridgeContract).Module.ModuleVersionId.ToString(),
             project, exporter, scene ?? "", backend.ToString(), ..tools, ..exports];
@@ -99,13 +100,13 @@ internal sealed partial class Workspace
             SourceExporter.ConfigureBridge(exporter);
             new SourceExporter(project, pack, inputs).Export(scene, exports);
             NetDot2D.Cli.Shaders.ShaderPack.Compile(pack, cancellation, target: shaderTarget);
-            File.Move(Path.Combine(pack, "Bindings.g.cs"), Path.Combine(stage, "Bindings.g.cs"));
+            File.Move(Path.Combine(pack, PackInputs.Bindings), Path.Combine(stage, PackInputs.Bindings));
             var shaderSources = Path.Combine(pack, "shader-source");
             if (Directory.Exists(shaderSources)) Directory.Delete(shaderSources, recursive: true);
             PackArchive.Write(pack, Path.Combine(payload, PackArchive.DefaultFileName));
             Directory.Delete(pack, recursive: true);
-            ReplacePrepared(stage, output);
-            inputs.Save(output);
+            cancellation.ThrowIfCancellationRequested();
+            PreparedPack.Publish(stage, output, inputs);
         }
         finally
         {
@@ -187,34 +188,5 @@ internal sealed partial class Workspace
         {
             throw new UsageException($"Invalid Windows native bridge: {bridge}: {error.Message}");
         }
-    }
-
-    private static void ReplacePrepared(string stage, string output)
-    {
-        if (Directory.Exists(output))
-        {
-            foreach (var file in Directory.EnumerateFiles(stage, "*", SearchOption.AllDirectories))
-            {
-                var previous = Path.Combine(output, Path.GetRelativePath(stage, file));
-                if (SameBytes(file, previous)) File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(previous));
-            }
-            Directory.Delete(output, recursive: true);
-        }
-        Directory.Move(stage, output);
-    }
-
-    private static bool SameBytes(string left, string right)
-    {
-        if (!File.Exists(right) || new FileInfo(left).Length != new FileInfo(right).Length) return false;
-        using var a = File.OpenRead(left);
-        using var b = File.OpenRead(right);
-        Span<byte> x = stackalloc byte[4096], y = stackalloc byte[4096];
-        int count;
-        while ((count = a.ReadAtLeast(x, x.Length, false)) != 0)
-        {
-            b.ReadExactly(y[..count]);
-            if (!x[..count].SequenceEqual(y[..count])) return false;
-        }
-        return true;
     }
 }
