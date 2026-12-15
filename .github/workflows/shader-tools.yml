@@ -1,0 +1,63 @@
+name: Build shader conversion tools
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/shader-tools.yml
+      - tools/shader-tools/**
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [spirv-cross, dxc]
+        rid: [linux-x64, win-x64, osx-arm64]
+        exclude:
+          - { tool: dxc, rid: osx-arm64 }
+        include:
+          - { rid: linux-x64, runner: ubuntu-22.04 }
+          - { rid: win-x64, runner: windows-2025 }
+          - { rid: osx-arm64, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python tools/shader-tools/package.py ${{ matrix.tool }} ${{ matrix.rid }} assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.tool }}-${{ matrix.rid }}
+          path: assets/
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Publish new tool versions only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for dir in assets/*; do
+            tag=${dir##*/}
+            if gh release view "$tag" >/dev/null 2>&1; then continue; fi
+            (cd "$dir" && sha256sum *.zip > SHA256SUMS.txt)
+            gh release create "$tag" "$dir"/* --target "$GITHUB_SHA" --latest=false --title "$tag (CLI tool binaries)" --notes "Host tools for NetDot2D custom shaders. See the licenses inside each archive."
+          done
